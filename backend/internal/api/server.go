@@ -1,0 +1,59 @@
+package api
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// Server implements the generated StrictServerInterface.
+type Server struct {
+	store *db.Store
+}
+
+func NewServer(store *db.Store) *Server { return &Server{store: store} }
+
+// Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
+type Lookup struct{ store *db.Store }
+
+func NewLookup(store *db.Store) *Lookup { return &Lookup{store: store} }
+
+func (l *Lookup) TenantForHost(ctx context.Context, host string) (*tenancy.Tenant, error) {
+	row, err := l.store.Queries().GetTenantByHostname(ctx, host)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil // unknown host -> platform/unknown (nil tenant)
+	}
+	if err != nil {
+		return nil, err // real DB error -> surface so middleware returns 502, not a silent apex
+	}
+	return &tenancy.Tenant{
+		ID:           row.ID,
+		Slug:         row.Slug,
+		Name:         row.Name,
+		PrimaryColor: row.PrimaryColor,
+		LogoURL:      row.LogoUrl,
+	}, nil
+}
+
+func (s *Server) GetHealth(_ context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
+	return GetHealth200JSONResponse{Status: "ok"}, nil
+}
+
+func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTenantResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return GetTenant404Response{}, nil
+	}
+	return GetTenant200JSONResponse{
+		Slug: t.Slug,
+		Name: t.Name,
+		Theme: Theme{
+			PrimaryColor: t.PrimaryColor,
+			LogoUrl:      t.LogoURL,
+		},
+	}, nil
+}
