@@ -1,0 +1,13 @@
+{
+  "name": "harbor-master",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "gen:ts": "openapi-typescript openapi/openapi.yaml -o packages/core/src/generated/schema.ts",
+    "build:core": "pnpm --filter @harbor/core build",
+    "dev:web": "pnpm --filter web dev"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.4.0"
+  }
+}
