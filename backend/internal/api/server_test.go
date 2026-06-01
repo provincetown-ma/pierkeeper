@@ -1,0 +1,85 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+func TestTenantEndpointResolvesByHost(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+	if _, err := superPool.Exec(ctx, `
+		INSERT INTO tenants (slug,name,primary_color) VALUES ('ptown','Provincetown Harbor','#0ea5e9');
+		INSERT INTO tenant_domains (tenant_id,hostname,is_primary)
+		SELECT id,'provincetown.localhost',true FROM tenants WHERE slug='ptown';`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatalf("app pool: %v", err)
+	}
+	defer appPool.Close()
+
+	store := db.NewStore(appPool)
+	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	h := api.NewRouter(api.NewServer(store), resolver, nil)
+
+	// Health is reachable without a tenant.
+	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)
+	healthReq.Host = "harbor.app"
+	healthRR := httptest.NewRecorder()
+	h.ServeHTTP(healthRR, healthReq)
+	if healthRR.Code != http.StatusOK {
+		t.Fatalf("health: got %d", healthRR.Code)
+	}
+
+	// Tenant host resolves and returns that tenant's theme.
+	req := httptest.NewRequest("GET", "http://provincetown.localhost/api/v1/tenant", nil)
+	req.Host = "provincetown.localhost"
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("tenant host: got %d", rr.Code)
+	}
+	var body struct {
+		Name  string `json:"name"`
+		Theme struct {
+			PrimaryColor string `json:"primaryColor"`
+		} `json:"theme"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Name != "Provincetown Harbor" || body.Theme.PrimaryColor != "#0ea5e9" {
+		t.Fatalf("unexpected tenant body: %+v", body)
+	}
+
+	// Platform apex -> 404 on a tenant-only route (RequireTenant).
+	req2 := httptest.NewRequest("GET", "http://harbor.app/api/v1/tenant", nil)
+	req2.Host = "harbor.app"
+	rr2 := httptest.NewRecorder()
+	h.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusNotFound {
+		t.Fatalf("apex: expected 404, got %d", rr2.Code)
+	}
+}

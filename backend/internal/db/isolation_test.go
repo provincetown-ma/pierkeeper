@@ -2,56 +2,20 @@ package db_test
 
 import (
 	"context"
-	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
-
-// appDSN rewrites a superuser DSN to connect as the non-superuser harbor_app role.
-func appDSN(t *testing.T, superDSN string) string {
-	u, err := url.Parse(superDSN)
-	if err != nil {
-		t.Fatalf("parse dsn: %v", err)
-	}
-	u.User = url.UserPassword("harbor_app", "harbor_app_dev_pw")
-	return u.String()
-}
-
-func startPostgis(t *testing.T) (superDSN string) {
-	t.Helper()
-	ctx := context.Background()
-	c, err := tcpostgres.Run(ctx, "postgis/postgis:16-3.4",
-		tcpostgres.WithDatabase("harbor"),
-		tcpostgres.WithUsername("postgres"),
-		tcpostgres.WithPassword("postgres"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).WithStartupTimeout(90*time.Second)),
-	)
-	if err != nil {
-		t.Fatalf("start container: %v", err)
-	}
-	t.Cleanup(func() { _ = c.Terminate(ctx) })
-	dsn, err := c.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("conn string: %v", err)
-	}
-	return dsn
-}
 
 func TestCrossTenantIsolation(t *testing.T) {
 	ctx := context.Background()
-	superDSN := startPostgis(t)
+	superDSN := testutil.RequirePostgis(t)
 
 	if err := db.RunMigrations(superDSN); err != nil {
 		t.Fatalf("migrations: %v", err)
@@ -85,7 +49,7 @@ func TestCrossTenantIsolation(t *testing.T) {
 	}
 
 	// Runtime app pool: non-superuser, RLS applies.
-	appPool, err := pgxpool.New(ctx, appDSN(t, superDSN))
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
 	if err != nil {
 		t.Fatalf("app pool: %v", err)
 	}
