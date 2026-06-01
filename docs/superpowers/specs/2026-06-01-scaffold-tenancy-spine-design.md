@@ -173,6 +173,14 @@ A seed (dev only) inserts two tenants — Provincetown and Gloucester — with
 `*.localhost` domains and a couple of users each, so the two tenants are visibly
 distinct and the isolation test has fixtures.
 
+**RLS and privileged writes:** seeding and migrations run as a privileged role (the
+table owner / migration role), which is *not* the runtime app role. Only the app
+role is subject to the forced RLS policies; the seed therefore writes rows across
+both tenants without tripping `tenant_id` checks. The isolation test's
+cross-tenant-insert assertion (§6.2) deliberately runs as the **app role inside a
+tenant-A-scoped transaction** to prove `WITH CHECK` rejects it — the test never uses
+the privileged role for that assertion.
+
 ---
 
 ## 5. OpenAPI pipeline (proves the spine end-to-end)
