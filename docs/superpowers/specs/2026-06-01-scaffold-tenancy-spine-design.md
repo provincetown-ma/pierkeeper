@@ -263,7 +263,10 @@ before any feature work begins.**
 
 ---
 
-## 10. Deferred to later specs (explicitly out of scope here)
+## 10. Roadmap — later deliverables (out of scope for *this* deliverable)
+
+These are not built now, but they are committed roadmap items, each getting its own
+spec → plan → build cycle, slotted in where it makes sense as the app grows.
 
 - **Auth + roles** (step 3): self-hosted Go sessions, password hashing, role
   enforcement on every endpoint, super-admin via terminal SQL only, harbor-master
@@ -277,14 +280,26 @@ before any feature work begins.**
   point-pick application flow, pre-approved claim boxes.
 - **Application lifecycle** (step 7): `submitted → under_review → approved →
   assigned` (+ `rejected`/`withdrawn`) explicit state machine + admin review queue.
-- **Billing** (step 8): invoices, line items, payment status — tenant-scoped, tied
-  to user and (where relevant) mooring — behind a `PaymentProvider` interface.
-  **Decided money-flow model: Stripe Connect with per-municipality connected
-  accounts** — the boater (fee payer) pays, Stripe settles funds directly into the
-  municipality's connected bank account, and the platform takes an application fee.
-  The schema stays provider-agnostic behind `PaymentProvider`; the exact charge type
-  (direct vs. destination, merchant of record) is a wiring detail decided in the
-  billing spec.
+- **Billing** (roadmap, added where it fits — depends on tenancy + auth; tied to
+  user and, where relevant, a mooring): invoices, line items, and payment status,
+  all tenant-scoped, behind a `PaymentProvider` interface. Now a core part of the
+  platform, not an afterthought. Decided model:
+  - **Money flow: Stripe Connect with per-municipality connected accounts** — the
+    boater (fee payer) pays, Stripe settles funds directly into the municipality's
+    own connected bank account, and the platform takes an `application_fee`. The
+    schema stays provider-agnostic behind `PaymentProvider`; the exact charge type
+    (direct vs. destination, merchant of record) is a wiring detail decided in the
+    billing spec.
+  - **Tenant-configured product/service catalog:** the admin defines sellable
+    products (e.g. mooring permit, kayak rack), each with a **price** and a **GL
+    code** (general ledger code) for the municipality's accounting. The catalog is
+    tenant-scoped config — the platform sells more than just moorings.
+  - **GL codes on transactions:** when a boater buys a product, the product's GL
+    code is **snapshotted onto the invoice line item** at time of purchase, so
+    historical accounting stays stable even if the admin later edits the product's
+    GL code. The GL code is an accounting category (carried on the line item and on
+    the Stripe transfer metadata) — funds still settle into the single municipal
+    connected account; the GL code does **not** route to different accounts.
 - **Admin console** (step 9): harbor config editors (graphical + lat/long), user
   management, audit log of admin mutations (audited from the start).
 - **Marketing page** + **full-bleed interactive map** root experiences.
