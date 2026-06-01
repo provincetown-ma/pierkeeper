@@ -1,0 +1,89 @@
+# Harbor Master
+
+Multi-tenant SaaS platform for municipal harbor management. Each tenant is a
+municipality, served on its own domain with fully isolated data and branding. The
+first module is moorings; tenancy, users, billing, and admin are reusable platform
+infrastructure.
+
+This repository currently contains the **project scaffold and the multi-tenancy
+spine**, proven by a cross-tenant isolation test. See `docs/superpowers/` for the
+design spec and implementation plan, and [CLAUDE.md](CLAUDE.md) for architecture and
+conventions.
+
+## Stack
+
+- **Backend:** Go 1.23+ · chi · pgx · sqlc · golang-migrate
+- **Database:** PostgreSQL 16 + PostGIS (SRID 4326)
+- **Contract:** OpenAPI (spec-first) → Go types (oapi-codegen) + TS client (openapi-typescript/openapi-fetch)
+- **Frontend:** React + Vite + TypeScript + React Router + Tailwind
+- **Monorepo:** pnpm workspaces (`web` + `packages/core`)
+- **Deploy:** Railway
+
+## Prerequisites
+
+- Go ≥ 1.22
+- Docker (for the local database and hermetic integration tests)
+- Node ≥ 20 and pnpm ≥ 8
+- `sqlc` and `oapi-codegen` (for regenerating from SQL / the OpenAPI spec):
+  ```bash
+  brew install sqlc
+  go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest
+  ```
+
+## Quick start
+
+```bash
+# 1. Database (PostGIS) + schema + demo tenants
+make db-up
+export DATABASE_URL='postgres://postgres:postgres@localhost:5432/harbor?sslmode=disable'
+make migrate
+make seed        # seeds provincetown.localhost and gloucester.localhost
+
+# 2. Backend API (connects as the non-superuser app role)
+export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5432/harbor?sslmode=disable'
+export PLATFORM_HOST='harbor.app'
+export ALLOWED_ORIGINS='http://provincetown.localhost:5173,http://gloucester.localhost:5173'
+make dev-api     # http://localhost:8080
+
+# 3. Web app
+pnpm install
+make dev-web      # http://localhost:5173
+```
+
+Then open the two demo tenants — same code, different data and branding:
+
+- http://provincetown.localhost:5173 (blue)
+- http://gloucester.localhost:5173 (green)
+
+`*.localhost` hostnames resolve to 127.0.0.1 automatically in modern browsers — no
+`/etc/hosts` edits needed.
+
+## Testing
+
+```bash
+cd backend && go test ./... -timeout 300s
+```
+
+Integration tests run against real PostgreSQL+PostGIS via testcontainers (Docker
+required). If Docker is unavailable, point them at an external server:
+
+```bash
+HARBOR_TEST_DATABASE_URL='postgres://user@localhost:5432/postgres?sslmode=disable' \
+  go test ./... -timeout 300s
+```
+
+The cross-tenant isolation test (`backend/internal/db/isolation_test.go`) is the
+gate: it proves Row-Level Security prevents any cross-tenant read or write even when
+a query forgets to scope by tenant.
+
+## Regenerating from the contract
+
+The OpenAPI spec (`openapi/openapi.yaml`) is the source of truth. After editing it:
+
+```bash
+make generate    # regenerates Go server types + the TS client/types
+```
+
+## Project layout
+
+See [CLAUDE.md](CLAUDE.md).

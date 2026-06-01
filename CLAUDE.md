@@ -1,0 +1,150 @@
+# CLAUDE.md — Harbor Master
+
+Multi-tenant SaaS platform for municipal harbor management. The first module is
+**moorings**; tenancy, users, billing, and admin are reusable platform
+infrastructure. Each tenant is a municipality served on its own domain
+(`harbormaster.provincetown.com`) or via the shared apex (`harbor.app`).
+
+> Keep this file up to date as the app evolves. It is the contract for how we build.
+
+## Current status
+
+**Delivered:** project scaffold + the multi-tenancy spine, proven by a passing
+cross-tenant isolation test. This is the foundation; feature work builds on top.
+
+**Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+
+## Architecture
+
+```
+openapi/openapi.yaml   API contract — SOURCE OF TRUTH, versioned (/api/v1)
+backend/               Go module (chi, pgx, sqlc, golang-migrate)
+  cmd/server           HTTP server entrypoint
+  cmd/migrate          applies embedded migrations
+  internal/tenancy     injectable Resolver, request-context, middleware
+  internal/db          pgx pool, WithTenantTx, sqlc output (gen/), migrations runner
+  internal/api         oapi-codegen output (gen.go) + handlers + chi router
+  internal/config      env config
+  internal/testutil    integration-test DB setup (testcontainers | external DB)
+  migrations/          ordered golang-migrate *.sql (embedded)
+  queries/             raw SQL for sqlc
+packages/core/         shared TS: generated OpenAPI types + typed api client
+web/                   React + Vite + TS + React Router + Tailwind
+```
+
+`packages/core` is the framework-agnostic shared layer (generated types + client +
+validation). The web app consumes it today; a future Expo app could too. **No
+web-specific UI goes in `packages/core`.** Native (Expo) is deferred until a real
+need; do not share the UI layer.
+
+## Non-negotiable conventions
+
+1. **OpenAPI spec first.** Change `openapi/openapi.yaml`, then regenerate BOTH ends
+   (`make generate`). The contract never drifts. Go: oapi-codegen → `internal/api/gen.go`.
+   TS: openapi-typescript → `packages/core/src/generated/schema.ts`.
+2. **sqlc is the DB boundary.** Write raw SQL in `queries/`, run `sqlc generate`. No
+   ad-hoc stringly-typed SQL in handlers.
+3. **Every tenant-scoped table carries `tenant_id`** and has RLS enabled + forced.
+   Treat any unscoped tenant access as a defect.
+4. **Tenant comes from the resolved domain only** — never from a client-supplied id,
+   header, or body. Resolved once in `tenancy.Middleware`, carried in request context.
+   Handlers read it via `tenancy.FromContext`; they MUST NOT read the `Host` header.
+5. **Two-layer scoping.** App-layer queries run inside `db.Store.WithTenantTx`, which
+   sets a transaction-local `app.current_tenant_id`; Postgres RLS is the backstop.
+   The runtime DB role (`harbor_app`) is **non-superuser / NOBYPASSRLS** — never run
+   the app as a superuser, or RLS is silently bypassed.
+6. **Server is the source of truth** for spatial validation, authorization, and money.
+   The client may preview/optimize UX but never decides these.
+7. **Explicit state machines** for lifecycles (applications, payments) — no boolean soup.
+8. **Security:** strict CORS, API key for programmatic access, validate/sanitize all
+   input, permitted params only.
+9. **Verbose and checkable beats clever and implicit.** Optimize for compile-time and
+   query-time verification (strict Go, type-safe SQL, typed contract).
+10. **Branding is data, never code.** Per-tenant name/colors/logo come from tenant
+    config; no tenant identity is hardcoded in a component.
+11. **Audit admin mutations** from the start (municipal/government product).
+
+## Multi-tenancy mechanics (the spine)
+
+- Non-tenant-scoped tables (read before a tenant exists): `tenants`, `tenant_domains`.
+- Tenant-scoped tables: `tenant_id uuid NOT NULL REFERENCES tenants(id)`, plus
+  `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy using
+  `current_setting('app.current_tenant_id', true)::uuid` (missing → NULL → 0 rows,
+  fail-closed).
+- Resolution is injectable behind `tenancy.Resolver`. Today: `HostResolver`
+  (Host → `tenant_domains`). The apex (`PLATFORM_HOST`) resolves to no tenant
+  (platform context). A future native app gets a different resolver, same interface.
+- Local multi-tenant testing uses `*.localhost` (e.g. `provincetown.localhost`),
+  which browsers auto-resolve to 127.0.0.1. **No dev header override** — that would
+  let the client influence tenant selection.
+
+## Local development
+
+```bash
+# Database (PostGIS). Preferred: Docker.
+make db-up                       # docker compose postgis on :5432
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/harbor?sslmode=disable make migrate
+DATABASE_URL=... make seed       # two demo tenants: provincetown.localhost, gloucester.localhost
+
+# Backend (connects as the non-superuser app role)
+APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5432/harbor?sslmode=disable \
+  PLATFORM_HOST=harbor.app ALLOWED_ORIGINS=http://provincetown.localhost:5173 make dev-api
+
+# Web (Vite proxies /api → :8080, preserving Host)
+make dev-web                     # http://provincetown.localhost:5173 / http://gloucester.localhost:5173
+
+# Codegen (after editing the OpenAPI spec)
+make generate
+```
+
+> **Docker note:** if a local Docker daemon is unavailable, integration tests fall
+> back to an external PostgreSQL+PostGIS via `HARBOR_TEST_DATABASE_URL`
+> (each test gets a throwaway database). Requires PostGIS available on that server.
+
+## Testing
+
+```bash
+cd backend && go test ./... -timeout 300s      # unit + integration
+# Integration tests use internal/testutil: testcontainers by default, or an
+# external DB when HARBOR_TEST_DATABASE_URL is set.
+```
+
+The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:
+unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
+cross-tenant writes. Keep it green.
+
+## Auth
+
+Self-hosted Go sessions (password hashing + secure server-side sessions), built in a
+later spec. Super-admin (the only cross-tenant role) is created via terminal SQL only.
+Harbor masters are provisioned by admins; boaters self-register or via a mooring
+rental flow.
+
+## Deployment
+
+Railway. Backend builds from `backend/Dockerfile`; config via env. Railway Postgres
+supports enabling the PostGIS extension via migration. The runtime app role must be
+non-superuser.
+
+## Roadmap (each its own spec → plan → build)
+
+- Auth + roles (self-hosted sessions).
+- Tenant theming end-to-end + ownership-visibility policy.
+- Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings (points +
+  reserved radius), approved waters, authoritative mooring-placement validation —
+  GiST-indexed, SRID 4326, geography for real-world meters.
+- Moorings UX: map view, ownership display, point-pick application, pre-approved
+  claim boxes.
+- Application lifecycle state machine (`submitted → under_review → approved →
+  assigned`, with `rejected`/`withdrawn`) + admin review queue.
+- Billing: invoices, line items, payment status behind a `PaymentProvider` interface.
+  **Stripe Connect** with per-municipality connected accounts (funds settle directly
+  to the municipality; platform takes an application fee). Tenant-configured
+  **product/service catalog** (e.g. mooring permit, kayak rack), each product carries
+  a price and a **GL code**; the GL code is **snapshotted onto each invoice line item**
+  at purchase (stable history). GL code = accounting category (single account), not a
+  routing key.
+- Admin console: harbor config editors (graphical + lat/long), user management,
+  audit log.
+- Marketing page (logged-out apex) + full-bleed interactive map (logged-in / tenant
+  apex) with an overlaid action menu.
