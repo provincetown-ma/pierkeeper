@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info:
+  title: Harbor Master API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness check (no tenant required)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /tenant:
+    get:
+      operationId: getTenant
+      summary: Public identity/theme of the resolved tenant
+      responses:
+        "200":
+          description: Resolved tenant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tenant" }
+        "404":
+          description: Platform context (no tenant)
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, example: ok }
+    Theme:
+      type: object
+      required: [primaryColor]
+      properties:
+        primaryColor: { type: string, example: "#0ea5e9" }
+        logoUrl: { type: string, nullable: true }
+    Tenant:
+      type: object
+      required: [slug, name, theme]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        theme: { $ref: "#/components/schemas/Theme" }
