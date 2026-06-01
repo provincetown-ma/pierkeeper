@@ -1,0 +1,22 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    # Explicit file list (NOT the whole migrations/ dir): the DO $$ / CREATE ROLE /
+    # GRANT statements in 0005 are not DDL sqlc can model and would error. Also
+    # excludes *.down.sql. List only the up migrations that define tables, in order.
+    schema:
+      - "migrations/0001_postgis.up.sql"
+      - "migrations/0002_tenants.up.sql"
+      - "migrations/0003_tenant_domains.up.sql"
+      - "migrations/0004_users.up.sql"
+    queries: "queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/db/gen"
+        sql_package: "pgx/v5"
+        emit_json_tags: true
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: "uuid"
+            go_type: "github.com/google/uuid.UUID"
