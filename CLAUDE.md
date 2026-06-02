@@ -80,21 +80,38 @@ need; do not share the UI layer.
 
 ## Local development
 
+**One command for everything** (DB → migrate → seed → API + web):
+
 ```bash
-# Database (PostGIS). Preferred: Docker.
+harbor start        # Ctrl-C stops API + web; DB stays up. (or: ./harbor start)
+```
+
+`harbor` subcommands (self-locating script at repo root; symlink onto PATH for global use):
+
+| Command | Does |
+|---------|------|
+| `harbor start`  | DB (Docker, :5544) → migrate → seed → API (:8080) + web (:5173) |
+| `harbor stop`   | Stop API + web (leaves the DB running) |
+| `harbor down`   | Stop API + web **and** the DB container |
+| `harbor reset`  | Destroy the DB volume, recreate, then start |
+| `harbor logs`   | Tail API + web logs |
+| `harbor status` | Show what's running |
+
+Demo tenants: http://provincetown.localhost:5173 (blue) · http://gloucester.localhost:5173 (green).
+
+Manual equivalents (also available as `make` targets):
+
+```bash
 make db-up                       # docker compose postgis on localhost:5544
 DATABASE_URL=postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable make migrate
-DATABASE_URL=... make seed       # two demo tenants: provincetown.localhost, gloucester.localhost
+DATABASE_URL=... make seed       # two demo tenants
 
 # Backend (connects as the non-superuser app role)
 APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \
   PLATFORM_HOST=harbor.app ALLOWED_ORIGINS=http://provincetown.localhost:5173 make dev-api
 
-# Web (Vite proxies /api → :8080, preserving Host)
-make dev-web                     # http://provincetown.localhost:5173 / http://gloucester.localhost:5173
-
-# Codegen (after editing the OpenAPI spec)
-make generate
+make dev-web                     # Vite proxies /api → :8080, preserving Host
+make generate                    # regenerate Go + TS from the OpenAPI spec
 ```
 
 > **Docker note:** if a local Docker daemon is unavailable, integration tests fall
