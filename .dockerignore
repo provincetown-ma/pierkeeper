@@ -1,0 +1,6 @@
+**/node_modules
+**/dist
+docs
+.git
+*.md
+backend/internal/webui/public/assets
