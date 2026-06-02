@@ -370,6 +370,11 @@ func ownerProps(asAdmin bool, policy, status string, ownerName *string, ownerID 
   - `GetMap(asAdmin=true)` → mooring feature has `ownerName`/`ownerUserId`.
   - `GetMap(asAdmin=false)` → mooring feature has `status`/`occupied` but **no** `ownerName`/`ownerUserId`.
   - boundary + approvedWaters present; restricted/claimBoxes are FeatureCollections.
+  - **approved-waters excludes a restricted polygon:** add a restricted area that
+    overlaps the boundary, then assert the returned `approvedWaters` geometry does not
+    cover a point inside that restricted area (e.g. its area is smaller than the raw
+    boundary, or a known interior point is not contained) — verifies the
+    `ST_Difference` path.
 
 - [ ] **Step 5: run → PASS; commit** `feat(spatial): /map assembly + server-side ownership-visibility policy`
 
@@ -447,13 +452,13 @@ Expected: all PASS.
 
 **Files:** modify `backend/seed/seed.sql` (runs as superuser → RLS bypassed; can write all tenants).
 
-- [ ] **Step 1:** for `ptown` and `glou`, insert `harbor_settings` (center on the town, zoom 14), a `harbor_boundary` (MultiPolygon rectangle around the harbor), 1–2 `restricted_areas`, several `moorings` (some `assigned` to a seeded user, some `available`), and a `claim_box`. Use `ST_Multi(ST_GeomFromText('POLYGON((...))',4326))` for boundary and `ST_GeomFromText('POINT(lng lat)',4326)` for moorings. Provincetown ≈ (−70.182, 42.049), Gloucester ≈ (−70.667, 42.607). Make moorings respect each other's 15 m radius. `ON CONFLICT DO NOTHING` where keyed.
+- [ ] **Step 1:** for the existing seeded tenants — slugs **`ptown`** and **`gloucester`** (match `backend/seed/seed.sql`; do NOT use `glou`, that's only an in-test fixture name) — insert `harbor_settings` (center on the town, zoom 14), a `harbor_boundary` (MultiPolygon rectangle around the harbor), 1–2 `restricted_areas`, several `moorings` (some `assigned` to a seeded user, some `available`), and a `claim_box`. Resolve each `tenant_id` via `(SELECT id FROM tenants WHERE slug='ptown')` / `'gloucester'`. Use `ST_Multi(ST_GeomFromText('POLYGON((...))',4326))` for boundary and `ST_GeomFromText('POINT(lng lat)',4326)` for moorings. Provincetown ≈ (−70.182, 42.049), Gloucester ≈ (−70.667, 42.607). Make moorings respect each other's 15 m radius. `ON CONFLICT DO NOTHING` where keyed.
 - [ ] **Step 2: re-seed + sanity**
 ```bash
 psql 'postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' -f backend/seed/seed.sql
 psql 'postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' -tAc "SELECT t.slug, count(m.*) FROM tenants t LEFT JOIN moorings m ON m.tenant_id=t.id GROUP BY t.slug;"
 ```
-Expected: ptown + glou each have moorings.
+Expected: `ptown` + `gloucester` each have moorings.
 - [ ] **Step 3: commit** `feat(seed): demo harbor geometry for Provincetown + Gloucester`
 
 ---
