@@ -5,7 +5,9 @@ Multi-tenant SaaS platform for municipal harbor management. The first module is
 infrastructure. Each tenant is a municipality served on its own domain
 (`harbormaster.provincetown.com`) or via the shared apex (`harbor.app`).
 
-> Keep this file up to date as the app evolves. It is the contract for how we build.
+> **Keep this file up to date as the app evolves** — it is the contract for how we
+> build. Treat updating it as part of every change, not an afterthought (see
+> convention #12).
 
 ## Current status
 
@@ -63,6 +65,12 @@ need; do not share the UI layer.
 10. **Branding is data, never code.** Per-tenant name/colors/logo come from tenant
     config; no tenant identity is hardcoded in a component.
 11. **Audit admin mutations** from the start (municipal/government product).
+12. **Keep this file current.** CLAUDE.md is the source of truth for how we build.
+    Any change to architecture, conventions, commands, schema/migrations, the API
+    contract, env/config, or the roadmap MUST update CLAUDE.md in the *same* change —
+    never as a follow-up. If you finish a task and CLAUDE.md no longer matches
+    reality, the task isn't done. Update the README too when user-facing setup or
+    commands change.
 
 ## Multi-tenancy mechanics (the spine)
 
