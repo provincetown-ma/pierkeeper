@@ -76,6 +76,11 @@ submitted ─▶ under_review ─▶ approved ─▶ assigned
 - `claim_existing` **submit**: target mooring `available → applied_for` (blocks
   concurrent claims; a second submit against it → 409).
 - **reject / withdraw**: a `claim_existing` target returns `applied_for → available`.
+  `point`/`claim_box` applications reserve **no** mooring at submit, so reject/withdraw
+  has no mooring side effect — the only mooring change for those kinds happens at
+  **assign** (a new mooring is created). `mooring_id` is therefore null for
+  `point`/`claim_box` until assigned, and is the (claimable) target for
+  `claim_existing` from submit onward.
 - **assign**:
   - `point` / `claim_box`: create a **new mooring** at `requested_point` (`assigned`,
     `owner_user_id` = applicant, default reserved radius); set `application.mooring_id`.
@@ -97,6 +102,9 @@ submitted ─▶ under_review ─▶ approved ─▶ assigned
     fall inside the named box.
   - `claim_existing`: the target mooring must currently be `available`.
   - Invalid → **422** with reason codes; the client may preview but never decides.
+- **Email verification is NOT a gate on applying.** Seamless apply intentionally
+  works before any account is claimed/verified (the applicant may have no account
+  yet). Verification gating, if ever wanted, applies to later actions, not submit.
 - On success: insert the application (`submitted`), write the `submitted` event, set
   `claim_existing` target → `applied_for`, and email the applicant a confirmation. For
   a newly-created unclaimed account, that email embeds a **claim-account link**
@@ -142,10 +150,22 @@ authoritative).
   `assigned` on `/map`; invalid point → 422; cross-tenant/role enforcement.
 
 ## 8. Risks / notes
-- **Concurrency on `claim_existing`:** the `available → applied_for` flip happens in
-  the submit transaction under RLS; a racing second claim sees `applied_for` and 409s.
-- **Validation reuse:** apply validation calls the existing `spatial` engine — one
-  authoritative implementation, not a second copy.
+- **Submit must be ONE transaction (atomicity).** Resolve/create the applicant,
+  validate placement, insert the application + event, and flip the `claim_existing`
+  target — all inside a single `WithTenantTx`. The existing `spatial.Service.Validate`
+  and `auth.Service.GetOrCreateUser` each open their *own* transaction, so the plan
+  must reuse the underlying **validation query** and a **get-or-create that operate on
+  the submit's `*gen.Queries`** (tx-bound helpers), not the standalone service methods.
+  The conditional flip (`UPDATE moorings SET status='applied_for' WHERE id=$1 AND
+  status='available'`, 0 rows → 409) is the concurrency guard; doing it in the same tx
+  closes the TOCTOU window.
+- **Validation reuse:** still one authoritative placement implementation (the spatial
+  validation SQL) — reused inside the submit tx, never re-derived.
+- **Seamless-apply abuse is bounded:** an applicant supplying someone else's email
+  never receives credentials — confirmation/claim mail goes to that address, so the
+  worst case is unsolicited mail to the real owner, not account takeover. Worth noting
+  in code comments.
 - **Package shape:** a new `internal/applications` service (state machine + flows)
-  depends on `db.Store`, the `spatial` validator, the account get-or-create capability,
-  and the `Mailer`; wired in the API layer.
+  depends on `db.Store`, the `spatial` validation query, a tx-bound get-or-create, and
+  the `Mailer`; wired in the API layer. The admin queue joins `users` for applicant
+  email/name (RLS-scoped).
