@@ -37,31 +37,48 @@ currently fail because the image is backend-only and the DB lacks PostGIS).
   2. `golang` stage: copy backend, copy `web/dist` into the embed path, `go build` both
      `cmd/server` and `cmd/migrate`.
   3. `distroless` final: the two static binaries; `ENTRYPOINT ["/server"]`.
-- **SPA serving (Go):** `internal/webui` embeds `dist` via `go:embed`. The router keeps
-  `/api/v1/*` as-is and adds a catch-all that serves embedded static assets, falling
-  back to `index.html` for client-side routes (so `/login`, `/admin/harbor`, etc. work
-  on refresh). A committed placeholder `dist/index.html` keeps local `go build` working
-  (dev still uses Vite); Docker overwrites `dist` with the real build.
+- **SPA serving (Go):** `internal/webui` embeds assets via `go:embed`. **The embed
+  directory is `internal/webui/public/` (NOT named `dist`)** — the repo's global
+  `.gitignore` ignores any `dist/`, which would silently exclude a placeholder and
+  break `go:embed` at compile time. A committed placeholder `public/index.html` keeps
+  local `go build` working (dev still uses Vite); the Docker `golang` stage copies the
+  real `web/dist/*` into `internal/webui/public/` before `go build`. The router keeps
+  `/api/v1/*` as-is and registers the SPA handler as the chi **`NotFound`** handler (so
+  the `/api/v1` subrouter always takes precedence): serve the embedded asset if it
+  exists, else return `index.html` (client-route fallback). `/api/v1/health` is
+  unaffected.
 - Same-origin SPA → API means **no CORS needed in prod** for first-party calls;
   `ALLOWED_ORIGINS` is set to the public URL anyway.
 
 ## 2. Database: PostGIS
 
-Provision a **PostGIS-capable** Postgres on Railway (Railway runs amd64, so the
-official `postgis/postgis` image works as a DB service; or Railway Postgres if the
-extension is available). Two connection strings:
+Provision the DB as the official **`postgis/postgis` image as a Railway service**
+(Railway runs amd64). Chosen over Railway's managed Postgres because its
+`POSTGRES_USER` is a true **superuser** — it both has `postgis` available
+(`CREATE EXTENSION postgis` succeeds) and can `CREATE ROLE` (migration 0005). Two
+connection strings:
 - `DATABASE_URL` — the DB **superuser/owner** (migrations only).
 - `APP_DATABASE_URL` — **`harbor_app`**, the non-superuser role created by migration
   0005. **The server connects only as `harbor_app`** — using the superuser would bypass
   RLS and break cross-tenant isolation (the #1 invariant).
 
+**harbor_app password (security):** migration 0005 creates `harbor_app` with a fixed
+**dev** password (`harbor_app_dev_pw`) — fine locally, unacceptable in prod. On release
+the migrate step **rotates it from a secret**: if `HARBOR_APP_DB_PASSWORD` is set,
+after migrating it runs `ALTER ROLE harbor_app PASSWORD :secret` (idempotent). The
+production `APP_DATABASE_URL` uses that secret password; the dev literal never reaches
+prod.
+
 ## 3. Migrations on release
 
 `railway.json` sets a **pre-deploy command** that runs the migrate binary
 (`/migrate`) with `DATABASE_URL`. Migrations are idempotent (golang-migrate version
-table) and create `postgis`, the schema, and the `harbor_app` role + grants. The server
+table) and create `postgis`, the schema, and the `harbor_app` role + grants; the
+migrate step also rotates `harbor_app`'s password from `HARBOR_APP_DB_PASSWORD` (§2).
+The image therefore contains **both** `/server` and `/migrate` binaries. The server
 process then starts with `APP_DATABASE_URL`. (If a pre-deploy hook proves awkward on
 Railway, fall back to an entrypoint that runs migrate-then-serve; decided in the plan.)
+`EXPOSE` is cosmetic — the server binds `PORT` (Railway-injected); no hardcoded 8080.
 
 ## 4. Config (Railway service variables)
 
