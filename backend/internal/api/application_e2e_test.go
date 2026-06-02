@@ -1,0 +1,108 @@
+package api_test
+
+import (
+	"testing"
+)
+
+func TestApplicationLifecycleE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	const apex = "harbor.app"
+
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	// admin sets up a harbor with one available mooring.
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := putJSON(admin, "/api/v1/admin/harbor/boundary", obj("geom", poly)); r.StatusCode != 204 {
+		t.Fatalf("boundary: %d", r.StatusCode)
+	}
+	var created struct {
+		Id string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/moorings", obj("geom", point(-70.182, 42.050), "status", "available", "label", "M-AVAIL")), &created)
+	availMooring := created.Id
+
+	// --- anonymous point apply ---
+	anon := e.client(t, ptown)
+	anon.ensureCSRF()
+	var res struct {
+		Id, Status string
+	}
+	decode(t, anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "applicant", obj("email", "bo@x.test", "displayName", "Bo"))), &res)
+	if res.Status != "submitted" || res.Id == "" {
+		t.Fatalf("apply: %+v", res)
+	}
+
+	// invalid point -> 422
+	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.30, 42.05), "applicant", obj("email", "x@x.test"))); r.StatusCode != 422 {
+		t.Fatalf("invalid point expected 422, got %d", r.StatusCode)
+	}
+
+	// --- admin queue shows it; approve then assign ---
+	var queue []map[string]any
+	decode(t, admin.get("/api/v1/admin/applications"), &queue)
+	if len(queue) < 1 {
+		t.Fatalf("expected queue >=1, got %d", len(queue))
+	}
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
+		t.Fatalf("approve: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 204 {
+		t.Fatalf("assign: %d", r.StatusCode)
+	}
+	// illegal: assign again -> 409
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 409 {
+		t.Fatalf("re-assign expected 409, got %d", r.StatusCode)
+	}
+
+	// --- /map now has an assigned mooring (the seeded available one + the new one) ---
+	var mp struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	decode(t, anon.get("/api/v1/map"), &mp)
+	assigned := 0
+	for _, f := range mp.Moorings.Features {
+		if f.Properties["status"] == "assigned" || f.Properties["occupied"] == true {
+			assigned++
+		}
+	}
+	if assigned < 1 {
+		t.Fatalf("expected >=1 assigned mooring after assign, got %d (of %d)", assigned, len(mp.Moorings.Features))
+	}
+
+	// --- claim_existing: claim the available mooring, double-claim 409 ---
+	c2 := e.client(t, ptown)
+	c2.ensureCSRF()
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "applicant", obj("email", "claimer@x.test"))); r.StatusCode != 200 {
+		t.Fatalf("claim_existing: %d", r.StatusCode)
+	}
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "applicant", obj("email", "other@x.test"))); r.StatusCode != 409 {
+		t.Fatalf("double-claim expected 409, got %d", r.StatusCode)
+	}
+
+	// --- role enforcement: a plain user can't see the admin queue ---
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	user.post("/api/v1/auth/register", obj("email", "plain@x.test", "password", "supersecret12"))
+	if r := user.get("/api/v1/admin/applications"); r.StatusCode != 403 {
+		t.Fatalf("user hitting admin queue expected 403, got %d", r.StatusCode)
+	}
+
+	// --- apex apply -> 404 (platform context) ---
+	ax := e.client(t, apex)
+	ax.ensureCSRF()
+	if r := ax.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "applicant", obj("email", "a@x.test"))); r.StatusCode != 404 {
+		t.Fatalf("apex apply expected 404, got %d", r.StatusCode)
+	}
+}
