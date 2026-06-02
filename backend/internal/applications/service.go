@@ -151,6 +151,160 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	return appID, created, nil
 }
 
+// ---------- DTOs ----------
+
+type Application struct {
+	ID        uuid.UUID `json:"id"`
+	Kind      string    `json:"kind"`
+	Status    string    `json:"status"`
+	Note      string    `json:"note"`
+	PointJSON string    `json:"point"`
+	MooringID *string   `json:"mooringId"`
+}
+
+type QueueApplication struct {
+	Application
+	ApplicantEmail string  `json:"applicantEmail"`
+	ApplicantName  *string `json:"applicantName"`
+}
+
+// ---------- applicant ----------
+
+// Withdraw lets the applicant cancel a not-yet-approved application; a claim_existing
+// target is released back to available.
+func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplication(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadRequest
+		} else if e != nil {
+			return e
+		}
+		if app.UserID != userID {
+			return ErrNotOwner
+		}
+		if !CanTransition(app.Status, StatusWithdrawn) {
+			return ErrIllegalTransition
+		}
+		if app.Kind == KindClaimExisting && app.MooringID.Valid {
+			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
+				return e
+			}
+		}
+		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusWithdrawn}); e != nil {
+			return e
+		}
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			TenantID: tenantID, ApplicationID: appID, FromStatus: &app.Status, ToStatus: StatusWithdrawn,
+			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
+		})
+	})
+}
+
+func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]Application, error) {
+	var out []Application
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListMyApplications(ctx, userID)
+		for _, r := range rows {
+			out = append(out, Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)})
+		}
+		return e
+	})
+	return out, err
+}
+
+// ---------- admin ----------
+
+func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplication, error) {
+	var out []QueueApplication
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListApplicationsForQueue(ctx)
+		for _, r := range rows {
+			out = append(out, QueueApplication{
+				Application:    Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
+			})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note)
+}
+func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note)
+}
+func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note)
+}
+func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note)
+}
+
+// transition validates the move, applies mooring-status effects, records the event,
+// and emails the applicant (best-effort, after commit) — all in one tx.
+func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note string) error {
+	var toEmail string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplication(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadRequest
+		} else if e != nil {
+			return e
+		}
+		if !CanTransition(app.Status, to) {
+			return ErrIllegalTransition
+		}
+		if u, e := q.GetUserByID(ctx, app.UserID); e == nil {
+			toEmail = u.Email
+		}
+
+		switch {
+		case to == StatusRejected && app.Kind == KindClaimExisting && app.MooringID.Valid:
+			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
+				return e
+			}
+		case to == StatusAssigned:
+			switch app.Kind {
+			case KindPoint, KindClaimBox:
+				m, e := q.CreateMooring(ctx, gen.CreateMooringParams{
+					TenantID: tenantID, Geom: app.PointJson, Status: "assigned",
+					OwnerUserID: pgUUID(&app.UserID), Label: "",
+				})
+				if e != nil {
+					return e
+				}
+				if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&m.ID)}); e != nil {
+					return e
+				}
+			case KindClaimExisting:
+				if !app.MooringID.Valid {
+					return ErrBadRequest
+				}
+				if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID)}); e != nil {
+					return e
+				}
+			}
+		}
+
+		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: to}); e != nil {
+			return e
+		}
+		from := app.Status
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: to,
+			ActorUserID: pgUUID(&admin), ActorKind: "admin", Note: note,
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.sendStatus(ctx, toEmail, to)
+	return nil
+}
+
 func ptrOrNil(s string) *string {
 	if s == "" {
 		return nil
@@ -163,4 +317,12 @@ func pgUUID(p *uuid.UUID) pgtype.UUID {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *p, Valid: true}
+}
+
+func pgUUIDToStr(u pgtype.UUID) *string {
+	if !u.Valid {
+		return nil
+	}
+	s := uuid.UUID(u.Bytes).String()
+	return &s
 }

@@ -36,6 +36,7 @@ type fixture struct {
 	tenant     uuid.UUID
 	mooringID  uuid.UUID // an available mooring
 	claimBox   uuid.UUID
+	adminID    uuid.UUID // a real admin user (event-actor FK)
 	superPool  *pgxpool.Pool
 }
 
@@ -66,6 +67,8 @@ func setup(t *testing.T) *fixture {
 	must(e)
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'available') RETURNING id`, tid)).Scan(&mid))
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO claim_boxes (tenant_id, name, geom) VALUES ('%s','Box', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
+	var adminID uuid.UUID
+	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO users (tenant_id,email,role,status) VALUES ('%s','admin@app.test','admin','active') RETURNING id`, tid)).Scan(&adminID))
 
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
 	must(err)
@@ -73,7 +76,7 @@ func setup(t *testing.T) *fixture {
 	store := db.NewStore(appPool)
 	mailer := &capMailer{}
 	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" })
-	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, claimBox: cb, superPool: pool}
+	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, claimBox: cb, adminID: adminID, superPool: pool}
 }
 
 func pt(lng, lat float64) string { return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat) }

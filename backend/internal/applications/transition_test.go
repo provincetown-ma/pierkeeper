@@ -1,0 +1,96 @@
+package applications_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
+)
+
+func TestApproveAssignPointCreatesMooring(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin := f.adminID
+	p := pt(-70.178, 42.046)
+	id, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Approve(ctx, f.tenant, id, admin, "looks good"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	// a new assigned mooring exists near the point, owned by the applicant
+	var n int
+	_ = f.superPool.QueryRow(ctx, `SELECT count(*) FROM moorings WHERE tenant_id=$1 AND status='assigned' AND owner_user_id IS NOT NULL
+		AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(-70.178,42.046),4326)::geography, 5)`, f.tenant).Scan(&n)
+	if n != 1 {
+		t.Fatalf("expected 1 assigned mooring at the point, got %d", n)
+	}
+	// illegal transition: assign again
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); !errors.Is(err, applications.ErrIllegalTransition) {
+		t.Fatalf("expected ErrIllegalTransition, got %v", err)
+	}
+}
+
+func TestAssignClaimExistingAssignsTarget(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin := f.adminID
+	mid := f.mooringID
+	id, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Approve(ctx, f.tenant, id, admin, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var owner *uuid.UUID
+	_ = f.superPool.QueryRow(ctx, `SELECT status, owner_user_id FROM moorings WHERE id=$1`, mid).Scan(&status, &owner)
+	if status != "assigned" || owner == nil {
+		t.Fatalf("expected target assigned+owned, got status=%s owner=%v", status, owner)
+	}
+}
+
+func TestRejectClaimExistingReleasesMooring(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin := f.adminID
+	mid := f.mooringID
+	id, _, _ := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	if err := f.svc.Reject(ctx, f.tenant, id, admin, "no"); err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	var status string
+	_ = f.superPool.QueryRow(ctx, `SELECT status FROM moorings WHERE id=$1`, mid).Scan(&status)
+	if status != "available" {
+		t.Fatalf("expected released to available, got %s", status)
+	}
+}
+
+func TestWithdrawByOwnerOnly(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	p := pt(-70.178, 42.046)
+	id, _, _ := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "owner@x.test"})
+	// find the owner id
+	var owner uuid.UUID
+	_ = f.superPool.QueryRow(ctx, `SELECT user_id FROM mooring_applications WHERE id=$1`, id).Scan(&owner)
+	// non-owner cannot withdraw
+	if err := f.svc.Withdraw(ctx, f.tenant, id, uuid.New()); !errors.Is(err, applications.ErrNotOwner) {
+		t.Fatalf("expected ErrNotOwner, got %v", err)
+	}
+	// owner can
+	if err := f.svc.Withdraw(ctx, f.tenant, id, owner); err != nil {
+		t.Fatalf("withdraw: %v", err)
+	}
+}

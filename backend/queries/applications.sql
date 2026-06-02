@@ -13,7 +13,7 @@ RETURNING id, status;
 
 -- name: GetApplication :one
 SELECT id, user_id, kind, status, mooring_id, claim_box_id,
-       ST_AsGeoJSON(requested_point)::text AS point_json
+       COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
 FROM mooring_applications WHERE id = $1;
 
 -- name: SetApplicationStatus :exec
@@ -28,14 +28,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: ListApplicationsForQueue :many
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
-       ST_AsGeoJSON(a.requested_point)::text AS point_json, a.mooring_id,
+       COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        u.email AS applicant_email, u.display_name AS applicant_name
 FROM mooring_applications a JOIN users u ON u.id = a.user_id
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many
 SELECT id, kind, status, note, created_at,
-       ST_AsGeoJSON(requested_point)::text AS point_json, mooring_id
+       COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json, mooring_id
 FROM mooring_applications WHERE user_id = $1 ORDER BY created_at DESC;
 
 -- name: ClaimMooringIfAvailable :one
