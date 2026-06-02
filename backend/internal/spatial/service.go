@@ -39,19 +39,27 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		if e != nil {
 			return e
 		}
-		if !row.InsideBoundary {
-			res.Reasons = append(res.Reasons, "outside_harbor")
-		}
-		if row.InRestricted {
-			res.Reasons = append(res.Reasons, "in_restricted_area")
-		}
-		if row.TooClose {
-			res.Reasons = append(res.Reasons, "too_close_to_mooring")
-		}
+		res.Reasons = ReasonsFor(row.InsideBoundary, row.InRestricted, row.TooClose)
 		res.Valid = len(res.Reasons) == 0
 		return nil
 	})
 	return res, err
+}
+
+// ReasonsFor maps the placement-validation booleans to reason codes. Shared by the
+// validate endpoint and the apply flow so the codes live in exactly one place.
+func ReasonsFor(insideBoundary, inRestricted, tooClose bool) []string {
+	reasons := []string{}
+	if !insideBoundary {
+		reasons = append(reasons, "outside_harbor")
+	}
+	if inRestricted {
+		reasons = append(reasons, "in_restricted_area")
+	}
+	if tooClose {
+		reasons = append(reasons, "too_close_to_mooring")
+	}
+	return reasons
 }
 
 // ---------- /map assembly ----------

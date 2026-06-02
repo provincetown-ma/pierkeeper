@@ -1,0 +1,144 @@
+package applications_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+type capMailer struct {
+	mu   sync.Mutex
+	last auth.Email
+	n    int
+}
+
+func (m *capMailer) Send(_ context.Context, e auth.Email) error {
+	m.mu.Lock()
+	m.last, m.n = e, m.n+1
+	m.mu.Unlock()
+	return nil
+}
+
+type fixture struct {
+	store      *db.Store
+	svc        *applications.Service
+	mailer     *capMailer
+	tenant     uuid.UUID
+	mooringID  uuid.UUID // an available mooring
+	claimBox   uuid.UUID
+	superPool  *pgxpool.Pool
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+
+	var tid, mid, cb uuid.UUID
+	must := func(e error) {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('app','App') RETURNING id`).Scan(&tid))
+	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id) VALUES ('%s') RETURNING tenant_id`, tid)).Scan(new(uuid.UUID)))
+	_, e := pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbor_boundary (tenant_id, geom) VALUES ('%s', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))
+	must(e)
+	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, geom) VALUES ('%s', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid))
+	must(e)
+	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'available') RETURNING id`, tid)).Scan(&mid))
+	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO claim_boxes (tenant_id, name, geom) VALUES ('%s','Box', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	must(err)
+	t.Cleanup(appPool.Close)
+	store := db.NewStore(appPool)
+	mailer := &capMailer{}
+	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" })
+	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, claimBox: cb, superPool: pool}
+}
+
+func pt(lng, lat float64) string { return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat) }
+
+func TestSubmitPointSeamless(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	p := pt(-70.178, 42.046)
+	id, created, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{
+		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test", ApplicantName: "Bo", Host: "app.localhost",
+	})
+	if err != nil || id == uuid.Nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if !created {
+		t.Fatal("expected a new unclaimed account")
+	}
+	if f.mailer.n != 1 {
+		t.Fatalf("expected 1 email, got %d", f.mailer.n)
+	}
+}
+
+func TestSubmitPointInvalidPlacement(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	p := pt(-70.185, 42.053) // inside the restricted area
+	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "a@x.test"})
+	var inv applications.ErrInvalidPlacement
+	if !errors.As(err, &inv) || len(inv.Reasons) == 0 {
+		t.Fatalf("expected ErrInvalidPlacement, got %v", err)
+	}
+}
+
+func TestSubmitClaimExistingThenDoubleClaim(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	mid := f.mooringID
+	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	if err != nil {
+		t.Fatalf("first claim: %v", err)
+	}
+	// mooring should now be applied_for
+	var status string
+	_ = f.superPool.QueryRow(ctx, `SELECT status FROM moorings WHERE id=$1`, mid).Scan(&status)
+	if status != "applied_for" {
+		t.Fatalf("expected applied_for, got %s", status)
+	}
+	// a second claim is rejected
+	_, _, err = f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "b@x.test"})
+	if !errors.Is(err, applications.ErrMooringUnavailable) {
+		t.Fatalf("expected ErrMooringUnavailable, got %v", err)
+	}
+}
+
+func TestSubmitClaimBox(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	inBox := pt(-70.1775, 42.0455) // inside the claim box + boundary
+	cb := f.claimBox
+	if _, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimBox, Point: &inBox, ClaimBoxID: &cb, ApplicantEmail: "a@x.test"}); err != nil {
+		t.Fatalf("claim_box in box: %v", err)
+	}
+	outBox := pt(-70.178, 42.057) // valid water but outside the box
+	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimBox, Point: &outBox, ClaimBoxID: &cb, ApplicantEmail: "b@x.test"})
+	if err == nil {
+		t.Fatal("expected rejection for point outside the claim box")
+	}
+}
