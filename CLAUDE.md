@@ -248,7 +248,12 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
   `internal/webui/public/`, `go:embed`s it (`internal/webui/embed.go`), and builds
   `cmd/server` + `cmd/migrate` into a distroless image. `railway.json` (repo root) sets
-  builder=DOCKERFILE, `preDeployCommand=/migrate`, `startCommand=/server`.
+  builder=DOCKERFILE, `preDeployCommand=/migrate`, `startCommand=/server`, and
+  **`watchPatterns:["**"]`** — Railway auto-detected this monorepo with a `/web/**` watch,
+  which silently skipped backend-only pushes; `["**"]` makes every push to the connected
+  branch rebuild. (`railway.json` is config-as-code, but a service's *stored* watch gates
+  the skip decision until one matching build runs, so the first switch needs a push that
+  touches the old pattern — here a `web/` change — after which `railway.json` is authoritative.)
 - **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
   PostGIS). **`PGDATA=/var/lib/postgresql/data/pgdata`** — a subdir of the mounted
   volume, because Postgres refuses to `initdb` into a non-empty volume root
@@ -264,11 +269,21 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_SERVER_TOKEN` for real email; unset → dev
   LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
-- **Tenancy on the Railway domain:** the Railway `*.up.railway.app` host is mapped to the
-  **Provincetown** demo tenant via a `tenant_domains` row so the live URL shows a harbor
-  map. Per-municipality custom domains (DNS + `tenant_domains` rows) are the follow-up.
+- **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
+  is either the apex or one tenant — not both. **`PLATFORM_HOST` is set to the Railway host
+  (`web-production-5f9e2.up.railway.app`)**, making the live URL the **platform apex** (super-admin
+  console). A municipality's map needs its *own* hostname — host-based tenancy needs ≥2
+  hostnames — so each tenant is a custom domain (DNS → Railway + a `tenant_domains` row).
+- **First super-admin + first municipality are created via SQL** (no tenant-CRUD console
+  yet): `INSERT INTO platform_admins (email,status) VALUES (...,'active')`, then
+  `INSERT INTO tenants(...)` + a `tenant_domains` row for the tenant's host; the super-admin
+  sets a password via `<apex>/reset` (link logged to Railway logs when Postmark is unset).
+- **Single service:** only `web` + `harbor-db` exist. Railway's monorepo auto-detection
+  also spawned a `@harbor/core` Railpack service (always failed); it was deleted — `web`
+  (Dockerfile) is the only app service.
 - **Deploy trigger:** pushing `master` (GitHub-connected) builds + deploys; `railway up`
-  uploads + deploys the working tree directly.
+  uploads + deploys the working tree directly (an *ephemeral* override — it does not persist
+  builder/watch to the service, so prefer pushing `master`).
 
 ## Roadmap (each its own spec → plan → build)
 
