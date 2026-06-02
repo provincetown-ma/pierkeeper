@@ -50,14 +50,15 @@ renders it. This is the first of (at least) two geospatial slices; the boater
 All tables: `tenant_id uuid NOT NULL REFERENCES tenants(id)`, RLS `ENABLE`+`FORCE`
 with the standard `tenant_isolation` policy, and a GiST index on each geometry column.
 
-- **`harbor_settings`** — 1 row per tenant:
+- **`harbor_settings`** — 1 row per tenant (`tenant_id` is the **PK/UNIQUE**, giving
+  the upsert an explicit conflict target):
   - `default_reserved_radius_m numeric NOT NULL DEFAULT 15`
   - `ownership_visibility text NOT NULL DEFAULT 'occupancy_only'
      CHECK (ownership_visibility IN ('occupancy_only','owner_names_public','fully_hidden'))`
   - `center_lng double precision`, `center_lat double precision`, `default_zoom numeric DEFAULT 14`
   - (where the map opens; set per municipality on provisioning).
-- **`harbor_boundary`** — 1 row per tenant: `geom geometry(MultiPolygon,4326)` — the
-  approved/managed waters outline.
+- **`harbor_boundary`** — 1 row per tenant (`tenant_id` PK/UNIQUE for upsert):
+  `geom geometry(MultiPolygon,4326)` — the approved/managed waters outline.
 - **`restricted_areas`** — many: `name text`, `geom geometry(Polygon,4326)`.
 - **`moorings`** — many: `geom geometry(Point,4326)`, `reserved_radius_m numeric`
   (nullable → falls back to `harbor_settings.default_reserved_radius_m`),
@@ -96,7 +97,8 @@ overlap; the strict gate applies to boater applications (next slice).
 
 ## 3. API (spec-first, GeoJSON)
 
-**Public on the tenant host (no auth required — visitors can explore + preview):**
+**Public on the tenant host (no auth, but tenant required — guarded by
+`tenancy.RequireTenant`, the same guard as `GET /tenant`; 404 in platform context):**
 - `GET /map` — one payload to render the whole harbor: `settings` (center, zoom,
   visibility, default radius), and GeoJSON FeatureCollections for `boundary`,
   `approvedWaters` (`ST_Difference`), `restrictedAreas`, `moorings`, `claimBoxes`.
@@ -122,7 +124,8 @@ MapLibre GL JS map (OSM basemap) with **Terra Draw**:
 - Polygon tool → boundary, restricted areas, claim boxes; point tool → moorings.
 - Select / move / delete existing features; per-layer visibility toggles.
 - A side panel for **precise lat/long entry** and per-mooring fields (reserved radius
-  override, status, optional owner picker from tenant users).
+  override, status, optional owner picker — backed by an admin, RLS-scoped
+  tenant-users list endpoint, never an unscoped path).
 - Live validation preview (calls `/moorings/validate`) when placing a mooring, shown
   as a non-blocking warning.
 - Saves via the `/admin/*` endpoints; the map re-fetches to reflect saved state.
