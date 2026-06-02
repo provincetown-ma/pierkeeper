@@ -1,5 +1,6 @@
 # Go
 /backend/server
+/backend/migrate
 /backend/bin/
 *.test
 *.out
