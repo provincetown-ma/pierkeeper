@@ -32,6 +32,31 @@ conventions.
 
 ## Quick start
 
+One command brings up the whole stack (database → migrate → seed → API + web):
+
+```bash
+./harbor start        # Ctrl-C stops the API + web; the DB keeps running
+```
+
+Optionally put it on your `PATH` so you can run `harbor start` from anywhere:
+
+```bash
+ln -sf "$PWD/harbor" /opt/homebrew/bin/harbor   # macOS/Homebrew
+```
+
+`harbor` subcommands:
+
+| Command | Does |
+|---------|------|
+| `harbor start` | DB (Docker) → migrate → seed → API (:8080) + web (:5173) |
+| `harbor stop` | Stop API + web (leaves the DB up for a fast restart) |
+| `harbor down` | Stop API + web **and** the database container |
+| `harbor reset` | Destroy the DB volume, recreate from scratch, then start |
+| `harbor logs` | Tail the API + web logs |
+| `harbor status` | Show what's running |
+
+### Manual steps (equivalent to `harbor start`)
+
 ```bash
 # 1. Database (PostGIS) + schema + demo tenants
 make db-up
