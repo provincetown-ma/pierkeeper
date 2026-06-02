@@ -135,11 +135,27 @@ client input.
   `email_verified_at`.
 - `POST /auth/resend-verification` — issue a fresh verification token/email.
 - `POST /auth/request-password-reset` — always **200** (no account enumeration);
-  if the account exists, email a `set_password` link. Works for tenant users (by
-  host) and super-admins (apex).
+  if the account exists, email a `set_password` link. **Realm is host-determined**
+  (exactly like login): a tenant host looks up `users` + writes `auth_tokens` for
+  that tenant; the apex looks up `platform_admins` + writes `platform_auth_tokens`.
+  A lookup never crosses realms.
 - `POST /auth/set-password` — consume a `set_password` token, set the new hash, set
   `email_verified_at`, and **invalidate all of that user's other sessions**. Serves
-  both first-time **claim** and **reset**.
+  both first-time **claim** and **reset**. A token is single-use (`consumed_at`) and
+  expiring, and is consumed **only in its own realm's flow** (a tenant token cannot
+  be redeemed at the apex, and vice-versa).
+
+### Account status & verification rules
+
+- **`deactivated` accounts:** no `set_password`/verification/reset token is *issued*
+  for a deactivated account, and any presented token for one is *rejected on consume*
+  — closing a reactivation bypass. Login already rejects deactivated accounts.
+- **Unverified email is not gated in this deliverable.** `register` starts a session
+  immediately; an unverified-but-logged-in user is fully usable here. The
+  verification link and the session are independent (verification is a separate
+  nudge, not a login gate). Gating specific actions on `email_verified_at` arrives
+  with the features that need it (e.g. applying for a mooring). `RequireAuth`/
+  `RequireUser` therefore check session validity + `status`, **not** verification.
 
 ### Provisioning (no CLI)
 
@@ -182,7 +198,8 @@ type Mailer interface {
   rejects a `platform` session anywhere but the apex.
 - **CSRF:** a per-session token, required via header (e.g. `X-CSRF-Token`) on unsafe
   methods (`POST/PUT/PATCH/DELETE`); exposed to the SPA (e.g. `GET /auth/csrf` or an
-  embedded value). Safe methods exempt.
+  embedded value). Safe methods exempt. **Applies to both realms** — super-admin
+  (platform) sessions are CSRF-protected identically.
 - **Authorization middleware**, applied server-side per route:
   - `RequireAuth` — a valid, non-deactivated session.
   - `RequireUser` — any authenticated tenant user (admin or user).
@@ -223,6 +240,10 @@ Spec-first as always: add the `/auth/*` and `/admin/users*` paths and schemas to
   - role enforcement: a `user` is blocked from `admin`-only routes; a deactivated
     account is blocked.
   - register conflict at the same municipality → 409.
+  - **cross-realm token rejection:** a tenant `set_password` token cannot be consumed
+    at the apex, and a platform token cannot be consumed at a tenant host.
+  - a `set_password`/reset token is **not issued for a deactivated account** and is
+    rejected on consume.
 
 ## 10. Risks / notes
 
