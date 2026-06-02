@@ -20,3 +20,11 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   if (me.role !== "admin" && me.role !== "super_admin") return <Navigate to="/" replace />;
   return <>{children}</>;
 }
+
+export function RequireSuperAdmin({ children }: { children: ReactNode }) {
+  const { me, loading } = useAuth();
+  if (loading) return <Loading />;
+  if (!me) return <Navigate to="/login" replace />;
+  if (me.role !== "super_admin") return <Navigate to="/" replace />;
+  return <>{children}</>;
+}

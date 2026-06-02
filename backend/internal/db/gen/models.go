@@ -91,6 +91,16 @@ type PlatformAdmin struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type PlatformAuditLog struct {
+	ID           uuid.UUID          `json:"id"`
+	ActorAdminID pgtype.UUID        `json:"actor_admin_id"`
+	ActorEmail   string             `json:"actor_email"`
+	Action       string             `json:"action"`
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	Detail       []byte             `json:"detail"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type PlatformAuthToken struct {
 	ID              uuid.UUID          `json:"id"`
 	PlatformAdminID uuid.UUID          `json:"platform_admin_id"`

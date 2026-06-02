@@ -21,6 +21,7 @@ sql:
       - "migrations/0015_claim_boxes.up.sql"
       - "migrations/0016_mooring_applications.up.sql"
       - "migrations/0017_mooring_application_events.up.sql"
+      - "migrations/0018_platform_audit_log.up.sql"
     queries: "queries"
     gen:
       go:

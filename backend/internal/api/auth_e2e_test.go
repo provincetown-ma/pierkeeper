@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
@@ -57,6 +58,7 @@ type env struct {
 	addr    string
 	mailer  *captureMailer
 	authsvc *auth.Service
+	store   *db.Store
 	tenantA uuid.UUID // provincetown.localhost
 }
 
@@ -107,13 +109,13 @@ func setupAPI(t *testing.T) *env {
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }))
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store))
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil)
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &env{addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, tenantA: tenantA}
+	return &env{addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA}
 }
 
 // client routes all requests to the test server while preserving the URL's Host,

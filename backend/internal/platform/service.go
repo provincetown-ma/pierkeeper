@@ -1,0 +1,208 @@
+// Package platform holds super-admin (platform-realm) operations that span tenants:
+// the municipality lifecycle (tenants + their domains) and the platform audit trail.
+// These tables are NOT tenant-scoped (no RLS), so everything runs on the plain pool /
+// db.WithTx — never WithTenantTx. Per-tenant data (e.g. a municipality's admins) stays
+// in the auth service, which scopes it with WithTenantTx.
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("slug or hostname already in use")
+	ErrInvalidSlug      = errors.New("invalid slug")
+	ErrInvalidHostname  = errors.New("invalid hostname")
+)
+
+// slug: lowercase alphanumeric words joined by single hyphens.
+var slugRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// hostname: DNS labels joined by dots (allows e.g. provincetown.localhost, harbor.app,
+// web-production-x.up.railway.app, and single-label hosts like localhost).
+var hostnameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+// Actor is the super-admin performing a mutation (recorded in the audit trail).
+type Actor struct {
+	ID    uuid.UUID
+	Email string
+}
+
+type Service struct{ store *db.Store }
+
+func NewService(store *db.Store) *Service { return &Service{store: store} }
+
+func (s *Service) List(ctx context.Context) ([]gen.ListTenantsRow, error) {
+	return s.store.Queries().ListTenants(ctx)
+}
+
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (gen.Tenant, error) {
+	t, err := s.store.Queries().GetTenantByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gen.Tenant{}, ErrNotFound
+	}
+	return t, err
+}
+
+func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]gen.TenantDomain, error) {
+	return s.store.Queries().ListTenantDomains(ctx, tenantID)
+}
+
+type CreateParams struct {
+	Slug, Name, PrimaryColor string
+	LogoURL                  *string
+	Hostname                 *string // optional first hostname (set primary)
+}
+
+func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
+	slug := strings.ToLower(strings.TrimSpace(p.Slug))
+	if !slugRe.MatchString(slug) {
+		return gen.Tenant{}, ErrInvalidSlug
+	}
+	var host string
+	if p.Hostname != nil {
+		host = strings.ToLower(strings.TrimSpace(*p.Hostname))
+		if host != "" && !hostnameRe.MatchString(host) {
+			return gen.Tenant{}, ErrInvalidHostname
+		}
+	}
+	var out gen.Tenant
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		t, e := q.CreateTenant(ctx, gen.CreateTenantParams{
+			Slug: slug, Name: strings.TrimSpace(p.Name), PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,
+		})
+		if e != nil {
+			return e
+		}
+		out = t
+		if host != "" {
+			if _, e := q.AddTenantDomain(ctx, gen.AddTenantDomainParams{TenantID: t.ID, Hostname: host, IsPrimary: true}); e != nil {
+				return e
+			}
+		}
+		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": slug, "name": t.Name, "hostname": host})
+	})
+	if isUniqueViolation(err) {
+		return gen.Tenant{}, ErrConflict
+	}
+	if err != nil {
+		return gen.Tenant{}, err
+	}
+	return out, nil
+}
+
+type UpdateParams struct {
+	Name, PrimaryColor, LogoURL *string
+}
+
+func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p UpdateParams) (gen.Tenant, error) {
+	var out gen.Tenant
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		t, e := q.UpdateTenant(ctx, gen.UpdateTenantParams{ID: id, Name: p.Name, PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		out = t
+		return audit(ctx, q, actor, "tenant.update", &id, map[string]any{"name": p.Name, "primaryColor": p.PrimaryColor})
+	})
+	if err != nil {
+		return gen.Tenant{}, err
+	}
+	return out, nil
+}
+
+func (s *Service) AddDomain(ctx context.Context, actor Actor, tenantID uuid.UUID, hostname string, isPrimary bool) (gen.TenantDomain, error) {
+	host := strings.ToLower(strings.TrimSpace(hostname))
+	if !hostnameRe.MatchString(host) {
+		return gen.TenantDomain{}, ErrInvalidHostname
+	}
+	if _, err := s.Get(ctx, tenantID); err != nil {
+		return gen.TenantDomain{}, err // ErrNotFound for an unknown municipality
+	}
+	var out gen.TenantDomain
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if isPrimary {
+			if e := q.ClearPrimaryDomains(ctx, tenantID); e != nil {
+				return e
+			}
+		}
+		d, e := q.AddTenantDomain(ctx, gen.AddTenantDomainParams{TenantID: tenantID, Hostname: host, IsPrimary: isPrimary})
+		if e != nil {
+			return e
+		}
+		out = d
+		return audit(ctx, q, actor, "tenant.domain.add", &tenantID, map[string]any{"hostname": host, "isPrimary": isPrimary})
+	})
+	if isUniqueViolation(err) {
+		return gen.TenantDomain{}, ErrConflict
+	}
+	if err != nil {
+		return gen.TenantDomain{}, err
+	}
+	return out, nil
+}
+
+func (s *Service) DeleteDomain(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		n, e := q.DeleteTenantDomain(ctx, gen.DeleteTenantDomainParams{ID: domainID, TenantID: tenantID})
+		if e != nil {
+			return e
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return audit(ctx, q, actor, "tenant.domain.remove", &tenantID, map[string]any{"domainId": domainID})
+	})
+}
+
+func (s *Service) SetPrimary(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if e := q.ClearPrimaryDomains(ctx, tenantID); e != nil {
+			return e
+		}
+		n, e := q.SetPrimaryDomain(ctx, gen.SetPrimaryDomainParams{ID: domainID, TenantID: tenantID})
+		if e != nil {
+			return e
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return audit(ctx, q, actor, "tenant.domain.primary", &tenantID, map[string]any{"domainId": domainID})
+	})
+}
+
+func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	p := gen.InsertPlatformAuditParams{ActorEmail: a.Email, Action: action, Detail: b}
+	if a.ID != uuid.Nil {
+		p.ActorAdminID = pgtype.UUID{Bytes: a.ID, Valid: true}
+	}
+	if tenantID != nil {
+		p.TenantID = pgtype.UUID{Bytes: *tenantID, Valid: true}
+	}
+	return q.InsertPlatformAudit(ctx, p)
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}

@@ -85,6 +85,19 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)
 
+			// Platform console: municipality lifecycle. Super-admin (apex) only —
+			// stricter than the surrounding RequireAdmin group.
+			r.Group(func(r chi.Router) {
+				r.Use(auth.RequireSuperAdmin)
+				r.Get("/admin/tenants", si.ListTenants)
+				r.Post("/admin/tenants", si.CreateTenant)
+				r.Get("/admin/tenants/{id}", si.GetTenantDetail)
+				r.Patch("/admin/tenants/{id}", si.UpdateTenant)
+				r.Post("/admin/tenants/{id}/domains", si.AddTenantDomain)
+				r.Delete("/admin/tenants/{id}/domains/{domainId}", si.DeleteTenantDomain)
+				r.Post("/admin/tenants/{id}/domains/{domainId}/primary", si.SetPrimaryTenantDomain)
+			})
+
 			// Harbor geometry editing (tenant admins).
 			r.Put("/admin/harbor/settings", si.PutHarborSettings)
 			r.Put("/admin/harbor/boundary", si.PutHarborBoundary)

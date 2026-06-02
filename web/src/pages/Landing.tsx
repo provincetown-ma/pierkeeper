@@ -25,12 +25,22 @@ export default function Landing() {
               <p className="text-slate-600">
                 Signed in as <span className="font-medium">{me.email}</span>
               </p>
-              <button
-                onClick={() => void logout()}
-                className="text-slate-500 hover:underline"
-              >
-                Sign out
-              </button>
+              {me.role === "super_admin" && (
+                <Link
+                  to="/admin/municipalities"
+                  className="inline-block rounded-lg bg-slate-900 px-5 py-2.5 font-medium text-white hover:bg-slate-800"
+                >
+                  Manage municipalities
+                </Link>
+              )}
+              <div>
+                <button
+                  onClick={() => void logout()}
+                  className="text-slate-500 hover:underline"
+                >
+                  Sign out
+                </button>
+              </div>
             </div>
           ) : (
             <Link

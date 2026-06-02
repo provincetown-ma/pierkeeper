@@ -239,6 +239,33 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   validated point, a mooring → claim it, a green zone → claim box); `/applications`
   (my apps) and `/admin/applications` (review queue).
 
+## Platform console (built)
+
+Super-admin (apex) management of municipalities — replaces the SQL bootstrap for tenant
+creation (`internal/platform`).
+
+- **Super-admin only.** Endpoints are guarded by `auth.RequireSuperAdmin` (platform realm),
+  a stricter group nested inside the `RequireAdmin` admin routes. Tenant admins get 403.
+- **Non-tenant tables, no RLS.** `tenants`/`tenant_domains`/`platform_audit_log` are
+  platform-level, so the service uses `store.Queries()` / new `store.WithTx` (plain tx) —
+  **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
+  the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
+  RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
+- **Endpoints:** `GET/POST /admin/tenants`, `GET/PATCH /admin/tenants/{id}` (slug is
+  **immutable**), `POST /admin/tenants/{id}/domains`, `DELETE …/domains/{domainId}`,
+  `POST …/domains/{domainId}/primary`. First-admin invite **reuses** `POST /admin/users`
+  with `tenantSlug`. Server validates slug `^[a-z0-9-]+$` + hostname format; duplicate
+  slug/hostname → 409 (unique-violation), unknown id → 404.
+- **Audit (convention #11):** every platform mutation writes a `platform_audit_log` row
+  (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
+  detail. `harbor_app` is auto-granted via 0005's `ALTER DEFAULT PRIVILEGES`. No audit
+  *viewer* UI yet — that belongs to the dedicated audit-log deliverable.
+- **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
+  list + create) and `pages/Municipality.tsx` (`/admin/municipalities/:id`, branding +
+  domains + admins). The Landing page links here for signed-in super-admins.
+- **Reachability is operational:** the console records `tenant_domains`; serving a new host
+  still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
+
 ## Deployment (Railway)
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
@@ -304,7 +331,8 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   a price and a **GL code**; the GL code is **snapshotted onto each invoice line item**
   at purchase (stable history). GL code = accounting category (single account), not a
   routing key.
-- Admin console: harbor config editors (graphical + lat/long), user management,
-  audit log.
+- Admin console: municipality CRUD + branding + domains + first-admin invite is
+  **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows
+  are already recorded), municipality soft-disable/delete, richer user management.
 - Marketing page (logged-out apex) + full-bleed interactive map (logged-in / tenant
   apex) with an overlaid action menu.

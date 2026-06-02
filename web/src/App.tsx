@@ -1,9 +1,11 @@
 import { Routes, Route } from "react-router-dom";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider } from "./auth/AuthProvider";
-import { RequireAdmin, RequireAuth } from "./auth/guards";
+import { RequireAdmin, RequireAuth, RequireSuperAdmin } from "./auth/guards";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
+import Municipalities from "./pages/Municipalities";
+import Municipality from "./pages/Municipality";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -62,6 +64,22 @@ export default function App() {
               <RequireAdmin>
                 <AdminApplications />
               </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/municipalities"
+            element={
+              <RequireSuperAdmin>
+                <Municipalities />
+              </RequireSuperAdmin>
+            }
+          />
+          <Route
+            path="/admin/municipalities/:id"
+            element={
+              <RequireSuperAdmin>
+                <Municipality />
+              </RequireSuperAdmin>
             }
           />
         </Routes>

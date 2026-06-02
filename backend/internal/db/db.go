@@ -22,6 +22,21 @@ func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 // Queries returns a non-tenant-scoped accessor (for tenants/tenant_domains lookups only).
 func (s *Store) Queries() *gen.Queries { return gen.New(s.pool) }
 
+// WithTx runs fn inside a plain transaction with NO tenant scope set. Use it only for
+// non-tenant-scoped tables (tenants, tenant_domains, platform_audit_log); for anything
+// RLS-protected use WithTenantTx so the tenant GUC is set.
+func (s *Store) WithTx(ctx context.Context, fn func(q *gen.Queries) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := fn(gen.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // WithTenantTx runs fn inside a transaction whose session is scoped to tenantID.
 // set_config(..., true) is transaction-local, so it cannot leak across pooled conns.
 func (s *Store) WithTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(q *gen.Queries) error) error {
