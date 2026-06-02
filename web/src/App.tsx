@@ -2,7 +2,7 @@ import { Routes, Route } from "react-router-dom";
 import { TenantThemeProvider } from "./tenant/TenantThemeProvider";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAdmin } from "./auth/guards";
-import Home from "./pages/Home";
+import Harbor from "./pages/Harbor";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -15,7 +15,7 @@ export default function App() {
     <TenantThemeProvider>
       <AuthProvider>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<Harbor />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/set-password" element={<SetPassword />} />
