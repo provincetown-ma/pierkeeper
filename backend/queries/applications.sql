@@ -1,0 +1,52 @@
+-- Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
+-- Geometry crosses sqlc only as GeoJSON text. The Submit flow composes several of
+-- these (plus ValidateMooringPoint / GetUserByEmail / CreateUserAccount / CreateMooring)
+-- in ONE transaction for atomicity.
+
+-- name: CreateApplication :one
+INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note)
+VALUES ($1, $2, $3,
+        CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
+        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $4)
+RETURNING id, status;
+
+-- name: GetApplication :one
+SELECT id, user_id, kind, status, mooring_id, claim_box_id,
+       ST_AsGeoJSON(requested_point)::text AS point_json
+FROM mooring_applications WHERE id = $1;
+
+-- name: SetApplicationStatus :exec
+UPDATE mooring_applications SET status = $2, updated_at = now() WHERE id = $1;
+
+-- name: SetApplicationMooring :exec
+UPDATE mooring_applications SET mooring_id = $2, updated_at = now() WHERE id = $1;
+
+-- name: InsertApplicationEvent :exec
+INSERT INTO mooring_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: ListApplicationsForQueue :many
+SELECT a.id, a.kind, a.status, a.note, a.created_at,
+       ST_AsGeoJSON(a.requested_point)::text AS point_json, a.mooring_id,
+       u.email AS applicant_email, u.display_name AS applicant_name
+FROM mooring_applications a JOIN users u ON u.id = a.user_id
+ORDER BY a.created_at DESC;
+
+-- name: ListMyApplications :many
+SELECT id, kind, status, note, created_at,
+       ST_AsGeoJSON(requested_point)::text AS point_json, mooring_id
+FROM mooring_applications WHERE user_id = $1 ORDER BY created_at DESC;
+
+-- name: ClaimMooringIfAvailable :one
+UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id;
+
+-- name: ReleaseMooring :exec
+UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for';
+
+-- name: AssignExistingMooring :exec
+UPDATE moorings SET status = 'assigned', owner_user_id = $2 WHERE id = $1;
+
+-- name: PointInClaimBox :one
+SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))::boolean
+FROM claim_boxes WHERE id = $1;
