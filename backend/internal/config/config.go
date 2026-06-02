@@ -10,6 +10,9 @@ type Config struct {
 	AppDatabaseURL string
 	PlatformHost   string
 	AllowedOrigins []string
+	Environment    string // "development" | "production"
+	PostmarkToken  string
+	EmailFrom      string
 }
 
 func Load() Config {
@@ -18,8 +21,14 @@ func Load() Config {
 		AppDatabaseURL: env("APP_DATABASE_URL", ""),
 		PlatformHost:   env("PLATFORM_HOST", "harbor.app"),
 		AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", "")),
+		Environment:    env("ENVIRONMENT", "development"),
+		PostmarkToken:  env("POSTMARK_SERVER_TOKEN", ""),
+		EmailFrom:      env("EMAIL_FROM", "no-reply@harbor.app"),
 	}
 }
+
+// IsProduction reports whether the cookie Secure flag and Postmark should be on.
+func (c Config) IsProduction() bool { return c.Environment == "production" }
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
