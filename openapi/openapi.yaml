@@ -158,6 +158,98 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
 
+  /map:
+    get:
+      operationId: getMap
+      summary: The full harbor render payload (public; tenant required)
+      responses:
+        "200": { description: map, content: { application/json: { schema: { $ref: "#/components/schemas/MapData" } } } }
+        "404": { description: platform context (no tenant) }
+  /moorings/validate:
+    post:
+      operationId: validateMooring
+      summary: Authoritative placement check for a candidate point (preview)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ValidateRequest" }
+      responses:
+        "200": { description: result, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+
+  /admin/harbor/settings:
+    put:
+      operationId: putHarborSettings
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SettingsInput" } } } }
+      responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+  /admin/harbor/boundary:
+    put:
+      operationId: putHarborBoundary
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GeomInput" } } } }
+      responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+  /admin/harbor/users:
+    get:
+      operationId: listHarborUsers
+      summary: Tenant users for the owner picker (admin)
+      responses:
+        "200": { description: users, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PickerUser" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/restricted-areas:
+    get:
+      operationId: listRestrictedAreas
+      responses: { "200": { description: areas, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
+    post:
+      operationId: createRestrictedArea
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Area" } } } } }
+  /admin/restricted-areas/{id}:
+    put:
+      operationId: updateRestrictedArea
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      responses: { "204": { description: saved } }
+    delete:
+      operationId: deleteRestrictedArea
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: deleted } }
+  /admin/claim-boxes:
+    get:
+      operationId: listClaimBoxes
+      responses: { "200": { description: boxes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
+    post:
+      operationId: createClaimBox
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Area" } } } } }
+  /admin/claim-boxes/{id}:
+    put:
+      operationId: updateClaimBox
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      responses: { "204": { description: saved } }
+    delete:
+      operationId: deleteClaimBox
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: deleted } }
+  /admin/moorings:
+    get:
+      operationId: listMoorings
+      responses: { "200": { description: moorings, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Mooring" } } } } } }
+    post:
+      operationId: createMooring
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInput" } } } }
+      responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Mooring" } } } } }
+  /admin/moorings/{id}:
+    put:
+      operationId: updateMooring
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInput" } } } }
+      responses: { "204": { description: saved } }
+    delete:
+      operationId: deleteMooring
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: deleted } }
+
 components:
   schemas:
     Health:
@@ -239,3 +331,86 @@ components:
         email: { type: string, format: email }
         displayName: { type: string }
         tenantSlug: { type: string, description: "required when called by a super-admin at the apex" }
+    MapSettings:
+      type: object
+      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility]
+      properties:
+        centerLng: { type: number, nullable: true }
+        centerLat: { type: number, nullable: true }
+        defaultZoom: { type: number }
+        defaultReservedRadiusM: { type: number }
+        ownershipVisibility: { type: string }
+    MapData:
+      type: object
+      required: [settings, restrictedAreas, moorings, claimBoxes]
+      properties:
+        settings: { $ref: "#/components/schemas/MapSettings" }
+        boundary: { type: object, nullable: true, additionalProperties: true }
+        approvedWaters: { type: object, nullable: true, additionalProperties: true }
+        restrictedAreas: { type: object, additionalProperties: true }
+        moorings: { type: object, additionalProperties: true }
+        claimBoxes: { type: object, additionalProperties: true }
+    ValidateRequest:
+      type: object
+      required: [point]
+      properties:
+        point: { type: object, additionalProperties: true, description: "GeoJSON Point" }
+    ValidationResult:
+      type: object
+      required: [valid, reasons]
+      properties:
+        valid: { type: boolean }
+        reasons: { type: array, items: { type: string } }
+    GeomInput:
+      type: object
+      required: [geom]
+      properties:
+        geom: { type: object, additionalProperties: true, description: "GeoJSON geometry" }
+    SettingsInput:
+      type: object
+      required: [defaultReservedRadiusM, ownershipVisibility, defaultZoom]
+      properties:
+        defaultReservedRadiusM: { type: number }
+        ownershipVisibility: { type: string }
+        centerLng: { type: number, nullable: true }
+        centerLat: { type: number, nullable: true }
+        defaultZoom: { type: number }
+    Area:
+      type: object
+      required: [id, name, geom]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        geom: { type: object, additionalProperties: true }
+    AreaInput:
+      type: object
+      required: [geom]
+      properties:
+        name: { type: string }
+        geom: { type: object, additionalProperties: true }
+    Mooring:
+      type: object
+      required: [id, geom, status]
+      properties:
+        id: { type: string, format: uuid }
+        geom: { type: object, additionalProperties: true }
+        reservedRadiusM: { type: number, nullable: true }
+        status: { type: string }
+        ownerUserId: { type: string, format: uuid, nullable: true }
+        label: { type: string }
+    MooringInput:
+      type: object
+      required: [geom, status]
+      properties:
+        geom: { type: object, additionalProperties: true }
+        reservedRadiusM: { type: number, nullable: true }
+        status: { type: string }
+        ownerUserId: { type: string, format: uuid, nullable: true }
+        label: { type: string }
+    PickerUser:
+      type: object
+      required: [id, email]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string, nullable: true }
