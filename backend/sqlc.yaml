@@ -9,6 +9,11 @@ sql:
       - "migrations/0002_tenants.up.sql"
       - "migrations/0003_tenant_domains.up.sql"
       - "migrations/0004_users.up.sql"
+      - "migrations/0006_users_auth.up.sql"
+      - "migrations/0007_platform_admins.up.sql"
+      - "migrations/0008_sessions.up.sql"
+      - "migrations/0009_auth_tokens.up.sql"
+      - "migrations/0010_platform_auth_tokens.up.sql"
     queries: "queries"
     gen:
       go:
