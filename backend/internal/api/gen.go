@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -24,6 +25,41 @@ type AdminUser struct {
 	Id            openapi_types.UUID `json:"id"`
 	Role          string             `json:"role"`
 	Status        string             `json:"status"`
+}
+
+// Application defines model for Application.
+type Application struct {
+	Id        openapi_types.UUID  `json:"id"`
+	Kind      string              `json:"kind"`
+	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
+	Note      *string             `json:"note,omitempty"`
+
+	// Point GeoJSON text or empty
+	Point  *string `json:"point,omitempty"`
+	Status string  `json:"status"`
+}
+
+// ApplyRequest defines model for ApplyRequest.
+type ApplyRequest struct {
+	Applicant *struct {
+		DisplayName *string              `json:"displayName,omitempty"`
+		Email       *openapi_types.Email `json:"email,omitempty"`
+	} `json:"applicant,omitempty"`
+	ClaimBoxId *openapi_types.UUID `json:"claimBoxId,omitempty"`
+
+	// Kind point | claim_existing | claim_box
+	Kind      string              `json:"kind"`
+	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
+	Note      *string             `json:"note,omitempty"`
+
+	// Point GeoJSON Point (point/claim_box)
+	Point *map[string]interface{} `json:"point,omitempty"`
+}
+
+// ApplyResult defines model for ApplyResult.
+type ApplyResult struct {
+	Id     openapi_types.UUID `json:"id"`
+	Status string             `json:"status"`
 }
 
 // Area defines model for Area.
@@ -134,6 +170,18 @@ type PickerUser struct {
 	Id          openapi_types.UUID `json:"id"`
 }
 
+// QueueApplication defines model for QueueApplication.
+type QueueApplication struct {
+	ApplicantEmail string              `json:"applicantEmail"`
+	ApplicantName  *string             `json:"applicantName,omitempty"`
+	Id             openapi_types.UUID  `json:"id"`
+	Kind           string              `json:"kind"`
+	MooringId      *openapi_types.UUID `json:"mooringId,omitempty"`
+	Note           *string             `json:"note,omitempty"`
+	Point          *string             `json:"point,omitempty"`
+	Status         string              `json:"status"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -174,6 +222,11 @@ type TokenRequest struct {
 	Token string `json:"token"`
 }
 
+// TransitionRequest defines model for TransitionRequest.
+type TransitionRequest struct {
+	Note *string `json:"note,omitempty"`
+}
+
 // ValidateRequest defines model for ValidateRequest.
 type ValidateRequest struct {
 	// Point GeoJSON Point
@@ -190,6 +243,18 @@ type ValidationResult struct {
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
 }
+
+// ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
+type ApproveApplicationJSONRequestBody = TransitionRequest
+
+// AssignApplicationJSONRequestBody defines body for AssignApplication for application/json ContentType.
+type AssignApplicationJSONRequestBody = TransitionRequest
+
+// RejectApplicationJSONRequestBody defines body for RejectApplication for application/json ContentType.
+type RejectApplicationJSONRequestBody = TransitionRequest
+
+// StartReviewApplicationJSONRequestBody defines body for StartReviewApplication for application/json ContentType.
+type StartReviewApplicationJSONRequestBody = TransitionRequest
 
 // CreateClaimBoxJSONRequestBody defines body for CreateClaimBox for application/json ContentType.
 type CreateClaimBoxJSONRequestBody = AreaInput
@@ -218,6 +283,9 @@ type UpdateRestrictedAreaJSONRequestBody = AreaInput
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
 
+// ApplyJSONRequestBody defines body for Apply for application/json ContentType.
+type ApplyJSONRequestBody = ApplyRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -241,6 +309,21 @@ type ValidateMooringJSONRequestBody = ValidateRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// Admin review queue
+	// (GET /admin/applications)
+	ListApplicationQueue(w http.ResponseWriter, r *http.Request)
+
+	// (POST /admin/applications/{id}/approve)
+	ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /admin/applications/{id}/assign)
+	AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /admin/applications/{id}/reject)
+	RejectApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /admin/applications/{id}/start-review)
+	StartReviewApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(w http.ResponseWriter, r *http.Request)
@@ -295,6 +378,15 @@ type ServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Apply for a mooring (public; tenant required; seamless account if anonymous)
+	// (POST /applications)
+	Apply(w http.ResponseWriter, r *http.Request)
+	// The authenticated user's applications
+	// (GET /applications/mine)
+	ListMyApplications(w http.ResponseWriter, r *http.Request)
+
+	// (POST /applications/{id}/withdraw)
+	WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
@@ -339,6 +431,32 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// Admin review queue
+// (GET /admin/applications)
+func (_ Unimplemented) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/applications/{id}/approve)
+func (_ Unimplemented) ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/applications/{id}/assign)
+func (_ Unimplemented) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/applications/{id}/reject)
+func (_ Unimplemented) RejectApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/applications/{id}/start-review)
+func (_ Unimplemented) StartReviewApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // (GET /admin/claim-boxes)
 func (_ Unimplemented) ListClaimBoxes(w http.ResponseWriter, r *http.Request) {
@@ -433,6 +551,23 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Apply for a mooring (public; tenant required; seamless account if anonymous)
+// (POST /applications)
+func (_ Unimplemented) Apply(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated user's applications
+// (GET /applications/mine)
+func (_ Unimplemented) ListMyApplications(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /applications/{id}/withdraw)
+func (_ Unimplemented) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // CSRF token for the current session (also set as a readable cookie)
 // (GET /auth/csrf)
 func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
@@ -516,6 +651,124 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListApplicationQueue operation middleware
+func (siw *ServerInterfaceWrapper) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApplicationQueue(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveApplication operation middleware
+func (siw *ServerInterfaceWrapper) ApproveApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AssignApplication operation middleware
+func (siw *ServerInterfaceWrapper) AssignApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AssignApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejectApplication operation middleware
+func (siw *ServerInterfaceWrapper) RejectApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejectApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartReviewApplication operation middleware
+func (siw *ServerInterfaceWrapper) StartReviewApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartReviewApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListClaimBoxes operation middleware
 func (siw *ServerInterfaceWrapper) ListClaimBoxes(w http.ResponseWriter, r *http.Request) {
@@ -872,6 +1125,60 @@ func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// Apply operation middleware
+func (siw *ServerInterfaceWrapper) Apply(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Apply(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyApplications operation middleware
+func (siw *ServerInterfaceWrapper) ListMyApplications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyApplications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WithdrawApplication operation middleware
+func (siw *ServerInterfaceWrapper) WithdrawApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WithdrawApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCsrf operation middleware
 func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Request) {
 
@@ -1168,6 +1475,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/applications", wrapper.ListApplicationQueue)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/approve", wrapper.ApproveApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/assign", wrapper.AssignApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/reject", wrapper.RejectApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/start-review", wrapper.StartReviewApplication)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/claim-boxes", wrapper.ListClaimBoxes)
 	})
 	r.Group(func(r chi.Router) {
@@ -1222,6 +1544,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications", wrapper.Apply)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/applications/mine", wrapper.ListMyApplications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/withdraw", wrapper.WithdrawApplication)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/csrf", wrapper.GetCsrf)
 	})
 	r.Group(func(r chi.Router) {
@@ -1262,6 +1593,175 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 
 	return r
+}
+
+type ListApplicationQueueRequestObject struct {
+}
+
+type ListApplicationQueueResponseObject interface {
+	VisitListApplicationQueueResponse(w http.ResponseWriter) error
+}
+
+type ListApplicationQueue200JSONResponse []QueueApplication
+
+func (response ListApplicationQueue200JSONResponse) VisitListApplicationQueueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListApplicationQueue401Response struct {
+}
+
+func (response ListApplicationQueue401Response) VisitListApplicationQueueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListApplicationQueue403Response struct {
+}
+
+func (response ListApplicationQueue403Response) VisitListApplicationQueueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ApproveApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ApproveApplicationJSONRequestBody
+}
+
+type ApproveApplicationResponseObject interface {
+	VisitApproveApplicationResponse(w http.ResponseWriter) error
+}
+
+type ApproveApplication204Response struct {
+}
+
+func (response ApproveApplication204Response) VisitApproveApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ApproveApplication403Response struct {
+}
+
+func (response ApproveApplication403Response) VisitApproveApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ApproveApplication409Response struct {
+}
+
+func (response ApproveApplication409Response) VisitApproveApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type AssignApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *AssignApplicationJSONRequestBody
+}
+
+type AssignApplicationResponseObject interface {
+	VisitAssignApplicationResponse(w http.ResponseWriter) error
+}
+
+type AssignApplication204Response struct {
+}
+
+func (response AssignApplication204Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AssignApplication403Response struct {
+}
+
+func (response AssignApplication403Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AssignApplication409Response struct {
+}
+
+func (response AssignApplication409Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type RejectApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RejectApplicationJSONRequestBody
+}
+
+type RejectApplicationResponseObject interface {
+	VisitRejectApplicationResponse(w http.ResponseWriter) error
+}
+
+type RejectApplication204Response struct {
+}
+
+func (response RejectApplication204Response) VisitRejectApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RejectApplication403Response struct {
+}
+
+func (response RejectApplication403Response) VisitRejectApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RejectApplication409Response struct {
+}
+
+func (response RejectApplication409Response) VisitRejectApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type StartReviewApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *StartReviewApplicationJSONRequestBody
+}
+
+type StartReviewApplicationResponseObject interface {
+	VisitStartReviewApplicationResponse(w http.ResponseWriter) error
+}
+
+type StartReviewApplication204Response struct {
+}
+
+func (response StartReviewApplication204Response) VisitStartReviewApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type StartReviewApplication403Response struct {
+}
+
+func (response StartReviewApplication403Response) VisitStartReviewApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type StartReviewApplication409Response struct {
+}
+
+func (response StartReviewApplication409Response) VisitStartReviewApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
 }
 
 type ListClaimBoxesRequestObject struct {
@@ -1709,6 +2209,135 @@ func (response DeactivateAdmin403Response) VisitDeactivateAdminResponse(w http.R
 	return nil
 }
 
+type ApplyRequestObject struct {
+	Body *ApplyJSONRequestBody
+}
+
+type ApplyResponseObject interface {
+	VisitApplyResponse(w http.ResponseWriter) error
+}
+
+type Apply200JSONResponse ApplyResult
+
+func (response Apply200JSONResponse) VisitApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Apply400Response struct {
+}
+
+func (response Apply400Response) VisitApplyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type Apply404Response struct {
+}
+
+func (response Apply404Response) VisitApplyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type Apply409Response struct {
+}
+
+func (response Apply409Response) VisitApplyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type Apply422JSONResponse ValidationResult
+
+func (response Apply422JSONResponse) VisitApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyApplicationsRequestObject struct {
+}
+
+type ListMyApplicationsResponseObject interface {
+	VisitListMyApplicationsResponse(w http.ResponseWriter) error
+}
+
+type ListMyApplications200JSONResponse []Application
+
+func (response ListMyApplications200JSONResponse) VisitListMyApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyApplications401Response struct {
+}
+
+func (response ListMyApplications401Response) VisitListMyApplicationsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type WithdrawApplicationRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type WithdrawApplicationResponseObject interface {
+	VisitWithdrawApplicationResponse(w http.ResponseWriter) error
+}
+
+type WithdrawApplication204Response struct {
+}
+
+func (response WithdrawApplication204Response) VisitWithdrawApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type WithdrawApplication401Response struct {
+}
+
+func (response WithdrawApplication401Response) VisitWithdrawApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type WithdrawApplication403Response struct {
+}
+
+func (response WithdrawApplication403Response) VisitWithdrawApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type WithdrawApplication409Response struct {
+}
+
+func (response WithdrawApplication409Response) VisitWithdrawApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type GetCsrfRequestObject struct {
 }
 
@@ -2025,6 +2654,21 @@ func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWrite
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// Admin review queue
+	// (GET /admin/applications)
+	ListApplicationQueue(ctx context.Context, request ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error)
+
+	// (POST /admin/applications/{id}/approve)
+	ApproveApplication(ctx context.Context, request ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error)
+
+	// (POST /admin/applications/{id}/assign)
+	AssignApplication(ctx context.Context, request AssignApplicationRequestObject) (AssignApplicationResponseObject, error)
+
+	// (POST /admin/applications/{id}/reject)
+	RejectApplication(ctx context.Context, request RejectApplicationRequestObject) (RejectApplicationResponseObject, error)
+
+	// (POST /admin/applications/{id}/start-review)
+	StartReviewApplication(ctx context.Context, request StartReviewApplicationRequestObject) (StartReviewApplicationResponseObject, error)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(ctx context.Context, request ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error)
@@ -2079,6 +2723,15 @@ type StrictServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
+	// Apply for a mooring (public; tenant required; seamless account if anonymous)
+	// (POST /applications)
+	Apply(ctx context.Context, request ApplyRequestObject) (ApplyResponseObject, error)
+	// The authenticated user's applications
+	// (GET /applications/mine)
+	ListMyApplications(ctx context.Context, request ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error)
+
+	// (POST /applications/{id}/withdraw)
+	WithdrawApplication(ctx context.Context, request WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
@@ -2147,6 +2800,174 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListApplicationQueue operation middleware
+func (sh *strictHandler) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
+	var request ListApplicationQueueRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListApplicationQueue(ctx, request.(ListApplicationQueueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListApplicationQueue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListApplicationQueueResponseObject); ok {
+		if err := validResponse.VisitListApplicationQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApproveApplication operation middleware
+func (sh *strictHandler) ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ApproveApplicationRequestObject
+
+	request.Id = id
+
+	var body ApproveApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ApproveApplication(ctx, request.(ApproveApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApproveApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApproveApplicationResponseObject); ok {
+		if err := validResponse.VisitApproveApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AssignApplication operation middleware
+func (sh *strictHandler) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request AssignApplicationRequestObject
+
+	request.Id = id
+
+	var body AssignApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AssignApplication(ctx, request.(AssignApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AssignApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AssignApplicationResponseObject); ok {
+		if err := validResponse.VisitAssignApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RejectApplication operation middleware
+func (sh *strictHandler) RejectApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RejectApplicationRequestObject
+
+	request.Id = id
+
+	var body RejectApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RejectApplication(ctx, request.(RejectApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RejectApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RejectApplicationResponseObject); ok {
+		if err := validResponse.VisitRejectApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartReviewApplication operation middleware
+func (sh *strictHandler) StartReviewApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request StartReviewApplicationRequestObject
+
+	request.Id = id
+
+	var body StartReviewApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartReviewApplication(ctx, request.(StartReviewApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartReviewApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartReviewApplicationResponseObject); ok {
+		if err := validResponse.VisitStartReviewApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListClaimBoxes operation middleware
@@ -2653,6 +3474,87 @@ func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeactivateAdminResponseObject); ok {
 		if err := validResponse.VisitDeactivateAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// Apply operation middleware
+func (sh *strictHandler) Apply(w http.ResponseWriter, r *http.Request) {
+	var request ApplyRequestObject
+
+	var body ApplyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.Apply(ctx, request.(ApplyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "Apply")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApplyResponseObject); ok {
+		if err := validResponse.VisitApplyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyApplications operation middleware
+func (sh *strictHandler) ListMyApplications(w http.ResponseWriter, r *http.Request) {
+	var request ListMyApplicationsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyApplications(ctx, request.(ListMyApplicationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyApplications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyApplicationsResponseObject); ok {
+		if err := validResponse.VisitListMyApplicationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WithdrawApplication operation middleware
+func (sh *strictHandler) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request WithdrawApplicationRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.WithdrawApplication(ctx, request.(WithdrawApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WithdrawApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WithdrawApplicationResponseObject); ok {
+		if err := validResponse.VisitWithdrawApplicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

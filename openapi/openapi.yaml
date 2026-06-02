@@ -250,6 +250,70 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
 
+  /applications:
+    post:
+      operationId: apply
+      summary: Apply for a mooring (public; tenant required; seamless account if anonymous)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplyRequest" }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyResult" } } } }
+        "409": { description: mooring not available }
+        "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+        "400": { description: bad request }
+        "404": { description: platform context }
+  /applications/mine:
+    get:
+      operationId: listMyApplications
+      summary: The authenticated user's applications
+      responses:
+        "200": { description: applications, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
+        "401": { description: not authenticated }
+  /applications/{id}/withdraw:
+    post:
+      operationId: withdrawApplication
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: withdrawn }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "409": { description: not withdrawable }
+  /admin/applications:
+    get:
+      operationId: listApplicationQueue
+      summary: Admin review queue
+      responses:
+        "200": { description: queue, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/QueueApplication" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/applications/{id}/start-review:
+    post:
+      operationId: startReviewApplication
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/{id}/approve:
+    post:
+      operationId: approveApplication
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/{id}/reject:
+    post:
+      operationId: rejectApplication
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/{id}/assign:
+    post:
+      operationId: assignApplication
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+
 components:
   schemas:
     Health:
@@ -414,3 +478,50 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string, nullable: true }
+    ApplyRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, description: "point | claim_existing | claim_box" }
+        point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point/claim_box)" }
+        claimBoxId: { type: string, format: uuid, nullable: true }
+        mooringId: { type: string, format: uuid, nullable: true }
+        note: { type: string }
+        applicant:
+          type: object
+          nullable: true
+          properties:
+            email: { type: string, format: email }
+            displayName: { type: string }
+    ApplyResult:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+    Application:
+      type: object
+      required: [id, kind, status]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        status: { type: string }
+        note: { type: string }
+        point: { type: string, description: "GeoJSON text or empty" }
+        mooringId: { type: string, format: uuid, nullable: true }
+    QueueApplication:
+      type: object
+      required: [id, kind, status, applicantEmail]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        status: { type: string }
+        note: { type: string }
+        point: { type: string }
+        mooringId: { type: string, format: uuid, nullable: true }
+        applicantEmail: { type: string }
+        applicantName: { type: string, nullable: true }
+    TransitionRequest:
+      type: object
+      properties:
+        note: { type: string }
