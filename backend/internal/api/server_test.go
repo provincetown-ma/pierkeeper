@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
@@ -40,9 +42,17 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	}
 	defer appPool.Close()
 
+	sqlDB, err := sql.Open("pgx", testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+
 	store := db.NewStore(appPool)
+	sessions := auth.NewSessionManager(sqlDB, false)
+	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	h := api.NewRouter(api.NewServer(store), resolver, nil)
+	h := api.NewRouter(api.NewServer(store, authsvc, sessions), resolver, sessions, store, nil)
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)
