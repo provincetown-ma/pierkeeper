@@ -14,6 +14,11 @@ sql:
       - "migrations/0008_sessions.up.sql"
       - "migrations/0009_auth_tokens.up.sql"
       - "migrations/0010_platform_auth_tokens.up.sql"
+      - "migrations/0011_harbor_settings.up.sql"
+      - "migrations/0012_harbor_boundary.up.sql"
+      - "migrations/0013_restricted_areas.up.sql"
+      - "migrations/0014_moorings.up.sql"
+      - "migrations/0015_claim_boxes.up.sql"
     queries: "queries"
     gen:
       go:
