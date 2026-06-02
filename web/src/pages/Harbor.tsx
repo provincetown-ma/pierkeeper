@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useMapData } from "../map/useMapData";
-import { MapView } from "../map/MapView";
+import { MapView, type MapPick } from "../map/MapView";
+import { ApplyPanel } from "../map/ApplyPanel";
+import { api } from "../auth/csrf";
 
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
@@ -14,9 +17,33 @@ export default function Harbor() {
   const title = tenant?.name ?? "Harbor Master";
   const isAdmin = me?.role === "admin" || me?.role === "super_admin";
 
+  const [applyMode, setApplyMode] = useState(false);
+  const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[] }) | null>(null);
+
+  async function onPick(p: MapPick) {
+    if (p.kind === "mooring") {
+      setPick(p);
+      return;
+    }
+    // point / claim_box: preview validity against the server
+    setPick({ ...p });
+    const { data: res } = await api.POST("/moorings/validate", {
+      body: { point: { type: "Point", coordinates: [p.lng, p.lat] } } as never,
+    });
+    setPick({ ...p, valid: res?.valid, reasons: res?.reasons });
+  }
+
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-      {data ? <MapView data={data} brand={brand} /> : null}
+      {data ? <MapView data={data} brand={brand} onPick={applyMode ? onPick : undefined} /> : null}
+
+      {applyMode && pick && <ApplyPanel pick={pick} brand={brand} onClose={() => { setPick(null); setApplyMode(false); }} />}
+      {applyMode && !pick && (
+        <div className="absolute top-4 right-4 z-20 rounded-xl bg-white/95 shadow px-4 py-3 text-sm text-slate-600">
+          Click the map: open water for a new spot, a mooring to claim it, or a green zone.
+          <button onClick={() => setApplyMode(false)} className="ml-3 text-slate-400 hover:text-slate-600">cancel</button>
+        </div>
+      )}
 
       {/* Action overlay */}
       <div className="absolute top-4 left-4 z-10 w-72 max-w-[85vw] rounded-2xl bg-white/95 shadow-xl p-5">
@@ -29,6 +56,15 @@ export default function Harbor() {
             <p className="text-slate-600">
               Signed in as <span className="font-medium">{me.email}</span>
             </p>
+            <button onClick={() => setApplyMode(true)} className="w-full rounded-lg px-3 py-2 text-white font-medium" style={{ background: brand }}>
+              Get a mooring
+            </button>
+            <Link to="/applications" className="block hover:underline" style={{ color: brand }}>My applications</Link>
+            {isAdmin && (
+              <Link to="/admin/applications" className="block font-medium hover:underline" style={{ color: brand }}>
+                Review applications
+              </Link>
+            )}
             {isAdmin && (
               <Link to="/admin/harbor" className="block font-medium hover:underline" style={{ color: brand }}>
                 Manage harbor
@@ -47,12 +83,11 @@ export default function Harbor() {
           <div className="mt-3 space-y-3 text-sm">
             <p className="text-slate-500">Find and reserve a mooring in {title}.</p>
             <button
-              disabled
-              title="Coming soon"
-              className="w-full rounded-lg px-3 py-2 text-white font-medium opacity-60 cursor-not-allowed"
+              onClick={() => setApplyMode(true)}
+              className="w-full rounded-lg px-3 py-2 text-white font-medium"
               style={{ background: brand }}
             >
-              Get a mooring (coming soon)
+              Get a mooring
             </button>
             <div className="flex gap-3">
               <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link>

@@ -1,0 +1,89 @@
+import { useState, type FormEvent } from "react";
+import { api } from "../auth/csrf";
+import { useAuth } from "../auth/AuthProvider";
+import type { MapPick } from "./MapView";
+
+// ApplyPanel turns a map pick into a submitted application. Point/claim-box picks are
+// previewed against the server validator; the server is the source of truth on submit.
+export function ApplyPanel({
+  pick,
+  brand,
+  onClose,
+}: {
+  pick: MapPick & { valid?: boolean; reasons?: string[] };
+  brand: string;
+  onClose: () => void;
+}) {
+  const { me } = useAuth();
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  const blocked = (pick.kind === "point" || pick.kind === "claim_box") && pick.valid === false;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    const body: Record<string, unknown> = { kind: pick.kind, note: note || undefined };
+    if (pick.kind === "mooring") body.mooringId = pick.mooringId;
+    if (pick.kind === "claim_box") {
+      body.claimBoxId = pick.claimBoxId;
+      body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
+    }
+    if (pick.kind === "point") body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
+    if (!me) body.applicant = { email, displayName: name || undefined };
+
+    const { response } = await api.POST("/applications", { body: body as never });
+    setBusy(false);
+    if (response.status === 200) setDone(true);
+    else if (response.status === 409) setError("That mooring is no longer available.");
+    else if (response.status === 422) setError("That spot isn't allowed. Try another location.");
+    else setError("Could not submit your application.");
+  }
+
+  return (
+    <div className="absolute top-4 right-4 z-20 w-80 max-w-[85vw] rounded-2xl bg-white shadow-xl p-5 text-sm">
+      <div className="flex justify-between items-start">
+        <h2 className="text-lg font-bold" style={{ color: brand }}>Apply for a mooring</h2>
+        <button onClick={onClose} className="text-slate-400 hover:text-slate-600">✕</button>
+      </div>
+
+      {done ? (
+        <div className="mt-3 text-green-700">
+          Application submitted{!me && " — check your email to track it"}. We'll review it shortly.
+        </div>
+      ) : (
+        <form onSubmit={submit} className="mt-3 space-y-3">
+          <p className="text-slate-600">
+            {pick.kind === "mooring" && "Claim this existing mooring."}
+            {pick.kind === "claim_box" && "Apply within this pre-approved zone."}
+            {pick.kind === "point" && "Apply for a new mooring at this spot."}
+          </p>
+          {blocked && (
+            <div className="rounded bg-red-50 text-red-700 px-2 py-1">
+              This location isn't allowed{pick.reasons?.length ? `: ${pick.reasons.join(", ")}` : ""}.
+            </div>
+          )}
+          {pick.kind === "mooring" && pick.status !== "available" && (
+            <div className="rounded bg-red-50 text-red-700 px-2 py-1">This mooring isn't available.</div>
+          )}
+          {!me && (
+            <>
+              <input className="w-full border rounded px-2 py-1" type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input className="w-full border rounded px-2 py-1" placeholder="Your name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
+            </>
+          )}
+          <textarea className="w-full border rounded px-2 py-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          {error && <div className="text-red-600">{error}</div>}
+          <button disabled={busy || blocked} className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-50" style={{ background: brand }}>
+            {busy ? "Submitting…" : "Submit application"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

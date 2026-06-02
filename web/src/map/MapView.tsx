@@ -10,12 +10,21 @@ function asFC(v: unknown) {
   return (v as GeoJSON.FeatureCollection) ?? { type: "FeatureCollection", features: [] };
 }
 
+// MapPick is what the apply flow gets when the user clicks the map.
+export type MapPick =
+  | { kind: "mooring"; mooringId: string; status: string }
+  | { kind: "claim_box"; claimBoxId: string; lng: number; lat: number }
+  | { kind: "point"; lng: number; lat: number };
+
 // MapView renders the harbor (read-only) on a MapLibre map. Layers are driven by the
-// /map payload; sources are updated in place when data changes.
-export function MapView({ data, brand }: { data: MapData; brand: string }) {
+// /map payload; sources are updated in place when data changes. When onPick is set
+// the map is "apply mode": clicks resolve to a mooring, a claim box, or open water.
+export function MapView({ data, brand, onPick }: { data: MapData; brand: string; onPick?: (p: MapPick) => void }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
 
   // Create the map once.
   useEffect(() => {
@@ -33,6 +42,23 @@ export function MapView({ data, brand }: { data: MapData; brand: string }) {
       readyRef.current = true;
       applyData(map, data, brand);
     });
+    map.on("click", (ev) => {
+      const pick = onPickRef.current;
+      if (!pick) return;
+      const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt", "claim-fill"]) });
+      const mooring = hits.find((h) => h.layer.id === "moorings-pt");
+      if (mooring) {
+        const p = mooring.properties ?? {};
+        pick({ kind: "mooring", mooringId: String(p.id), status: String(p.status ?? "") });
+        return;
+      }
+      const box = hits.find((h) => h.layer.id === "claim-fill");
+      if (box) {
+        pick({ kind: "claim_box", claimBoxId: String(box.properties?.id), lng: ev.lngLat.lng, lat: ev.lngLat.lat });
+        return;
+      }
+      pick({ kind: "point", lng: ev.lngLat.lng, lat: ev.lngLat.lat });
+    });
     mapRef.current = map;
     return () => {
       map.remove();
@@ -49,6 +75,10 @@ export function MapView({ data, brand }: { data: MapData; brand: string }) {
   }, [data, brand]);
 
   return <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />;
+}
+
+function presentLayers(map: maplibregl.Map, ids: string[]): string[] {
+  return ids.filter((id) => map.getLayer(id));
 }
 
 function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
@@ -84,6 +114,8 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
     map.addLayer({ id: "restricted-line", type: "line", source: "restricted", paint: { "line-color": "#dc2626", "line-width": 1 } });
   // Claim boxes (dashed green)
   upsertSource(map, "claim", asFC(data.claimBoxes));
+  if (!map.getLayer("claim-fill"))
+    map.addLayer({ id: "claim-fill", type: "fill", source: "claim", paint: { "fill-color": "#16a34a", "fill-opacity": 0.08 } });
   if (!map.getLayer("claim-line"))
     map.addLayer({ id: "claim-line", type: "line", source: "claim", paint: { "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 2] } });
   // Moorings (occupied = brand, available = white)
