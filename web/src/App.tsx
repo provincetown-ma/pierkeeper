@@ -1,8 +1,9 @@
 import { Routes, Route } from "react-router-dom";
-import { TenantThemeProvider } from "./tenant/TenantThemeProvider";
+import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAdmin, RequireAuth } from "./auth/guards";
 import Harbor from "./pages/Harbor";
+import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -13,12 +14,19 @@ import AdminHarbor from "./pages/AdminHarbor";
 import MyApplications from "./pages/MyApplications";
 import AdminApplications from "./pages/AdminApplications";
 
+// The root path depends on host context: the platform apex (no tenant resolves)
+// shows the product Landing page; a municipality host shows its harbor map.
+function Root() {
+  const tenant = useTenant();
+  return tenant ? <Harbor /> : <Landing />;
+}
+
 export default function App() {
   return (
     <TenantThemeProvider>
       <AuthProvider>
         <Routes>
-          <Route path="/" element={<Harbor />} />
+          <Route path="/" element={<Root />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/set-password" element={<SetPassword />} />
