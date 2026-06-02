@@ -1,11 +1,16 @@
 // Package spatial holds the harbor geospatial domain: the authoritative
-// mooring-placement validation engine, the /map assembly, and admin CRUD.
+// mooring-placement validation engine, the /map assembly (with the server-side
+// ownership-visibility policy), and admin CRUD.
 package spatial
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -17,8 +22,8 @@ type Service struct {
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
 
-// ValidationResult reports whether a candidate mooring point is placeable and, if
-// not, machine-readable reason codes.
+// ---------- validation ----------
+
 type ValidationResult struct {
 	Valid   bool     `json:"valid"`
 	Reasons []string `json:"reasons"`
@@ -47,4 +52,271 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		return nil
 	})
 	return res, err
+}
+
+// ---------- /map assembly ----------
+
+type MapSettings struct {
+	CenterLng              *float64 `json:"centerLng"`
+	CenterLat              *float64 `json:"centerLat"`
+	DefaultZoom            float64  `json:"defaultZoom"`
+	DefaultReservedRadiusM float64  `json:"defaultReservedRadiusM"`
+	OwnershipVisibility    string   `json:"ownershipVisibility"`
+}
+
+type MapData struct {
+	Settings        MapSettings       `json:"settings"`
+	Boundary        json.RawMessage   `json:"boundary"`       // GeoJSON geometry or null
+	ApprovedWaters  json.RawMessage   `json:"approvedWaters"` // GeoJSON geometry or null
+	RestrictedAreas FeatureCollection `json:"restrictedAreas"`
+	Moorings        FeatureCollection `json:"moorings"`
+	ClaimBoxes      FeatureCollection `json:"claimBoxes"`
+}
+
+// GetMap assembles the full harbor render payload for the tenant. asAdmin controls
+// whether mooring owner identity is exposed (admins always); otherwise the tenant's
+// ownership_visibility policy applies (enforced here, server-side).
+func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
+	out := MapData{RestrictedAreas: newFC(), Moorings: newFC(), ClaimBoxes: newFC()}
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		// settings (defaults when no row)
+		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only"}
+		if st, e := q.GetHarborSettings(ctx, tenantID); e == nil {
+			out.Settings = MapSettings{
+				CenterLng: st.CenterLng, CenterLat: st.CenterLat, DefaultZoom: st.DefaultZoom,
+				DefaultReservedRadiusM: st.DefaultReservedRadiusM, OwnershipVisibility: st.OwnershipVisibility,
+			}
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		policy := out.Settings.OwnershipVisibility
+
+		// boundary + approved waters (null when no boundary)
+		if b, e := q.GetBoundaryGeoJSON(ctx, tenantID); e == nil {
+			out.Boundary = json.RawMessage(b)
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		if aw, e := q.GetApprovedWatersGeoJSON(ctx, tenantID); e == nil {
+			out.ApprovedWaters = json.RawMessage(aw)
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+
+		// restricted areas + claim boxes
+		ras, e := q.ListRestrictedAreas(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range ras {
+			out.RestrictedAreas.Features = append(out.RestrictedAreas.Features,
+				feat(r.GeomJson, map[string]any{"id": r.ID.String(), "name": r.Name}))
+		}
+		cbs, e := q.ListClaimBoxes(ctx)
+		if e != nil {
+			return e
+		}
+		for _, c := range cbs {
+			out.ClaimBoxes.Features = append(out.ClaimBoxes.Features,
+				feat(c.GeomJson, map[string]any{"id": c.ID.String(), "name": c.Name}))
+		}
+
+		// moorings (owner info gated by policy)
+		ms, e := q.ListMoorings(ctx)
+		if e != nil {
+			return e
+		}
+		for _, m := range ms {
+			props := ownerProps(asAdmin, policy, m.Status, m.OwnerName, pgUUIDToStr(m.OwnerUserID))
+			props["id"] = m.ID.String()
+			props["label"] = m.Label
+			if m.ReservedRadiusM != nil {
+				props["reservedRadiusM"] = *m.ReservedRadiusM
+			}
+			out.Moorings.Features = append(out.Moorings.Features, feat(m.GeomJson, props))
+		}
+		return nil
+	})
+	return out, err
+}
+
+// AsMap renders MapData into the loosely-typed structure the generated API response
+// expects (geometry/collections as JSON objects).
+func (d MapData) AsMap() map[string]any { return asMap(d) }
+
+// ---------- admin CRUD ----------
+
+type Area struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJSON string    `json:"geom"`
+}
+
+type Mooring struct {
+	ID              uuid.UUID `json:"id"`
+	GeomJSON        string    `json:"geom"`
+	ReservedRadiusM *float64  `json:"reservedRadiusM"`
+	Status          string    `json:"status"`
+	OwnerUserID     *string   `json:"ownerUserId"`
+	Label           string    `json:"label"`
+}
+
+type PickerUser struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName *string   `json:"displayName"`
+}
+
+func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
+			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
+			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
+		})
+	})
+}
+
+func (s *Service) UpsertBoundary(ctx context.Context, tid uuid.UUID, geomJSON string) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.UpsertBoundary(ctx, gen.UpsertBoundaryParams{TenantID: tid, Geom: geomJSON})
+	})
+}
+
+func (s *Service) ListRestrictedAreas(ctx context.Context, tid uuid.UUID) ([]Area, error) {
+	var out []Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListRestrictedAreas(ctx)
+		for _, r := range rows {
+			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) CreateRestrictedArea(ctx context.Context, tid uuid.UUID, name, geomJSON string) (Area, error) {
+	var a Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.CreateRestrictedArea(ctx, gen.CreateRestrictedAreaParams{TenantID: tid, Name: name, Geom: geomJSON})
+		if e == nil {
+			a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		}
+		return e
+	})
+	return a, err
+}
+
+func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, name, geomJSON string) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON})
+	})
+}
+
+func (s *Service) DeleteRestrictedArea(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteRestrictedArea(ctx, id) })
+}
+
+func (s *Service) ListClaimBoxes(ctx context.Context, tid uuid.UUID) ([]Area, error) {
+	var out []Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListClaimBoxes(ctx)
+		for _, r := range rows {
+			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) CreateClaimBox(ctx context.Context, tid uuid.UUID, name, geomJSON string) (Area, error) {
+	var a Area
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.CreateClaimBox(ctx, gen.CreateClaimBoxParams{TenantID: tid, Name: name, Geom: geomJSON})
+		if e == nil {
+			a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		}
+		return e
+	})
+	return a, err
+}
+
+func (s *Service) UpdateClaimBox(ctx context.Context, tid, id uuid.UUID, name, geomJSON string) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.UpdateClaimBox(ctx, gen.UpdateClaimBoxParams{ID: id, Name: name, Geom: geomJSON})
+	})
+}
+
+func (s *Service) DeleteClaimBox(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteClaimBox(ctx, id) })
+}
+
+func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
+	var out []Mooring
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListMoorings(ctx)
+		for _, m := range rows {
+			out = append(out, Mooring{
+				ID: m.ID, GeomJSON: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM,
+				Status: m.Status, OwnerUserID: pgUUIDToStr(m.OwnerUserID), Label: m.Label,
+			})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string) (Mooring, error) {
+	var m Mooring
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.CreateMooring(ctx, gen.CreateMooringParams{
+			TenantID: tid, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
+			OwnerUserID: pgUUID(ownerID), Label: label,
+		})
+		if e == nil {
+			m = Mooring{ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM, Status: r.Status, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label}
+		}
+		return e
+	})
+	return m, err
+}
+
+func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.UpdateMooring(ctx, gen.UpdateMooringParams{
+			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status, OwnerUserID: pgUUID(ownerID), Label: label,
+		})
+	})
+}
+
+func (s *Service) DeleteMooring(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteMooring(ctx, id) })
+}
+
+func (s *Service) ListUsersForPicker(ctx context.Context, tid uuid.UUID) ([]PickerUser, error) {
+	var out []PickerUser
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListTenantUsersForPicker(ctx)
+		for _, u := range rows {
+			out = append(out, PickerUser{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName})
+		}
+		return e
+	})
+	return out, err
+}
+
+// ---------- helpers ----------
+
+func pgUUID(p *uuid.UUID) pgtype.UUID {
+	if p == nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: *p, Valid: true}
+}
+
+func pgUUIDToStr(u pgtype.UUID) *string {
+	if !u.Valid {
+		return nil
+	}
+	s := uuid.UUID(u.Bytes).String()
+	return &s
 }
