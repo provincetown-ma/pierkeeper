@@ -19,6 +19,8 @@ sql:
       - "migrations/0013_restricted_areas.up.sql"
       - "migrations/0014_moorings.up.sql"
       - "migrations/0015_claim_boxes.up.sql"
+      - "migrations/0016_mooring_applications.up.sql"
+      - "migrations/0017_mooring_application_events.up.sql"
     queries: "queries"
     gen:
       go:
