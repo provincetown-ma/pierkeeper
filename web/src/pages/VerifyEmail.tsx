@@ -1,0 +1,31 @@
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { AuthShell, Notice } from "../auth/ui";
+
+export default function VerifyEmail() {
+  const { verifyEmail, refresh } = useAuth();
+  const [params] = useSearchParams();
+  const token = params.get("token") ?? "";
+  const [state, setState] = useState<"pending" | "ok" | "error">("pending");
+
+  useEffect(() => {
+    if (!token) {
+      setState("error");
+      return;
+    }
+    void verifyEmail(token).then(async ({ ok }) => {
+      if (ok) await refresh();
+      setState(ok ? "ok" : "error");
+    });
+  }, [token, verifyEmail, refresh]);
+
+  return (
+    <AuthShell title="Verify email">
+      {state === "pending" && <Notice>Verifying…</Notice>}
+      {state === "ok" && <Notice kind="success">Your email is verified.</Notice>}
+      {state === "error" && <Notice kind="error">This link is invalid or has expired.</Notice>}
+      <Link to="/" className="text-sm hover:underline">Continue</Link>
+    </AuthShell>
+  );
+}
