@@ -1,0 +1,198 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+func appToAPI(a applications.Application) Application {
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON}
+	if a.MooringID != nil {
+		if id, err := uuid.Parse(*a.MooringID); err == nil {
+			out.MooringId = &id
+		}
+	}
+	return out
+}
+
+func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok || req.Body == nil {
+		return Apply404Response{}, nil
+	}
+	b := req.Body
+	in := applications.SubmitInput{Kind: b.Kind, Host: hostFrom(ctx)}
+	if b.Note != nil {
+		in.Note = *b.Note
+	}
+	if b.Point != nil {
+		raw, _ := json.Marshal(*b.Point)
+		s := string(raw)
+		in.Point = &s
+	}
+	in.ClaimBoxID = (*uuid.UUID)(b.ClaimBoxId)
+	in.MooringID = (*uuid.UUID)(b.MooringId)
+	// authenticated tenant user → that user; else seamless via applicant email.
+	if id, ok := auth.IdentityFrom(ctx); ok && id.Realm == auth.RealmTenant {
+		uid := id.SubjectID
+		in.AuthedUserID = &uid
+	} else if b.Applicant != nil {
+		if b.Applicant.Email != nil {
+			in.ApplicantEmail = string(*b.Applicant.Email)
+		}
+		if b.Applicant.DisplayName != nil {
+			in.ApplicantName = *b.Applicant.DisplayName
+		}
+	}
+
+	appID, _, err := s.apps.Submit(ctx, t.ID, in)
+	var inv applications.ErrInvalidPlacement
+	switch {
+	case errors.As(err, &inv):
+		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrMooringUnavailable):
+		return Apply409Response{}, nil
+	case errors.Is(err, applications.ErrBadRequest):
+		return Apply400Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return Apply200JSONResponse{Id: appID, Status: applications.StatusSubmitted}, nil
+}
+
+func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return ListMyApplications401Response{}, nil
+	}
+	rows, err := s.apps.ListMine(ctx, t.ID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Application, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, appToAPI(a))
+	}
+	return ListMyApplications200JSONResponse(out), nil
+}
+
+func (s *Server) WithdrawApplication(ctx context.Context, req WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return WithdrawApplication401Response{}, nil
+	}
+	err := s.apps.Withdraw(ctx, t.ID, req.Id, id.SubjectID)
+	switch {
+	case errors.Is(err, applications.ErrNotOwner):
+		return WithdrawApplication403Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return WithdrawApplication409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return WithdrawApplication204Response{}, nil
+}
+
+func (s *Server) ListApplicationQueue(ctx context.Context, _ ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.apps.Queue(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]QueueApplication, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, QueueApplication{
+			Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
+			ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
+			MooringId: parseUUIDPtr(a.MooringID),
+		})
+	}
+	return ListApplicationQueue200JSONResponse(out), nil
+}
+
+func parseUUIDPtr(p *string) *uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	if id, err := uuid.Parse(*p); err == nil {
+		return &id
+	}
+	return nil
+}
+
+// adminAppTransition is the shared body of the four admin transition handlers.
+func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *string, fn func(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error) error {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return errNoTenant
+	}
+	n := ""
+	if note != nil {
+		n = *note
+	}
+	return fn(ctx, t.ID, appID, id.SubjectID, n)
+}
+
+func noteOf(b *TransitionRequest) *string {
+	if b == nil {
+		return nil
+	}
+	return b.Note
+}
+
+func (s *Server) StartReviewApplication(ctx context.Context, req StartReviewApplicationRequestObject) (StartReviewApplicationResponseObject, error) {
+	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.StartReview)
+	if errors.Is(err, applications.ErrIllegalTransition) {
+		return StartReviewApplication409Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return StartReviewApplication204Response{}, nil
+}
+
+func (s *Server) ApproveApplication(ctx context.Context, req ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error) {
+	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Approve)
+	if errors.Is(err, applications.ErrIllegalTransition) {
+		return ApproveApplication409Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ApproveApplication204Response{}, nil
+}
+
+func (s *Server) RejectApplication(ctx context.Context, req RejectApplicationRequestObject) (RejectApplicationResponseObject, error) {
+	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Reject)
+	if errors.Is(err, applications.ErrIllegalTransition) {
+		return RejectApplication409Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RejectApplication204Response{}, nil
+}
+
+func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationRequestObject) (AssignApplicationResponseObject, error) {
+	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Assign)
+	if errors.Is(err, applications.ErrIllegalTransition) {
+		return AssignApplication409Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return AssignApplication204Response{}, nil
+}

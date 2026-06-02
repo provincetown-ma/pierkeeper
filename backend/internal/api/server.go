@@ -7,6 +7,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
@@ -19,10 +20,11 @@ type Server struct {
 	auth     *auth.Service
 	sessions *scs.SessionManager
 	spatial  *spatial.Service
+	apps     *applications.Service
 }
 
-func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service) *Server {
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc}
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service) *Server {
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

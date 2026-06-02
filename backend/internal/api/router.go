@@ -62,11 +62,24 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/tenant", si.GetTenant)
 			r.Get("/map", si.GetMap)
 			r.Post("/moorings/validate", si.ValidateMooring)
+			r.Post("/applications", si.Apply) // seamless apply (auth optional)
+		})
+
+		// Applicant's own applications (require auth).
+		r.Group(func(r chi.Router) {
+			r.Use(tenancy.RequireTenant, auth.RequireAuth)
+			r.Get("/applications/mine", si.ListMyApplications)
+			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
+			r.Get("/admin/applications", si.ListApplicationQueue)
+			r.Post("/admin/applications/{id}/start-review", si.StartReviewApplication)
+			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)
+			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
+			r.Post("/admin/applications/{id}/assign", si.AssignApplication)
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)

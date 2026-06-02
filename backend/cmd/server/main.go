@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
@@ -64,7 +65,8 @@ func main() {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
 
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store))
+	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" })
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 
