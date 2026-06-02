@@ -1,7 +1,7 @@
 import { Routes, Route } from "react-router-dom";
 import { TenantThemeProvider } from "./tenant/TenantThemeProvider";
 import { AuthProvider } from "./auth/AuthProvider";
-import { RequireAdmin } from "./auth/guards";
+import { RequireAdmin, RequireAuth } from "./auth/guards";
 import Harbor from "./pages/Harbor";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -10,6 +10,8 @@ import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import AdminHarbor from "./pages/AdminHarbor";
+import MyApplications from "./pages/MyApplications";
+import AdminApplications from "./pages/AdminApplications";
 
 export default function App() {
   return (
@@ -35,6 +37,22 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminHarbor />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/applications"
+            element={
+              <RequireAuth>
+                <MyApplications />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/applications"
+            element={
+              <RequireAdmin>
+                <AdminApplications />
               </RequireAdmin>
             }
           />
