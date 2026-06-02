@@ -1,0 +1,90 @@
+-- Spatial queries. Geometry NEVER crosses the sqlc boundary as a Go type:
+-- reads use ST_AsGeoJSON(geom)::text, writes use ST_GeomFromGeoJSON(sqlc.arg(...)).
+-- All run inside WithTenantTx, so RLS scopes them to the current tenant.
+
+-- name: GetHarborSettings :one
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom
+FROM harbor_settings WHERE tenant_id = $1;
+
+-- name: UpsertHarborSettings :exec
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
+  ownership_visibility      = EXCLUDED.ownership_visibility,
+  center_lng = EXCLUDED.center_lng, center_lat = EXCLUDED.center_lat,
+  default_zoom = EXCLUDED.default_zoom, updated_at = now();
+
+-- name: GetBoundaryGeoJSON :one
+SELECT ST_AsGeoJSON(geom)::text AS geom_json FROM harbor_boundary WHERE tenant_id = $1;
+
+-- name: UpsertBoundary :exec
+INSERT INTO harbor_boundary (tenant_id, geom, updated_at)
+VALUES ($1, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)), now())
+ON CONFLICT (tenant_id) DO UPDATE SET geom = EXCLUDED.geom, updated_at = now();
+
+-- name: GetApprovedWatersGeoJSON :one
+SELECT ST_AsGeoJSON(
+  CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
+       THEN b.geom
+       ELSE ST_Difference(b.geom, (SELECT ST_Union(geom) FROM restricted_areas))
+  END)::text AS geom_json
+FROM harbor_boundary b WHERE b.tenant_id = $1;
+
+-- name: ListRestrictedAreas :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas ORDER BY created_at;
+
+-- name: CreateRestrictedArea :one
+INSERT INTO restricted_areas (tenant_id, name, geom)
+VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
+
+-- name: UpdateRestrictedArea :exec
+UPDATE restricted_areas SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326) WHERE id = $1;
+
+-- name: DeleteRestrictedArea :exec
+DELETE FROM restricted_areas WHERE id = $1;
+
+-- name: ListClaimBoxes :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM claim_boxes ORDER BY created_at;
+
+-- name: CreateClaimBox :one
+INSERT INTO claim_boxes (tenant_id, name, geom)
+VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
+
+-- name: UpdateClaimBox :exec
+UPDATE claim_boxes SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326) WHERE id = $1;
+
+-- name: DeleteClaimBox :exec
+DELETE FROM claim_boxes WHERE id = $1;
+
+-- name: ListMoorings :many
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.owner_user_id, m.label, u.display_name AS owner_name, u.email AS owner_email
+FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
+ORDER BY m.created_at;
+
+-- name: CreateMooring :one
+INSERT INTO moorings (tenant_id, geom, reserved_radius_m, status, owner_user_id, label)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3, $4, $5)
+RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, owner_user_id, label;
+
+-- name: UpdateMooring :exec
+UPDATE moorings SET geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326),
+  reserved_radius_m = $2, status = $3, owner_user_id = $4, label = $5 WHERE id = $1;
+
+-- name: DeleteMooring :exec
+DELETE FROM moorings WHERE id = $1;
+
+-- name: ValidateMooringPoint :one
+WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
+     s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
+SELECT
+  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbor_boundary b, p), false)::boolean AS inside_boundary,
+  COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
+  COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
+            COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close;
+
+-- name: ListTenantUsersForPicker :many
+SELECT id, email, display_name FROM users WHERE status = 'active' ORDER BY email;

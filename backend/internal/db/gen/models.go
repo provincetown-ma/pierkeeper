@@ -20,6 +20,41 @@ type AuthToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type ClaimBox struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Name      string             `json:"name"`
+	Geom      interface{}        `json:"geom"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type HarborBoundary struct {
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Geom      interface{}        `json:"geom"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HarborSetting struct {
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	DefaultReservedRadiusM float64            `json:"default_reserved_radius_m"`
+	OwnershipVisibility    string             `json:"ownership_visibility"`
+	CenterLng              *float64           `json:"center_lng"`
+	CenterLat              *float64           `json:"center_lat"`
+	DefaultZoom            float64            `json:"default_zoom"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Mooring struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	Geom            interface{}        `json:"geom"`
+	ReservedRadiusM *float64           `json:"reserved_radius_m"`
+	Status          string             `json:"status"`
+	OwnerUserID     pgtype.UUID        `json:"owner_user_id"`
+	Label           string             `json:"label"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type PlatformAdmin struct {
 	ID              uuid.UUID          `json:"id"`
 	Email           string             `json:"email"`
@@ -38,6 +73,14 @@ type PlatformAuthToken struct {
 	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt      pgtype.Timestamptz `json:"consumed_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type RestrictedArea struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Name      string             `json:"name"`
+	Geom      interface{}        `json:"geom"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type Session struct {
