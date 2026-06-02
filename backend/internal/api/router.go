@@ -11,6 +11,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/webui"
 )
 
 // NewRouter wires the middleware chain and mounts the generated handlers.
@@ -102,6 +103,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
 		})
 	})
+
+	// Everything that isn't an API route serves the embedded SPA (static assets +
+	// index.html fallback). chi calls NotFound only when no route matched, so the
+	// /api/v1/* routes above always take precedence.
+	r.NotFound(webui.Handler().ServeHTTP)
 
 	return r
 }
