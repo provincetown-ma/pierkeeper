@@ -211,6 +211,34 @@ PostGIS spatial domain + interactive maps.
   lat/long). Production should swap the OSM basemap for a keyed vector/nautical tile
   provider (config-driven tile URL).
 
+## Applications / lifecycle (built)
+
+Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
+
+- **Tables** (tenant-scoped, RLS forced): `mooring_applications` (kind
+  `point`/`claim_existing`/`claim_box`, status, requested_point, claim_box_id,
+  mooring_id, note) + `mooring_application_events` (status history + admin audit).
+- **State machine** (`statemachine.go`, single source of truth): `submitted →
+  under_review → approved → assigned`, with `rejected`/`withdrawn` off-ramps; illegal
+  transitions are 409. Every transition writes an event.
+- **Atomic submit:** `Service.Submit` runs resolve/create-applicant + placement
+  validation (reusing the `spatial` `ValidateMooringPoint` query) + insert + the
+  conditional `available→applied_for` flip — all in ONE `WithTenantTx`, so
+  double-claims are guarded (a racing second `claim_existing` → 409).
+- **Seamless apply:** anonymous applicants supply an email → unclaimed account
+  (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
+  `/reset` to claim. Authenticated tenant users skip the email step.
+- **Mooring-status interplay:** `claim_existing` submit reserves the target
+  (`applied_for`); reject/withdraw releases it; **assign** creates a new mooring for
+  `point`/`claim_box` or assigns the target for `claim_existing` (owner = applicant).
+- **Email** (Postmark via `Mailer`) on submit/approve/reject/assign; best-effort.
+- **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
+  authed `GET /applications/mine` + `POST /applications/{id}/withdraw`, admin
+  `GET /admin/applications` + `POST /admin/applications/{id}/{start-review|approve|reject|assign}`.
+- **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
+  validated point, a mooring → claim it, a green zone → claim box); `/applications`
+  (my apps) and `/admin/applications` (review queue).
+
 ## Deployment
 
 Railway. Backend builds from `backend/Dockerfile`; config via env. Railway Postgres
@@ -223,9 +251,10 @@ non-superuser.
 - Tenant theming end-to-end (ownership-visibility policy is **done** — see Geospatial).
 - ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
-- Moorings UX — **partly done:** public map view + ownership display + admin editor are
-  built. Still pending: the boater **point-pick application** + **pre-approved claim-box
-  apply** flow (the public map's "Get a mooring" CTA is stubbed).
+- ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
+  see "Applications / lifecycle". The "Get a mooring" CTA is live (point /
+  claim-existing / claim-box).
+- ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
 - Application lifecycle state machine (`submitted → under_review → approved →
   assigned`, with `rejected`/`withdrawn`) + admin review queue.
 - Billing: invoices, line items, payment status behind a `PaymentProvider` interface.

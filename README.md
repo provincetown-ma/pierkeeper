@@ -113,6 +113,15 @@ restricted areas, claim boxes, and moorings on the map or by lat/long. Changes s
 on the public map on reload. The seeded demo towns (Provincetown, Gloucester) come with
 real-ish geometry.
 
+## Applying for a mooring
+
+On the harbor map, **Get a mooring** starts an application: click open water to propose
+a new spot (validated live against the harbor rules), click an available mooring to
+claim it, or click a pre-approved zone. Visitors can apply with just an email — an
+account is created on the fly and they get a link to set a password and track it.
+Harbor masters review the queue at `/admin/applications` (approve → assign); an
+assigned application puts a mooring on the map owned by the applicant.
+
 ## Testing
 
 ```bash
