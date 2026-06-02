@@ -1,0 +1,40 @@
+import { useEffect, useState } from "react";
+import { api } from "../auth/csrf";
+
+export type MapSettings = {
+  centerLng?: number | null;
+  centerLat?: number | null;
+  defaultZoom: number;
+  defaultReservedRadiusM: number;
+  ownershipVisibility: string;
+};
+
+// Geometry/collection fields are GeoJSON objects (loosely typed by the contract).
+export type MapData = {
+  settings: MapSettings;
+  boundary?: unknown;
+  approvedWaters?: unknown;
+  restrictedAreas: unknown;
+  moorings: unknown;
+  claimBoxes: unknown;
+};
+
+export function useMapData() {
+  const [data, setData] = useState<MapData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    api.GET("/map").then(({ data }) => {
+      if (alive) {
+        setData((data as MapData) ?? null);
+        setLoading(false);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return { data, loading };
+}
