@@ -55,3 +55,14 @@ func EnsureCSRF(ctx context.Context, m *scs.SessionManager) string {
 func SessionCSRF(ctx context.Context, m *scs.SessionManager) string {
 	return m.GetString(ctx, sessCSRF)
 }
+
+// InvalidateSessions destroys every stored session belonging to subjectID (called
+// after a password is set/reset). Uses scs Iterate, the supported mechanism.
+func InvalidateSessions(ctx context.Context, m *scs.SessionManager, subjectID string) error {
+	return m.Iterate(ctx, func(ctx context.Context) error {
+		if m.GetString(ctx, sessSubject) == subjectID {
+			return m.Destroy(ctx)
+		}
+		return nil
+	})
+}

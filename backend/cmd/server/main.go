@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -20,16 +24,48 @@ func main() {
 		log.Fatal("APP_DATABASE_URL is required")
 	}
 	ctx := context.Background()
+
 	pool, err := pgxpool.New(ctx, cfg.AppDatabaseURL)
 	if err != nil {
 		log.Fatalf("db pool: %v", err)
 	}
 	defer pool.Close()
 
+	// scs needs a database/sql handle; the "pgx" driver is registered by internal/db.
+	sqlDB, err := sql.Open("pgx", cfg.AppDatabaseURL)
+	if err != nil {
+		log.Fatalf("sql open: %v", err)
+	}
+	defer sqlDB.Close()
+
 	store := db.NewStore(pool)
-	server := api.NewServer(store)
+
+	// Mailer: Postmark when configured, otherwise log links to the console (dev).
+	var mailer auth.Mailer = auth.LogMailer{}
+	if cfg.PostmarkToken != "" {
+		mailer = &auth.PostmarkMailer{Token: cfg.PostmarkToken, From: cfg.EmailFrom}
+		log.Println("email: using Postmark")
+	} else {
+		log.Println("email: POSTMARK_SERVER_TOKEN unset — links will be logged, not sent")
+	}
+
+	scheme := "http"
+	if cfg.IsProduction() {
+		scheme = "https"
+	}
+	link := func(host, path, rawToken string) string {
+		return scheme + "://" + host + path + "?token=" + url.QueryEscape(rawToken)
+	}
+
+	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
+	authsvc := auth.NewService(store, mailer, link)
+	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
+		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
+	})
+
+	server := api.NewServer(store, authsvc, sessions)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
-	handler := api.NewRouter(server, resolver, cfg.AllowedOrigins)
+	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
