@@ -57,6 +57,12 @@ function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
   else map.addSource(id, { type: "geojson", data: geojson as GeoJSON.GeoJSON });
 }
 
+// renderHarborLayers draws/updates the read-only harbor layers on a map. Exported so
+// the admin editor can render existing geometry on its own (Terra-Draw-equipped) map.
+export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string) {
+  applyData(map, data, brand);
+}
+
 function applyData(map: maplibregl.Map, data: MapData, brand: string) {
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {

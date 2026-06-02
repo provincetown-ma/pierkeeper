@@ -9,6 +9,7 @@ import SetPassword from "./pages/SetPassword";
 import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
+import AdminHarbor from "./pages/AdminHarbor";
 
 export default function App() {
   return (
@@ -26,6 +27,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminUsers />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/harbor"
+            element={
+              <RequireAdmin>
+                <AdminHarbor />
               </RequireAdmin>
             }
           />

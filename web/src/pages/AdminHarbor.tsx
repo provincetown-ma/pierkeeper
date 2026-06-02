@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import maplibregl from "maplibre-gl";
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode } from "terra-draw";
+import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
+import { osmStyle } from "../map/basemap";
+import { renderHarborLayers } from "../map/MapView";
+import type { MapData } from "../map/useMapData";
+import { useTenant } from "../tenant/TenantThemeProvider";
+import { api } from "../auth/csrf";
+
+type Target = "boundary" | "restricted" | "claim" | "mooring";
+type PickerUser = { id: string; email: string; displayName?: string | null };
+
+export default function AdminHarbor() {
+  const tenant = useTenant();
+  const brand = tenant?.theme.primaryColor ?? "#0f172a";
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const drawRef = useRef<TerraDraw | null>(null);
+  const targetRef = useRef<Target>("mooring");
+  const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
+
+  const [data, setData] = useState<MapData | null>(null);
+  const [users, setUsers] = useState<PickerUser[]>([]);
+  const [active, setActive] = useState<Target>("mooring");
+  const [msg, setMsg] = useState("");
+  const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
+  const [latlng, setLatLng] = useState({ lat: "", lng: "" });
+
+  const refetch = useCallback(async () => {
+    const { data } = await api.GET("/map");
+    const md = (data as MapData) ?? null;
+    setData(md);
+    if (md && mapRef.current && mapRef.current.isStyleLoaded()) renderHarborLayers(mapRef.current, md, brand);
+  }, [brand]);
+
+  useEffect(() => {
+    mooringOptsRef.current = mooringOpts;
+  }, [mooringOpts]);
+
+  // Load picker users + initial map data.
+  useEffect(() => {
+    void api.GET("/admin/harbor/users").then(({ data }) => setUsers((data as PickerUser[]) ?? []));
+    void refetch();
+  }, [refetch]);
+
+  // Save a drawn geometry to the right endpoint.
+  const saveGeom = useCallback(async (geom: unknown) => {
+    const t = targetRef.current;
+    try {
+      if (t === "boundary") {
+        await api.PUT("/admin/harbor/boundary", { body: { geom } as never });
+      } else if (t === "restricted") {
+        await api.POST("/admin/restricted-areas", { body: { geom } as never });
+      } else if (t === "claim") {
+        await api.POST("/admin/claim-boxes", { body: { geom } as never });
+      } else {
+        const o = mooringOptsRef.current;
+        await api.POST("/admin/moorings", {
+          body: {
+            geom,
+            status: o.status,
+            ownerUserId: o.ownerUserId || undefined,
+            reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined,
+          } as never,
+        });
+      }
+      setMsg(`Saved ${t}.`);
+      await refetch();
+    } catch (e) {
+      setMsg(`Failed to save ${t}.`);
+    }
+  }, [refetch]);
+
+  // Create the map + Terra Draw once the container + first data are ready.
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current || !data) return;
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: osmStyle,
+      center: [data.settings.centerLng ?? -70.5, data.settings.centerLat ?? 42.3],
+      zoom: data.settings.defaultZoom ?? 12,
+    });
+    map.addControl(new maplibregl.NavigationControl({}), "top-right");
+    mapRef.current = map;
+    map.on("load", () => {
+      renderHarborLayers(map, data, brand);
+      const draw = new TerraDraw({
+        adapter: new TerraDrawMapLibreGLAdapter({ map }),
+        modes: [new TerraDrawPolygonMode(), new TerraDrawPointMode()],
+      });
+      draw.start();
+      draw.setMode("point");
+      draw.on("finish", (id) => {
+        const f = draw.getSnapshot().find((x) => x.id === id);
+        if (f) void saveGeom(f.geometry);
+        draw.clear();
+      });
+      drawRef.current = draw;
+    });
+    return () => {
+      drawRef.current?.stop();
+      map.remove();
+      mapRef.current = null;
+      drawRef.current = null;
+    };
+  }, [data, brand, saveGeom]);
+
+  function chooseTarget(t: Target) {
+    targetRef.current = t;
+    setActive(t);
+    drawRef.current?.setMode(t === "mooring" ? "point" : "polygon");
+  }
+
+  async function addMooringByLatLng() {
+    const lat = Number(latlng.lat);
+    const lng = Number(latlng.lng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+      setMsg("Enter valid lat/lng.");
+      return;
+    }
+    targetRef.current = "mooring";
+    await saveGeom({ type: "Point", coordinates: [lng, lat] });
+    setLatLng({ lat: "", lng: "" });
+  }
+
+  async function del(kind: "restricted-areas" | "claim-boxes" | "moorings", id: string) {
+    await api.DELETE(`/admin/${kind}/{id}` as never, { params: { path: { id } } } as never);
+    await refetch();
+  }
+
+  async function saveSettings() {
+    const map = mapRef.current;
+    const c = map?.getCenter();
+    await api.PUT("/admin/harbor/settings", {
+      body: {
+        defaultReservedRadiusM: data?.settings.defaultReservedRadiusM ?? 15,
+        ownershipVisibility: data?.settings.ownershipVisibility ?? "occupancy_only",
+        defaultZoom: map?.getZoom() ?? data?.settings.defaultZoom ?? 14,
+        centerLng: c?.lng ?? data?.settings.centerLng ?? null,
+        centerLat: c?.lat ?? data?.settings.centerLat ?? null,
+      } as never,
+    });
+    setMsg("Saved harbor settings (map start view updated).");
+    await refetch();
+  }
+
+  const moorings = featuresOf(data?.moorings);
+  const restricted = featuresOf(data?.restrictedAreas);
+  const claims = featuresOf(data?.claimBoxes);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, display: "flex" }}>
+      <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
+
+      <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
+        <Link to="/" className="text-xs text-slate-400 hover:text-slate-600">← Back to map</Link>
+        <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
+        {msg && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{msg}</div>}
+
+        <div>
+          <div className="font-medium text-slate-700 mb-1">Draw on the map</div>
+          <div className="grid grid-cols-2 gap-2">
+            {(["boundary", "restricted", "claim", "mooring"] as Target[]).map((t) => (
+              <button key={t} onClick={() => chooseTarget(t)}
+                className="rounded border px-2 py-1 capitalize"
+                style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 mt-1">
+            {active === "mooring" ? "Click the map to place a mooring." : "Click to add vertices; double-click to finish the polygon."}
+          </p>
+        </div>
+
+        <div className="border-t pt-3">
+          <div className="font-medium text-slate-700 mb-1">New mooring options</div>
+          <label className="block mb-1">Status
+            <select className="w-full border rounded px-2 py-1" value={mooringOpts.status}
+              onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
+              {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </label>
+          <label className="block mb-1">Owner
+            <select className="w-full border rounded px-2 py-1" value={mooringOpts.ownerUserId}
+              onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
+              <option value="">— none —</option>
+              {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
+            </select>
+          </label>
+          <label className="block">Reserved radius (m, optional)
+            <input className="w-full border rounded px-2 py-1" value={mooringOpts.reservedRadiusM}
+              onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
+          </label>
+          <div className="mt-2 flex gap-1 items-end">
+            <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
+            <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
+            <button onClick={() => void addMooringByLatLng()} className="rounded px-2 py-1 text-white" style={{ background: brand }}>Add</button>
+          </div>
+        </div>
+
+        <div className="border-t pt-3">
+          <button onClick={() => void saveSettings()} className="rounded px-2 py-1 text-white" style={{ background: brand }}>
+            Save map start view + settings
+          </button>
+        </div>
+
+        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} onDelete={(id) => void del("moorings", id)} />
+        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} onDelete={(id) => void del("restricted-areas", id)} />
+        <FeatureList title={`Claim boxes (${claims.length})`} items={claims} onDelete={(id) => void del("claim-boxes", id)} />
+      </aside>
+    </div>
+  );
+}
+
+type Feat = { properties?: Record<string, unknown> };
+function featuresOf(fc: unknown): Feat[] {
+  return ((fc as { features?: Feat[] })?.features) ?? [];
+}
+
+function FeatureList({ title, items, onDelete }: { title: string; items: Feat[]; onDelete: (id: string) => void }) {
+  return (
+    <div className="border-t pt-3">
+      <div className="font-medium text-slate-700 mb-1">{title}</div>
+      <ul className="space-y-1">
+        {items.map((f, i) => {
+          const id = String(f.properties?.id ?? "");
+          const label = String(f.properties?.label ?? f.properties?.name ?? id.slice(0, 8));
+          return (
+            <li key={id || i} className="flex justify-between items-center">
+              <span className="truncate">{label}</span>
+              {id && <button onClick={() => onDelete(id)} className="text-red-600 text-xs hover:underline">delete</button>}
+            </li>
+          );
+        })}
+        {items.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
+      </ul>
+    </div>
+  );
+}
