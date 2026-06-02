@@ -82,7 +82,9 @@ func uniqueDBName(t *testing.T) string {
 func startContainer(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
-	c, err := tcpostgres.Run(ctx, "postgis/postgis:16-3.4",
+	// Multi-arch PostGIS (native arm64 + amd64); official postgis/postgis is
+	// amd64-only and segfaults under QEMU on Apple Silicon.
+	c, err := tcpostgres.Run(ctx, "imresamu/postgis:16-3.4",
 		tcpostgres.WithDatabase("harbor"),
 		tcpostgres.WithUsername("postgres"),
 		tcpostgres.WithPassword("postgres"),

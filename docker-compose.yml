@@ -1,12 +1,16 @@
 services:
   db:
-    image: postgis/postgis:16-3.4
+    # Multi-arch PostGIS (native arm64 + amd64). The official postgis/postgis is
+    # amd64-only and segfaults under QEMU emulation on Apple Silicon.
+    image: imresamu/postgis:16-3.4
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: harbor
     ports:
-      - "5432:5432"
+      # Host port 5544 (not 5432) so the dev DB never collides with a local
+      # Postgres already running on 5432. Container still listens on 5432.
+      - "5544:5432"
     volumes:
       - harbor_pgdata:/var/lib/postgresql/data
 volumes:

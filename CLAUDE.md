@@ -82,12 +82,12 @@ need; do not share the UI layer.
 
 ```bash
 # Database (PostGIS). Preferred: Docker.
-make db-up                       # docker compose postgis on :5432
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/harbor?sslmode=disable make migrate
+make db-up                       # docker compose postgis on localhost:5544
+DATABASE_URL=postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable make migrate
 DATABASE_URL=... make seed       # two demo tenants: provincetown.localhost, gloucester.localhost
 
 # Backend (connects as the non-superuser app role)
-APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5432/harbor?sslmode=disable \
+APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \
   PLATFORM_HOST=harbor.app ALLOWED_ORIGINS=http://provincetown.localhost:5173 make dev-api
 
 # Web (Vite proxies /api → :8080, preserving Host)

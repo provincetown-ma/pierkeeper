@@ -35,12 +35,12 @@ conventions.
 ```bash
 # 1. Database (PostGIS) + schema + demo tenants
 make db-up
-export DATABASE_URL='postgres://postgres:postgres@localhost:5432/harbor?sslmode=disable'
+export DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable'
 make migrate
 make seed        # seeds provincetown.localhost and gloucester.localhost
 
 # 2. Backend API (connects as the non-superuser app role)
-export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5432/harbor?sslmode=disable'
+export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable'
 export PLATFORM_HOST='harbor.app'
 export ALLOWED_ORIGINS='http://provincetown.localhost:5173,http://gloucester.localhost:5173'
 make dev-api     # http://localhost:8080
