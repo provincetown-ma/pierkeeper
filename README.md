@@ -101,6 +101,18 @@ Then open the two demo tenants — same code, different data and branding:
   the apex; they then create each municipality's first admin, who manages their own
   admins from the "Manage admins" page.
 
+## Harbor map
+
+The tenant root (e.g. `http://provincetown.localhost:5173`) is a full-bleed
+interactive map of the town's waters — boundary, restricted areas, moorings
+(occupied/available per the tenant's ownership-visibility policy), and claim zones.
+It's public, so visitors see the harbor before signing up.
+
+Harbor masters define their harbor at `/admin/harbor` (admin only): draw the boundary,
+restricted areas, claim boxes, and moorings on the map or by lat/long. Changes show up
+on the public map on reload. The seeded demo towns (Provincetown, Gloucester) come with
+real-ish geometry.
+
 ## Testing
 
 ```bash

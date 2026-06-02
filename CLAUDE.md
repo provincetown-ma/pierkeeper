@@ -178,6 +178,39 @@ with `tenantSlug`); that admin then manages other admins in their municipality v
 the "Manage admins" UI. (Tenant CRUD/branding + richer user admin = later
 platform-console deliverable.)
 
+## Geospatial / maps (built)
+
+PostGIS spatial domain + interactive maps.
+
+- **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
+  (per-tenant: default reserved radius, `ownership_visibility`, map center/zoom),
+  `harbor_boundary` (MultiPolygon), `restricted_areas` (Polygon), `moorings` (Point +
+  reserved radius + status + optional `owner_user_id`), `claim_boxes` (Polygon).
+- **Geometry never crosses the sqlc boundary as a Go type** — reads use
+  `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
+  The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
+  geometry column).
+- **Authoritative validation** (`internal/spatial`, `ValidateMooringPoint`): a point is
+  placeable iff inside the boundary, outside every restricted area, and not within any
+  existing mooring's reserved radius (meters, via `geography`). Reason codes:
+  `outside_harbor`, `in_restricted_area`, `too_close_to_mooring`. Server is the source
+  of truth; the client only previews (`POST /api/v1/moorings/validate`).
+- **`GET /api/v1/map`** returns the whole harbor (settings + boundary +
+  approved-waters [`ST_Difference`] + restricted + moorings + claim boxes) as GeoJSON.
+  **Ownership visibility is enforced server-side here:** admins always get owner
+  identity; otherwise the tenant's `ownership_visibility` governs it
+  (`occupancy_only` default → occupied/available, no names). Public (tenant-required,
+  no auth) so visitors can explore.
+- **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/{settings,boundary}`,
+  CRUD `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users`
+  (owner picker).
+- **Web:** MapLibre GL JS + OSM raster basemap (`web/src/map`). The **tenant root**
+  (logged-out + logged-in) is the **full-bleed public map** (`pages/Harbor.tsx`) with
+  an action overlay. The **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`)
+  uses **Terra Draw** to draw/edit boundary/restricted/claim/moorings (graphically +
+  lat/long). Production should swap the OSM basemap for a keyed vector/nautical tile
+  provider (config-driven tile URL).
+
 ## Deployment
 
 Railway. Backend builds from `backend/Dockerfile`; config via env. Railway Postgres
@@ -187,12 +220,12 @@ non-superuser.
 ## Roadmap (each its own spec → plan → build)
 
 - ~~Auth + roles (self-hosted sessions).~~ **Done** — see "Auth (built)" above.
-- Tenant theming end-to-end + ownership-visibility policy.
-- Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings (points +
-  reserved radius), approved waters, authoritative mooring-placement validation —
-  GiST-indexed, SRID 4326, geography for real-world meters.
-- Moorings UX: map view, ownership display, point-pick application, pre-approved
-  claim boxes.
+- Tenant theming end-to-end (ownership-visibility policy is **done** — see Geospatial).
+- ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
+  waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
+- Moorings UX — **partly done:** public map view + ownership display + admin editor are
+  built. Still pending: the boater **point-pick application** + **pre-approved claim-box
+  apply** flow (the public map's "Get a mooring" CTA is stubbed).
 - Application lifecycle state machine (`submitted → under_review → approved →
   assigned`, with `rejected`/`withdrawn`) + admin review queue.
 - Billing: invoices, line items, payment status behind a `PaymentProvider` interface.
