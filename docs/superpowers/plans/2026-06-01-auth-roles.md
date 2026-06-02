@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-06-01-auth-roles-design.md`
 
-**Conventions (carry forward):** spec-first codegen; sqlc is the DB boundary; tenant-scoped queries run in `WithTenantTx` (RLS); the runtime role `harbor_app` is non-superuser; authorization is server-side on every endpoint; **update CLAUDE.md/README in the same change** (convention #12); commit per task with the repo's `Co-Authored-By` trailer; run integration tests with `HARBOR_TEST_DATABASE_URL` pointing at the dev DB (`postgres://arelenglish@localhost:5544/harbor?sslmode=disable` once `harbor start`/`make db-up` is up) **or** Docker testcontainers.
+**Conventions (carry forward):** spec-first codegen; sqlc is the DB boundary; tenant-scoped queries run in `WithTenantTx` (RLS); the runtime role `harbor_app` is non-superuser; authorization is server-side on every endpoint; **update CLAUDE.md/README in the same change** (convention #12); commit per task with the repo's `Co-Authored-By` trailer; run integration tests with `HARBOR_TEST_DATABASE_URL` pointing at the dev DB (`postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable` once `harbor start`/`make db-up` is up) **or** Docker testcontainers.
 
 ---
 
@@ -153,14 +153,21 @@ CREATE INDEX idx_platform_auth_tokens_lookup ON platform_auth_tokens (token_hash
 
 - [ ] **Step 6: fix isolation-test fixture** — in `backend/internal/db/isolation_test.go`, change the seeded `role` from `'boater'` to `'user'` (two inserts) and the intruder insert's `Role: "boater"` → `Role: "user"`, so rows satisfy the new CHECK.
 
-- [ ] **Step 7: apply + verify**
+- [ ] **Step 7: confirm no live data violates the new role CHECK** — the dev seed
+  (`backend/seed/seed.sql`) only inserts tenants/domains (no users), so it's safe;
+  just confirm nothing seeds `role='boater'`:
+```bash
+grep -rn "boater" backend/ || echo "no 'boater' literals remain"
+```
+
+- [ ] **Step 8: apply + verify**
 ```bash
 cd backend && DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' go run ./cmd/migrate
 psql 'postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' -c '\d users' -c '\dt'
 ```
 Expected: `users` shows new columns; tables `platform_admins`, `sessions`, `auth_tokens`, `platform_auth_tokens` exist.
 
-- [ ] **Step 8: commit**
+- [ ] **Step 9: commit**
 ```bash
 git add backend/migrations backend/internal/db/isolation_test.go
 git -c commit.gpgsign=false commit -m "feat(db): auth schema — users columns, platform_admins, sessions, token tables (RLS where tenant-scoped)"
@@ -716,7 +723,7 @@ Expected: new strict request/response types in `internal/api/gen.go`; TS types u
 - [ ] **Step 3: implement `middleware.go`:**
   - `LoadIdentity(store, sessions, platformHost)` middleware: read `realm/subject_id/tenant_id` from session; resolve the principal (`GetUserByID` in `WithTenantTx` for tenant; `GetPlatformAdminByID` on pool for platform); verify `status='active'`; verify realm/host binding against `tenancy.FromContext`; on success `auth.WithIdentity`. On any mismatch, leave anonymous (do not error).
   - `RequireAuth`/`RequireUser`/`RequireAdmin` (admin OR super-admin acting on tenant)/`RequireSuperAdmin`.
-  - `CSRF(sessions)`: for `POST/PUT/PATCH/DELETE`, require header `X-CSRF-Token` == `sessions.GetString(ctx, sessCSRF)`; 403 otherwise. Ensure the token exists (generate via `NewToken` in `LoadIdentity` if missing) and is mirrored to a readable `csrf_token` cookie.
+  - `CSRF(sessions)`: for `POST/PUT/PATCH/DELETE`, require header `X-CSRF-Token` == `sessions.GetString(ctx, sessCSRF)`; 403 otherwise. Ensure the token exists (generate via `NewToken` in `LoadIdentity` if missing) and is mirrored to a **readable** `csrf_token` cookie: `HttpOnly=false`, **no `Domain`** (host-scoped, same invariant as the session cookie), `SameSite=Lax`, `Secure` in production. The SPA reads it and echoes it in `X-CSRF-Token`.
 
 - [ ] **Step 4: run → PASS; commit** `feat(auth): LoadIdentity, role guards, CSRF middleware`
 
@@ -755,7 +762,7 @@ cd backend && go build ./... && echo OK
 
 - [ ] **Step 2: run the whole backend suite**
 ```bash
-cd backend && HARBOR_TEST_DATABASE_URL='postgres://arelenglish@localhost:5544/harbor?sslmode=disable' go test ./... -timeout 300s
+cd backend && HARBOR_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' go test ./... -timeout 300s
 ```
 Expected: all PASS.
 
@@ -797,7 +804,7 @@ Expected: all PASS.
 
 ### Task K2: full verification gate
 
-- [ ] **Step 1: backend** `cd backend && go vet ./... && HARBOR_TEST_DATABASE_URL='postgres://arelenglish@localhost:5544/harbor?sslmode=disable' go test ./... -timeout 300s` → all PASS.
+- [ ] **Step 1: backend** `cd backend && go vet ./... && HARBOR_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable' go test ./... -timeout 300s` → all PASS.
 - [ ] **Step 2: frontend** `pnpm --filter @harbor/core build && pnpm --filter web build` → clean.
 - [ ] **Step 3: contract drift** — `cd backend && go generate ./... && git diff --exit-code internal/api/gen.go` and `pnpm gen:ts && git diff --exit-code packages/core/src/generated/schema.ts` → no diff.
 - [ ] **Step 4: live smoke** — `harbor start`; on `provincetown.localhost:5173` register an account, log in, see "signed in as"; insert a `platform_admins` row by SQL, set its password via the apex claim flow (grab the link from `harbor logs`), log in at the apex.
