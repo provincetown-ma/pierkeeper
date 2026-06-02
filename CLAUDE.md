@@ -138,12 +138,45 @@ The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gat
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
 cross-tenant writes. Keep it green.
 
-## Auth
+## Auth (built)
 
-Self-hosted Go sessions (password hashing + secure server-side sessions), built in a
-later spec. Super-admin (the only cross-tenant role) is created via terminal SQL only.
-Harbor masters are provisioned by admins; boaters self-register or via a mooring
-rental flow.
+Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
++ argon2id passwords. Two realms that never cross:
+
+- **Tenant users** (`users`, RLS): roles `admin` and `user`. Authenticate only at
+  their tenant host. Email is unique **per municipality** (`UNIQUE(tenant_id,email)`).
+- **Platform super-admins** (`platform_admins`, no RLS): the only cross-tenant role.
+  Authenticate only at the apex (`PLATFORM_HOST`).
+
+Key mechanics (`backend/internal/auth`):
+- Session carries `realm/subject_id/tenant_id`; `LoadIdentity` middleware **binds the
+  session to the resolved host** (a Provincetown cookie is rejected on Gloucester;
+  cookie scoping enforces this too, the check is defense-in-depth).
+- Guards: `RequireAuth`, `RequireAdmin` (admin or super-admin), `RequireSuperAdmin`.
+  Authorization is server-side on every route — never inferred from the client.
+- **CSRF:** session-bound token from `GET /auth/csrf`, required in `X-CSRF-Token` on
+  unsafe methods. The SPA client (`web/src/auth/csrf.ts`) attaches it automatically.
+- **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateUser` mints an
+  unclaimed tenant `user` (future features like mooring rental call it); the person
+  **claims** it later by setting a password via an emailed link. The same
+  `set_password` token flow serves both claim and forgot-password; tokens are
+  single-use, expiring, realm-pinned, and never issued for deactivated accounts.
+- **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
+  `LogMailer` (logs links) when `POSTMARK_SERVER_TOKEN` is empty.
+
+### Bootstrapping the first super-admin (terminal SQL, no CLI)
+
+```sql
+-- 1. Insert the super-admin (no password yet):
+INSERT INTO platform_admins (email, status) VALUES ('you@example.com', 'active');
+```
+2. Visit `https://<apex>/reset`, request a link for that email, and set a password.
+   In dev (no Postmark) the link is printed to the server log (`harbor logs`).
+
+Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
+with `tenantSlug`); that admin then manages other admins in their municipality via
+the "Manage admins" UI. (Tenant CRUD/branding + richer user admin = later
+platform-console deliverable.)
 
 ## Deployment
 
@@ -153,7 +186,7 @@ non-superuser.
 
 ## Roadmap (each its own spec → plan → build)
 
-- Auth + roles (self-hosted sessions).
+- ~~Auth + roles (self-hosted sessions).~~ **Done** — see "Auth (built)" above.
 - Tenant theming end-to-end + ownership-visibility policy.
 - Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings (points +
   reserved radius), approved waters, authoritative mooring-placement validation —
