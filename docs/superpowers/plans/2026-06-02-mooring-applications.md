@@ -22,7 +22,7 @@
 
 **backend/internal/applications/**
 - `statemachine.go` — allowed transitions + `CanTransition`. (unit-tested)
-- `service.go` — `Submit`, `Withdraw`, `ListMine`, `Queue`, `StartReview`, `Approve`, `Reject`, `Assign`. Deps: `*db.Store`, `auth.Mailer`, `LinkBuilder`.
+- `service.go` — `Submit`, `Withdraw`, `ListMine`, `Queue`, `StartReview`, `Approve`, `Reject`, `Assign`. Deps: `*db.Store`, `auth.Mailer`, `ResetLink func(host string) string` (builds `scheme://host/reset`). Note `CreateMooring`/`AssignExistingMooring` owner params are `pgtype.UUID` — convert from `uuid.UUID`.
 - `email.go` — applicant email bodies.
 - `statemachine_test.go`, `service_test.go` (integration).
 
@@ -143,7 +143,7 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 UPDATE moorings SET status = 'assigned', owner_user_id = $2 WHERE id = $1;
 
 -- name: PointInClaimBox :one
-SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)),4326)) FROM claim_boxes WHERE id = $1;
+SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)),4326))::boolean FROM claim_boxes WHERE id = $1;
 ```
 > Reuse existing gen queries inside the service: `ValidateMooringPoint`, `GetUserByEmail`, `CreateUserAccount`, `CreateMooring` (for assign of point/claim_box).
 
@@ -251,7 +251,14 @@ func CanTransition(from, to string) bool { return allowed[from][to] }
 ### Task D2: emails
 
 **Files:** `backend/internal/applications/email.go`.
-- [ ] **Step 1:** compose `submitted` (with `/reset` claim hint when the account is new), `approved`, `rejected`, `assigned` bodies via the `auth.Mailer` interface + a `LinkBuilder(host,path)`; best-effort send (log on failure). **Commit** `feat(applications): applicant email notifications`
+- [ ] **Step 1:** compose `submitted`, `approved`, `rejected`, `assigned` bodies via
+  the `auth.Mailer` interface. **No token minting inside apply** — for a newly-created
+  unclaimed account the `submitted` email simply points the applicant at
+  `<scheme>://<host>/reset` ("set a password to track your application"), which is the
+  existing route that triggers `RequestSetPassword`. The service's link dep is a plain
+  `ResetLink func(host string) string` (returns `scheme://host/reset`), distinct from
+  auth's 3-arg token `LinkBuilder`. Best-effort send (log on failure). **Commit**
+  `feat(applications): applicant email notifications`
 
 ---
 
