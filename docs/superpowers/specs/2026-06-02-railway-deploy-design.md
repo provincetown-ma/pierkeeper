@@ -128,7 +128,9 @@ Provincetown's seeded harbor. Real custom domains are a follow-up.
 - **PostGIS availability:** vanilla Railway Postgres may lack PostGIS; use a
   PostGIS image/template. This is the current build/deploy failure's root cause along
   with the missing SPA.
-- **`go:embed` needs files at compile time:** commit a placeholder `dist/index.html`;
-  Docker replaces it with the real build. `.gitignore` the real built assets.
+- **`go:embed` needs files at compile time:** commit a placeholder
+  `internal/webui/public/index.html` (NOT under a `dist/` dir — that's globally
+  gitignored); the Docker `golang` stage copies the real `web/dist/*` into
+  `internal/webui/public/` before `go build`.
 - **Secrets:** `POSTMARK_SERVER_TOKEN` and DB URLs are set as Railway variables, never
   committed.
