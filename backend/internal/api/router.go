@@ -55,10 +55,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
 
-		// Tenant-scoped public read: 404 in platform context.
+		// Tenant-scoped public reads: 404 in platform context. The harbor map +
+		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant)
 			r.Get("/tenant", si.GetTenant)
+			r.Get("/map", si.GetMap)
+			r.Post("/moorings/validate", si.ValidateMooring)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
@@ -67,6 +70,23 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)
+
+			// Harbor geometry editing (tenant admins).
+			r.Put("/admin/harbor/settings", si.PutHarborSettings)
+			r.Put("/admin/harbor/boundary", si.PutHarborBoundary)
+			r.Get("/admin/harbor/users", si.ListHarborUsers)
+			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
+			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)
+			r.Put("/admin/restricted-areas/{id}", si.UpdateRestrictedArea)
+			r.Delete("/admin/restricted-areas/{id}", si.DeleteRestrictedArea)
+			r.Get("/admin/claim-boxes", si.ListClaimBoxes)
+			r.Post("/admin/claim-boxes", si.CreateClaimBox)
+			r.Put("/admin/claim-boxes/{id}", si.UpdateClaimBox)
+			r.Delete("/admin/claim-boxes/{id}", si.DeleteClaimBox)
+			r.Get("/admin/moorings", si.ListMoorings)
+			r.Post("/admin/moorings", si.CreateMooring)
+			r.Put("/admin/moorings/{id}", si.UpdateMooring)
+			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
 		})
 	})
 

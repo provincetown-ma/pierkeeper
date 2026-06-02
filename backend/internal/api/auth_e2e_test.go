@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/api"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
@@ -105,7 +106,7 @@ func setupAPI(t *testing.T) *env {
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store))
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil)
 

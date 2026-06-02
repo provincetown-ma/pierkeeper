@@ -15,6 +15,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -63,7 +64,7 @@ func main() {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
 
-	server := api.NewServer(store, authsvc, sessions)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store))
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 

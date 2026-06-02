@@ -1,0 +1,76 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// errNoTenant is returned by harbor-admin handlers reached without a resolved tenant
+// (unreachable in practice: admin routes require a tenant host + admin identity).
+var errNoTenant = errors.New("no tenant in context")
+
+// geomToMap parses a GeoJSON geometry string into the loosely-typed object the
+// generated API structs expect.
+func geomToMap(geomJSON string) map[string]interface{} {
+	var m map[string]interface{}
+	_ = json.Unmarshal([]byte(geomJSON), &m)
+	return m
+}
+
+func f32p(p *float64) *float32 {
+	if p == nil {
+		return nil
+	}
+	v := float32(*p)
+	return &v
+}
+
+func f64p(p *float32) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := float64(*p)
+	return &v
+}
+
+// callerIsAdmin reports whether the request's identity may see owner details.
+func callerIsAdmin(ctx context.Context) bool {
+	id, ok := auth.IdentityFrom(ctx)
+	return ok && (id.Role == auth.RoleAdmin || id.Role == auth.RoleSuperAdmin)
+}
+
+func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return GetMap404Response{}, nil
+	}
+	data, err := s.spatial.GetMap(ctx, t.ID, callerIsAdmin(ctx))
+	if err != nil {
+		return nil, err
+	}
+	// Round-trip into the generated MapData (matching json tags); geometry objects
+	// and FeatureCollections map cleanly into the loosely-typed fields.
+	raw, _ := json.Marshal(data)
+	var md MapData
+	if err := json.Unmarshal(raw, &md); err != nil {
+		return nil, err
+	}
+	return GetMap200JSONResponse(md), nil
+}
+
+func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequestObject) (ValidateMooringResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok || req.Body == nil {
+		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_harbor"}}, nil
+	}
+	pointJSON, _ := json.Marshal(req.Body.Point)
+	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON))
+	if err != nil {
+		return nil, err
+	}
+	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons}, nil
+}

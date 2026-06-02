@@ -1,0 +1,244 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+func marshalGeom(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func strOrEmpty(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// tenantID returns the resolved tenant for harbor-admin routes (admins act on their
+// own tenant at the tenant host). Returns false in platform context.
+func adminTenant(ctx context.Context) (uuid.UUID, bool) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return uuid.Nil, false
+	}
+	return t.ID, true
+}
+
+func areaToAPI(a spatial.Area) Area {
+	return Area{Id: a.ID, Name: a.Name, Geom: geomToMap(a.GeomJSON)}
+}
+
+func mooringToAPI(m spatial.Mooring) Mooring {
+	out := Mooring{Id: m.ID, Geom: geomToMap(m.GeomJSON), Status: m.Status, Label: &m.Label, ReservedRadiusM: f32p(m.ReservedRadiusM)}
+	if m.OwnerUserID != nil {
+		if id, err := uuid.Parse(*m.OwnerUserID); err == nil {
+			out.OwnerUserId = &id
+		}
+	}
+	return out
+}
+
+// ---- settings / boundary / users ----
+
+func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	b := req.Body
+	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom)); err != nil {
+		return nil, err
+	}
+	return PutHarborSettings204Response{}, nil
+}
+
+func (s *Server) PutHarborBoundary(ctx context.Context, req PutHarborBoundaryRequestObject) (PutHarborBoundaryResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.UpsertBoundary(ctx, tid, marshalGeom(req.Body.Geom)); err != nil {
+		return nil, err
+	}
+	return PutHarborBoundary204Response{}, nil
+}
+
+func (s *Server) ListHarborUsers(ctx context.Context, _ ListHarborUsersRequestObject) (ListHarborUsersResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	users, err := s.spatial.ListUsersForPicker(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PickerUser, 0, len(users))
+	for _, u := range users {
+		out = append(out, PickerUser{Id: u.ID, Email: u.Email, DisplayName: u.DisplayName})
+	}
+	return ListHarborUsers200JSONResponse(out), nil
+}
+
+// ---- restricted areas ----
+
+func (s *Server) ListRestrictedAreas(ctx context.Context, _ ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListRestrictedAreas(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Area, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, areaToAPI(a))
+	}
+	return ListRestrictedAreas200JSONResponse(out), nil
+}
+
+func (s *Server) CreateRestrictedArea(ctx context.Context, req CreateRestrictedAreaRequestObject) (CreateRestrictedAreaResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	a, err := s.spatial.CreateRestrictedArea(ctx, tid, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom))
+	if err != nil {
+		return nil, err
+	}
+	return CreateRestrictedArea200JSONResponse(areaToAPI(a)), nil
+}
+
+func (s *Server) UpdateRestrictedArea(ctx context.Context, req UpdateRestrictedAreaRequestObject) (UpdateRestrictedAreaResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.UpdateRestrictedArea(ctx, tid, req.Id, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom)); err != nil {
+		return nil, err
+	}
+	return UpdateRestrictedArea204Response{}, nil
+}
+
+func (s *Server) DeleteRestrictedArea(ctx context.Context, req DeleteRestrictedAreaRequestObject) (DeleteRestrictedAreaResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.DeleteRestrictedArea(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteRestrictedArea204Response{}, nil
+}
+
+// ---- claim boxes ----
+
+func (s *Server) ListClaimBoxes(ctx context.Context, _ ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListClaimBoxes(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Area, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, areaToAPI(a))
+	}
+	return ListClaimBoxes200JSONResponse(out), nil
+}
+
+func (s *Server) CreateClaimBox(ctx context.Context, req CreateClaimBoxRequestObject) (CreateClaimBoxResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	a, err := s.spatial.CreateClaimBox(ctx, tid, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom))
+	if err != nil {
+		return nil, err
+	}
+	return CreateClaimBox200JSONResponse(areaToAPI(a)), nil
+}
+
+func (s *Server) UpdateClaimBox(ctx context.Context, req UpdateClaimBoxRequestObject) (UpdateClaimBoxResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.UpdateClaimBox(ctx, tid, req.Id, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom)); err != nil {
+		return nil, err
+	}
+	return UpdateClaimBox204Response{}, nil
+}
+
+func (s *Server) DeleteClaimBox(ctx context.Context, req DeleteClaimBoxRequestObject) (DeleteClaimBoxResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.DeleteClaimBox(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteClaimBox204Response{}, nil
+}
+
+// ---- moorings ----
+
+func (s *Server) ListMoorings(ctx context.Context, _ ListMooringsRequestObject) (ListMooringsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListMoorings(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Mooring, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, mooringToAPI(m))
+	}
+	return ListMoorings200JSONResponse(out), nil
+}
+
+func (s *Server) CreateMooring(ctx context.Context, req CreateMooringRequestObject) (CreateMooringResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	m, err := s.spatial.CreateMooring(ctx, tid, marshalGeom(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, strOrEmpty(req.Body.Label))
+	if err != nil {
+		return nil, err
+	}
+	return CreateMooring200JSONResponse(mooringToAPI(m)), nil
+}
+
+func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObject) (UpdateMooringResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeom(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, strOrEmpty(req.Body.Label)); err != nil {
+		return nil, err
+	}
+	return UpdateMooring204Response{}, nil
+}
+
+func (s *Server) DeleteMooring(ctx context.Context, req DeleteMooringRequestObject) (DeleteMooringResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.DeleteMooring(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteMooring204Response{}, nil
+}

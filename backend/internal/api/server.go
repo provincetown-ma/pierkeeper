@@ -9,6 +9,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -17,10 +18,11 @@ type Server struct {
 	store    *db.Store
 	auth     *auth.Service
 	sessions *scs.SessionManager
+	spatial  *spatial.Service
 }
 
-func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager) *Server {
-	return &Server{store: store, auth: authsvc, sessions: sessions}
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service) *Server {
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
