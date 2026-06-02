@@ -239,11 +239,36 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   validated point, a mooring → claim it, a green zone → claim box); `/applications`
   (my apps) and `/admin/applications` (review queue).
 
-## Deployment
+## Deployment (Railway)
 
-Railway. Backend builds from `backend/Dockerfile`; config via env. Railway Postgres
-supports enabling the PostGIS extension via migration. The runtime app role must be
-non-superuser.
+**One service serves the SPA + API** on the same origin (so Host-based tenancy works
+for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS service.
+
+- **Build:** `backend/Dockerfile` is multi-stage — `node` builds the SPA
+  (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
+  `internal/webui/public/`, `go:embed`s it (`internal/webui/embed.go`), and builds
+  `cmd/server` + `cmd/migrate` into a distroless image. `railway.json` (repo root) sets
+  builder=DOCKERFILE, `preDeployCommand=/migrate`, `startCommand=/server`.
+- **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
+  PostGIS). **`PGDATA=/var/lib/postgresql/data/pgdata`** — a subdir of the mounted
+  volume, because Postgres refuses to `initdb` into a non-empty volume root
+  (`lost+found`). Reached privately at `harbor-db.railway.internal:5432`.
+- **Migrate on release:** `preDeployCommand=/migrate` runs with the superuser
+  `DATABASE_URL`; it applies migrations (postgis + schema + the `harbor_app` role) and
+  **rotates `harbor_app`'s password from `HARBOR_APP_DB_PASSWORD`** so migration 0005's
+  dev literal never ships. Note: this needs the DB reachable — if the DB service is
+  still booting, the deploy fails the pre-deploy step; just redeploy once it's up.
+- **RLS invariant:** the server connects as **`harbor_app`** via `APP_DATABASE_URL`
+  (non-superuser) — never the DB superuser, or RLS is bypassed.
+- **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
+  `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
+  `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_SERVER_TOKEN` for real email; unset → dev
+  LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
+- **Tenancy on the Railway domain:** the Railway `*.up.railway.app` host is mapped to the
+  **Provincetown** demo tenant via a `tenant_domains` row so the live URL shows a harbor
+  map. Per-municipality custom domains (DNS + `tenant_domains` rows) are the follow-up.
+- **Deploy trigger:** pushing `master` (GitHub-connected) builds + deploys; `railway up`
+  uploads + deploys the working tree directly.
 
 ## Roadmap (each its own spec → plan → build)
 
