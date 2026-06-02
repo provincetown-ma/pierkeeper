@@ -162,7 +162,9 @@ Expected: the rotated-password connection succeeds.
 ```dockerfile
 # 1. Build the SPA
 FROM node:22-alpine AS web
-RUN corepack enable
+# Install pnpm via npm (NOT corepack — corepack's signature check is broken on some
+# Node builds: "Cannot find matching keyid"). Pin to match the lockfile writer.
+RUN npm install -g pnpm@11
 WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/core/package.json packages/core/
@@ -173,8 +175,8 @@ COPY packages/ packages/
 COPY web/ web/
 RUN pnpm --filter @harbor/core build && pnpm --filter web build
 
-# 2. Build the Go binaries with the SPA embedded
-FROM golang:1.26-alpine AS build
+# 2. Build the Go binaries with the SPA embedded (match go.mod's `go 1.25.0`)
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
