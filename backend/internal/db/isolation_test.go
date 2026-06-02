@@ -43,7 +43,7 @@ func TestCrossTenantIsolation(t *testing.T) {
 		t.Fatalf("seed domain B: %v", err)
 	}
 	if _, err := superPool.Exec(ctx,
-		`INSERT INTO users (tenant_id, email, role) VALUES ($1,'a@ptown.test','boater'),($2,'b@gloucester.test','boater')`,
+		`INSERT INTO users (tenant_id, email, role) VALUES ($1,'a@ptown.test','user'),($2,'b@gloucester.test','user')`,
 		tenantA, tenantB); err != nil {
 		t.Fatalf("seed users: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestCrossTenantIsolation(t *testing.T) {
 		_, e := q.CreateUser(ctx, gen.CreateUserParams{
 			TenantID: tenantB, // forging another tenant's id
 			Email:    "intruder@evil.test",
-			Role:     "boater",
+			Role:     "user",
 		})
 		return e
 	})
