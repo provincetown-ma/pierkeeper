@@ -4,18 +4,24 @@ import (
 	"context"
 	"errors"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
-	store *db.Store
+	store    *db.Store
+	auth     *auth.Service
+	sessions *scs.SessionManager
 }
 
-func NewServer(store *db.Store) *Server { return &Server{store: store} }
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager) *Server {
+	return &Server{store: store, auth: authsvc, sessions: sessions}
+}
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
 type Lookup struct{ store *db.Store }

@@ -40,3 +40,18 @@ func PutSession(ctx context.Context, m *scs.SessionManager, id Identity) {
 	m.Put(ctx, sessSubject, id.SubjectID.String())
 	m.Put(ctx, sessTenant, id.TenantID.String())
 }
+
+// EnsureCSRF returns the session's CSRF token, generating one if absent.
+func EnsureCSRF(ctx context.Context, m *scs.SessionManager) string {
+	tok := m.GetString(ctx, sessCSRF)
+	if tok == "" {
+		tok, _ = NewToken()
+		m.Put(ctx, sessCSRF, tok)
+	}
+	return tok
+}
+
+// SessionCSRF returns the stored CSRF token (empty if none).
+func SessionCSRF(ctx context.Context, m *scs.SessionManager) string {
+	return m.GetString(ctx, sessCSRF)
+}

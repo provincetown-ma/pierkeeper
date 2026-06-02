@@ -1,0 +1,100 @@
+package api
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+)
+
+// targetTenant resolves which tenant an admin operation applies to:
+//   - a tenant admin always operates on their own tenant;
+//   - a super-admin (apex) must name a tenant via slug.
+// Returns ok=false when a super-admin omitted/!resolved the slug.
+func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
+	if id.Realm == auth.RealmTenant {
+		return id.TenantID, hostFrom(ctx), true
+	}
+	if slug == nil || *slug == "" {
+		return uuid.Nil, "", false
+	}
+	tid, err := s.auth.TenantIDBySlug(ctx, *slug)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	host, err := s.auth.TenantHost(ctx, tid)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	return tid, host, true
+}
+
+func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListAdmins401Response{}, nil
+	}
+	tid, _, ok := s.targetTenant(ctx, id, req.Params.TenantSlug)
+	if !ok {
+		return ListAdmins403Response{}, nil
+	}
+	rows, err := s.auth.ListAdmins(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AdminUser, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AdminUser{
+			Id: r.ID, Email: r.Email, Role: r.Role, Status: r.Status,
+			DisplayName: r.DisplayName, EmailVerified: r.EmailVerifiedAt.Valid,
+		})
+	}
+	return ListAdmins200JSONResponse(out), nil
+}
+
+func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) (CreateAdminResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CreateAdmin401Response{}, nil
+	}
+	if req.Body == nil {
+		return CreateAdmin403Response{}, nil
+	}
+	tid, host, ok := s.targetTenant(ctx, id, req.Body.TenantSlug)
+	if !ok {
+		return CreateAdmin403Response{}, nil
+	}
+	var dn string
+	if req.Body.DisplayName != nil {
+		dn = *req.Body.DisplayName
+	}
+	created, err := s.auth.CreateTenantAdmin(ctx, tid, host, string(req.Body.Email), dn)
+	if errors.Is(err, auth.ErrEmailTaken) {
+		return CreateAdmin409Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return CreateAdmin200JSONResponse(AdminUser{
+		Id: created.ID, Email: created.Email, Role: created.Role, Status: created.Status,
+		DisplayName: created.DisplayName, EmailVerified: created.EmailVerifiedAt.Valid,
+	}), nil
+}
+
+func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return DeactivateAdmin401Response{}, nil
+	}
+	// Deactivation is scoped to a tenant admin's own municipality in this deliverable
+	// (cross-tenant deactivation belongs to the later platform console).
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return DeactivateAdmin403Response{}, nil
+	}
+	if err := s.auth.DeactivateUser(ctx, id.TenantID, req.Id); err != nil {
+		return nil, err
+	}
+	return DeactivateAdmin204Response{}, nil
+}

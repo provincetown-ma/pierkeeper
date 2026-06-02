@@ -278,6 +278,73 @@ func (s *Service) issueToken(ctx context.Context, q *gen.Queries, tenantID, user
 	return raw, nil
 }
 
+// ---------- admin management (tenant realm) ----------
+
+// CreateTenantAdmin creates an unclaimed `admin` user in the given tenant and emails
+// a set-password (claim) link. ErrEmailTaken on a same-tenant duplicate.
+func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, host, email, displayName string) (gen.CreateUserAccountRow, error) {
+	var out gen.CreateUserAccountRow
+	var rawToken string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		if _, e := q.GetUserByEmail(ctx, email); e == nil {
+			return ErrEmailTaken
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		u, e := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
+			TenantID: tenantID, Email: email, Role: RoleAdmin,
+			PasswordHash: nil, DisplayName: ptrOrNil(displayName),
+		})
+		if e != nil {
+			return e
+		}
+		raw, e := s.issueToken(ctx, q, tenantID, u.ID, kindSetPassword)
+		if e != nil {
+			return e
+		}
+		out, rawToken = u, raw
+		return nil
+	})
+	if err != nil {
+		return gen.CreateUserAccountRow{}, err
+	}
+	s.email(ctx, host, email, kindSetPassword, rawToken)
+	return out, nil
+}
+
+// ListAdmins lists the admins of a tenant.
+func (s *Service) ListAdmins(ctx context.Context, tenantID uuid.UUID) ([]gen.ListTenantAdminsRow, error) {
+	var rows []gen.ListTenantAdminsRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.ListTenantAdmins(ctx)
+		rows = r
+		return e
+	})
+	return rows, err
+}
+
+// DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant).
+func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		return q.DeactivateUser(ctx, userID)
+	})
+}
+
+// TenantIDBySlug resolves a tenant slug to its id (non-RLS; for super-admin targeting).
+func (s *Service) TenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	t, err := s.store.Queries().GetTenantBySlug(ctx, slug)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return t.ID, nil
+}
+
+// TenantHost returns a tenant's primary hostname (for building claim links that must
+// land at the tenant's host, e.g. when a super-admin creates an admin from the apex).
+func (s *Service) TenantHost(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	return s.store.Queries().GetTenantPrimaryHost(ctx, tenantID)
+}
+
 // ---------- platform realm (super-admins; no tenant, no RLS) ----------
 
 func (s *Service) LoginPlatform(ctx context.Context, email, password string) (*Identity, error) {
