@@ -1,0 +1,208 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/api"
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+type mapEnv struct {
+	addr       string
+	adminEmail string
+	adminPass  string
+	ownerID    uuid.UUID
+}
+
+func setupMapAPI(t *testing.T) *mapEnv {
+	t.Helper()
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer superPool.Close()
+
+	var tid, ownerID uuid.UUID
+	if err := superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('ptown','Provincetown') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'provincetown.localhost',true)`, tid); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.Hash("adminpassword12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role,status,password_hash,email_verified_at,display_name)
+		 VALUES ($1,'boss@ptown.test','admin','active',$2,now(),'Boss Admin') RETURNING id`, tid, hash).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(appPool.Close)
+	sqlDB, err := sql.Open("pgx", testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	store := db.NewStore(appPool)
+	sessions := auth.NewSessionManager(sqlDB, false)
+	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
+	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store)), resolver, sessions, store, nil)
+
+	ts := httptest.NewServer(handler)
+	t.Cleanup(ts.Close)
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID}
+}
+
+func (e *mapEnv) client(t *testing.T, host string) *client {
+	jar, _ := cookiejar.New(nil)
+	addr := e.addr
+	hc := &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+		}},
+	}
+	return &client{t: t, base: "http://" + host, http: hc}
+}
+
+func decode(t *testing.T, r *http.Response, v any) {
+	t.Helper()
+	defer r.Body.Close()
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+}
+
+func TestHarborMapE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	const apex = "harbor.app"
+
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	// --- admin defines geometry ---
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := putJSON(admin, "/api/v1/admin/harbor/settings", obj("defaultReservedRadiusM", 15, "ownershipVisibility", "occupancy_only", "defaultZoom", 14, "centerLng", -70.18, "centerLat", 42.05)); r.StatusCode != 204 {
+		t.Fatalf("put settings: %d", r.StatusCode)
+	}
+	if r := putJSON(admin, "/api/v1/admin/harbor/boundary", obj("geom", poly)); r.StatusCode != 204 {
+		t.Fatalf("put boundary: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/moorings", obj("geom", point(-70.180, 42.050), "status", "assigned", "ownerUserId", e.ownerID.String(), "label", "A1")); r.StatusCode != 200 {
+		t.Fatalf("create mooring: %d", r.StatusCode)
+	}
+
+	// --- admin GET /map sees owner identity ---
+	var adminMap struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+		Boundary any `json:"boundary"`
+	}
+	decode(t, admin.get("/api/v1/map"), &adminMap)
+	if adminMap.Boundary == nil || len(adminMap.Moorings.Features) != 1 {
+		t.Fatalf("admin map: boundary=%v moorings=%d", adminMap.Boundary, len(adminMap.Moorings.Features))
+	}
+	if adminMap.Moorings.Features[0].Properties["ownerName"] != "Boss Admin" {
+		t.Fatalf("admin should see ownerName, got %v", adminMap.Moorings.Features[0].Properties)
+	}
+
+	// --- anonymous GET /map: occupancy but no identity ---
+	anon := e.client(t, ptown)
+	var pubMap struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	pp := pubMap.Moorings.Features[0].Properties
+	if _, has := pp["ownerName"]; has {
+		t.Fatalf("anon must not see ownerName, got %v", pp)
+	}
+	if pp["occupied"] != true {
+		t.Fatalf("anon should see occupied, got %v", pp)
+	}
+
+	// --- validate preview ---
+	var vIn, vOut struct {
+		Valid   bool     `json:"valid"`
+		Reasons []string `json:"reasons"`
+	}
+	anon.ensureCSRF()
+	decode(t, anon.post("/api/v1/moorings/validate", obj("point", point(-70.178, 42.046))), &vIn)
+	if !vIn.Valid {
+		t.Fatalf("expected valid point, got %+v", vIn)
+	}
+	decode(t, anon.post("/api/v1/moorings/validate", obj("point", point(-70.300, 42.050))), &vOut)
+	if vOut.Valid || !contains(vOut.Reasons, "outside_harbor") {
+		t.Fatalf("expected outside_harbor, got %+v", vOut)
+	}
+
+	// --- apex /map -> 404 (platform context) ---
+	if r := e.client(t, apex).get("/api/v1/map"); r.StatusCode != 404 {
+		t.Fatalf("apex /map should 404, got %d", r.StatusCode)
+	}
+}
+
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// putJSON issues a PUT with CSRF (the client helper only has GET/POST).
+func putJSON(c *client, path string, body any) *http.Response {
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest(http.MethodPut, c.base+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("PUT %s: %v", path, err)
+	}
+	return resp
+}
