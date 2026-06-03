@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
+import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 
 type Domain = { id: string; hostname: string; isPrimary: boolean };
 type Admin = { id: string; email: string; status: string; emailVerified: boolean };
+type Location = { centerLat: number; centerLng: number; zoom: number };
 type Detail = {
   id: string;
   slug: string;
@@ -12,6 +14,7 @@ type Detail = {
   logoUrl?: string | null;
   domains: Domain[];
   admins: Admin[];
+  location?: Location | null;
 };
 
 const BRAND = "#0f172a";
@@ -28,6 +31,8 @@ export default function Municipality() {
   // add-domain / invite forms
   const [newHost, setNewHost] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  // harbor location (start view)
+  const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
 
   const load = useCallback(async () => {
     const { data, response } = await api.GET("/admin/tenants/by-slug/{slug}", { params: { path: { slug } } });
@@ -40,7 +45,19 @@ export default function Municipality() {
     setName(d.name);
     setColor(d.primaryColor);
     setLogoUrl(d.logoUrl ?? "");
+    setLoc(d.location ?? DEFAULT_LOCATION);
   }, [slug]);
+
+  async function saveLocation() {
+    if (!m) return;
+    setMsg("");
+    const { response } = await api.PUT("/admin/tenants/{id}/location", {
+      params: { path: { id: m.id } },
+      body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
+    });
+    setMsg(response.status === 204 ? "Harbor location saved." : "Could not save location.");
+    await load();
+  }
 
   useEffect(() => {
     void load();
@@ -147,6 +164,14 @@ export default function Municipality() {
           </div>
           <button className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: BRAND }}>Save branding</button>
         </form>
+
+        {/* Location */}
+        <div className="rounded-xl border bg-white p-5 space-y-3">
+          <h2 className="font-semibold text-slate-700">Harbor location</h2>
+          <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this municipality.</p>
+          <LocationPicker value={loc} onChange={setLoc} height={300} />
+          <button onClick={() => void saveLocation()} className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: BRAND }}>Save location</button>
+        </div>
 
         {/* Domains */}
         <div className="rounded-xl border bg-white p-5 space-y-4">

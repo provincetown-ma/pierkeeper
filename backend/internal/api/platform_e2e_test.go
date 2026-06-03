@@ -27,6 +27,23 @@ func (c *client) patch(path string, body any) *http.Response {
 	return resp
 }
 
+func (c *client) put(path string, body any) *http.Response {
+	var buf bytes.Buffer
+	if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req, _ := http.NewRequest(http.MethodPut, c.base+path, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("PUT %s: %v", path, err)
+	}
+	return resp
+}
+
 func (c *client) del(path string) *http.Response {
 	req, _ := http.NewRequest(http.MethodDelete, c.base+path, nil)
 	if c.csrf != "" {
@@ -183,6 +200,31 @@ func TestPlatformConsole(t *testing.T) {
 	t.Run("not_found_404", func(t *testing.T) {
 		if r := sa.get("/api/v1/admin/tenants/00000000-0000-0000-0000-000000000000"); r.StatusCode != 404 {
 			t.Fatalf("missing tenant: %d", r.StatusCode)
+		}
+	})
+
+	t.Run("set_location", func(t *testing.T) {
+		if r := sa.put("/api/v1/admin/tenants/"+newport.Id+"/location",
+			obj("centerLat", 41.49, "centerLng", -71.31, "zoom", 14)); r.StatusCode != 204 {
+			t.Fatalf("set location: %d", r.StatusCode)
+		}
+		// detail now reflects the location
+		dr := sa.get("/api/v1/admin/tenants/" + newport.Id)
+		var d struct {
+			Location *struct {
+				CenterLat float64 `json:"centerLat"`
+				CenterLng float64 `json:"centerLng"`
+				Zoom      float64 `json:"zoom"`
+			} `json:"location"`
+		}
+		decode(t, dr, &d)
+		if d.Location == nil || d.Location.Zoom != 14 || d.Location.CenterLat != 41.49 {
+			t.Fatalf("location not persisted: %+v", d.Location)
+		}
+		// unknown tenant -> 404
+		if r := sa.put("/api/v1/admin/tenants/00000000-0000-0000-0000-000000000000/location",
+			obj("centerLat", 1.0, "centerLng", 2.0, "zoom", 10)); r.StatusCode != 404 {
+			t.Fatalf("location on missing tenant should 404, got %d", r.StatusCode)
 		}
 	})
 

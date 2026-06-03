@@ -326,6 +326,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tenants/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a municipality's harbor map start view — center + zoom (super-admin only) */
+        put: operations["setTenantLocation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/map": {
         parameters: {
             query?: never;
@@ -863,6 +880,11 @@ export interface components {
             hostname: string;
             isPrimary: boolean;
         };
+        Location: {
+            centerLat: number;
+            centerLng: number;
+            zoom: number;
+        };
         MunicipalityDetail: {
             /** Format: uuid */
             id: string;
@@ -872,6 +894,7 @@ export interface components {
             logoUrl?: string | null;
             domains: components["schemas"]["TenantDomain"][];
             admins: components["schemas"]["AdminUser"][];
+            location?: components["schemas"]["Location"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -883,6 +906,7 @@ export interface components {
             logoUrl?: string | null;
             /** @description optional first hostname; more can be added later */
             hostname?: string | null;
+            location?: components["schemas"]["Location"];
         };
         UpdateMunicipalityRequest: {
             name?: string;
@@ -1663,6 +1687,58 @@ export interface operations {
                 content?: never;
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setTenantLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Location"];
+            };
+        };
+        responses: {
+            /** @description saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description municipality not found */
             404: {
                 headers: {
                     [name: string]: unknown;

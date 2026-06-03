@@ -97,6 +97,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Post("/admin/tenants/{id}/domains", si.AddTenantDomain)
 				r.Delete("/admin/tenants/{id}/domains/{domainId}", si.DeleteTenantDomain)
 				r.Post("/admin/tenants/{id}/domains/{domainId}/primary", si.SetPrimaryTenantDomain)
+				r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
 			})
 
 			// Harbor geometry editing (tenant admins).

@@ -259,7 +259,9 @@ creation (`internal/platform`).
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
 - **Endpoints:** `GET/POST /admin/tenants`, `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `POST /admin/tenants/{id}/domains`, `DELETE …/domains/{domainId}`,
-  `POST …/domains/{domainId}/primary`. First-admin invite **reuses** `POST /admin/users`
+  `POST …/domains/{domainId}/primary`, `PUT /admin/tenants/{id}/location` (sets the harbor
+  map start view — center+zoom — in that tenant's `harbor_settings` via `WithTenantTx`,
+  preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
   with `tenantSlug`. `GET /admin/tenants/by-slug/{slug}` fetches detail by the (immutable)
   slug so the console can use slug URLs. Server validates slug `^[a-z0-9-]+$` + hostname
   format; duplicate slug/hostname → 409 (unique-violation), unknown id/slug → 404.
@@ -269,9 +271,13 @@ creation (`internal/platform`).
   *viewer* UI yet — that belongs to the dedicated audit-log deliverable.
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
-  branding + domains + admins; fetched by slug). **Apex root behavior:** logged-out → the
-  marketing `Landing`; a signed-in super-admin is redirected to `/admin/municipalities`
-  (see `Root` in `App.tsx`). Tenant hosts' root is unchanged (the harbor map).
+  branding + **harbor location** + domains + admins; fetched by slug). Both screens use the
+  reusable `map/LocationPicker.tsx` (a center-pin MapLibre map → center+zoom). **Apex root
+  behavior:** logged-out → the marketing `Landing`; a signed-in super-admin is redirected to
+  `/admin/municipalities` (see `Root` in `App.tsx`). Tenant hosts' root is unchanged (map).
+- **MapLibre maps are created ONCE** (in `MapView`, `AdminHarbor`, `LocationPicker`): the
+  create-effect is keyed on data-readiness, not on `data`, and handlers read live values via
+  refs — recreating a map on every edit/refetch reset the view to its start position.
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
 

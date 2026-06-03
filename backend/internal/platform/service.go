@@ -74,6 +74,55 @@ func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]gen.Tenant
 	return s.store.Queries().ListTenantDomains(ctx, tenantID)
 }
 
+// LocationData is a municipality's harbor map start view (center + zoom).
+type LocationData struct {
+	CenterLat, CenterLng, Zoom float64
+}
+
+// GetLocation returns the municipality's start view, or nil if no center is set yet.
+// harbor_settings is RLS-scoped, so this runs inside WithTenantTx for that tenant.
+func (s *Service) GetLocation(ctx context.Context, tenantID uuid.UUID) (*LocationData, error) {
+	var out *LocationData
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		row, e := q.GetHarborSettings(ctx, tenantID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if row.CenterLng != nil && row.CenterLat != nil {
+			out = &LocationData{CenterLat: *row.CenterLat, CenterLng: *row.CenterLng, Zoom: row.DefaultZoom}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// SetLocation sets a municipality's harbor start view (center + zoom), preserving any
+// existing reserved-radius / ownership-visibility settings (or seeding defaults).
+func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UUID, lat, lng, zoom float64) error {
+	if _, err := s.Get(ctx, tenantID); err != nil {
+		return err // ErrNotFound for an unknown municipality
+	}
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		radius, visibility := 15.0, "occupancy_only"
+		if cur, e := q.GetHarborSettings(ctx, tenantID); e == nil {
+			radius, visibility = cur.DefaultReservedRadiusM, cur.OwnershipVisibility
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		lngp, latp := lng, lat
+		if e := q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
+			TenantID: tenantID, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
+			CenterLng: &lngp, CenterLat: &latp, DefaultZoom: zoom,
+		}); e != nil {
+			return e
+		}
+		return audit(ctx, q, actor, "tenant.location", &tenantID, map[string]any{"centerLat": lat, "centerLng": lng, "zoom": zoom})
+	})
+}
+
 type CreateParams struct {
 	Slug, Name, PrimaryColor string
 	LogoURL                  *string

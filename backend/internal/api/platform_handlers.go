@@ -41,9 +41,17 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 			DisplayName: r.DisplayName, EmailVerified: r.EmailVerifiedAt.Valid,
 		})
 	}
+	loc, err := s.platform.GetLocation(ctx, t.ID)
+	if err != nil {
+		return MunicipalityDetail{}, err
+	}
+	var location *Location
+	if loc != nil {
+		location = &Location{CenterLat: float32(loc.CenterLat), CenterLng: float32(loc.CenterLng), Zoom: float32(loc.Zoom)}
+	}
 	return MunicipalityDetail{
 		Id: t.ID, Slug: t.Slug, Name: t.Name, PrimaryColor: t.PrimaryColor,
-		LogoUrl: t.LogoUrl, Domains: ds, Admins: admins, CreatedAt: t.CreatedAt.Time,
+		LogoUrl: t.LogoUrl, Domains: ds, Admins: admins, Location: location, CreatedAt: t.CreatedAt.Time,
 	}, nil
 }
 
@@ -88,6 +96,11 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 		return CreateTenant409Response{}, nil
 	case err != nil:
 		return nil, err
+	}
+	if b.Location != nil {
+		if err := s.platform.SetLocation(ctx, actor, t.ID, float64(b.Location.CenterLat), float64(b.Location.CenterLng), float64(b.Location.Zoom)); err != nil {
+			return nil, err
+		}
 	}
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
@@ -177,6 +190,24 @@ func (s *Server) AddTenantDomain(ctx context.Context, req AddTenantDomainRequest
 		return nil, err
 	}
 	return AddTenantDomain200JSONResponse(TenantDomain{Id: d.ID, Hostname: d.Hostname, IsPrimary: d.IsPrimary}), nil
+}
+
+func (s *Server) SetTenantLocation(ctx context.Context, req SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return SetTenantLocation401Response{}, nil
+	}
+	if req.Body == nil {
+		return SetTenantLocation400Response{}, nil
+	}
+	err := s.platform.SetLocation(ctx, actor, req.Id, float64(req.Body.CenterLat), float64(req.Body.CenterLng), float64(req.Body.Zoom))
+	if errors.Is(err, platform.ErrNotFound) {
+		return SetTenantLocation404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return SetTenantLocation204Response{}, nil
 }
 
 func (s *Server) DeleteTenantDomain(ctx context.Context, req DeleteTenantDomainRequestObject) (DeleteTenantDomainResponseObject, error) {

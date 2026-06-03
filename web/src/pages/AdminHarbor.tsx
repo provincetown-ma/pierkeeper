@@ -74,19 +74,31 @@ export default function AdminHarbor() {
     }
   }, [refetch]);
 
-  // Create the map + Terra Draw once the container + first data are ready.
+  // Latest data/brand/saveGeom for the map handlers, so the map is created ONCE and
+  // never torn down on data changes (recreating it reset the view to the start position).
+  const dataRef = useRef<MapData | null>(null);
+  dataRef.current = data;
+  const brandRef = useRef(brand);
+  brandRef.current = brand;
+  const saveGeomRef = useRef(saveGeom);
+  saveGeomRef.current = saveGeom;
+
+  // Create the map + Terra Draw once, the first time data is available. Keyed on
+  // data-readiness (not `data`) so later edits/refetches don't recreate it.
+  const dataReady = data != null;
   useEffect(() => {
-    if (!containerRef.current || mapRef.current || !data) return;
+    if (!containerRef.current || mapRef.current || !dataReady) return;
+    const d = dataRef.current!;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: osmStyle,
-      center: [data.settings.centerLng ?? -70.5, data.settings.centerLat ?? 42.3],
-      zoom: data.settings.defaultZoom ?? 12,
+      center: [d.settings.centerLng ?? -70.5, d.settings.centerLat ?? 42.3],
+      zoom: d.settings.defaultZoom ?? 12,
     });
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
     mapRef.current = map;
     map.on("load", () => {
-      renderHarborLayers(map, data, brand);
+      renderHarborLayers(map, dataRef.current!, brandRef.current);
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
         modes: [new TerraDrawPolygonMode(), new TerraDrawPointMode()],
@@ -95,7 +107,7 @@ export default function AdminHarbor() {
       draw.setMode("point");
       draw.on("finish", (id) => {
         const f = draw.getSnapshot().find((x) => x.id === id);
-        if (f) void saveGeom(f.geometry);
+        if (f) void saveGeomRef.current(f.geometry);
         draw.clear();
       });
       drawRef.current = draw;
@@ -106,7 +118,7 @@ export default function AdminHarbor() {
       mapRef.current = null;
       drawRef.current = null;
     };
-  }, [data, brand, saveGeom]);
+  }, [dataReady]);
 
   function chooseTarget(t: Target) {
     targetRef.current = t;

@@ -94,10 +94,11 @@ type CreateAdminRequest struct {
 // CreateMunicipalityRequest defines model for CreateMunicipalityRequest.
 type CreateMunicipalityRequest struct {
 	// Hostname optional first hostname; more can be added later
-	Hostname     *string `json:"hostname,omitempty"`
-	LogoUrl      *string `json:"logoUrl,omitempty"`
-	Name         string  `json:"name"`
-	PrimaryColor *string `json:"primaryColor,omitempty"`
+	Hostname     *string   `json:"hostname,omitempty"`
+	Location     *Location `json:"location,omitempty"`
+	LogoUrl      *string   `json:"logoUrl,omitempty"`
+	Name         string    `json:"name"`
+	PrimaryColor *string   `json:"primaryColor,omitempty"`
 
 	// Slug lowercase identifier; immutable after creation
 	Slug string `json:"slug"`
@@ -122,6 +123,13 @@ type GeomInput struct {
 // Health defines model for Health.
 type Health struct {
 	Status string `json:"status"`
+}
+
+// Location defines model for Location.
+type Location struct {
+	CenterLat float32 `json:"centerLat"`
+	CenterLng float32 `json:"centerLng"`
+	Zoom      float32 `json:"zoom"`
 }
 
 // LoginRequest defines model for LoginRequest.
@@ -201,6 +209,7 @@ type MunicipalityDetail struct {
 	CreatedAt    time.Time          `json:"createdAt"`
 	Domains      []TenantDomain     `json:"domains"`
 	Id           openapi_types.UUID `json:"id"`
+	Location     *Location          `json:"location,omitempty"`
 	LogoUrl      *string            `json:"logoUrl,omitempty"`
 	Name         string             `json:"name"`
 	PrimaryColor string             `json:"primaryColor"`
@@ -347,6 +356,9 @@ type UpdateTenantJSONRequestBody = UpdateMunicipalityRequest
 // AddTenantDomainJSONRequestBody defines body for AddTenantDomain for application/json ContentType.
 type AddTenantDomainJSONRequestBody = AddDomainRequest
 
+// SetTenantLocationJSONRequestBody defines body for SetTenantLocation for application/json ContentType.
+type SetTenantLocationJSONRequestBody = Location
+
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
 
@@ -460,6 +472,9 @@ type ServerInterface interface {
 	// Make a hostname the municipality's primary (super-admin only)
 	// (POST /admin/tenants/{id}/domains/{domainId}/primary)
 	SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID)
+	// Set a municipality's harbor map start view — center + zoom (super-admin only)
+	// (PUT /admin/tenants/{id}/location)
+	SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(w http.ResponseWriter, r *http.Request, params ListAdminsParams)
@@ -670,6 +685,12 @@ func (_ Unimplemented) DeleteTenantDomain(w http.ResponseWriter, r *http.Request
 // Make a hostname the municipality's primary (super-admin only)
 // (POST /admin/tenants/{id}/domains/{domainId}/primary)
 func (_ Unimplemented) SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Set a municipality's harbor map start view — center + zoom (super-admin only)
+// (PUT /admin/tenants/{id}/location)
+func (_ Unimplemented) SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1393,6 +1414,32 @@ func (siw *ServerInterfaceWrapper) SetPrimaryTenantDomain(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// SetTenantLocation operation middleware
+func (siw *ServerInterfaceWrapper) SetTenantLocation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTenantLocation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAdmins operation middleware
 func (siw *ServerInterfaceWrapper) ListAdmins(w http.ResponseWriter, r *http.Request) {
 
@@ -1898,6 +1945,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/tenants/{id}/domains/{domainId}/primary", wrapper.SetPrimaryTenantDomain)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/tenants/{id}/location", wrapper.SetTenantLocation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users", wrapper.ListAdmins)
@@ -2841,6 +2891,55 @@ func (response SetPrimaryTenantDomain404Response) VisitSetPrimaryTenantDomainRes
 	return nil
 }
 
+type SetTenantLocationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetTenantLocationJSONRequestBody
+}
+
+type SetTenantLocationResponseObject interface {
+	VisitSetTenantLocationResponse(w http.ResponseWriter) error
+}
+
+type SetTenantLocation204Response struct {
+}
+
+func (response SetTenantLocation204Response) VisitSetTenantLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetTenantLocation400Response struct {
+}
+
+func (response SetTenantLocation400Response) VisitSetTenantLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type SetTenantLocation401Response struct {
+}
+
+func (response SetTenantLocation401Response) VisitSetTenantLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetTenantLocation403Response struct {
+}
+
+func (response SetTenantLocation403Response) VisitSetTenantLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetTenantLocation404Response struct {
+}
+
+func (response SetTenantLocation404Response) VisitSetTenantLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListAdminsRequestObject struct {
 	Params ListAdminsParams
 }
@@ -3486,6 +3585,9 @@ type StrictServerInterface interface {
 	// Make a hostname the municipality's primary (super-admin only)
 	// (POST /admin/tenants/{id}/domains/{domainId}/primary)
 	SetPrimaryTenantDomain(ctx context.Context, request SetPrimaryTenantDomainRequestObject) (SetPrimaryTenantDomainResponseObject, error)
+	// Set a municipality's harbor map start view — center + zoom (super-admin only)
+	// (PUT /admin/tenants/{id}/location)
+	SetTenantLocation(ctx context.Context, request SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error)
 	// List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(ctx context.Context, request ListAdminsRequestObject) (ListAdminsResponseObject, error)
@@ -4390,6 +4492,39 @@ func (sh *strictHandler) SetPrimaryTenantDomain(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPrimaryTenantDomainResponseObject); ok {
 		if err := validResponse.VisitSetPrimaryTenantDomainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTenantLocation operation middleware
+func (sh *strictHandler) SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetTenantLocationRequestObject
+
+	request.Id = id
+
+	var body SetTenantLocationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetTenantLocation(ctx, request.(SetTenantLocationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTenantLocation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTenantLocationResponseObject); ok {
+		if err := validResponse.VisitSetTenantLocationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

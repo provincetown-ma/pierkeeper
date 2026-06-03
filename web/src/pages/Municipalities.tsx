@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 
 // Platform console (apex, super-admin): list municipalities + create new ones.
 type Municipality = {
@@ -23,6 +24,7 @@ export default function Municipalities() {
   const [slug, setSlug] = useState("");
   const [primaryColor, setPrimaryColor] = useState("#0ea5e9");
   const [hostname, setHostname] = useState("");
+  const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -45,6 +47,7 @@ export default function Municipalities() {
         slug,
         primaryColor,
         ...(hostname.trim() ? { hostname: hostname.trim() } : {}),
+        location: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
       },
     });
     setBusy(false);
@@ -92,6 +95,10 @@ export default function Municipalities() {
             <span className="block text-sm text-slate-600 mb-1">First hostname (optional)</span>
             <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="provincetown.localhost" />
           </label>
+          <div className="col-span-2">
+            <span className="block text-sm text-slate-600 mb-1">Harbor location — pan &amp; zoom so the pin sits over the harbor</span>
+            <LocationPicker value={loc} onChange={setLoc} height={260} />
+          </div>
           <div className="col-span-2">
             <button disabled={busy} className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-60" style={{ background: BRAND }}>
               {busy ? "Creating…" : "Create municipality"}

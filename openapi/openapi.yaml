@@ -256,6 +256,22 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tenants/{id}/location:
+    put:
+      operationId: setTenantLocation
+      summary: Set a municipality's harbor map start view — center + zoom (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Location" }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid input }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: municipality not found }
 
   /map:
     get:
@@ -642,6 +658,13 @@ components:
         id: { type: string, format: uuid }
         hostname: { type: string }
         isPrimary: { type: boolean }
+    Location:
+      type: object
+      required: [centerLat, centerLng, zoom]
+      properties:
+        centerLat: { type: number }
+        centerLng: { type: number }
+        zoom: { type: number }
     MunicipalityDetail:
       type: object
       required: [id, slug, name, primaryColor, domains, admins, createdAt]
@@ -653,6 +676,7 @@ components:
         logoUrl: { type: string, nullable: true }
         domains: { type: array, items: { $ref: "#/components/schemas/TenantDomain" } }
         admins: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+        location: { $ref: "#/components/schemas/Location" }
         createdAt: { type: string, format: date-time }
     CreateMunicipalityRequest:
       type: object
@@ -663,6 +687,7 @@ components:
         primaryColor: { type: string, nullable: true }
         logoUrl: { type: string, nullable: true }
         hostname: { type: string, nullable: true, description: "optional first hostname; more can be added later" }
+        location: { $ref: "#/components/schemas/Location" }
     UpdateMunicipalityRequest:
       type: object
       properties:
