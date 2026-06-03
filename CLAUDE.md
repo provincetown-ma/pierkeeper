@@ -218,7 +218,9 @@ PostGIS spatial domain + interactive maps.
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/claim/moorings via **Terra
-  Draw**. *(Slice B will add draggable-vertex + add-point + lat/long boundary editing.)*
+  Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
+  **select mode** (drag the shape, drag/add-midpoint/delete vertices) and mirrors it into a
+  **lat/long textarea** (one `lat, lng` per line) — save via the dragged shape or "Apply lat/long".
 
 ## Applications / lifecycle (built)
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
-import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode } from "terra-draw";
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode, TerraDrawSelectMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
@@ -11,7 +11,36 @@ import { api } from "../auth/csrf";
 
 type Target = "harbor" | "restricted" | "claim" | "mooring";
 type PickerUser = { id: string; email: string; displayName?: string | null };
-type Harbor = { id: string; name: string };
+type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
+
+// firstRing extracts the exterior ring [[lng,lat],…] of a (Multi)Polygon's first polygon.
+function firstRing(geom: Harbor["geom"]): number[][] {
+  if (!geom) return [];
+  const c = geom.coordinates as number[][][] | number[][][][];
+  if (geom.type === "MultiPolygon") return ((c as number[][][][])[0]?.[0]) ?? [];
+  return ((c as number[][][])[0]) ?? []; // Polygon
+}
+// ringToText: drop the closing duplicate; one "lat, lng" per line (human-friendly order).
+function ringToText(ring: number[][]): string {
+  const pts = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
+  return pts.map(([lng, lat]) => `${lat}, ${lng}`).join("\n");
+}
+// parseRingText: "lat, lng" lines → a closed GeoJSON Polygon, or null if invalid.
+function parseRingText(text: string): { type: "Polygon"; coordinates: number[][][] } | null {
+  const ring: number[][] = [];
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    const m = t.split(/[, \t]+/).map(Number);
+    if (m.length < 2 || m.some(Number.isNaN)) return null;
+    ring.push([m[1], m[0]]); // input "lat, lng" → GeoJSON [lng, lat]
+  }
+  if (ring.length < 3) return null;
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]); // close
+  return { type: "Polygon", coordinates: [ring] };
+}
 
 export default function AdminHarbor() {
   const tenant = useTenant();
@@ -24,12 +53,14 @@ export default function AdminHarbor() {
   const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const newHarborNameRef = useRef("");
   const editHarborIdRef = useRef<string | null>(null);
+  const editFeatureIdRef = useRef<string | null>(null);
 
   const [data, setData] = useState<MapData | null>(null);
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
   const [editHarborId, setEditHarborId] = useState<string | null>(null);
+  const [coordText, setCoordText] = useState("");
   const [active, setActive] = useState<Target>("mooring");
   const [msg, setMsg] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
@@ -124,7 +155,21 @@ export default function AdminHarbor() {
       renderHarborLayers(map, dataRef.current!, brandRef.current);
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
-        modes: [new TerraDrawPolygonMode(), new TerraDrawPointMode()],
+        modes: [
+          new TerraDrawPolygonMode(),
+          new TerraDrawPointMode(),
+          // Edit existing boundaries: drag the whole shape, drag/add(midpoints)/delete vertices.
+          new TerraDrawSelectMode({
+            flags: {
+              polygon: {
+                feature: {
+                  draggable: true,
+                  coordinates: { midpoints: true, draggable: true, deletable: true },
+                },
+              },
+            },
+          }),
+        ],
       });
       draw.start();
       draw.setMode("point");
@@ -144,6 +189,12 @@ export default function AdminHarbor() {
   }, [dataReady]);
 
   function chooseTarget(t: Target) {
+    if (editFeatureIdRef.current) {
+      drawRef.current?.clear();
+      editFeatureIdRef.current = null;
+      setEditHarborId(null);
+      setCoordText("");
+    }
     targetRef.current = t;
     setActive(t);
     drawRef.current?.setMode(t === "mooring" ? "point" : "polygon");
@@ -179,10 +230,70 @@ export default function AdminHarbor() {
     chooseTarget("harbor");
     setMsg(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
-  function editHarborBoundary(id: string) {
-    setEditHarborId(id);
-    chooseTarget("harbor");
-    setMsg("Draw a new boundary to replace this harbor's.");
+  // startEdit loads a harbor's boundary into Terra Draw's select/edit mode (drag the
+  // shape, drag/add/delete vertices) and mirrors it into the lat/long textarea.
+  function startEdit(h: Harbor) {
+    const ring = firstRing(h.geom);
+    setEditHarborId(h.id);
+    setActive("harbor");
+    targetRef.current = "harbor";
+    setCoordText(ringToText(ring));
+    const draw = drawRef.current;
+    if (!draw || ring.length < 3) {
+      setMsg(ring.length < 3 ? "This harbor has no boundary to edit yet — use the lat/long box or redraw." : "");
+      return;
+    }
+    draw.clear();
+    draw.setMode("select");
+    draw.addFeatures([{ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "polygon" } } as never]);
+    const snap = draw.getSnapshot();
+    const fid = snap.length ? String(snap[snap.length - 1].id) : null;
+    editFeatureIdRef.current = fid;
+    if (fid) draw.selectFeature(fid);
+    setMsg(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
+  }
+
+  function exitEdit() {
+    const draw = drawRef.current;
+    if (draw) {
+      draw.clear();
+      draw.setMode("point");
+    }
+    editFeatureIdRef.current = null;
+    setEditHarborId(null);
+    setCoordText("");
+    setActive("mooring");
+    targetRef.current = "mooring";
+  }
+
+  // Save the boundary as edited on the map (the dragged Terra Draw feature).
+  async function saveDraggedBoundary() {
+    const id = editHarborId;
+    const fid = editFeatureIdRef.current;
+    const f = drawRef.current?.getSnapshot().find((x) => String(x.id) === fid);
+    if (!id || !f) {
+      setMsg("Nothing to save — drag the boundary first, or use the lat/long box.");
+      return;
+    }
+    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: f.geometry } as never });
+    setMsg("Boundary saved.");
+    exitEdit();
+    await refetch();
+  }
+
+  // Save the boundary from the lat/long textarea.
+  async function applyCoordText() {
+    const id = editHarborId;
+    if (!id) return;
+    const poly = parseRingText(coordText);
+    if (!poly) {
+      setMsg("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
+      return;
+    }
+    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: poly } as never });
+    setMsg("Boundary updated from coordinates.");
+    exitEdit();
+    await refetch();
   }
 
   async function saveSettings() {
@@ -226,13 +337,33 @@ export default function AdminHarbor() {
                   onBlur={(e) => { if (e.target.value.trim() && e.target.value !== h.name) void renameHarbor(h.id, e.target.value.trim()); }}
                 />
                 <span className="flex gap-2 text-xs shrink-0">
-                  <button onClick={() => editHarborBoundary(h.id)} className="hover:underline" style={{ color: brand }}>redraw</button>
+                  <button onClick={() => startEdit(h)} className="hover:underline" style={{ color: brand }}>edit</button>
                   <button onClick={() => void deleteHarbor(h.id)} className="text-red-600 hover:underline">delete</button>
                 </span>
               </li>
             ))}
             {harbors.length === 0 && <li className="px-2 py-1.5 text-slate-400 text-xs">No harbors yet.</li>}
           </ul>
+
+          {editHarborId && (
+            <div className="rounded border border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
+              <div className="text-xs text-slate-600">
+                Drag vertices / midpoints on the map, then <b>Save boundary</b> — or edit the
+                points below (one <code>lat, lng</code> per line) and <b>Apply</b>.
+              </div>
+              <textarea
+                className="w-full border rounded px-2 py-1 font-mono text-xs h-32"
+                value={coordText}
+                onChange={(e) => setCoordText(e.target.value)}
+                spellCheck={false}
+              />
+              <div className="flex gap-2">
+                <button onClick={() => void saveDraggedBoundary()} className="rounded px-2 py-1 text-white text-xs" style={{ background: brand }}>Save boundary</button>
+                <button onClick={() => void applyCoordText()} className="rounded border px-2 py-1 text-xs" style={{ color: brand, borderColor: brand }}>Apply lat/long</button>
+                <button onClick={exitEdit} className="rounded border px-2 py-1 text-xs text-slate-500">Cancel</button>
+              </div>
+            </div>
+          )}
           <div className="flex gap-1 items-end">
             <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
             <button onClick={startNewHarbor} className="rounded px-2 py-1 text-white" style={{ background: brand }}>Draw</button>
