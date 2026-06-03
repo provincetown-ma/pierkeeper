@@ -33,6 +33,7 @@ export default function Municipality() {
   const [inviteEmail, setInviteEmail] = useState("");
   // harbor location (start view)
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
+  const [locStatus, setLocStatus] = useState<"" | "saving" | "saved" | "error">("");
 
   const load = useCallback(async () => {
     const { data, response } = await api.GET("/admin/tenants/by-slug/{slug}", { params: { path: { slug } } });
@@ -51,12 +52,18 @@ export default function Municipality() {
   async function saveLocation() {
     if (!m) return;
     setMsg("");
+    setLocStatus("saving");
     const { response } = await api.PUT("/admin/tenants/{id}/location", {
       params: { path: { id: m.id } },
       body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
     });
-    setMsg(response.status === 204 ? "Harbor location saved." : "Could not save location.");
-    await load();
+    if (response.status === 204) {
+      setLocStatus("saved");
+      await load();
+      window.setTimeout(() => setLocStatus(""), 3000);
+    } else {
+      setLocStatus("error");
+    }
   }
 
   useEffect(() => {
@@ -170,7 +177,18 @@ export default function Municipality() {
           <h2 className="font-semibold text-slate-700">Harbor location</h2>
           <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this municipality.</p>
           <LocationPicker value={loc} onChange={setLoc} height={300} />
-          <button onClick={() => void saveLocation()} className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: BRAND }}>Save location</button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => void saveLocation()}
+              disabled={locStatus === "saving"}
+              className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-60"
+              style={{ background: BRAND }}
+            >
+              {locStatus === "saving" ? "Saving…" : "Save location"}
+            </button>
+            {locStatus === "saved" && <span className="text-sm font-medium text-green-600">✓ Saved</span>}
+            {locStatus === "error" && <span className="text-sm font-medium text-red-600">Couldn't save — try again</span>}
+          </div>
         </div>
 
         {/* Domains */}
