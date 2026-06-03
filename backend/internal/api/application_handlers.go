@@ -213,6 +213,18 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 	}
 }
 
+func (s *Server) GetOpenApplicationCount(ctx context.Context, _ GetOpenApplicationCountRequestObject) (GetOpenApplicationCountResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	n, err := s.apps.OpenCount(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return GetOpenApplicationCount200JSONResponse{Count: n}, nil
+}
+
 func (s *Server) GetApplicationDetail(ctx context.Context, req GetApplicationDetailRequestObject) (GetApplicationDetailResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {

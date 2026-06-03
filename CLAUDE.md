@@ -262,7 +262,11 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
   migration **0021**). `GET /admin/applications/{id}` returns full detail for the workspace.
-- **Email** (Postmark via `Mailer`) on submit/approve/reject/assign; best-effort.
+- **Email** (Postmark via `Mailer`) on submit/approve/reject/assign/propose; best-effort.
+- **HM notifications (Slice 4b):** every new submission also emails the municipality's
+  active admins (branded, links to the review queue); `GET /admin/applications/open-count`
+  returns the count of open applications (submitted/under_review/proposed) for the in-app
+  badge on the admin's "Review applications" link (`Harbor.tsx`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
   authed `GET /applications/mine` + `POST /applications/{id}/withdraw`, admin
   `GET /admin/applications` + `GET /admin/applications/{id}` +

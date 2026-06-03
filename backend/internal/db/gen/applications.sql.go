@@ -53,6 +53,18 @@ func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uu
 	return id_2, err
 }
 
+const countOpenApplications = `-- name: CountOpenApplications :one
+SELECT count(*)::int FROM mooring_applications
+WHERE status IN ('submitted', 'under_review', 'proposed')
+`
+
+func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countOpenApplications)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createApplication = `-- name: CreateApplication :one
 
 INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,

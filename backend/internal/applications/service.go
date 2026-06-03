@@ -161,11 +161,24 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		return uuid.Nil, false, err
 	}
 
-	// best-effort confirmation email (after commit)
+	// best-effort emails (after commit): confirm to applicant + notify the admins.
 	if toEmail != "" {
 		s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created)
 	}
+	s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName)
 	return appID, created, nil
+}
+
+// OpenCount returns the number of applications awaiting harbor-master action
+// (submitted / under_review / proposed) — for the admin's in-app badge.
+func (s *Service) OpenCount(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	var n int32
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		c, e := q.CountOpenApplications(ctx)
+		n = c
+		return e
+	})
+	return int(n), err
 }
 
 // ---------- DTOs ----------

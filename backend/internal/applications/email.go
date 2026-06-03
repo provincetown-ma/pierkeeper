@@ -2,10 +2,12 @@ package applications
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
 
@@ -63,6 +65,43 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		Heading:   "Application update",
 		Body:      []string{line},
 	})
+}
+
+// notifyAdmins emails the municipality's admins that a new application needs review
+// (best-effort, after commit). The button links to the tenant's review queue.
+func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName string) {
+	var emails []string
+	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListTenantAdmins(ctx)
+		for _, r := range rows {
+			if r.Status == "active" {
+				emails = append(emails, r.Email)
+			}
+		}
+		return e
+	})
+	if len(emails) == 0 {
+		return
+	}
+	who := applicantName
+	if who == "" {
+		who = "An applicant"
+	}
+	line := who + " submitted a mooring application"
+	if vesselName != "" {
+		line += " for " + vesselName
+	}
+	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/applications"
+	htmlBody, textBody := email.Render(email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "A new mooring application needs review.",
+		Heading:   "New mooring application",
+		Body:      []string{line + ". Review it in the harbor console."},
+		Button:    &email.Button{Text: "Review applications", URL: queueURL},
+	})
+	for _, to := range emails {
+		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: "New mooring application", HTMLBody: htmlBody, TextBody: textBody})
+	}
 }
 
 func (s *Service) sendRendered(ctx context.Context, to, subject string, m email.Message) {

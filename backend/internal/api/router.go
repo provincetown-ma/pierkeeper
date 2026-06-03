@@ -79,6 +79,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
 			r.Get("/admin/applications", si.ListApplicationQueue)
+			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)
 			r.Post("/admin/applications/{id}/start-review", si.StartReviewApplication)
 			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)

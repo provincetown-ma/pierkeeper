@@ -466,6 +466,14 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
       responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/open-count:
+    get:
+      operationId: getOpenApplicationCount
+      summary: Count of applications awaiting harbor-master action (admin badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/OpenCount" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/applications/{id}:
     get:
       operationId: getApplicationDetail
@@ -746,6 +754,11 @@ components:
         note: { type: string }
         permitNumber: { type: string }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
+    OpenCount:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer }
     ProposeRequest:
       type: object
       required: [point]

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
@@ -19,6 +19,12 @@ export default function Harbor() {
 
   const [applyMode, setApplyMode] = useState(false);
   const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[] }) | null>(null);
+  const [openCount, setOpenCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void api.GET("/admin/applications/open-count").then(({ data }) => setOpenCount((data as { count: number })?.count ?? 0));
+  }, [isAdmin]);
 
   async function onPick(p: MapPick) {
     if (p.kind === "mooring") {
@@ -61,8 +67,11 @@ export default function Harbor() {
             </button>
             <Link to="/applications" className="block hover:underline" style={{ color: brand }}>My applications</Link>
             {isAdmin && (
-              <Link to="/admin/applications" className="block font-medium hover:underline" style={{ color: brand }}>
+              <Link to="/admin/applications" className="flex items-center gap-2 font-medium hover:underline" style={{ color: brand }}>
                 Review applications
+                {openCount > 0 && (
+                  <span className="inline-flex items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold min-w-[1.25rem] h-5 px-1.5">{openCount}</span>
+                )}
               </Link>
             )}
             {isAdmin && (

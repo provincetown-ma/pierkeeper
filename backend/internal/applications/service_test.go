@@ -108,8 +108,9 @@ func TestSubmitPointSeamless(t *testing.T) {
 	if !created {
 		t.Fatal("expected a new unclaimed account")
 	}
-	if f.mailer.n != 1 {
-		t.Fatalf("expected 1 email, got %d", f.mailer.n)
+	// applicant confirmation + admin notification(s) are sent on submit.
+	if f.mailer.n < 1 {
+		t.Fatalf("expected at least the applicant confirmation email, got %d", f.mailer.n)
 	}
 }
 

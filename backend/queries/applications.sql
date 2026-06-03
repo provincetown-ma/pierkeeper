@@ -28,6 +28,10 @@ UPDATE mooring_applications SET mooring_id = $2, updated_at = now() WHERE id = $
 INSERT INTO mooring_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
 VALUES ($1, $2, $3, $4, $5, $6, $7);
 
+-- name: CountOpenApplications :one
+SELECT count(*)::int FROM mooring_applications
+WHERE status IN ('submitted', 'under_review', 'proposed');
+
 -- name: ListApplicationsForQueue :many
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
