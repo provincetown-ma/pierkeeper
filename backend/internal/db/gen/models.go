@@ -53,6 +53,11 @@ type Mooring struct {
 	OwnerUserID     pgtype.UUID        `json:"owner_user_id"`
 	Label           string             `json:"label"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	PermitNumber    string             `json:"permit_number"`
+	HolderName      string             `json:"holder_name"`
+	VesselName      string             `json:"vessel_name"`
+	VesselType      string             `json:"vessel_type"`
+	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
 }
 
 type MooringApplication struct {

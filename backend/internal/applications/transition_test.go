@@ -22,7 +22,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	if err := f.svc.Approve(ctx, f.tenant, id, admin, "looks good"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
 	// a new assigned mooring exists near the point, owned by the applicant
@@ -33,7 +33,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 		t.Fatalf("expected 1 assigned mooring at the point, got %d", n)
 	}
 	// illegal transition: assign again
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); !errors.Is(err, applications.ErrIllegalTransition) {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); !errors.Is(err, applications.ErrIllegalTransition) {
 		t.Fatalf("expected ErrIllegalTransition, got %v", err)
 	}
 }
@@ -50,7 +50,7 @@ func TestAssignClaimExistingAssignsTarget(t *testing.T) {
 	if err := f.svc.Approve(ctx, f.tenant, id, admin, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, ""); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	var status string

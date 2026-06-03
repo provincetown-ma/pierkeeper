@@ -84,6 +84,15 @@ type AreaInput struct {
 	Name *string                `json:"name,omitempty"`
 }
 
+// AssignRequest defines model for AssignRequest.
+type AssignRequest struct {
+	Note         *string `json:"note,omitempty"`
+	PermitNumber *string `json:"permitNumber,omitempty"`
+
+	// Point GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)
+	Point *map[string]interface{} `json:"point,omitempty"`
+}
+
 // CreateAdminRequest defines model for CreateAdminRequest.
 type CreateAdminRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -327,7 +336,7 @@ type ListAdminsParams struct {
 type ApproveApplicationJSONRequestBody = TransitionRequest
 
 // AssignApplicationJSONRequestBody defines body for AssignApplication for application/json ContentType.
-type AssignApplicationJSONRequestBody = TransitionRequest
+type AssignApplicationJSONRequestBody = AssignRequest
 
 // RejectApplicationJSONRequestBody defines body for RejectApplication for application/json ContentType.
 type RejectApplicationJSONRequestBody = TransitionRequest
@@ -403,10 +412,13 @@ type ServerInterface interface {
 	// Admin review queue
 	// (GET /admin/applications)
 	ListApplicationQueue(w http.ResponseWriter, r *http.Request)
+	// Full application detail for the approval workspace (admin)
+	// (GET /admin/applications/{id})
+	GetApplicationDetail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/applications/{id}/approve)
 	ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-
+	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 	// (POST /admin/applications/{id}/assign)
 	AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
@@ -556,11 +568,18 @@ func (_ Unimplemented) ListApplicationQueue(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Full application detail for the approval workspace (admin)
+// (GET /admin/applications/{id})
+func (_ Unimplemented) GetApplicationDetail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /admin/applications/{id}/approve)
 func (_ Unimplemented) ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 // (POST /admin/applications/{id}/assign)
 func (_ Unimplemented) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -829,6 +848,32 @@ func (siw *ServerInterfaceWrapper) ListApplicationQueue(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListApplicationQueue(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetApplicationDetail operation middleware
+func (siw *ServerInterfaceWrapper) GetApplicationDetail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApplicationDetail(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1878,6 +1923,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/applications", wrapper.ListApplicationQueue)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/applications/{id}", wrapper.GetApplicationDetail)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/approve", wrapper.ApproveApplication)
 	})
 	r.Group(func(r chi.Router) {
@@ -2059,6 +2107,52 @@ func (response ListApplicationQueue403Response) VisitListApplicationQueueRespons
 	return nil
 }
 
+type GetApplicationDetailRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetApplicationDetailResponseObject interface {
+	VisitGetApplicationDetailResponse(w http.ResponseWriter) error
+}
+
+type GetApplicationDetail200JSONResponse QueueApplication
+
+func (response GetApplicationDetail200JSONResponse) VisitGetApplicationDetailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApplicationDetail401Response struct {
+}
+
+func (response GetApplicationDetail401Response) VisitGetApplicationDetailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetApplicationDetail403Response struct {
+}
+
+func (response GetApplicationDetail403Response) VisitGetApplicationDetailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetApplicationDetail404Response struct {
+}
+
+func (response GetApplicationDetail404Response) VisitGetApplicationDetailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ApproveApplicationRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *ApproveApplicationJSONRequestBody
@@ -2123,6 +2217,20 @@ type AssignApplication409Response struct {
 func (response AssignApplication409Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
+}
+
+type AssignApplication422JSONResponse ValidationResult
+
+func (response AssignApplication422JSONResponse) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RejectApplicationRequestObject struct {
@@ -3516,10 +3624,13 @@ type StrictServerInterface interface {
 	// Admin review queue
 	// (GET /admin/applications)
 	ListApplicationQueue(ctx context.Context, request ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error)
+	// Full application detail for the approval workspace (admin)
+	// (GET /admin/applications/{id})
+	GetApplicationDetail(ctx context.Context, request GetApplicationDetailRequestObject) (GetApplicationDetailResponseObject, error)
 
 	// (POST /admin/applications/{id}/approve)
 	ApproveApplication(ctx context.Context, request ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error)
-
+	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 	// (POST /admin/applications/{id}/assign)
 	AssignApplication(ctx context.Context, request AssignApplicationRequestObject) (AssignApplicationResponseObject, error)
 
@@ -3705,6 +3816,32 @@ func (sh *strictHandler) ListApplicationQueue(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListApplicationQueueResponseObject); ok {
 		if err := validResponse.VisitListApplicationQueueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetApplicationDetail operation middleware
+func (sh *strictHandler) GetApplicationDetail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetApplicationDetailRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetApplicationDetail(ctx, request.(GetApplicationDetailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetApplicationDetail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetApplicationDetailResponseObject); ok {
+		if err := validResponse.VisitGetApplicationDetailResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

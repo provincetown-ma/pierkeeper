@@ -422,12 +422,27 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
       responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/{id}:
+    get:
+      operationId: getApplicationDetail
+      summary: Full application detail for the approval workspace (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: detail, content: { application/json: { schema: { $ref: "#/components/schemas/QueueApplication" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/applications/{id}/assign:
     post:
       operationId: assignApplication
+      summary: Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
-      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/AssignRequest" } } } }
+      responses:
+        "204": { description: ok }
+        "409": { description: illegal transition }
+        "403": { description: forbidden }
+        "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
 
 components:
   schemas:
@@ -650,6 +665,12 @@ components:
       type: object
       properties:
         note: { type: string }
+    AssignRequest:
+      type: object
+      properties:
+        note: { type: string }
+        permitNumber: { type: string }
+        point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
     Municipality:
       type: object
       required: [id, slug, name, primaryColor, domains, createdAt]

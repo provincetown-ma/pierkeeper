@@ -13,16 +13,32 @@ import (
 )
 
 const assignExistingMooring = `-- name: AssignExistingMooring :exec
-UPDATE moorings SET status = 'assigned', owner_user_id = $2 WHERE id = $1
+UPDATE moorings SET status = 'assigned', owner_user_id = $2,
+       permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
+       vessel_loa_ft = $7
+WHERE id = $1
 `
 
 type AssignExistingMooringParams struct {
-	ID          uuid.UUID   `json:"id"`
-	OwnerUserID pgtype.UUID `json:"owner_user_id"`
+	ID           uuid.UUID   `json:"id"`
+	OwnerUserID  pgtype.UUID `json:"owner_user_id"`
+	PermitNumber string      `json:"permit_number"`
+	HolderName   string      `json:"holder_name"`
+	VesselName   string      `json:"vessel_name"`
+	VesselType   string      `json:"vessel_type"`
+	VesselLoaFt  *float64    `json:"vessel_loa_ft"`
 }
 
 func (q *Queries) AssignExistingMooring(ctx context.Context, arg AssignExistingMooringParams) error {
-	_, err := q.db.Exec(ctx, assignExistingMooring, arg.ID, arg.OwnerUserID)
+	_, err := q.db.Exec(ctx, assignExistingMooring,
+		arg.ID,
+		arg.OwnerUserID,
+		arg.PermitNumber,
+		arg.HolderName,
+		arg.VesselName,
+		arg.VesselType,
+		arg.VesselLoaFt,
+	)
 	return err
 }
 
@@ -91,6 +107,41 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 	return i, err
 }
 
+const createAssignedMooring = `-- name: CreateAssignedMooring :one
+INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
+                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($7), 4326), 'assigned', $2, '',
+        $3, $4, $5, $6, $8)
+RETURNING id
+`
+
+type CreateAssignedMooringParams struct {
+	TenantID     uuid.UUID   `json:"tenant_id"`
+	OwnerUserID  pgtype.UUID `json:"owner_user_id"`
+	PermitNumber string      `json:"permit_number"`
+	HolderName   string      `json:"holder_name"`
+	VesselName   string      `json:"vessel_name"`
+	VesselType   string      `json:"vessel_type"`
+	Geom         interface{} `json:"geom"`
+	VesselLoaFt  *float64    `json:"vessel_loa_ft"`
+}
+
+func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedMooringParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createAssignedMooring,
+		arg.TenantID,
+		arg.OwnerUserID,
+		arg.PermitNumber,
+		arg.HolderName,
+		arg.VesselName,
+		arg.VesselType,
+		arg.Geom,
+		arg.VesselLoaFt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getApplication = `-- name: GetApplication :one
 SELECT id, user_id, kind, status, mooring_id, claim_box_id,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
@@ -118,6 +169,54 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 		&i.MooringID,
 		&i.ClaimBoxID,
 		&i.PointJson,
+	)
+	return i, err
+}
+
+const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
+SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+       COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
+       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
+       u.email AS applicant_email, u.display_name AS applicant_name
+FROM mooring_applications a JOIN users u ON u.id = a.user_id
+WHERE a.id = $1
+`
+
+type GetApplicationForAdminRow struct {
+	ID             uuid.UUID   `json:"id"`
+	UserID         uuid.UUID   `json:"user_id"`
+	Kind           string      `json:"kind"`
+	Status         string      `json:"status"`
+	MooringID      pgtype.UUID `json:"mooring_id"`
+	ClaimBoxID     pgtype.UUID `json:"claim_box_id"`
+	Note           string      `json:"note"`
+	PointJson      string      `json:"point_json"`
+	ApplicantPhone string      `json:"applicant_phone"`
+	VesselName     string      `json:"vessel_name"`
+	VesselType     string      `json:"vessel_type"`
+	VesselLoaFt    *float64    `json:"vessel_loa_ft"`
+	ApplicantEmail string      `json:"applicant_email"`
+	ApplicantName  *string     `json:"applicant_name"`
+}
+
+func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (GetApplicationForAdminRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationForAdmin, id)
+	var i GetApplicationForAdminRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Kind,
+		&i.Status,
+		&i.MooringID,
+		&i.ClaimBoxID,
+		&i.Note,
+		&i.PointJson,
+		&i.ApplicantPhone,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+		&i.ApplicantEmail,
+		&i.ApplicantName,
 	)
 	return i, err
 }

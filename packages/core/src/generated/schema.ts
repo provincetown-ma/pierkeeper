@@ -637,6 +637,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/applications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Full application detail for the approval workspace (admin) */
+        get: operations["getApplicationDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/applications/{id}/assign": {
         parameters: {
             query?: never;
@@ -646,6 +663,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit */
         post: operations["assignApplication"];
         delete?: never;
         options?: never;
@@ -871,6 +889,14 @@ export interface components {
         };
         TransitionRequest: {
             note?: string;
+        };
+        AssignRequest: {
+            note?: string;
+            permitNumber?: string;
+            /** @description GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point) */
+            point?: {
+                [key: string]: unknown;
+            } | null;
         };
         Municipality: {
             /** Format: uuid */
@@ -2448,6 +2474,49 @@ export interface operations {
             };
         };
     };
+    getApplicationDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueApplication"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     assignApplication: {
         parameters: {
             query?: never;
@@ -2459,7 +2528,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["TransitionRequest"];
+                "application/json": components["schemas"]["AssignRequest"];
             };
         };
         responses: {
@@ -2483,6 +2552,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description invalid placement */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationResult"];
+                };
             };
         };
     };

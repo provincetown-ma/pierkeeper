@@ -29,6 +29,7 @@ type mapEnv struct {
 	adminEmail string
 	adminPass  string
 	ownerID    uuid.UUID
+	superPool  *pgxpool.Pool
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -42,7 +43,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer superPool.Close()
+	t.Cleanup(superPool.Close)
 
 	var tid, ownerID uuid.UUID
 	if err := superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('ptown','Provincetown') RETURNING id`).Scan(&tid); err != nil {
@@ -80,7 +81,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, superPool: superPool}
 }
 
 func (e *mapEnv) client(t *testing.T, host string) *client {

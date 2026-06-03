@@ -236,6 +236,27 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 
 // ---------- admin ----------
 
+// Get returns one application's full detail for the admin workspace, or nil if absent.
+func (s *Service) Get(ctx context.Context, tenantID, appID uuid.UUID) (*QueueApplication, error) {
+	var out *QueueApplication
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		out = &QueueApplication{
+			Application:    Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+			ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
+			Phone:          r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
+		}
+		return nil
+	})
+	return out, err
+}
+
 func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplication, error) {
 	var out []QueueApplication
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
@@ -253,24 +274,32 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 }
 
 func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note)
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, nil)
 }
 func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note)
+	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, nil)
 }
 func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note)
+	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, nil)
 }
-func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note)
+// AssignOpts carries the harbor master's final placement decision (Slice 2): an
+// optional moved location and a permit number.
+type AssignOpts struct {
+	Point        *string // GeoJSON Point override; nil keeps the requested point
+	PermitNumber string
+}
+
+func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
+	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note, &opts)
 }
 
 // transition validates the move, applies mooring-status effects, records the event,
-// and emails the applicant (best-effort, after commit) — all in one tx.
-func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note string) error {
+// and emails the applicant (best-effort, after commit) — all in one tx. opts is non-nil
+// only for assign (the moved location + permit number).
+func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note string, opts *AssignOpts) error {
 	var toEmail string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		app, e := q.GetApplication(ctx, appID)
+		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrBadRequest
 		} else if e != nil {
@@ -279,9 +308,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		if !CanTransition(app.Status, to) {
 			return ErrIllegalTransition
 		}
-		if u, e := q.GetUserByID(ctx, app.UserID); e == nil {
-			toEmail = u.Email
-		}
+		toEmail = app.ApplicantEmail
 
 		switch {
 		case to == StatusRejected && app.Kind == KindClaimExisting && app.MooringID.Valid:
@@ -289,23 +316,48 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 		case to == StatusAssigned:
+			holder := ""
+			if app.ApplicantName != nil {
+				holder = *app.ApplicantName
+			}
+			permit := ""
+			if opts != nil {
+				permit = opts.PermitNumber
+			}
 			switch app.Kind {
 			case KindPoint, KindClaimBox:
-				m, e := q.CreateMooring(ctx, gen.CreateMooringParams{
-					TenantID: tenantID, Geom: app.PointJson, Status: "assigned",
-					OwnerUserID: pgUUID(&app.UserID), Label: "",
+				finalPoint := app.PointJson
+				if opts != nil && opts.Point != nil {
+					finalPoint = *opts.Point
+				}
+				// The harbor master's placement obeys the same rules as an applicant's.
+				vr, e := q.ValidateMooringPoint(ctx, finalPoint)
+				if e != nil {
+					return e
+				}
+				if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+					return ErrInvalidPlacement{Reasons: reasons}
+				}
+				m, e := q.CreateAssignedMooring(ctx, gen.CreateAssignedMooringParams{
+					TenantID: tenantID, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
+					PermitNumber: permit, HolderName: holder,
+					VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
 				})
 				if e != nil {
 					return e
 				}
-				if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&m.ID)}); e != nil {
+				if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&m)}); e != nil {
 					return e
 				}
 			case KindClaimExisting:
 				if !app.MooringID.Valid {
 					return ErrBadRequest
 				}
-				if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID)}); e != nil {
+				if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{
+					ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID),
+					PermitNumber: permit, HolderName: holder,
+					VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+				}); e != nil {
 					return e
 				}
 			}

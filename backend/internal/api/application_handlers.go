@@ -128,19 +128,7 @@ func (s *Server) ListApplicationQueue(ctx context.Context, _ ListApplicationQueu
 	}
 	out := make([]QueueApplication, 0, len(rows))
 	for _, a := range rows {
-		a := a
-		var loa *float32
-		if a.VesselLoaFt != nil {
-			v := float32(*a.VesselLoaFt)
-			loa = &v
-		}
-		out = append(out, QueueApplication{
-			Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
-			ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
-			MooringId: parseUUIDPtr(a.MooringID),
-			Phone:     &a.Phone,
-			Vessel:    &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
-		})
+		out = append(out, toAPIQueueApp(a))
 	}
 	return ListApplicationQueue200JSONResponse(out), nil
 }
@@ -209,12 +197,66 @@ func (s *Server) RejectApplication(ctx context.Context, req RejectApplicationReq
 	return RejectApplication204Response{}, nil
 }
 
-func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationRequestObject) (AssignApplicationResponseObject, error) {
-	err := s.adminAppTransition(ctx, req.Id, noteOf(req.Body), s.apps.Assign)
-	if errors.Is(err, applications.ErrIllegalTransition) {
-		return AssignApplication409Response{}, nil
+// toAPIQueueApp maps a service QueueApplication to the generated API model.
+func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
+	var loa *float32
+	if a.VesselLoaFt != nil {
+		v := float32(*a.VesselLoaFt)
+		loa = &v
 	}
+	return QueueApplication{
+		Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
+		ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
+		MooringId: parseUUIDPtr(a.MooringID),
+		Phone:     &a.Phone,
+		Vessel:    &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
+	}
+}
+
+func (s *Server) GetApplicationDetail(ctx context.Context, req GetApplicationDetailRequestObject) (GetApplicationDetailResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	a, err := s.apps.Get(ctx, t.ID, req.Id)
 	if err != nil {
+		return nil, err
+	}
+	if a == nil {
+		return GetApplicationDetail404Response{}, nil
+	}
+	return GetApplicationDetail200JSONResponse(toAPIQueueApp(*a)), nil
+}
+
+func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationRequestObject) (AssignApplicationResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	note := ""
+	opts := applications.AssignOpts{}
+	if req.Body != nil {
+		if req.Body.Note != nil {
+			note = *req.Body.Note
+		}
+		if req.Body.PermitNumber != nil {
+			opts.PermitNumber = *req.Body.PermitNumber
+		}
+		if req.Body.Point != nil {
+			raw, _ := json.Marshal(*req.Body.Point)
+			p := string(raw)
+			opts.Point = &p
+		}
+	}
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, note, opts)
+	var inv applications.ErrInvalidPlacement
+	switch {
+	case errors.As(err, &inv):
+		return AssignApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return AssignApplication409Response{}, nil
+	case err != nil:
 		return nil, err
 	}
 	return AssignApplication204Response{}, nil

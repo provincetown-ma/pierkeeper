@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"testing"
 )
 
@@ -72,11 +73,31 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	if !found {
 		t.Fatalf("submitted application not in queue")
 	}
+	// single-application detail (workspace) shows the vessel info
+	var detail map[string]any
+	decode(t, admin.get("/api/v1/admin/applications/"+res.Id), &detail)
+	if v, _ := detail["vessel"].(map[string]any); v == nil || v["name"] != "Sea Breeze" {
+		t.Fatalf("detail missing vessel: %v", detail["vessel"])
+	}
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
 		t.Fatalf("approve: %d", r.StatusCode)
 	}
-	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 204 {
+	// assign to an INVALID moved point -> 422 (HM placement obeys the same rules)
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", obj("point", point(-70.30, 42.05), "permitNumber", "PT-1")); r.StatusCode != 422 {
+		t.Fatalf("assign to invalid point expected 422, got %d", r.StatusCode)
+	}
+	// assign with a permit number (keep requested point) -> mooring snapshots vessel + permit
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", obj("permitNumber", "PT-2025-001")); r.StatusCode != 204 {
 		t.Fatalf("assign: %d", r.StatusCode)
+	}
+	var permit, vesselName string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT m.permit_number, m.vessel_name FROM moorings m
+		 JOIN mooring_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName); err != nil {
+		t.Fatalf("mooring lookup: %v", err)
+	}
+	if permit != "PT-2025-001" || vesselName != "Sea Breeze" {
+		t.Fatalf("mooring snapshot wrong: permit=%q vessel=%q", permit, vesselName)
 	}
 	// illegal: assign again -> 409
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 409 {

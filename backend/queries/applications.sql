@@ -47,8 +47,26 @@ UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available
 -- name: ReleaseMooring :exec
 UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for';
 
+-- name: GetApplicationForAdmin :one
+SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+       COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
+       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
+       u.email AS applicant_email, u.display_name AS applicant_name
+FROM mooring_applications a JOIN users u ON u.id = a.user_id
+WHERE a.id = $1;
+
+-- name: CreateAssignedMooring :one
+INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
+                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'assigned', $2, '',
+        $3, $4, $5, $6, sqlc.narg(vessel_loa_ft))
+RETURNING id;
+
 -- name: AssignExistingMooring :exec
-UPDATE moorings SET status = 'assigned', owner_user_id = $2 WHERE id = $1;
+UPDATE moorings SET status = 'assigned', owner_user_id = $2,
+       permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
+       vessel_loa_ft = sqlc.narg(vessel_loa_ft)
+WHERE id = $1;
 
 -- name: PointInClaimBox :one
 SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))::boolean
