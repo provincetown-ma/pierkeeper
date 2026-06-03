@@ -206,10 +206,12 @@ PostGIS spatial domain + interactive maps.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + claim boxes) as GeoJSON.
-  **Ownership visibility is enforced server-side here:** admins always get owner
-  identity; otherwise the tenant's `ownership_visibility` governs it
-  (`occupancy_only` default → occupied/available, no names). Public (tenant-required,
-  no auth) so visitors can explore.
+  **Mooring visibility (server-side):** for **assigned** moorings, the vessel
+  (name/type/LOA), **permit-holder name, and permit number are public** to everyone
+  (Slice 3 — clicking a mooring shows them; this overrides the `ownership_visibility`
+  privacy setting for those fields). Admins additionally get owner email/id. The
+  `ownership_visibility` policy still governs the legacy owner-account-name exposure.
+  Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
   `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users` (owner picker).

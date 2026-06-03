@@ -144,6 +144,28 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			if m.ReservedRadiusM != nil {
 				props["reservedRadiusM"] = *m.ReservedRadiusM
 			}
+			// Vessel + permit info is public for assigned moorings (everyone sees it when
+			// they click a mooring). Owner email stays admin-only.
+			if m.Status == "assigned" {
+				if m.VesselName != "" {
+					props["vesselName"] = m.VesselName
+				}
+				if m.VesselType != "" {
+					props["vesselType"] = m.VesselType
+				}
+				if m.VesselLoaFt != nil {
+					props["vesselLoaFt"] = *m.VesselLoaFt
+				}
+				if m.HolderName != "" {
+					props["holderName"] = m.HolderName
+				}
+				if m.PermitNumber != "" {
+					props["permitNumber"] = m.PermitNumber
+				}
+			}
+			if asAdmin && m.OwnerEmail != nil {
+				props["ownerEmail"] = *m.OwnerEmail
+			}
 			out.Moorings.Features = append(out.Moorings.Features, feat(m.GeomJson, props))
 		}
 		return nil

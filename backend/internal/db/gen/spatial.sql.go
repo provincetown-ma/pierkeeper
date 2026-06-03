@@ -275,7 +275,9 @@ func (q *Queries) ListHarbors(ctx context.Context) ([]ListHarborsRow, error) {
 
 const listMoorings = `-- name: ListMoorings :many
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
-       m.owner_user_id, m.label, u.display_name AS owner_name, u.email AS owner_email
+       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       u.display_name AS owner_name, u.email AS owner_email
 FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
 ORDER BY m.created_at
 `
@@ -287,6 +289,11 @@ type ListMooringsRow struct {
 	Status          string      `json:"status"`
 	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
 	Label           string      `json:"label"`
+	PermitNumber    string      `json:"permit_number"`
+	HolderName      string      `json:"holder_name"`
+	VesselName      string      `json:"vessel_name"`
+	VesselType      string      `json:"vessel_type"`
+	VesselLoaFt     *float64    `json:"vessel_loa_ft"`
 	OwnerName       *string     `json:"owner_name"`
 	OwnerEmail      *string     `json:"owner_email"`
 }
@@ -307,6 +314,11 @@ func (q *Queries) ListMoorings(ctx context.Context) ([]ListMooringsRow, error) {
 			&i.Status,
 			&i.OwnerUserID,
 			&i.Label,
+			&i.PermitNumber,
+			&i.HolderName,
+			&i.VesselName,
+			&i.VesselType,
+			&i.VesselLoaFt,
 			&i.OwnerName,
 			&i.OwnerEmail,
 		); err != nil {

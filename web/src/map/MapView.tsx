@@ -44,10 +44,19 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
       applyData(map, data, brand);
     });
     map.on("click", (ev) => {
-      const pick = onPickRef.current;
-      if (!pick) return;
       const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt", "claim-fill"]) });
       const mooring = hits.find((h) => h.layer.id === "moorings-pt");
+      const pick = onPickRef.current;
+      if (!pick) {
+        // Info mode: clicking a mooring shows its vessel/permit details.
+        if (mooring) {
+          new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+            .setLngLat(ev.lngLat)
+            .setHTML(mooringPopupHTML(mooring.properties ?? {}))
+            .addTo(map);
+        }
+        return;
+      }
       if (mooring) {
         const p = mooring.properties ?? {};
         pick({ kind: "mooring", mooringId: String(p.id), status: String(p.status ?? "") });
@@ -80,6 +89,23 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
 
 function presentLayers(map: maplibregl.Map, ids: string[]): string[] {
   return ids.filter((id) => map.getLayer(id));
+}
+
+function esc(v: unknown): string {
+  return String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+}
+
+// mooringPopupHTML renders the public mooring card (vessel + permit holder + permit number);
+// the harbor master's payload also carries ownerEmail. All values are escaped (user input).
+function mooringPopupHTML(p: Record<string, unknown>): string {
+  const occupied = p.status === "assigned" || p.occupied === true;
+  const rows: string[] = [];
+  if (p.vesselName) rows.push(`<div>🛥 <b>${esc(p.vesselName)}</b>${p.vesselType ? ` · ${esc(p.vesselType)}` : ""}${p.vesselLoaFt ? ` · ${esc(p.vesselLoaFt)} ft` : ""}</div>`);
+  if (p.holderName) rows.push(`<div>Permit holder: ${esc(p.holderName)}</div>`);
+  if (p.permitNumber) rows.push(`<div>Permit #: ${esc(p.permitNumber)}</div>`);
+  if (p.ownerEmail) rows.push(`<div style="color:#64748b">${esc(p.ownerEmail)}</div>`);
+  const header = rows.length ? "" : `<div><b>${occupied ? "Occupied" : "Available"} mooring</b></div>`;
+  return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
 function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
