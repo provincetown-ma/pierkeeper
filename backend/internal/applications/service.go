@@ -146,7 +146,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 
 	// best-effort confirmation email (after commit)
 	if toEmail != "" {
-		s.sendSubmitted(ctx, in.Host, toEmail, created)
+		s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created)
 	}
 	return appID, created, nil
 }
@@ -301,7 +301,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, toEmail, to)
+	s.sendStatus(ctx, tenantID, toEmail, to)
 	return nil
 }
 

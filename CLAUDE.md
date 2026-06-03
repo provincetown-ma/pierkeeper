@@ -162,7 +162,13 @@ Key mechanics (`backend/internal/auth`):
   `set_password` token flow serves both claim and forgot-password; tokens are
   single-use, expiring, realm-pinned, and never issued for deactivated accounts.
 - **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
-  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty.
+  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. All transactional mail is
+  rendered by **`internal/email`** (`email.Render(Message)` → branded, inline-styled,
+  email-client-safe HTML + a plaintext alternative that keeps link URLs). The package has
+  no auth/applications deps (no import cycle). **Branding is per-municipality:** auth mail
+  brands by host (`brandForHost` → tenant name/color, else default HarborMaster); application
+  mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
+  Postmark-verified domain (prod: `no-reply@harbormaster.boats`).
 
 ### Bootstrapping the first super-admin (terminal SQL, no CLI)
 

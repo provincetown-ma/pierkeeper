@@ -3,25 +3,47 @@ package applications
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
 
-func mail(to, subject, text string) auth.Email {
-	return auth.Email{To: to, Subject: subject, TextBody: text, HTMLBody: "<p>" + text + "</p>"}
+// brandForTenant resolves the municipality's email brand (name + color); falls back to
+// the default HarborMaster brand if the tenant can't be read.
+func (s *Service) brandForTenant(ctx context.Context, tenantID uuid.UUID) email.Brand {
+	if t, err := s.store.Queries().GetTenantByID(ctx, tenantID); err == nil {
+		return email.Brand{Name: t.Name, Color: t.PrimaryColor}
+	}
+	return email.DefaultBrand
 }
 
 // sendSubmitted emails the applicant a confirmation. For a newly-created unclaimed
-// account it points them at /reset to set a password and track the application. No
-// token is minted here — /reset triggers the existing set-password flow.
-func (s *Service) sendSubmitted(ctx context.Context, host, to string, newAccount bool) {
-	text := "Your mooring application has been submitted. We'll email you as it's reviewed."
-	if newAccount {
-		text += "\n\nTo track it, set a password for your account: " + s.resetLink(host)
+// account it offers a button to set a password (via the existing /reset flow) so they
+// can track the application.
+func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool) {
+	if to == "" {
+		return
 	}
-	s.send(ctx, to, "Mooring application received", text)
+	body := []string{"Your mooring application has been submitted. We'll email you as it's reviewed."}
+	var btn *email.Button
+	if newAccount {
+		body = append(body, "Set a password to track your application's progress.")
+		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
+	}
+	s.sendRendered(ctx, to, "Mooring application received", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "We received your mooring application.",
+		Heading:   "Application received",
+		Body:      body,
+		Button:    btn,
+	})
 }
 
-func (s *Service) sendStatus(ctx context.Context, to, status string) {
+func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status string) {
+	if to == "" {
+		return
+	}
 	var line string
 	switch status {
 	case StatusApproved:
@@ -33,12 +55,15 @@ func (s *Service) sendStatus(ctx context.Context, to, status string) {
 	default:
 		return
 	}
-	s.send(ctx, to, "Mooring application update", line)
+	s.sendRendered(ctx, to, "Mooring application update", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: line,
+		Heading:   "Application update",
+		Body:      []string{line},
+	})
 }
 
-func (s *Service) send(ctx context.Context, to, subject, text string) {
-	if to == "" {
-		return
-	}
-	_ = s.mailer.Send(ctx, mail(to, subject, text)) // best-effort
+func (s *Service) sendRendered(ctx context.Context, to, subject string, m email.Message) {
+	htmlBody, textBody := email.Render(m)
+	_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // best-effort
 }

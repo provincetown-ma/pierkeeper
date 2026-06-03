@@ -11,6 +11,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
 
 // Sentinel errors. Handlers collapse login-related errors to a single generic 401
@@ -426,25 +427,38 @@ func (s *Service) expiry() pgtype.Timestamptz {
 }
 
 func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
-	var subject, path, intro string
+	var subject, path, heading, intro, button string
 	switch kind {
 	case kindVerify:
-		subject, path, intro = "Verify your email", "/verify-email", "Confirm your email address:"
+		subject, path = "Verify your email", "/verify-email"
+		heading, intro, button = "Verify your email", "Confirm your email address to activate your account.", "Verify email"
 	default: // kindSetPassword
-		subject, path, intro = "Set your password", "/set-password", "Set or reset your password:"
+		subject, path = "Set your password", "/set-password"
+		heading, intro, button = "Set your password", "Use the button below to set or reset your account password.", "Set password"
 	}
 	link := s.link(host, path, rawToken)
-	msg := Email{
-		To:       to,
-		Subject:  subject,
-		TextBody: intro + "\n\n" + link + "\n",
-		HTMLBody: "<p>" + intro + "</p><p><a href=\"" + link + "\">" + link + "</a></p>",
-	}
+	htmlBody, textBody := email.Render(email.Message{
+		Brand:     s.brandForHost(ctx, host),
+		Preheader: intro,
+		Heading:   heading,
+		Body:      []string{intro},
+		Button:    &email.Button{Text: button, URL: link},
+	})
+	msg := Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}
 	if err := s.mailer.Send(ctx, msg); err != nil {
 		// Best-effort: the user can re-request. Do not fail the calling action.
-		// (logged by the mailer / caller).
 		_ = err
 	}
+}
+
+// brandForHost resolves the email brand from the request host: a known tenant host
+// gets that municipality's name + color; anything else (the apex / platform) gets the
+// default HarborMaster brand.
+func (s *Service) brandForHost(ctx context.Context, host string) email.Brand {
+	if row, err := s.store.Queries().GetTenantByHostname(ctx, host); err == nil {
+		return email.Brand{Name: row.Name, Color: row.PrimaryColor}
+	}
+	return email.DefaultBrand
 }
 
 func ptrOrNil(s string) *string {
