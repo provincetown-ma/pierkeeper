@@ -297,11 +297,34 @@ paths:
       operationId: putHarborSettings
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SettingsInput" } } } }
       responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
-  /admin/harbor/boundary:
+  /admin/harbors:
+    get:
+      operationId: listHarbors
+      summary: List the municipality's named harbors (admin)
+      responses:
+        "200": { description: harbors, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Harbor" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createHarbor
+      summary: Create a named harbor with a boundary (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HarborInput" } } } }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Harbor" } } } }
+        "400": { description: invalid }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/harbors/{id}:
     put:
-      operationId: putHarborBoundary
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GeomInput" } } } }
+      operationId: updateHarbor
+      summary: Rename a harbor and/or replace its boundary (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HarborUpdate" } } } }
       responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+    delete:
+      operationId: deleteHarbor
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
   /admin/harbor/users:
     get:
       operationId: listHarborUsers
@@ -539,7 +562,7 @@ components:
       required: [settings, restrictedAreas, moorings, claimBoxes]
       properties:
         settings: { $ref: "#/components/schemas/MapSettings" }
-        boundary: { type: object, nullable: true, additionalProperties: true }
+        harbors: { type: object, additionalProperties: true, description: "FeatureCollection of named harbor boundary polygons" }
         approvedWaters: { type: object, nullable: true, additionalProperties: true }
         restrictedAreas: { type: object, additionalProperties: true }
         moorings: { type: object, additionalProperties: true }
@@ -560,6 +583,24 @@ components:
       required: [geom]
       properties:
         geom: { type: object, additionalProperties: true, description: "GeoJSON geometry" }
+    Harbor:
+      type: object
+      required: [id, name, geom]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        geom: { type: object, additionalProperties: true, description: "GeoJSON MultiPolygon" }
+    HarborInput:
+      type: object
+      required: [name, geom]
+      properties:
+        name: { type: string }
+        geom: { type: object, additionalProperties: true, description: "GeoJSON Polygon/MultiPolygon" }
+    HarborUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Polygon/MultiPolygon; omit to keep current boundary" }
     SettingsInput:
       type: object
       required: [defaultReservedRadiusM, ownershipVisibility, defaultZoom]

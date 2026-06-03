@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
-import { osmStyle } from "./basemap";
+import { osmStyle, addSatelliteToggle } from "./basemap";
 import type { MapData } from "./useMapData";
 
 function asFeature(geom: unknown) {
@@ -40,6 +40,7 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.on("load", () => {
       readyRef.current = true;
+      addSatelliteToggle(map);
       applyData(map, data, brand);
     });
     map.on("click", (ev) => {
@@ -100,12 +101,10 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
     if (!map.getLayer("approved-fill"))
       map.addLayer({ id: "approved-fill", type: "fill", source: "approved", paint: { "fill-color": brand, "fill-opacity": 0.18 } });
   }
-  // Boundary outline
-  if (data.boundary) {
-    upsertSource(map, "boundary", asFeature(data.boundary));
-    if (!map.getLayer("boundary-line"))
-      map.addLayer({ id: "boundary-line", type: "line", source: "boundary", paint: { "line-color": brand, "line-width": 2 } });
-  }
+  // Harbor boundaries (named polygons; outline only)
+  upsertSource(map, "harbors", asFC(data.harbors));
+  if (!map.getLayer("harbor-line"))
+    map.addLayer({ id: "harbor-line", type: "line", source: "harbors", paint: { "line-color": brand, "line-width": 2 } });
   // Restricted areas (red)
   upsertSource(map, "restricted", asFC(data.restrictedAreas));
   if (!map.getLayer("restricted-fill"))

@@ -28,10 +28,12 @@ type ClaimBox struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-type HarborBoundary struct {
+type Harbor struct {
+	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
+	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type HarborSetting struct {

@@ -37,6 +37,31 @@ func (q *Queries) CreateClaimBox(ctx context.Context, arg CreateClaimBoxParams) 
 	return i, err
 }
 
+const createHarbor = `-- name: CreateHarbor :one
+INSERT INTO harbors (tenant_id, name, geom)
+VALUES ($1, $2, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)))
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
+`
+
+type CreateHarborParams struct {
+	TenantID uuid.UUID   `json:"tenant_id"`
+	Name     string      `json:"name"`
+	Geom     interface{} `json:"geom"`
+}
+
+type CreateHarborRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) CreateHarbor(ctx context.Context, arg CreateHarborParams) (CreateHarborRow, error) {
+	row := q.db.QueryRow(ctx, createHarbor, arg.TenantID, arg.Name, arg.Geom)
+	var i CreateHarborRow
+	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
 const createMooring = `-- name: CreateMooring :one
 INSERT INTO moorings (tenant_id, geom, reserved_radius_m, status, owner_user_id, label)
 VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($6), 4326), $2, $3, $4, $5)
@@ -116,6 +141,15 @@ func (q *Queries) DeleteClaimBox(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteHarbor = `-- name: DeleteHarbor :exec
+DELETE FROM harbors WHERE id = $1
+`
+
+func (q *Queries) DeleteHarbor(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteHarbor, id)
+	return err
+}
+
 const deleteMooring = `-- name: DeleteMooring :exec
 DELETE FROM moorings WHERE id = $1
 `
@@ -135,27 +169,15 @@ func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error 
 }
 
 const getApprovedWatersGeoJSON = `-- name: GetApprovedWatersGeoJSON :one
-SELECT ST_AsGeoJSON(
+SELECT COALESCE(ST_AsGeoJSON(
   CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
-       THEN b.geom
-       ELSE ST_Difference(b.geom, (SELECT ST_Union(geom) FROM restricted_areas))
-  END)::text AS geom_json
-FROM harbor_boundary b WHERE b.tenant_id = $1
+       THEN (SELECT ST_Union(geom) FROM harbors)
+       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors), (SELECT ST_Union(geom) FROM restricted_areas))
+  END)::text, '')::text AS geom_json
 `
 
-func (q *Queries) GetApprovedWatersGeoJSON(ctx context.Context, tenantID uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getApprovedWatersGeoJSON, tenantID)
-	var geom_json string
-	err := row.Scan(&geom_json)
-	return geom_json, err
-}
-
-const getBoundaryGeoJSON = `-- name: GetBoundaryGeoJSON :one
-SELECT ST_AsGeoJSON(geom)::text AS geom_json FROM harbor_boundary WHERE tenant_id = $1
-`
-
-func (q *Queries) GetBoundaryGeoJSON(ctx context.Context, tenantID uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getBoundaryGeoJSON, tenantID)
+func (q *Queries) GetApprovedWatersGeoJSON(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getApprovedWatersGeoJSON)
 	var geom_json string
 	err := row.Scan(&geom_json)
 	return geom_json, err
@@ -210,6 +232,36 @@ func (q *Queries) ListClaimBoxes(ctx context.Context) ([]ListClaimBoxesRow, erro
 	var items []ListClaimBoxesRow
 	for rows.Next() {
 		var i ListClaimBoxesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHarbors = `-- name: ListHarbors :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at
+`
+
+type ListHarborsRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) ListHarbors(ctx context.Context) ([]ListHarborsRow, error) {
+	rows, err := q.db.Query(ctx, listHarbors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHarborsRow
+	for rows.Next() {
+		var i ListHarborsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
 			return nil, err
 		}
@@ -343,6 +395,25 @@ func (q *Queries) UpdateClaimBox(ctx context.Context, arg UpdateClaimBoxParams) 
 	return err
 }
 
+const updateHarbor = `-- name: UpdateHarbor :exec
+UPDATE harbors SET
+  name = COALESCE($2, name),
+  geom = CASE WHEN $3::text IS NULL THEN geom
+              ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)) END
+WHERE id = $1
+`
+
+type UpdateHarborParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name *string   `json:"name"`
+	Geom *string   `json:"geom"`
+}
+
+func (q *Queries) UpdateHarbor(ctx context.Context, arg UpdateHarborParams) error {
+	_, err := q.db.Exec(ctx, updateHarbor, arg.ID, arg.Name, arg.Geom)
+	return err
+}
+
 const updateMooring = `-- name: UpdateMooring :exec
 UPDATE moorings SET geom = ST_SetSRID(ST_GeomFromGeoJSON($6), 4326),
   reserved_radius_m = $2, status = $3, owner_user_id = $4, label = $5 WHERE id = $1
@@ -384,22 +455,6 @@ func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestricted
 	return err
 }
 
-const upsertBoundary = `-- name: UpsertBoundary :exec
-INSERT INTO harbor_boundary (tenant_id, geom, updated_at)
-VALUES ($1, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($2), 4326)), now())
-ON CONFLICT (tenant_id) DO UPDATE SET geom = EXCLUDED.geom, updated_at = now()
-`
-
-type UpsertBoundaryParams struct {
-	TenantID uuid.UUID   `json:"tenant_id"`
-	Geom     interface{} `json:"geom"`
-}
-
-func (q *Queries) UpsertBoundary(ctx context.Context, arg UpsertBoundaryParams) error {
-	_, err := q.db.Exec(ctx, upsertBoundary, arg.TenantID, arg.Geom)
-	return err
-}
-
 const upsertHarborSettings = `-- name: UpsertHarborSettings :exec
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, now())
@@ -435,7 +490,7 @@ const validateMooringPoint = `-- name: ValidateMooringPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbor_boundary b, p), false)::boolean AS inside_boundary,
+  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbors b, p), false)::boolean AS inside_boundary,
   COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close

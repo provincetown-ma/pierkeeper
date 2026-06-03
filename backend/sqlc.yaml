@@ -23,7 +23,8 @@ sql:
       - "migrations/0017_mooring_application_events.up.sql"
       - "migrations/0018_platform_audit_log.up.sql"
       - "migrations/0019_application_intake_fields.up.sql"
-      - "migrations/0020_mooring_permit_vessel.up.sql"
+      - "migrations/0020_harbors.up.sql"
+      - "migrations/0021_mooring_permit_vessel.up.sql"
     queries: "queries"
     gen:
       go:

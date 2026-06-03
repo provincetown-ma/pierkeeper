@@ -15,21 +15,30 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   center_lng = EXCLUDED.center_lng, center_lat = EXCLUDED.center_lat,
   default_zoom = EXCLUDED.default_zoom, updated_at = now();
 
--- name: GetBoundaryGeoJSON :one
-SELECT ST_AsGeoJSON(geom)::text AS geom_json FROM harbor_boundary WHERE tenant_id = $1;
+-- name: ListHarbors :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at;
 
--- name: UpsertBoundary :exec
-INSERT INTO harbor_boundary (tenant_id, geom, updated_at)
-VALUES ($1, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)), now())
-ON CONFLICT (tenant_id) DO UPDATE SET geom = EXCLUDED.geom, updated_at = now();
+-- name: CreateHarbor :one
+INSERT INTO harbors (tenant_id, name, geom)
+VALUES ($1, $2, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)))
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
+
+-- name: UpdateHarbor :exec
+UPDATE harbors SET
+  name = COALESCE(sqlc.narg(name), name),
+  geom = CASE WHEN sqlc.narg(geom)::text IS NULL THEN geom
+              ELSE ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)), 4326)) END
+WHERE id = $1;
+
+-- name: DeleteHarbor :exec
+DELETE FROM harbors WHERE id = $1;
 
 -- name: GetApprovedWatersGeoJSON :one
-SELECT ST_AsGeoJSON(
+SELECT COALESCE(ST_AsGeoJSON(
   CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
-       THEN b.geom
-       ELSE ST_Difference(b.geom, (SELECT ST_Union(geom) FROM restricted_areas))
-  END)::text AS geom_json
-FROM harbor_boundary b WHERE b.tenant_id = $1;
+       THEN (SELECT ST_Union(geom) FROM harbors)
+       ELSE ST_Difference((SELECT ST_Union(geom) FROM harbors), (SELECT ST_Union(geom) FROM restricted_areas))
+  END)::text, '')::text AS geom_json;
 
 -- name: ListRestrictedAreas :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM restricted_areas ORDER BY created_at;
@@ -81,7 +90,7 @@ DELETE FROM moorings WHERE id = $1;
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbor_boundary b, p), false)::boolean AS inside_boundary,
+  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbors b, p), false)::boolean AS inside_boundary,
   COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close;

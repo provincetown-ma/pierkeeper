@@ -393,7 +393,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/harbor/boundary": {
+    "/admin/harbors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the municipality's named harbors (admin) */
+        get: operations["listHarbors"];
+        put?: never;
+        /** Create a named harbor with a boundary (admin) */
+        post: operations["createHarbor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/harbors/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -401,9 +419,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["putHarborBoundary"];
+        /** Rename a harbor and/or replace its boundary (admin) */
+        put: operations["updateHarbor"];
         post?: never;
-        delete?: never;
+        delete: operations["deleteHarbor"];
         options?: never;
         head?: never;
         patch?: never;
@@ -750,9 +769,10 @@ export interface components {
         };
         MapData: {
             settings: components["schemas"]["MapSettings"];
-            boundary?: {
+            /** @description FeatureCollection of named harbor boundary polygons */
+            harbors?: {
                 [key: string]: unknown;
-            } | null;
+            };
             approvedWaters?: {
                 [key: string]: unknown;
             } | null;
@@ -781,6 +801,29 @@ export interface components {
             geom: {
                 [key: string]: unknown;
             };
+        };
+        Harbor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description GeoJSON MultiPolygon */
+            geom: {
+                [key: string]: unknown;
+            };
+        };
+        HarborInput: {
+            name: string;
+            /** @description GeoJSON Polygon/MultiPolygon */
+            geom: {
+                [key: string]: unknown;
+            };
+        };
+        HarborUpdate: {
+            name?: string;
+            /** @description GeoJSON Polygon/MultiPolygon; omit to keep current boundary */
+            geom?: {
+                [key: string]: unknown;
+            } | null;
         };
         SettingsInput: {
             defaultReservedRadiusM: number;
@@ -1870,7 +1913,41 @@ export interface operations {
             };
         };
     };
-    putHarborBoundary: {
+    listHarbors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description harbors */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Harbor"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createHarbor: {
         parameters: {
             query?: never;
             header?: never;
@@ -1879,11 +1956,92 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GeomInput"];
+                "application/json": components["schemas"]["HarborInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Harbor"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateHarbor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HarborUpdate"];
             };
         };
         responses: {
             /** @description saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteHarbor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
             204: {
                 headers: {
                     [name: string]: unknown;

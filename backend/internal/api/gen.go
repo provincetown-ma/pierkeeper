@@ -125,10 +125,26 @@ type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
 }
 
-// GeomInput defines model for GeomInput.
-type GeomInput struct {
-	// Geom GeoJSON geometry
+// Harbor defines model for Harbor.
+type Harbor struct {
+	// Geom GeoJSON MultiPolygon
 	Geom map[string]interface{} `json:"geom"`
+	Id   openapi_types.UUID     `json:"id"`
+	Name string                 `json:"name"`
+}
+
+// HarborInput defines model for HarborInput.
+type HarborInput struct {
+	// Geom GeoJSON Polygon/MultiPolygon
+	Geom map[string]interface{} `json:"geom"`
+	Name string                 `json:"name"`
+}
+
+// HarborUpdate defines model for HarborUpdate.
+type HarborUpdate struct {
+	// Geom GeoJSON Polygon/MultiPolygon; omit to keep current boundary
+	Geom *map[string]interface{} `json:"geom,omitempty"`
+	Name *string                 `json:"name,omitempty"`
 }
 
 // Health defines model for Health.
@@ -151,9 +167,11 @@ type LoginRequest struct {
 
 // MapData defines model for MapData.
 type MapData struct {
-	ApprovedWaters  *map[string]interface{} `json:"approvedWaters,omitempty"`
-	Boundary        *map[string]interface{} `json:"boundary,omitempty"`
-	ClaimBoxes      map[string]interface{}  `json:"claimBoxes"`
+	ApprovedWaters *map[string]interface{} `json:"approvedWaters,omitempty"`
+	ClaimBoxes     map[string]interface{}  `json:"claimBoxes"`
+
+	// Harbors FeatureCollection of named harbor boundary polygons
+	Harbors         *map[string]interface{} `json:"harbors,omitempty"`
 	Moorings        map[string]interface{}  `json:"moorings"`
 	RestrictedAreas map[string]interface{}  `json:"restrictedAreas"`
 	Settings        MapSettings             `json:"settings"`
@@ -350,11 +368,14 @@ type CreateClaimBoxJSONRequestBody = AreaInput
 // UpdateClaimBoxJSONRequestBody defines body for UpdateClaimBox for application/json ContentType.
 type UpdateClaimBoxJSONRequestBody = AreaInput
 
-// PutHarborBoundaryJSONRequestBody defines body for PutHarborBoundary for application/json ContentType.
-type PutHarborBoundaryJSONRequestBody = GeomInput
-
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
+
+// CreateHarborJSONRequestBody defines body for CreateHarbor for application/json ContentType.
+type CreateHarborJSONRequestBody = HarborInput
+
+// UpdateHarborJSONRequestBody defines body for UpdateHarbor for application/json ContentType.
+type UpdateHarborJSONRequestBody = HarborUpdate
 
 // CreateMooringJSONRequestBody defines body for CreateMooring for application/json ContentType.
 type CreateMooringJSONRequestBody = MooringInput
@@ -440,14 +461,23 @@ type ServerInterface interface {
 	// (PUT /admin/claim-boxes/{id})
 	UpdateClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
-	// (PUT /admin/harbor/boundary)
-	PutHarborBoundary(w http.ResponseWriter, r *http.Request)
-
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(w http.ResponseWriter, r *http.Request)
 	// Tenant users for the owner picker (admin)
 	// (GET /admin/harbor/users)
 	ListHarborUsers(w http.ResponseWriter, r *http.Request)
+	// List the municipality's named harbors (admin)
+	// (GET /admin/harbors)
+	ListHarbors(w http.ResponseWriter, r *http.Request)
+	// Create a named harbor with a boundary (admin)
+	// (POST /admin/harbors)
+	CreateHarbor(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /admin/harbors/{id})
+	DeleteHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Rename a harbor and/or replace its boundary (admin)
+	// (PUT /admin/harbors/{id})
+	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/moorings)
 	ListMoorings(w http.ResponseWriter, r *http.Request)
@@ -615,11 +645,6 @@ func (_ Unimplemented) UpdateClaimBox(w http.ResponseWriter, r *http.Request, id
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (PUT /admin/harbor/boundary)
-func (_ Unimplemented) PutHarborBoundary(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // (PUT /admin/harbor/settings)
 func (_ Unimplemented) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -628,6 +653,29 @@ func (_ Unimplemented) PutHarborSettings(w http.ResponseWriter, r *http.Request)
 // Tenant users for the owner picker (admin)
 // (GET /admin/harbor/users)
 func (_ Unimplemented) ListHarborUsers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// List the municipality's named harbors (admin)
+// (GET /admin/harbors)
+func (_ Unimplemented) ListHarbors(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Create a named harbor with a boundary (admin)
+// (POST /admin/harbors)
+func (_ Unimplemented) CreateHarbor(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (DELETE /admin/harbors/{id})
+func (_ Unimplemented) DeleteHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Rename a harbor and/or replace its boundary (admin)
+// (PUT /admin/harbors/{id})
+func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1067,20 +1115,6 @@ func (siw *ServerInterfaceWrapper) UpdateClaimBox(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// PutHarborBoundary operation middleware
-func (siw *ServerInterfaceWrapper) PutHarborBoundary(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PutHarborBoundary(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // PutHarborSettings operation middleware
 func (siw *ServerInterfaceWrapper) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -1100,6 +1134,86 @@ func (siw *ServerInterfaceWrapper) ListHarborUsers(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListHarborUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListHarbors operation middleware
+func (siw *ServerInterfaceWrapper) ListHarbors(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListHarbors(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateHarbor operation middleware
+func (siw *ServerInterfaceWrapper) CreateHarbor(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateHarbor(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteHarbor operation middleware
+func (siw *ServerInterfaceWrapper) DeleteHarbor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteHarbor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateHarbor operation middleware
+func (siw *ServerInterfaceWrapper) UpdateHarbor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateHarbor(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1950,13 +2064,22 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/claim-boxes/{id}", wrapper.UpdateClaimBox)
 	})
 	r.Group(func(r chi.Router) {
-		r.Put(options.BaseURL+"/admin/harbor/boundary", wrapper.PutHarborBoundary)
-	})
-	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/harbor/users", wrapper.ListHarborUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/harbors", wrapper.ListHarbors)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/harbors", wrapper.CreateHarbor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/harbors/{id}", wrapper.DeleteHarbor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/harbors/{id}", wrapper.UpdateHarbor)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/moorings", wrapper.ListMoorings)
@@ -2375,38 +2498,6 @@ func (response UpdateClaimBox204Response) VisitUpdateClaimBoxResponse(w http.Res
 	return nil
 }
 
-type PutHarborBoundaryRequestObject struct {
-	Body *PutHarborBoundaryJSONRequestBody
-}
-
-type PutHarborBoundaryResponseObject interface {
-	VisitPutHarborBoundaryResponse(w http.ResponseWriter) error
-}
-
-type PutHarborBoundary204Response struct {
-}
-
-func (response PutHarborBoundary204Response) VisitPutHarborBoundaryResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type PutHarborBoundary401Response struct {
-}
-
-func (response PutHarborBoundary401Response) VisitPutHarborBoundaryResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type PutHarborBoundary403Response struct {
-}
-
-func (response PutHarborBoundary403Response) VisitPutHarborBoundaryResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
 type PutHarborSettingsRequestObject struct {
 	Body *PutHarborSettingsJSONRequestBody
 }
@@ -2472,6 +2563,154 @@ type ListHarborUsers403Response struct {
 }
 
 func (response ListHarborUsers403Response) VisitListHarborUsersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListHarborsRequestObject struct {
+}
+
+type ListHarborsResponseObject interface {
+	VisitListHarborsResponse(w http.ResponseWriter) error
+}
+
+type ListHarbors200JSONResponse []Harbor
+
+func (response ListHarbors200JSONResponse) VisitListHarborsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHarbors401Response struct {
+}
+
+func (response ListHarbors401Response) VisitListHarborsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListHarbors403Response struct {
+}
+
+func (response ListHarbors403Response) VisitListHarborsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateHarborRequestObject struct {
+	Body *CreateHarborJSONRequestBody
+}
+
+type CreateHarborResponseObject interface {
+	VisitCreateHarborResponse(w http.ResponseWriter) error
+}
+
+type CreateHarbor200JSONResponse Harbor
+
+func (response CreateHarbor200JSONResponse) VisitCreateHarborResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateHarbor400Response struct {
+}
+
+func (response CreateHarbor400Response) VisitCreateHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateHarbor401Response struct {
+}
+
+func (response CreateHarbor401Response) VisitCreateHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateHarbor403Response struct {
+}
+
+func (response CreateHarbor403Response) VisitCreateHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteHarborRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteHarborResponseObject interface {
+	VisitDeleteHarborResponse(w http.ResponseWriter) error
+}
+
+type DeleteHarbor204Response struct {
+}
+
+func (response DeleteHarbor204Response) VisitDeleteHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteHarbor401Response struct {
+}
+
+func (response DeleteHarbor401Response) VisitDeleteHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteHarbor403Response struct {
+}
+
+func (response DeleteHarbor403Response) VisitDeleteHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateHarborRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateHarborJSONRequestBody
+}
+
+type UpdateHarborResponseObject interface {
+	VisitUpdateHarborResponse(w http.ResponseWriter) error
+}
+
+type UpdateHarbor204Response struct {
+}
+
+func (response UpdateHarbor204Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateHarbor401Response struct {
+}
+
+func (response UpdateHarbor401Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateHarbor403Response struct {
+}
+
+func (response UpdateHarbor403Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -3652,14 +3891,23 @@ type StrictServerInterface interface {
 	// (PUT /admin/claim-boxes/{id})
 	UpdateClaimBox(ctx context.Context, request UpdateClaimBoxRequestObject) (UpdateClaimBoxResponseObject, error)
 
-	// (PUT /admin/harbor/boundary)
-	PutHarborBoundary(ctx context.Context, request PutHarborBoundaryRequestObject) (PutHarborBoundaryResponseObject, error)
-
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(ctx context.Context, request PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error)
 	// Tenant users for the owner picker (admin)
 	// (GET /admin/harbor/users)
 	ListHarborUsers(ctx context.Context, request ListHarborUsersRequestObject) (ListHarborUsersResponseObject, error)
+	// List the municipality's named harbors (admin)
+	// (GET /admin/harbors)
+	ListHarbors(ctx context.Context, request ListHarborsRequestObject) (ListHarborsResponseObject, error)
+	// Create a named harbor with a boundary (admin)
+	// (POST /admin/harbors)
+	CreateHarbor(ctx context.Context, request CreateHarborRequestObject) (CreateHarborResponseObject, error)
+
+	// (DELETE /admin/harbors/{id})
+	DeleteHarbor(ctx context.Context, request DeleteHarborRequestObject) (DeleteHarborResponseObject, error)
+	// Rename a harbor and/or replace its boundary (admin)
+	// (PUT /admin/harbors/{id})
+	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
 
 	// (GET /admin/moorings)
 	ListMoorings(ctx context.Context, request ListMooringsRequestObject) (ListMooringsResponseObject, error)
@@ -4107,37 +4355,6 @@ func (sh *strictHandler) UpdateClaimBox(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// PutHarborBoundary operation middleware
-func (sh *strictHandler) PutHarborBoundary(w http.ResponseWriter, r *http.Request) {
-	var request PutHarborBoundaryRequestObject
-
-	var body PutHarborBoundaryJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.PutHarborBoundary(ctx, request.(PutHarborBoundaryRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PutHarborBoundary")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PutHarborBoundaryResponseObject); ok {
-		if err := validResponse.VisitPutHarborBoundaryResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // PutHarborSettings operation middleware
 func (sh *strictHandler) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 	var request PutHarborSettingsRequestObject
@@ -4186,6 +4403,120 @@ func (sh *strictHandler) ListHarborUsers(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListHarborUsersResponseObject); ok {
 		if err := validResponse.VisitListHarborUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListHarbors operation middleware
+func (sh *strictHandler) ListHarbors(w http.ResponseWriter, r *http.Request) {
+	var request ListHarborsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListHarbors(ctx, request.(ListHarborsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHarbors")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListHarborsResponseObject); ok {
+		if err := validResponse.VisitListHarborsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateHarbor operation middleware
+func (sh *strictHandler) CreateHarbor(w http.ResponseWriter, r *http.Request) {
+	var request CreateHarborRequestObject
+
+	var body CreateHarborJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateHarbor(ctx, request.(CreateHarborRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateHarbor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateHarborResponseObject); ok {
+		if err := validResponse.VisitCreateHarborResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteHarbor operation middleware
+func (sh *strictHandler) DeleteHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteHarborRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteHarbor(ctx, request.(DeleteHarborRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteHarbor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteHarborResponseObject); ok {
+		if err := validResponse.VisitDeleteHarborResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateHarbor operation middleware
+func (sh *strictHandler) UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateHarborRequestObject
+
+	request.Id = id
+
+	var body UpdateHarborJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateHarbor(ctx, request.(UpdateHarborRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateHarbor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateHarborResponseObject); ok {
+		if err := validResponse.VisitUpdateHarborResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

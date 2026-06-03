@@ -123,8 +123,8 @@ func TestHarborMapE2E(t *testing.T) {
 	if r := putJSON(admin, "/api/v1/admin/harbor/settings", obj("defaultReservedRadiusM", 15, "ownershipVisibility", "occupancy_only", "defaultZoom", 14, "centerLng", -70.18, "centerLat", 42.05)); r.StatusCode != 204 {
 		t.Fatalf("put settings: %d", r.StatusCode)
 	}
-	if r := putJSON(admin, "/api/v1/admin/harbor/boundary", obj("geom", poly)); r.StatusCode != 204 {
-		t.Fatalf("put boundary: %d", r.StatusCode)
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
 	}
 	if r := admin.post("/api/v1/admin/moorings", obj("geom", point(-70.180, 42.050), "status", "assigned", "ownerUserId", e.ownerID.String(), "label", "A1")); r.StatusCode != 200 {
 		t.Fatalf("create mooring: %d", r.StatusCode)
@@ -137,11 +137,13 @@ func TestHarborMapE2E(t *testing.T) {
 				Properties map[string]any `json:"properties"`
 			} `json:"features"`
 		} `json:"moorings"`
-		Boundary any `json:"boundary"`
+		Harbors struct {
+			Features []any `json:"features"`
+		} `json:"harbors"`
 	}
 	decode(t, admin.get("/api/v1/map"), &adminMap)
-	if adminMap.Boundary == nil || len(adminMap.Moorings.Features) != 1 {
-		t.Fatalf("admin map: boundary=%v moorings=%d", adminMap.Boundary, len(adminMap.Moorings.Features))
+	if len(adminMap.Harbors.Features) != 1 || len(adminMap.Moorings.Features) != 1 {
+		t.Fatalf("admin map: harbors=%d moorings=%d", len(adminMap.Harbors.Features), len(adminMap.Moorings.Features))
 	}
 	if adminMap.Moorings.Features[0].Properties["ownerName"] != "Boss Admin" {
 		t.Fatalf("admin should see ownerName, got %v", adminMap.Moorings.Features[0].Properties)

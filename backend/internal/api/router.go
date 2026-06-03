@@ -103,7 +103,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 			// Harbor geometry editing (tenant admins).
 			r.Put("/admin/harbor/settings", si.PutHarborSettings)
-			r.Put("/admin/harbor/boundary", si.PutHarborBoundary)
+			r.Get("/admin/harbors", si.ListHarbors)
+			r.Post("/admin/harbors", si.CreateHarbor)
+			r.Put("/admin/harbors/{id}", si.UpdateHarbor)
+			r.Delete("/admin/harbors/{id}", si.DeleteHarbor)
 			r.Get("/admin/harbor/users", si.ListHarborUsers)
 			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
 			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)

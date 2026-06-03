@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
-import { osmStyle } from "./basemap";
+import { osmStyle, addSatelliteToggle } from "./basemap";
 
 export type LatLngZoom = { centerLng: number; centerLat: number; zoom: number };
 
@@ -34,6 +34,7 @@ export function LocationPicker({
       zoom: initial.current.zoom,
     });
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
+    map.on("load", () => addSatelliteToggle(map));
     map.on("moveend", () => {
       const c = map.getCenter();
       onChangeRef.current({ centerLng: c.lng, centerLat: c.lat, zoom: map.getZoom() });
