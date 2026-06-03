@@ -74,8 +74,8 @@ type MapSettings struct {
 
 type MapData struct {
 	Settings        MapSettings       `json:"settings"`
-	Boundary        json.RawMessage   `json:"boundary"`       // GeoJSON geometry or null
-	ApprovedWaters  json.RawMessage   `json:"approvedWaters"` // GeoJSON geometry or null
+	Harbors         FeatureCollection `json:"harbors"`        // named harbor boundary polygons
+	ApprovedWaters  json.RawMessage   `json:"approvedWaters"` // GeoJSON geometry or null (union − restricted)
 	RestrictedAreas FeatureCollection `json:"restrictedAreas"`
 	Moorings        FeatureCollection `json:"moorings"`
 	ClaimBoxes      FeatureCollection `json:"claimBoxes"`
@@ -85,7 +85,7 @@ type MapData struct {
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{RestrictedAreas: newFC(), Moorings: newFC(), ClaimBoxes: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), ClaimBoxes: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only"}
@@ -99,15 +99,18 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 		}
 		policy := out.Settings.OwnershipVisibility
 
-		// boundary + approved waters (null when no boundary)
-		if b, e := q.GetBoundaryGeoJSON(ctx, tenantID); e == nil {
-			out.Boundary = json.RawMessage(b)
-		} else if !errors.Is(e, pgx.ErrNoRows) {
+		// harbors (named boundary polygons) + approved waters (union − restricted)
+		hs, e := q.ListHarbors(ctx)
+		if e != nil {
 			return e
 		}
-		if aw, e := q.GetApprovedWatersGeoJSON(ctx, tenantID); e == nil {
+		for _, h := range hs {
+			out.Harbors.Features = append(out.Harbors.Features,
+				feat(h.GeomJson, map[string]any{"id": h.ID.String(), "name": h.Name}))
+		}
+		if aw, e := q.GetApprovedWatersGeoJSON(ctx); e == nil && aw != "" {
 			out.ApprovedWaters = json.RawMessage(aw)
-		} else if !errors.Is(e, pgx.ErrNoRows) {
+		} else if e != nil {
 			return e
 		}
 
@@ -184,9 +187,48 @@ func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius floa
 	})
 }
 
-func (s *Service) UpsertBoundary(ctx context.Context, tid uuid.UUID, geomJSON string) error {
+// Harbor is a named boundary area within a municipality.
+type Harbor struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJSON string    `json:"geom"`
+}
+
+func (s *Service) ListHarbors(ctx context.Context, tid uuid.UUID) ([]Harbor, error) {
+	var out []Harbor
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListHarbors(ctx)
+		for _, r := range rows {
+			out = append(out, Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
+		}
+		return e
+	})
+	return out, err
+}
+
+func (s *Service) CreateHarbor(ctx context.Context, tid uuid.UUID, name, geomJSON string) (Harbor, error) {
+	var out Harbor
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.CreateHarbor(ctx, gen.CreateHarborParams{TenantID: tid, Name: name, Geom: geomJSON})
+		if e != nil {
+			return e
+		}
+		out = Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		return nil
+	})
+	return out, err
+}
+
+// UpdateHarbor patches a harbor's name and/or boundary (nil = unchanged).
+func (s *Service) UpdateHarbor(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpsertBoundary(ctx, gen.UpsertBoundaryParams{TenantID: tid, Geom: geomJSON})
+		return q.UpdateHarbor(ctx, gen.UpdateHarborParams{ID: id, Name: name, Geom: geomJSON})
+	})
+}
+
+func (s *Service) DeleteHarbor(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.DeleteHarbor(ctx, id)
 	})
 }
 

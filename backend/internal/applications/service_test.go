@@ -61,7 +61,7 @@ func setup(t *testing.T) *fixture {
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('app','App') RETURNING id`).Scan(&tid))
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id) VALUES ('%s') RETURNING tenant_id`, tid)).Scan(new(uuid.UUID)))
-	_, e := pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbor_boundary (tenant_id, geom) VALUES ('%s', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))
+	_, e := pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))
 	must(e)
 	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, geom) VALUES ('%s', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid))
 	must(e)

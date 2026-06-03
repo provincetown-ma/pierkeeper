@@ -31,7 +31,7 @@ func seedHarbor(t *testing.T, superDSN string) (uuid.UUID, *db.Store) {
 	stmts := []string{
 		fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m) VALUES ('%s', 15)`, tid),
 		// boundary: lng -70.190..-70.170, lat 42.040..42.060
-		fmt.Sprintf(`INSERT INTO harbor_boundary (tenant_id, geom) VALUES ('%s',
+		fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main',
 			ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid),
 		// restricted box around (-70.185, 42.053)
 		fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, geom) VALUES ('%s',

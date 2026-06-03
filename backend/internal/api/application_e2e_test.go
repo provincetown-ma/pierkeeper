@@ -20,8 +20,8 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
-	if r := putJSON(admin, "/api/v1/admin/harbor/boundary", obj("geom", poly)); r.StatusCode != 204 {
-		t.Fatalf("boundary: %d", r.StatusCode)
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
 	}
 	var created struct {
 		Id string `json:"id"`

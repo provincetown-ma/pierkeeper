@@ -60,15 +60,63 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 	return PutHarborSettings204Response{}, nil
 }
 
-func (s *Server) PutHarborBoundary(ctx context.Context, req PutHarborBoundaryRequestObject) (PutHarborBoundaryResponseObject, error) {
+func harborToAPI(h spatial.Harbor) Harbor {
+	return Harbor{Id: h.ID, Name: h.Name, Geom: geomToMap(h.GeomJSON)}
+}
+
+func (s *Server) ListHarbors(ctx context.Context, _ ListHarborsRequestObject) (ListHarborsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	hs, err := s.spatial.ListHarbors(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Harbor, 0, len(hs))
+	for _, h := range hs {
+		out = append(out, harborToAPI(h))
+	}
+	return ListHarbors200JSONResponse(out), nil
+}
+
+func (s *Server) CreateHarbor(ctx context.Context, req CreateHarborRequestObject) (CreateHarborResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpsertBoundary(ctx, tid, marshalGeom(req.Body.Geom)); err != nil {
+	h, err := s.spatial.CreateHarbor(ctx, tid, req.Body.Name, marshalGeom(req.Body.Geom))
+	if err != nil {
 		return nil, err
 	}
-	return PutHarborBoundary204Response{}, nil
+	return CreateHarbor200JSONResponse(harborToAPI(h)), nil
+}
+
+func (s *Server) UpdateHarbor(ctx context.Context, req UpdateHarborRequestObject) (UpdateHarborResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	var geom *string
+	if req.Body.Geom != nil {
+		g := marshalGeom(*req.Body.Geom)
+		geom = &g
+	}
+	if err := s.spatial.UpdateHarbor(ctx, tid, req.Id, req.Body.Name, geom); err != nil {
+		return nil, err
+	}
+	return UpdateHarbor204Response{}, nil
+}
+
+func (s *Server) DeleteHarbor(ctx context.Context, req DeleteHarborRequestObject) (DeleteHarborResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.spatial.DeleteHarbor(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteHarbor204Response{}, nil
 }
 
 func (s *Server) ListHarborUsers(ctx context.Context, _ ListHarborUsersRequestObject) (ListHarborUsersResponseObject, error) {

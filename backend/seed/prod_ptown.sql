@@ -19,10 +19,10 @@ INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_vis
 SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM tenants WHERE slug='ptown'
 ON CONFLICT (tenant_id) DO NOTHING;
 
-INSERT INTO harbor_boundary (tenant_id, geom)
-SELECT id, ST_Multi(ST_GeomFromText('POLYGON((-70.192 42.040,-70.172 42.040,-70.172 42.058,-70.192 42.058,-70.192 42.040))',4326))
-FROM tenants WHERE slug='ptown'
-ON CONFLICT (tenant_id) DO NOTHING;
+INSERT INTO harbors (tenant_id, name, geom)
+SELECT t.id, 'Main Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.192 42.040,-70.172 42.040,-70.172 42.058,-70.192 42.058,-70.192 42.040))',4326))
+FROM tenants t WHERE t.slug='ptown'
+  AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Navigation channel', ST_GeomFromText('POLYGON((-70.186 42.050,-70.183 42.050,-70.183 42.053,-70.186 42.053,-70.186 42.050))',4326)

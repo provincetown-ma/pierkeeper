@@ -35,7 +35,7 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO users (tenant_id,email,role,status,display_name) VALUES ('%s','owner@m.test','user','active','Olive Owner') RETURNING id`, tid)).Scan(&ownerID))
 	for _, s := range []string{
 		fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id, ownership_visibility, center_lng, center_lat) VALUES ('%s','occupancy_only',-70.18,42.05)`, tid),
-		fmt.Sprintf(`INSERT INTO harbor_boundary (tenant_id, geom) VALUES ('%s', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid),
+		fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid),
 		// restricted area overlapping the boundary (for approved-waters difference)
 		fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, name, geom) VALUES ('%s','No Wake', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid),
 		// an assigned mooring owned by ownerID
@@ -60,8 +60,8 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	if ap["ownerName"] != "Olive Owner" || ap["ownerUserId"] == nil {
 		t.Fatalf("admin should see owner, got %v", ap)
 	}
-	if len(adminMap.Boundary) == 0 || len(adminMap.ApprovedWaters) == 0 {
-		t.Fatal("expected boundary + approvedWaters present")
+	if len(adminMap.Harbors.Features) != 1 || len(adminMap.ApprovedWaters) == 0 {
+		t.Fatalf("expected 1 harbor + approvedWaters present, got harbors=%d", len(adminMap.Harbors.Features))
 	}
 	if len(adminMap.RestrictedAreas.Features) != 1 {
 		t.Fatalf("expected 1 restricted area, got %d", len(adminMap.RestrictedAreas.Features))
