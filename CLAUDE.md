@@ -382,5 +382,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 - Admin console: municipality CRUD + branding + domains + first-admin invite is
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows
   are already recorded), municipality soft-disable/delete, richer user management.
-- Marketing page (logged-out apex) + full-bleed interactive map (logged-in / tenant
-  apex) with an overlaid action menu.
+- ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
+  marketing page (nav, hero + SVG harbor-map art, features, how-it-works, "built for
+  municipalities", CTA, footer; "Request a demo" mailto + "Sign in"). Tenant apex / hosts
+  render the full-bleed harbor map.
