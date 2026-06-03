@@ -3,14 +3,15 @@ import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
-import { osmStyle } from "../map/basemap";
+import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 
-type Target = "boundary" | "restricted" | "claim" | "mooring";
+type Target = "harbor" | "restricted" | "claim" | "mooring";
 type PickerUser = { id: string; email: string; displayName?: string | null };
+type Harbor = { id: string; name: string };
 
 export default function AdminHarbor() {
   const tenant = useTenant();
@@ -21,9 +22,14 @@ export default function AdminHarbor() {
   const drawRef = useRef<TerraDraw | null>(null);
   const targetRef = useRef<Target>("mooring");
   const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
+  const newHarborNameRef = useRef("");
+  const editHarborIdRef = useRef<string | null>(null);
 
   const [data, setData] = useState<MapData | null>(null);
   const [users, setUsers] = useState<PickerUser[]>([]);
+  const [harbors, setHarbors] = useState<Harbor[]>([]);
+  const [newHarborName, setNewHarborName] = useState("");
+  const [editHarborId, setEditHarborId] = useState<string | null>(null);
   const [active, setActive] = useState<Target>("mooring");
   const [msg, setMsg] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
@@ -34,11 +40,19 @@ export default function AdminHarbor() {
     const md = (data as MapData) ?? null;
     setData(md);
     if (md && mapRef.current && mapRef.current.isStyleLoaded()) renderHarborLayers(mapRef.current, md, brand);
+    const { data: hs } = await api.GET("/admin/harbors");
+    setHarbors((hs as Harbor[]) ?? []);
   }, [brand]);
 
   useEffect(() => {
     mooringOptsRef.current = mooringOpts;
   }, [mooringOpts]);
+  useEffect(() => {
+    newHarborNameRef.current = newHarborName;
+  }, [newHarborName]);
+  useEffect(() => {
+    editHarborIdRef.current = editHarborId;
+  }, [editHarborId]);
 
   // Load picker users + initial map data.
   useEffect(() => {
@@ -50,8 +64,16 @@ export default function AdminHarbor() {
   const saveGeom = useCallback(async (geom: unknown) => {
     const t = targetRef.current;
     try {
-      if (t === "boundary") {
-        await api.PUT("/admin/harbor/boundary", { body: { geom } as never });
+      if (t === "harbor") {
+        const id = editHarborIdRef.current;
+        if (id) {
+          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom } as never });
+        } else {
+          const name = newHarborNameRef.current.trim() || "Harbor";
+          await api.POST("/admin/harbors", { body: { name, geom } as never });
+        }
+        setEditHarborId(null);
+        setNewHarborName("");
       } else if (t === "restricted") {
         await api.POST("/admin/restricted-areas", { body: { geom } as never });
       } else if (t === "claim") {
@@ -98,6 +120,7 @@ export default function AdminHarbor() {
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
     mapRef.current = map;
     map.on("load", () => {
+      addSatelliteToggle(map);
       renderHarborLayers(map, dataRef.current!, brandRef.current);
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
@@ -143,6 +166,25 @@ export default function AdminHarbor() {
     await refetch();
   }
 
+  async function renameHarbor(id: string, name: string) {
+    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { name } as never });
+    await refetch();
+  }
+  async function deleteHarbor(id: string) {
+    await api.DELETE("/admin/harbors/{id}", { params: { path: { id } } });
+    await refetch();
+  }
+  function startNewHarbor() {
+    setEditHarborId(null);
+    chooseTarget("harbor");
+    setMsg(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
+  }
+  function editHarborBoundary(id: string) {
+    setEditHarborId(id);
+    chooseTarget("harbor");
+    setMsg("Draw a new boundary to replace this harbor's.");
+  }
+
   async function saveSettings() {
     const map = mapRef.current;
     const c = map?.getCenter();
@@ -172,10 +214,36 @@ export default function AdminHarbor() {
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
         {msg && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{msg}</div>}
 
+        {/* Harbors */}
         <div>
+          <div className="font-medium text-slate-700 mb-1">Harbors</div>
+          <ul className="divide-y border rounded mb-2">
+            {harbors.map((h) => (
+              <li key={h.id} className="px-2 py-1.5 flex items-center justify-between gap-2">
+                <input
+                  className="flex-1 min-w-0 bg-transparent outline-none"
+                  defaultValue={h.name}
+                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== h.name) void renameHarbor(h.id, e.target.value.trim()); }}
+                />
+                <span className="flex gap-2 text-xs shrink-0">
+                  <button onClick={() => editHarborBoundary(h.id)} className="hover:underline" style={{ color: brand }}>redraw</button>
+                  <button onClick={() => void deleteHarbor(h.id)} className="text-red-600 hover:underline">delete</button>
+                </span>
+              </li>
+            ))}
+            {harbors.length === 0 && <li className="px-2 py-1.5 text-slate-400 text-xs">No harbors yet.</li>}
+          </ul>
+          <div className="flex gap-1 items-end">
+            <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
+            <button onClick={startNewHarbor} className="rounded px-2 py-1 text-white" style={{ background: brand }}>Draw</button>
+          </div>
+          {active === "harbor" && <p className="text-xs text-slate-500 mt-1">{editHarborId ? "Redrawing a harbor boundary" : "Drawing a new harbor"} — click vertices, double-click to finish.</p>}
+        </div>
+
+        <div className="border-t pt-3">
           <div className="font-medium text-slate-700 mb-1">Draw on the map</div>
-          <div className="grid grid-cols-2 gap-2">
-            {(["boundary", "restricted", "claim", "mooring"] as Target[]).map((t) => (
+          <div className="grid grid-cols-3 gap-2">
+            {(["restricted", "claim", "mooring"] as Target[]).map((t) => (
               <button key={t} onClick={() => chooseTarget(t)}
                 className="rounded border px-2 py-1 capitalize"
                 style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>

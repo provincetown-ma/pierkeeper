@@ -12,7 +12,7 @@ export type MapSettings = {
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).
 export type MapData = {
   settings: MapSettings;
-  boundary?: unknown;
+  harbors?: unknown; // FeatureCollection of named harbor boundary polygons
   approvedWaters?: unknown;
   restrictedAreas: unknown;
   moorings: unknown;

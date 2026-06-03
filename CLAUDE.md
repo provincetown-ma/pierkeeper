@@ -190,32 +190,35 @@ PostGIS spatial domain + interactive maps.
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, `ownership_visibility`, map center/zoom),
-  `harbor_boundary` (MultiPolygon), `restricted_areas` (Polygon), `moorings` (Point +
-  reserved radius + status + optional `owner_user_id`), `claim_boxes` (Polygon).
+  **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
+  migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
+  `moorings` (Point + reserved radius + status + optional `owner_user_id`), `claim_boxes`
+  (Polygon). Restricted/moorings/claim are tenant-wide (not per-harbor).
 - **Geometry never crosses the sqlc boundary as a Go type** — reads use
   `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
   geometry column).
 - **Authoritative validation** (`internal/spatial`, `ValidateMooringPoint`): a point is
-  placeable iff inside the boundary, outside every restricted area, and not within any
-  existing mooring's reserved radius (meters, via `geography`). Reason codes:
+  placeable iff inside **any** harbor boundary, outside every restricted area, and not within
+  any existing mooring's reserved radius (meters, via `geography`). Reason codes:
   `outside_harbor`, `in_restricted_area`, `too_close_to_mooring`. Server is the source
   of truth; the client only previews (`POST /api/v1/moorings/validate`).
-- **`GET /api/v1/map`** returns the whole harbor (settings + boundary +
-  approved-waters [`ST_Difference`] + restricted + moorings + claim boxes) as GeoJSON.
+- **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
+  of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
+  restricted + moorings + claim boxes) as GeoJSON.
   **Ownership visibility is enforced server-side here:** admins always get owner
   identity; otherwise the tenant's `ownership_visibility` governs it
   (`occupancy_only` default → occupied/available, no names). Public (tenant-required,
   no auth) so visitors can explore.
-- **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/{settings,boundary}`,
-  CRUD `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users`
-  (owner picker).
-- **Web:** MapLibre GL JS + OSM raster basemap (`web/src/map`). The **tenant root**
-  (logged-out + logged-in) is the **full-bleed public map** (`pages/Harbor.tsx`) with
-  an action overlay. The **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`)
-  uses **Terra Draw** to draw/edit boundary/restricted/claim/moorings (graphically +
-  lat/long). Production should swap the OSM basemap for a keyed vector/nautical tile
-  provider (config-driven tile URL).
+- **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
+  `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
+  `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users` (owner picker).
+- **Web:** MapLibre GL JS + OSM raster basemap with a **satellite toggle** on every map
+  (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
+  in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
+  **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
+  (add/rename/delete + draw each boundary) and draws restricted/claim/moorings via **Terra
+  Draw**. *(Slice B will add draggable-vertex + add-point + lat/long boundary editing.)*
 
 ## Applications / lifecycle (built)
 

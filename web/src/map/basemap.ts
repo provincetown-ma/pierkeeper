@@ -1,4 +1,4 @@
-import type { StyleSpecification } from "maplibre-gl";
+import maplibregl, { type StyleSpecification } from "maplibre-gl";
 
 // OpenStreetMap raster basemap. Fine for dev/low volume; production should swap a
 // keyed vector/nautical provider (config-driven tile URL).
@@ -14,3 +14,33 @@ export const osmStyle: StyleSpecification = {
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
 };
+
+// addSatelliteToggle adds an Esri World Imagery satellite layer (hidden by default,
+// sitting just above the OSM base) plus a Map/Satellite toggle control. Call it in a
+// map's "load" handler BEFORE adding data layers, so data renders on top of either base.
+// (Esri World Imagery is free for dev; production should use a keyed imagery provider.)
+export function addSatelliteToggle(map: maplibregl.Map) {
+  if (map.getLayer("satellite")) return;
+  map.addSource("satellite", {
+    type: "raster",
+    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+    tileSize: 256,
+    attribution: "Imagery © Esri",
+  });
+  map.addLayer({ id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } });
+
+  const wrap = document.createElement("div");
+  wrap.className = "maplibregl-ctrl maplibregl-ctrl-group";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.title = "Toggle satellite view";
+  btn.textContent = "🛰";
+  let on = false;
+  btn.onclick = () => {
+    on = !on;
+    map.setLayoutProperty("satellite", "visibility", on ? "visible" : "none");
+    btn.style.background = on ? "#0284c7" : "";
+  };
+  wrap.appendChild(btn);
+  map.addControl({ onAdd: () => wrap, onRemove: () => wrap.remove() }, "top-right");
+}
