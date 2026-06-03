@@ -114,6 +114,24 @@ func (s *Server) GetTenantDetail(ctx context.Context, req GetTenantDetailRequest
 	return GetTenantDetail200JSONResponse(detail), nil
 }
 
+func (s *Server) GetTenantBySlug(ctx context.Context, req GetTenantBySlugRequestObject) (GetTenantBySlugResponseObject, error) {
+	if _, ok := platformActor(ctx); !ok {
+		return GetTenantBySlug401Response{}, nil
+	}
+	t, err := s.platform.GetBySlug(ctx, req.Slug)
+	if errors.Is(err, platform.ErrNotFound) {
+		return GetTenantBySlug404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	detail, err := s.buildDetail(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return GetTenantBySlug200JSONResponse(detail), nil
+}
+
 func (s *Server) UpdateTenant(ctx context.Context, req UpdateTenantRequestObject) (UpdateTenantResponseObject, error) {
 	actor, ok := platformActor(ctx)
 	if !ok {

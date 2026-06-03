@@ -162,7 +162,7 @@ Key mechanics (`backend/internal/auth`):
   `set_password` token flow serves both claim and forgot-password; tokens are
   single-use, expiring, realm-pinned, and never issued for deactivated accounts.
 - **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
-  `LogMailer` (logs links) when `POSTMARK_SERVER_TOKEN` is empty.
+  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty.
 
 ### Bootstrapping the first super-admin (terminal SQL, no CLI)
 
@@ -254,15 +254,18 @@ creation (`internal/platform`).
 - **Endpoints:** `GET/POST /admin/tenants`, `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `POST /admin/tenants/{id}/domains`, `DELETE …/domains/{domainId}`,
   `POST …/domains/{domainId}/primary`. First-admin invite **reuses** `POST /admin/users`
-  with `tenantSlug`. Server validates slug `^[a-z0-9-]+$` + hostname format; duplicate
-  slug/hostname → 409 (unique-violation), unknown id → 404.
+  with `tenantSlug`. `GET /admin/tenants/by-slug/{slug}` fetches detail by the (immutable)
+  slug so the console can use slug URLs. Server validates slug `^[a-z0-9-]+$` + hostname
+  format; duplicate slug/hostname → 409 (unique-violation), unknown id/slug → 404.
 - **Audit (convention #11):** every platform mutation writes a `platform_audit_log` row
   (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
   detail. `harbor_app` is auto-granted via 0005's `ALTER DEFAULT PRIVILEGES`. No audit
   *viewer* UI yet — that belongs to the dedicated audit-log deliverable.
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
-  list + create) and `pages/Municipality.tsx` (`/admin/municipalities/:id`, branding +
-  domains + admins). The Landing page links here for signed-in super-admins.
+  list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
+  branding + domains + admins; fetched by slug). **Apex root behavior:** logged-out → the
+  marketing `Landing`; a signed-in super-admin is redirected to `/admin/municipalities`
+  (see `Root` in `App.tsx`). Tenant hosts' root is unchanged (the harbor map).
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
 
@@ -294,7 +297,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   (non-superuser) — never the DB superuser, or RLS is bypassed.
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
-  `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_SERVER_TOKEN` for real email; unset → dev
+  `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
 - **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
   is either the apex or one tenant — not both. **`PLATFORM_HOST` is set to the Railway host

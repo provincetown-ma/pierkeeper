@@ -186,6 +186,21 @@ func TestPlatformConsole(t *testing.T) {
 		}
 	})
 
+	t.Run("get_by_slug", func(t *testing.T) {
+		r := sa.get("/api/v1/admin/tenants/by-slug/newport")
+		if r.StatusCode != 200 {
+			t.Fatalf("by-slug: %d", r.StatusCode)
+		}
+		var d municipalityDetail
+		decode(t, r, &d)
+		if d.Id != newport.Id || d.Slug != "newport" {
+			t.Fatalf("by-slug returned wrong tenant: %+v", d)
+		}
+		if r := sa.get("/api/v1/admin/tenants/by-slug/does-not-exist"); r.StatusCode != 404 {
+			t.Fatalf("unknown slug should 404, got %d", r.StatusCode)
+		}
+	})
+
 	t.Run("unauthenticated_401", func(t *testing.T) {
 		if r := e.client(t, "harbor.app").get("/api/v1/admin/tenants"); r.StatusCode != 401 {
 			t.Fatalf("anon: %d", r.StatusCode)

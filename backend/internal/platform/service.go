@@ -57,6 +57,19 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (gen.Tenant, error) {
 	return t, err
 }
 
+// GetBySlug resolves a municipality by its (immutable) slug — used for slug-based
+// console URLs. Reuses the existing slug→id lookup, then loads the full row.
+func (s *Service) GetBySlug(ctx context.Context, slug string) (gen.Tenant, error) {
+	row, err := s.store.Queries().GetTenantBySlug(ctx, slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return gen.Tenant{}, ErrNotFound
+	}
+	if err != nil {
+		return gen.Tenant{}, err
+	}
+	return s.Get(ctx, row.ID)
+}
+
 func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]gen.TenantDomain, error) {
 	return s.store.Queries().ListTenantDomains(ctx, tenantID)
 }

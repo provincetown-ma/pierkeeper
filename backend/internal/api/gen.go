@@ -442,6 +442,9 @@ type ServerInterface interface {
 	// Create a municipality (super-admin only)
 	// (POST /admin/tenants)
 	CreateTenant(w http.ResponseWriter, r *http.Request)
+	// Municipality detail by slug (super-admin only; for slug-based console URLs)
+	// (GET /admin/tenants/by-slug/{slug})
+	GetTenantBySlug(w http.ResponseWriter, r *http.Request, slug string)
 	// Municipality detail (super-admin only)
 	// (GET /admin/tenants/{id})
 	GetTenantDetail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -631,6 +634,12 @@ func (_ Unimplemented) ListTenants(w http.ResponseWriter, r *http.Request) {
 // Create a municipality (super-admin only)
 // (POST /admin/tenants)
 func (_ Unimplemented) CreateTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Municipality detail by slug (super-admin only; for slug-based console URLs)
+// (GET /admin/tenants/by-slug/{slug})
+func (_ Unimplemented) GetTenantBySlug(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1201,6 +1210,32 @@ func (siw *ServerInterfaceWrapper) CreateTenant(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateTenant(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTenantBySlug operation middleware
+func (siw *ServerInterfaceWrapper) GetTenantBySlug(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTenantBySlug(w, r, slug)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1845,6 +1880,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/tenants", wrapper.CreateTenant)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tenants/by-slug/{slug}", wrapper.GetTenantBySlug)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants/{id}", wrapper.GetTenantDetail)
@@ -2508,6 +2546,52 @@ type CreateTenant409Response struct {
 
 func (response CreateTenant409Response) VisitCreateTenantResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
+	return nil
+}
+
+type GetTenantBySlugRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetTenantBySlugResponseObject interface {
+	VisitGetTenantBySlugResponse(w http.ResponseWriter) error
+}
+
+type GetTenantBySlug200JSONResponse MunicipalityDetail
+
+func (response GetTenantBySlug200JSONResponse) VisitGetTenantBySlugResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTenantBySlug401Response struct {
+}
+
+func (response GetTenantBySlug401Response) VisitGetTenantBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetTenantBySlug403Response struct {
+}
+
+func (response GetTenantBySlug403Response) VisitGetTenantBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetTenantBySlug404Response struct {
+}
+
+func (response GetTenantBySlug404Response) VisitGetTenantBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -3384,6 +3468,9 @@ type StrictServerInterface interface {
 	// Create a municipality (super-admin only)
 	// (POST /admin/tenants)
 	CreateTenant(ctx context.Context, request CreateTenantRequestObject) (CreateTenantResponseObject, error)
+	// Municipality detail by slug (super-admin only; for slug-based console URLs)
+	// (GET /admin/tenants/by-slug/{slug})
+	GetTenantBySlug(ctx context.Context, request GetTenantBySlugRequestObject) (GetTenantBySlugResponseObject, error)
 	// Municipality detail (super-admin only)
 	// (GET /admin/tenants/{id})
 	GetTenantDetail(ctx context.Context, request GetTenantDetailRequestObject) (GetTenantDetailResponseObject, error)
@@ -4131,6 +4218,32 @@ func (sh *strictHandler) CreateTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTenantResponseObject); ok {
 		if err := validResponse.VisitCreateTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTenantBySlug operation middleware
+func (sh *strictHandler) GetTenantBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetTenantBySlugRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTenantBySlug(ctx, request.(GetTenantBySlugRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTenantBySlug")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTenantBySlugResponseObject); ok {
+		if err := validResponse.VisitGetTenantBySlugResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

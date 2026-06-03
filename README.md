@@ -89,7 +89,7 @@ Then open the two demo tenants — same code, different data and branding:
   (`http://provincetown.localhost:5173/register`). Email is unique per municipality —
   the same address can hold separate accounts at different municipalities.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
-  `POSTMARK_SERVER_TOKEN` is set; otherwise links are printed to the server log
+  `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
   (`harbor logs`) so dev works without a provider.
 - **First super-admin** (the only cross-tenant role) is created directly in the DB,
   then claims a password at the apex:

@@ -91,6 +91,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Use(auth.RequireSuperAdmin)
 				r.Get("/admin/tenants", si.ListTenants)
 				r.Post("/admin/tenants", si.CreateTenant)
+				r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)
 				r.Get("/admin/tenants/{id}", si.GetTenantDetail)
 				r.Patch("/admin/tenants/{id}", si.UpdateTenant)
 				r.Post("/admin/tenants/{id}/domains", si.AddTenantDomain)

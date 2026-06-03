@@ -17,7 +17,7 @@ type Detail = {
 const BRAND = "#0f172a";
 
 export default function Municipality() {
-  const { id = "" } = useParams();
+  const { slug = "" } = useParams();
   const [m, setM] = useState<Detail | null>(null);
   const [msg, setMsg] = useState("");
 
@@ -30,7 +30,7 @@ export default function Municipality() {
   const [inviteEmail, setInviteEmail] = useState("");
 
   const load = useCallback(async () => {
-    const { data, response } = await api.GET("/admin/tenants/{id}", { params: { path: { id } } });
+    const { data, response } = await api.GET("/admin/tenants/by-slug/{slug}", { params: { path: { slug } } });
     if (response.status !== 200 || !data) {
       setMsg("Municipality not found.");
       return;
@@ -40,7 +40,7 @@ export default function Municipality() {
     setName(d.name);
     setColor(d.primaryColor);
     setLogoUrl(d.logoUrl ?? "");
-  }, [id]);
+  }, [slug]);
 
   useEffect(() => {
     void load();
@@ -48,9 +48,10 @@ export default function Municipality() {
 
   async function saveBranding(e: FormEvent) {
     e.preventDefault();
+    if (!m) return;
     setMsg("");
     const { response } = await api.PATCH("/admin/tenants/{id}", {
-      params: { path: { id } },
+      params: { path: { id: m.id } },
       body: { name, primaryColor: color, ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}) },
     });
     setMsg(response.status === 200 ? "Branding saved." : "Could not save branding.");
@@ -59,10 +60,11 @@ export default function Municipality() {
 
   async function addDomain(e: FormEvent) {
     e.preventDefault();
+    if (!m) return;
     setMsg("");
     const { response } = await api.POST("/admin/tenants/{id}/domains", {
-      params: { path: { id } },
-      body: { hostname: newHost.trim(), isPrimary: !(m && m.domains.length) },
+      params: { path: { id: m.id } },
+      body: { hostname: newHost.trim(), isPrimary: !m.domains.length },
     });
     if (response.status === 200) {
       setNewHost("");
@@ -77,12 +79,14 @@ export default function Municipality() {
   }
 
   async function makePrimary(domainId: string) {
-    await api.POST("/admin/tenants/{id}/domains/{domainId}/primary", { params: { path: { id, domainId } } });
+    if (!m) return;
+    await api.POST("/admin/tenants/{id}/domains/{domainId}/primary", { params: { path: { id: m.id, domainId } } });
     await load();
   }
 
   async function removeDomain(domainId: string) {
-    await api.DELETE("/admin/tenants/{id}/domains/{domainId}", { params: { path: { id, domainId } } });
+    if (!m) return;
+    await api.DELETE("/admin/tenants/{id}/domains/{domainId}", { params: { path: { id: m.id, domainId } } });
     await load();
   }
 

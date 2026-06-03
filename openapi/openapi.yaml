@@ -205,6 +205,16 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tenants/by-slug/{slug}:
+    get:
+      operationId: getTenantBySlug
+      summary: Municipality detail by slug (super-admin only; for slug-based console URLs)
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: detail, content: { application/json: { schema: { $ref: "#/components/schemas/MunicipalityDetail" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/tenants/{id}/domains:
     post:
       operationId: addTenantDomain

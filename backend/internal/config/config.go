@@ -22,7 +22,7 @@ func Load() Config {
 		PlatformHost:   env("PLATFORM_HOST", "harbor.app"),
 		AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", "")),
 		Environment:    env("ENVIRONMENT", "development"),
-		PostmarkToken:  env("POSTMARK_SERVER_TOKEN", ""),
+		PostmarkToken:  env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:      env("EMAIL_FROM", "no-reply@harbor.app"),
 	}
 }
