@@ -63,21 +63,23 @@ type Mooring struct {
 }
 
 type MooringApplication struct {
-	ID             uuid.UUID          `json:"id"`
-	TenantID       uuid.UUID          `json:"tenant_id"`
-	UserID         uuid.UUID          `json:"user_id"`
-	Kind           string             `json:"kind"`
-	Status         string             `json:"status"`
-	RequestedPoint interface{}        `json:"requested_point"`
-	ClaimBoxID     pgtype.UUID        `json:"claim_box_id"`
-	MooringID      pgtype.UUID        `json:"mooring_id"`
-	Note           string             `json:"note"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	ApplicantPhone string             `json:"applicant_phone"`
-	VesselName     string             `json:"vessel_name"`
-	VesselType     string             `json:"vessel_type"`
-	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	UserID               uuid.UUID          `json:"user_id"`
+	Kind                 string             `json:"kind"`
+	Status               string             `json:"status"`
+	RequestedPoint       interface{}        `json:"requested_point"`
+	ClaimBoxID           pgtype.UUID        `json:"claim_box_id"`
+	MooringID            pgtype.UUID        `json:"mooring_id"`
+	Note                 string             `json:"note"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	ApplicantPhone       string             `json:"applicant_phone"`
+	VesselName           string             `json:"vessel_name"`
+	VesselType           string             `json:"vessel_type"`
+	VesselLoaFt          *float64           `json:"vessel_loa_ft"`
+	ProposedPoint        interface{}        `json:"proposed_point"`
+	ProposedPermitNumber string             `json:"proposed_permit_number"`
 }
 
 type MooringApplicationEvent struct {

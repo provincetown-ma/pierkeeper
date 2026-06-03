@@ -419,6 +419,27 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the applicant }
         "409": { description: not withdrawable }
+  /applications/{id}/accept:
+    post:
+      operationId: acceptProposal
+      summary: Applicant accepts the harbor master's proposed location → assigned
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: accepted }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "409": { description: not in a proposed state }
+        "422": { description: proposed location no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+  /applications/{id}/decline:
+    post:
+      operationId: declineProposal
+      summary: Applicant declines the proposed location → back to under review
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: declined }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "409": { description: not in a proposed state }
   /admin/applications:
     get:
       operationId: listApplicationQueue
@@ -463,6 +484,18 @@ paths:
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/AssignRequest" } } } }
       responses:
         "204": { description: ok }
+        "409": { description: illegal transition }
+        "403": { description: forbidden }
+        "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+  /admin/applications/{id}/propose:
+    post:
+      operationId: proposeApplication
+      summary: Propose a different location for the applicant to accept (→ proposed)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProposeRequest" } } } }
+      responses:
+        "204": { description: proposed }
+        "400": { description: invalid input }
         "409": { description: illegal transition }
         "403": { description: forbidden }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -687,6 +720,7 @@ components:
         status: { type: string }
         note: { type: string }
         point: { type: string, description: "GeoJSON text or empty" }
+        proposedPoint: { type: string, description: "GeoJSON text of the HM's proposed location (when status=proposed)" }
         mooringId: { type: string, format: uuid, nullable: true }
     QueueApplication:
       type: object
@@ -712,6 +746,13 @@ components:
         note: { type: string }
         permitNumber: { type: string }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
+    ProposeRequest:
+      type: object
+      required: [point]
+      properties:
+        point: { type: object, additionalProperties: true, description: "GeoJSON Point — the proposed location" }
+        permitNumber: { type: string }
+        note: { type: string }
     Municipality:
       type: object
       required: [id, slug, name, primaryColor, domains, createdAt]

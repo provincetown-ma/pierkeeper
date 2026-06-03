@@ -241,6 +241,13 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
   under_review → approved → assigned`, with `rejected`/`withdrawn` off-ramps; illegal
   transitions are 409. Every transition writes an event.
+- **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
+  storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
+  **accepts** (→ `assigned` at the proposed point, snapshotting vessel/holder/permit) or
+  **declines** (→ back to `under_review`). Endpoints: admin `POST …/propose {point,permitNumber?}`;
+  applicant `POST /applications/{id}/{accept|decline}` (own application; `ErrNotOwner`→403).
+  Assign's snapshot logic is shared (accept reuses it). Applicant sees the proposal on
+  `/applications` (`proposedPoint` on the DTO) with Accept/Decline.
 - **Atomic submit:** `Service.Submit` runs resolve/create-applicant + placement
   validation (reusing the `spatial` `ValidateMooringPoint` query) + insert + the
   conditional `available→applied_for` flip — all in ONE `WithTenantTx`, so

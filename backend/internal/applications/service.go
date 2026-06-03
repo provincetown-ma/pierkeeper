@@ -171,12 +171,13 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 // ---------- DTOs ----------
 
 type Application struct {
-	ID        uuid.UUID `json:"id"`
-	Kind      string    `json:"kind"`
-	Status    string    `json:"status"`
-	Note      string    `json:"note"`
-	PointJSON string    `json:"point"`
-	MooringID *string   `json:"mooringId"`
+	ID            uuid.UUID `json:"id"`
+	Kind          string    `json:"kind"`
+	Status        string    `json:"status"`
+	Note          string    `json:"note"`
+	PointJSON     string    `json:"point"`
+	ProposedPoint string    `json:"proposedPoint"`
+	MooringID     *string   `json:"mooringId"`
 }
 
 type QueueApplication struct {
@@ -227,7 +228,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListMyApplications(ctx, userID)
 		for _, r := range rows {
-			out = append(out, Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)})
+			out = append(out, Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID)})
 		}
 		return e
 	})
@@ -274,13 +275,90 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 }
 
 func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, nil)
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, "admin", nil)
 }
 func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, nil)
+	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, "admin", nil)
 }
 func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, nil)
+	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, "admin", nil)
+}
+
+// Propose records the harbor master's suggested location (validated) + optional permit
+// and moves the application to `proposed`, pending the applicant's accept/decline.
+func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID, point, permitNumber, note string) error {
+	if point == "" {
+		return ErrBadRequest
+	}
+	var toEmail, host string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadRequest
+		} else if e != nil {
+			return e
+		}
+		if !CanTransition(app.Status, StatusProposed) {
+			return ErrIllegalTransition
+		}
+		vr, e := q.ValidateMooringPoint(ctx, point)
+		if e != nil {
+			return e
+		}
+		if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+			return ErrInvalidPlacement{Reasons: reasons}
+		}
+		if e := q.SetApplicationProposal(ctx, gen.SetApplicationProposalParams{ID: appID, Point: point, ProposedPermitNumber: permitNumber}); e != nil {
+			return e
+		}
+		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusProposed}); e != nil {
+			return e
+		}
+		from := app.Status
+		toEmail = app.ApplicantEmail
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusProposed,
+			ActorUserID: pgUUID(&admin), ActorKind: "admin", Note: note,
+		})
+	})
+	if err != nil {
+		return err
+	}
+	_ = host
+	s.sendStatus(ctx, tenantID, toEmail, StatusProposed)
+	return nil
+}
+
+// Accept (applicant) accepts a proposed location → assigned at the proposed point.
+func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
+		return err
+	}
+	return s.transition(ctx, tenantID, appID, StatusAssigned, userID, "", "applicant", nil)
+}
+
+// Decline (applicant) rejects a proposed location → back to under_review.
+func (s *Service) Decline(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
+		return err
+	}
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, userID, "", "applicant", nil)
+}
+
+// requireOwner verifies the application belongs to userID (for applicant actions).
+func (s *Service) requireOwner(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplication(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadRequest
+		} else if e != nil {
+			return e
+		}
+		if app.UserID != userID {
+			return ErrNotOwner
+		}
+		return nil
+	})
 }
 // AssignOpts carries the harbor master's final placement decision (Slice 2): an
 // optional moved location and a permit number.
@@ -290,13 +368,13 @@ type AssignOpts struct {
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
-	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note, &opts)
+	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note, "admin", &opts)
 }
 
 // transition validates the move, applies mooring-status effects, records the event,
 // and emails the applicant (best-effort, after commit) — all in one tx. opts is non-nil
-// only for assign (the moved location + permit number).
-func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note string, opts *AssignOpts) error {
+// only for assign (the moved location + permit number); actorKind is "admin" or "applicant".
+func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind string, opts *AssignOpts) error {
 	var toEmail string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
@@ -320,16 +398,26 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			if app.ApplicantName != nil {
 				holder = *app.ApplicantName
 			}
+			// Placement + permit: default to the requested point; accepting a proposal uses
+			// the proposed point + permit; an HM assign override (opts) takes precedence.
+			finalPoint := app.PointJson
 			permit := ""
+			if app.Status == StatusProposed {
+				if app.ProposedPointJson != "" {
+					finalPoint = app.ProposedPointJson
+				}
+				permit = app.ProposedPermitNumber
+			}
 			if opts != nil {
-				permit = opts.PermitNumber
+				if opts.Point != nil {
+					finalPoint = *opts.Point
+				}
+				if opts.PermitNumber != "" {
+					permit = opts.PermitNumber
+				}
 			}
 			switch app.Kind {
 			case KindPoint, KindClaimBox:
-				finalPoint := app.PointJson
-				if opts != nil && opts.Point != nil {
-					finalPoint = *opts.Point
-				}
 				// The harbor master's placement obeys the same rules as an applicant's.
 				vr, e := q.ValidateMooringPoint(ctx, finalPoint)
 				if e != nil {
@@ -369,7 +457,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		from := app.Status
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: to,
-			ActorUserID: pgUUID(&admin), ActorKind: "admin", Note: note,
+			ActorUserID: pgUUID(&admin), ActorKind: actorKind, Note: note,
 		})
 	})
 	if err != nil {

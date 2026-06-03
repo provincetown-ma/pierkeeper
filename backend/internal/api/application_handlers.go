@@ -13,7 +13,7 @@ import (
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -226,6 +226,78 @@ func (s *Server) GetApplicationDetail(ctx context.Context, req GetApplicationDet
 		return GetApplicationDetail404Response{}, nil
 	}
 	return GetApplicationDetail200JSONResponse(toAPIQueueApp(*a)), nil
+}
+
+func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return ProposeApplication400Response{}, nil
+	}
+	raw, _ := json.Marshal(req.Body.Point)
+	permit := ""
+	if req.Body.PermitNumber != nil {
+		permit = *req.Body.PermitNumber
+	}
+	note := ""
+	if req.Body.Note != nil {
+		note = *req.Body.Note
+	}
+	err := s.apps.Propose(ctx, t.ID, req.Id, id.SubjectID, string(raw), permit, note)
+	var inv applications.ErrInvalidPlacement
+	switch {
+	case errors.As(err, &inv):
+		return ProposeApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrBadRequest):
+		return ProposeApplication400Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return ProposeApplication409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return ProposeApplication204Response{}, nil
+}
+
+func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestObject) (AcceptProposalResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return AcceptProposal401Response{}, nil
+	}
+	err := s.apps.Accept(ctx, t.ID, req.Id, id.SubjectID)
+	var inv applications.ErrInvalidPlacement
+	switch {
+	case errors.As(err, &inv):
+		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrNotOwner):
+		return AcceptProposal403Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return AcceptProposal409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return AcceptProposal204Response{}, nil
+}
+
+func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequestObject) (DeclineProposalResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return DeclineProposal401Response{}, nil
+	}
+	err := s.apps.Decline(ctx, t.ID, req.Id, id.SubjectID)
+	switch {
+	case errors.Is(err, applications.ErrNotOwner):
+		return DeclineProposal403Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return DeclineProposal409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeclineProposal204Response{}, nil
 }
 
 func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationRequestObject) (AssignApplicationResponseObject, error) {

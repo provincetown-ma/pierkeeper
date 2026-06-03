@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 
-type Application = { id: string; kind: string; status: string; note?: string };
+type Application = { id: string; kind: string; status: string; note?: string; proposedPoint?: string };
 
 const KIND_LABEL: Record<string, string> = {
   point: "New location",
@@ -11,17 +11,44 @@ const KIND_LABEL: Record<string, string> = {
   claim_box: "Pre-approved zone",
 };
 
+function coords(geojson?: string): string {
+  if (!geojson) return "";
+  try {
+    const g = JSON.parse(geojson) as { coordinates: [number, number] };
+    return g.coordinates ? `${g.coordinates[1].toFixed(5)}, ${g.coordinates[0].toFixed(5)}` : "";
+  } catch {
+    return "";
+  }
+}
+
 export default function MyApplications() {
   const brand = useBrand();
   const [apps, setApps] = useState<Application[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const load = useCallback(async () => {
+    const { data } = await api.GET("/applications/mine");
+    setApps((data as Application[]) ?? []);
+    setLoaded(true);
+  }, []);
 
   useEffect(() => {
-    void api.GET("/applications/mine").then(({ data }) => {
-      setApps((data as Application[]) ?? []);
-      setLoaded(true);
-    });
-  }, []);
+    void load();
+  }, [load]);
+
+  async function respond(id: string, verb: "accept" | "decline") {
+    setMsg("");
+    const { response } = await api.POST(`/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
+    if (response.status === 204) {
+      setMsg(verb === "accept" ? "Accepted — the mooring is assigned to you." : "Declined — the harbor master will follow up.");
+      await load();
+    } else if (response.status === 422) {
+      setMsg("That proposed spot is no longer available — the harbor master will propose another.");
+    } else {
+      setMsg("Could not submit your response.");
+    }
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
@@ -33,14 +60,28 @@ export default function MyApplications() {
         ) : apps.length === 0 ? (
           <p className="text-slate-500">No applications yet. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
         ) : (
-          <ul className="divide-y rounded-xl border bg-white">
-            {apps.map((a) => (
-              <li key={a.id} className="flex justify-between items-center px-4 py-3">
-                <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
-                <StatusBadge status={a.status} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-3">{msg}</div>}
+            <ul className="divide-y rounded-xl border bg-white">
+              {apps.map((a) => (
+                <li key={a.id} className="px-4 py-3">
+                  <div className="flex justify-between items-center">
+                    <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
+                    <StatusBadge status={a.status} />
+                  </div>
+                  {a.status === "proposed" && (
+                    <div className="mt-2 rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm">
+                      <div className="text-slate-700">The harbor master proposed a location{coords(a.proposedPoint) ? ` at ${coords(a.proposedPoint)}` : ""}.</div>
+                      <div className="mt-2 flex gap-2">
+                        <button onClick={() => void respond(a.id, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
+                        <button onClick={() => void respond(a.id, "decline")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </main>
@@ -51,6 +92,7 @@ export function StatusBadge({ status }: { status: string }) {
   const color: Record<string, string> = {
     submitted: "bg-slate-200 text-slate-700",
     under_review: "bg-amber-100 text-amber-800",
+    proposed: "bg-sky-100 text-sky-800",
     approved: "bg-blue-100 text-blue-800",
     assigned: "bg-green-100 text-green-800",
     rejected: "bg-red-100 text-red-700",

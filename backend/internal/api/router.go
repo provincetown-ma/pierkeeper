@@ -71,6 +71,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
 			r.Get("/applications/mine", si.ListMyApplications)
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
+			r.Post("/applications/{id}/accept", si.AcceptProposal)
+			r.Post("/applications/{id}/decline", si.DeclineProposal)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
@@ -82,6 +84,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
 			r.Post("/admin/applications/{id}/assign", si.AssignApplication)
+			r.Post("/admin/applications/{id}/propose", si.ProposeApplication)
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)

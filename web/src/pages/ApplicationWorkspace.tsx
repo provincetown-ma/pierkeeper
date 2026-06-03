@@ -119,6 +119,22 @@ export default function ApplicationWorkspace() {
     if (response.status === 204) await load();
   }
 
+  async function propose() {
+    setMsg("");
+    if (!proposed) {
+      setMsg("Drag the pin to the spot you want to propose.");
+      return;
+    }
+    const { response } = await api.POST("/admin/applications/{id}/propose", {
+      params: { path: { id } },
+      body: { point: { type: "Point", coordinates: [proposed.lng, proposed.lat] }, permitNumber: permit || undefined } as never,
+    });
+    if (response.status === 204) nav("/admin/applications");
+    else if (response.status === 422) setMsg("That location isn't allowed — move the pin to valid water.");
+    else if (response.status === 409) setMsg("Can't propose from the current status.");
+    else setMsg("Propose failed.");
+  }
+
   async function assign() {
     setMsg("");
     const body: Record<string, unknown> = { permitNumber: permit || undefined };
@@ -178,6 +194,10 @@ export default function ApplicationWorkspace() {
           {detail.status === "approved" && (
             <button onClick={() => void assign()} className="rounded px-3 py-1.5 text-white" style={{ background: brand }}>Assign here</button>
           )}
+          {detail.point && ["submitted", "under_review", "approved"].includes(detail.status) && (
+            <button onClick={() => void propose()} className="rounded border px-3 py-1.5" style={{ color: brand, borderColor: brand }}>Propose this spot</button>
+          )}
+          {detail.status === "proposed" && <span className="text-sm text-slate-500 self-center">Proposed — awaiting the applicant's response.</span>}
         </div>
       </aside>
     </div>

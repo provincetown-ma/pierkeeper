@@ -42,8 +42,11 @@ type Application struct {
 	Note      *string             `json:"note,omitempty"`
 
 	// Point GeoJSON text or empty
-	Point  *string `json:"point,omitempty"`
-	Status string  `json:"status"`
+	Point *string `json:"point,omitempty"`
+
+	// ProposedPoint GeoJSON text of the HM's proposed location (when status=proposed)
+	ProposedPoint *string `json:"proposedPoint,omitempty"`
+	Status        string  `json:"status"`
 }
 
 // ApplyRequest defines model for ApplyRequest.
@@ -252,6 +255,15 @@ type PickerUser struct {
 	Id          openapi_types.UUID `json:"id"`
 }
 
+// ProposeRequest defines model for ProposeRequest.
+type ProposeRequest struct {
+	Note         *string `json:"note,omitempty"`
+	PermitNumber *string `json:"permitNumber,omitempty"`
+
+	// Point GeoJSON Point — the proposed location
+	Point map[string]interface{} `json:"point"`
+}
+
 // QueueApplication defines model for QueueApplication.
 type QueueApplication struct {
 	ApplicantEmail string              `json:"applicantEmail"`
@@ -356,6 +368,9 @@ type ApproveApplicationJSONRequestBody = TransitionRequest
 // AssignApplicationJSONRequestBody defines body for AssignApplication for application/json ContentType.
 type AssignApplicationJSONRequestBody = AssignRequest
 
+// ProposeApplicationJSONRequestBody defines body for ProposeApplication for application/json ContentType.
+type ProposeApplicationJSONRequestBody = ProposeRequest
+
 // RejectApplicationJSONRequestBody defines body for RejectApplication for application/json ContentType.
 type RejectApplicationJSONRequestBody = TransitionRequest
 
@@ -442,6 +457,9 @@ type ServerInterface interface {
 	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 	// (POST /admin/applications/{id}/assign)
 	AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Propose a different location for the applicant to accept (→ proposed)
+	// (POST /admin/applications/{id}/propose)
+	ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/applications/{id}/reject)
 	RejectApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -544,6 +562,12 @@ type ServerInterface interface {
 	// The authenticated user's applications
 	// (GET /applications/mine)
 	ListMyApplications(w http.ResponseWriter, r *http.Request)
+	// Applicant accepts the harbor master's proposed location → assigned
+	// (POST /applications/{id}/accept)
+	AcceptProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Applicant declines the proposed location → back to under review
+	// (POST /applications/{id}/decline)
+	DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -612,6 +636,12 @@ func (_ Unimplemented) ApproveApplication(w http.ResponseWriter, r *http.Request
 // Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 // (POST /admin/applications/{id}/assign)
 func (_ Unimplemented) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Propose a different location for the applicant to accept (→ proposed)
+// (POST /admin/applications/{id}/propose)
+func (_ Unimplemented) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -802,6 +832,18 @@ func (_ Unimplemented) ListMyApplications(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Applicant accepts the harbor master's proposed location → assigned
+// (POST /applications/{id}/accept)
+func (_ Unimplemented) AcceptProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Applicant declines the proposed location → back to under review
+// (POST /applications/{id}/decline)
+func (_ Unimplemented) DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /applications/{id}/withdraw)
 func (_ Unimplemented) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -974,6 +1016,32 @@ func (siw *ServerInterfaceWrapper) AssignApplication(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AssignApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProposeApplication operation middleware
+func (siw *ServerInterfaceWrapper) ProposeApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProposeApplication(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1712,6 +1780,58 @@ func (siw *ServerInterfaceWrapper) ListMyApplications(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptProposal operation middleware
+func (siw *ServerInterfaceWrapper) AcceptProposal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptProposal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeclineProposal operation middleware
+func (siw *ServerInterfaceWrapper) DeclineProposal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeclineProposal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // WithdrawApplication operation middleware
 func (siw *ServerInterfaceWrapper) WithdrawApplication(w http.ResponseWriter, r *http.Request) {
 
@@ -2046,6 +2166,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/applications/{id}/assign", wrapper.AssignApplication)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/propose", wrapper.ProposeApplication)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/reject", wrapper.RejectApplication)
 	})
 	r.Group(func(r chi.Router) {
@@ -2146,6 +2269,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/applications/mine", wrapper.ListMyApplications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/accept", wrapper.AcceptProposal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/decline", wrapper.DeclineProposal)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications/{id}/withdraw", wrapper.WithdrawApplication)
@@ -2345,6 +2474,61 @@ func (response AssignApplication409Response) VisitAssignApplicationResponse(w ht
 type AssignApplication422JSONResponse ValidationResult
 
 func (response AssignApplication422JSONResponse) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ProposeApplicationJSONRequestBody
+}
+
+type ProposeApplicationResponseObject interface {
+	VisitProposeApplicationResponse(w http.ResponseWriter) error
+}
+
+type ProposeApplication204Response struct {
+}
+
+func (response ProposeApplication204Response) VisitProposeApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ProposeApplication400Response struct {
+}
+
+func (response ProposeApplication400Response) VisitProposeApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type ProposeApplication403Response struct {
+}
+
+func (response ProposeApplication403Response) VisitProposeApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ProposeApplication409Response struct {
+}
+
+func (response ProposeApplication409Response) VisitProposeApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type ProposeApplication422JSONResponse ValidationResult
+
+func (response ProposeApplication422JSONResponse) VisitProposeApplicationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3504,6 +3688,100 @@ func (response ListMyApplications401Response) VisitListMyApplicationsResponse(w 
 	return nil
 }
 
+type AcceptProposalRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type AcceptProposalResponseObject interface {
+	VisitAcceptProposalResponse(w http.ResponseWriter) error
+}
+
+type AcceptProposal204Response struct {
+}
+
+func (response AcceptProposal204Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AcceptProposal401Response struct {
+}
+
+func (response AcceptProposal401Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AcceptProposal403Response struct {
+}
+
+func (response AcceptProposal403Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AcceptProposal409Response struct {
+}
+
+func (response AcceptProposal409Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type AcceptProposal422JSONResponse ValidationResult
+
+func (response AcceptProposal422JSONResponse) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineProposalRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeclineProposalResponseObject interface {
+	VisitDeclineProposalResponse(w http.ResponseWriter) error
+}
+
+type DeclineProposal204Response struct {
+}
+
+func (response DeclineProposal204Response) VisitDeclineProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeclineProposal401Response struct {
+}
+
+func (response DeclineProposal401Response) VisitDeclineProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeclineProposal403Response struct {
+}
+
+func (response DeclineProposal403Response) VisitDeclineProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeclineProposal409Response struct {
+}
+
+func (response DeclineProposal409Response) VisitDeclineProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type WithdrawApplicationRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -3872,6 +4150,9 @@ type StrictServerInterface interface {
 	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
 	// (POST /admin/applications/{id}/assign)
 	AssignApplication(ctx context.Context, request AssignApplicationRequestObject) (AssignApplicationResponseObject, error)
+	// Propose a different location for the applicant to accept (→ proposed)
+	// (POST /admin/applications/{id}/propose)
+	ProposeApplication(ctx context.Context, request ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error)
 
 	// (POST /admin/applications/{id}/reject)
 	RejectApplication(ctx context.Context, request RejectApplicationRequestObject) (RejectApplicationResponseObject, error)
@@ -3974,6 +4255,12 @@ type StrictServerInterface interface {
 	// The authenticated user's applications
 	// (GET /applications/mine)
 	ListMyApplications(ctx context.Context, request ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error)
+	// Applicant accepts the harbor master's proposed location → assigned
+	// (POST /applications/{id}/accept)
+	AcceptProposal(ctx context.Context, request AcceptProposalRequestObject) (AcceptProposalResponseObject, error)
+	// Applicant declines the proposed location → back to under review
+	// (POST /applications/{id}/decline)
+	DeclineProposal(ctx context.Context, request DeclineProposalRequestObject) (DeclineProposalResponseObject, error)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(ctx context.Context, request WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error)
@@ -4162,6 +4449,39 @@ func (sh *strictHandler) AssignApplication(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AssignApplicationResponseObject); ok {
 		if err := validResponse.VisitAssignApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProposeApplication operation middleware
+func (sh *strictHandler) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ProposeApplicationRequestObject
+
+	request.Id = id
+
+	var body ProposeApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ProposeApplication(ctx, request.(ProposeApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProposeApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProposeApplicationResponseObject); ok {
+		if err := validResponse.VisitProposeApplicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5143,6 +5463,58 @@ func (sh *strictHandler) ListMyApplications(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyApplicationsResponseObject); ok {
 		if err := validResponse.VisitListMyApplicationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptProposal operation middleware
+func (sh *strictHandler) AcceptProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request AcceptProposalRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptProposal(ctx, request.(AcceptProposalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptProposal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptProposalResponseObject); ok {
+		if err := validResponse.VisitAcceptProposalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeclineProposal operation middleware
+func (sh *strictHandler) DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeclineProposalRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeclineProposal(ctx, request.(DeclineProposalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeclineProposal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeclineProposalResponseObject); ok {
+		if err := validResponse.VisitDeclineProposalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

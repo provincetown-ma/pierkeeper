@@ -148,3 +148,76 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 		t.Fatalf("apex apply expected 404, got %d", r.StatusCode)
 	}
 }
+
+func TestCounterProposalE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	pt := func(lng, lat float64) map[string]any { return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}} }
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+	vessel := map[string]any{"name": "Sea Breeze", "type": "sailboat", "loaFt": 30.0}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+
+	submit := func(email string) (*client, string) {
+		c := e.client(t, ptown)
+		c.ensureCSRF()
+		c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12"))
+		var res struct{ Id string }
+		decode(t, c.post("/api/v1/applications", obj("kind", "point", "point", pt(-70.178, 42.046), "phone", "555-0100", "vessel", vessel)), &res)
+		if res.Id == "" {
+			t.Fatalf("submit returned no id")
+		}
+		return c, res.Id
+	}
+
+	t.Run("propose_then_accept_assigns_at_proposed_point", func(t *testing.T) {
+		boater, id := submit("accepter@x.test")
+		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.182, 42.052), "permitNumber", "PROP-1")); r.StatusCode != 204 {
+			t.Fatalf("propose: %d", r.StatusCode)
+		}
+		if r := boater.post("/api/v1/applications/"+id+"/accept", nil); r.StatusCode != 204 {
+			t.Fatalf("accept: %d", r.StatusCode)
+		}
+		var status, permit string
+		if err := e.superPool.QueryRow(context.Background(),
+			`SELECT a.status, COALESCE(m.permit_number,'') FROM mooring_applications a LEFT JOIN moorings m ON m.id=a.mooring_id WHERE a.id=$1`, id).Scan(&status, &permit); err != nil {
+			t.Fatalf("lookup: %v", err)
+		}
+		if status != "assigned" || permit != "PROP-1" {
+			t.Fatalf("expected assigned + PROP-1, got status=%q permit=%q", status, permit)
+		}
+	})
+
+	t.Run("propose_then_decline_back_to_under_review", func(t *testing.T) {
+		boater, id := submit("decliner@x.test")
+		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.183, 42.051))); r.StatusCode != 204 {
+			t.Fatalf("propose: %d", r.StatusCode)
+		}
+		if r := boater.post("/api/v1/applications/"+id+"/decline", nil); r.StatusCode != 204 {
+			t.Fatalf("decline: %d", r.StatusCode)
+		}
+		var status string
+		_ = e.superPool.QueryRow(context.Background(), `SELECT status FROM mooring_applications WHERE id=$1`, id).Scan(&status)
+		if status != "under_review" {
+			t.Fatalf("expected under_review after decline, got %q", status)
+		}
+	})
+
+	t.Run("non_owner_cannot_accept", func(t *testing.T) {
+		_, id := submit("owner2@x.test")
+		admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.182, 42.05)))
+		intruder := e.client(t, ptown)
+		intruder.ensureCSRF()
+		intruder.post("/api/v1/auth/register", obj("email", "intruder@x.test", "password", "supersecret12"))
+		if r := intruder.post("/api/v1/applications/"+id+"/accept", nil); r.StatusCode != 403 {
+			t.Fatalf("non-owner accept expected 403, got %d", r.StatusCode)
+		}
+	})
+}
