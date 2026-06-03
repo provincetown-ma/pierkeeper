@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 // municipalities are provisioned by the platform team, so the prospect CTA is a demo
 // request and staff use "Sign in".
 const DEMO_MAILTO =
-  "mailto:hello@harbormaster.boats?subject=HarborMaster%20demo%20request&body=Tell%20us%20about%20your%20harbor%3A";
+  "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20inquiry&body=Tell%20us%20about%20your%20harbor%3A";
 
 export default function Landing() {
   return (
