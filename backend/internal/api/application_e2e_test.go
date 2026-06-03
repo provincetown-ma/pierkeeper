@@ -35,21 +35,42 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	var res struct {
 		Id, Status string
 	}
-	decode(t, anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "applicant", obj("email", "bo@x.test", "displayName", "Bo"))), &res)
+	decode(t, anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "bo@x.test", "displayName", "Bo"))), &res)
 	if res.Status != "submitted" || res.Id == "" {
 		t.Fatalf("apply: %+v", res)
 	}
 
 	// invalid point -> 422
-	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.30, 42.05), "applicant", obj("email", "x@x.test"))); r.StatusCode != 422 {
+	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.30, 42.05), "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "x@x.test", "displayName", "X"))); r.StatusCode != 422 {
 		t.Fatalf("invalid point expected 422, got %d", r.StatusCode)
 	}
 
-	// --- admin queue shows it; approve then assign ---
+	// missing required intake fields -> 400 (phone/vessel omitted)
+	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.047), "applicant", obj("email", "z@x.test", "displayName", "Z"))); r.StatusCode != 400 {
+		t.Fatalf("missing intake fields expected 400, got %d", r.StatusCode)
+	}
+
+	// --- admin queue shows it (with vessel info); approve then assign ---
 	var queue []map[string]any
 	decode(t, admin.get("/api/v1/admin/applications"), &queue)
 	if len(queue) < 1 {
 		t.Fatalf("expected queue >=1, got %d", len(queue))
+	}
+	var found bool
+	for _, a := range queue {
+		if a["id"] == res.Id {
+			found = true
+			if a["phone"] != "555-0100" {
+				t.Fatalf("queue missing phone: %v", a["phone"])
+			}
+			v, _ := a["vessel"].(map[string]any)
+			if v == nil || v["name"] != "Sea Breeze" || v["type"] != "sailboat" {
+				t.Fatalf("queue missing vessel info: %v", a["vessel"])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("submitted application not in queue")
 	}
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
 		t.Fatalf("approve: %d", r.StatusCode)
@@ -84,10 +105,10 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	// --- claim_existing: claim the available mooring, double-claim 409 ---
 	c2 := e.client(t, ptown)
 	c2.ensureCSRF()
-	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "applicant", obj("email", "claimer@x.test"))); r.StatusCode != 200 {
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "claimer@x.test", "displayName", "Claimer"))); r.StatusCode != 200 {
 		t.Fatalf("claim_existing: %d", r.StatusCode)
 	}
-	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "applicant", obj("email", "other@x.test"))); r.StatusCode != 409 {
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "other@x.test", "displayName", "Other"))); r.StatusCode != 409 {
 		t.Fatalf("double-claim expected 409, got %d", r.StatusCode)
 	}
 

@@ -11,6 +11,8 @@ type QueueApp = {
   note?: string;
   applicantEmail: string;
   applicantName?: string | null;
+  phone?: string;
+  vessel?: { name?: string; type?: string; loaFt?: number };
 };
 
 // allowed admin actions per current status
@@ -59,7 +61,12 @@ export default function AdminApplications() {
               <div className="flex justify-between items-center">
                 <div>
                   <div className="font-medium text-slate-800">{a.applicantName || a.applicantEmail}</div>
-                  <div className="text-xs text-slate-400">{a.kind} · {a.applicantEmail}</div>
+                  <div className="text-xs text-slate-400">{a.kind} · {a.applicantEmail}{a.phone ? ` · ${a.phone}` : ""}</div>
+                  {a.vessel?.name && (
+                    <div className="text-sm text-slate-600 mt-1">
+                      🛥 {a.vessel.name} · {a.vessel.type}{a.vessel.loaFt ? ` · ${a.vessel.loaFt} ft` : ""}
+                    </div>
+                  )}
                   {a.note && <div className="text-sm text-slate-500 mt-1">“{a.note}”</div>}
                 </div>
                 <StatusBadge status={a.status} />

@@ -593,6 +593,12 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string, nullable: true }
+    Vessel:
+      type: object
+      properties:
+        name: { type: string }
+        type: { type: string }
+        loaFt: { type: number, description: "length overall, feet" }
     ApplyRequest:
       type: object
       required: [kind]
@@ -602,6 +608,8 @@ components:
         claimBoxId: { type: string, format: uuid, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
         note: { type: string }
+        phone: { type: string }
+        vessel: { $ref: "#/components/schemas/Vessel" }
         applicant:
           type: object
           nullable: true
@@ -636,6 +644,8 @@ components:
         mooringId: { type: string, format: uuid, nullable: true }
         applicantEmail: { type: string }
         applicantName: { type: string, nullable: true }
+        phone: { type: string }
+        vessel: { $ref: "#/components/schemas/Vessel" }
     TransitionRequest:
       type: object
       properties:

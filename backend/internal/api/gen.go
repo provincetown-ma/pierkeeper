@@ -58,9 +58,11 @@ type ApplyRequest struct {
 	Kind      string              `json:"kind"`
 	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
 	Note      *string             `json:"note,omitempty"`
+	Phone     *string             `json:"phone,omitempty"`
 
 	// Point GeoJSON Point (point/claim_box)
-	Point *map[string]interface{} `json:"point,omitempty"`
+	Point  *map[string]interface{} `json:"point,omitempty"`
+	Vessel *Vessel                 `json:"vessel,omitempty"`
 }
 
 // ApplyResult defines model for ApplyResult.
@@ -231,8 +233,10 @@ type QueueApplication struct {
 	Kind           string              `json:"kind"`
 	MooringId      *openapi_types.UUID `json:"mooringId,omitempty"`
 	Note           *string             `json:"note,omitempty"`
+	Phone          *string             `json:"phone,omitempty"`
 	Point          *string             `json:"point,omitempty"`
 	Status         string              `json:"status"`
+	Vessel         *Vessel             `json:"vessel,omitempty"`
 }
 
 // RegisterRequest defines model for RegisterRequest.
@@ -304,6 +308,14 @@ type ValidateRequest struct {
 type ValidationResult struct {
 	Reasons []string `json:"reasons"`
 	Valid   bool     `json:"valid"`
+}
+
+// Vessel defines model for Vessel.
+type Vessel struct {
+	// LoaFt length overall, feet
+	LoaFt *float32 `json:"loaFt,omitempty"`
+	Name  *string  `json:"name,omitempty"`
+	Type  *string  `json:"type,omitempty"`
 }
 
 // ListAdminsParams defines parameters for ListAdmins.

@@ -17,6 +17,10 @@ export function ApplyPanel({
   const { me } = useAuth();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [vesselName, setVesselName] = useState("");
+  const [vesselType, setVesselType] = useState("");
+  const [loaFt, setLoaFt] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -35,7 +39,9 @@ export function ApplyPanel({
       body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
     }
     if (pick.kind === "point") body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
-    if (!me) body.applicant = { email, displayName: name || undefined };
+    body.phone = phone;
+    body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
+    if (!me) body.applicant = { email, displayName: name };
 
     const { response } = await api.POST("/applications", { body: body as never });
     setBusy(false);
@@ -71,12 +77,18 @@ export function ApplyPanel({
           {pick.kind === "mooring" && pick.status !== "available" && (
             <div className="rounded bg-red-50 text-red-700 px-2 py-1">This mooring isn't available.</div>
           )}
-          {!me && (
+          {!me ? (
             <>
+              <input className="w-full border rounded px-2 py-1" required placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
               <input className="w-full border rounded px-2 py-1" type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-              <input className="w-full border rounded px-2 py-1" placeholder="Your name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
             </>
+          ) : (
+            <p className="text-slate-500">Applying as <span className="font-medium">{me.email}</span></p>
           )}
+          <input className="w-full border rounded px-2 py-1" required placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <input className="w-full border rounded px-2 py-1" required placeholder="Vessel name" value={vesselName} onChange={(e) => setVesselName(e.target.value)} />
+          <input className="w-full border rounded px-2 py-1" required placeholder="Vessel type (e.g. sailboat)" value={vesselType} onChange={(e) => setVesselType(e.target.value)} />
+          <input className="w-full border rounded px-2 py-1" required type="number" min="1" step="any" placeholder="Length overall (ft)" value={loaFt} onChange={(e) => setLoaFt(e.target.value)} />
           <textarea className="w-full border rounded px-2 py-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           {error && <div className="text-red-600">{error}</div>}
           <button disabled={busy || blocked} className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-50" style={{ background: brand }}>

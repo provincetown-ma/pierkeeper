@@ -81,13 +81,27 @@ func setup(t *testing.T) *fixture {
 
 func pt(lng, lat float64) string { return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat) }
 
+// withIntake fills the required applicant/vessel intake fields (Slice 1) with test
+// defaults so existing lifecycle tests don't all have to spell them out.
+func withIntake(in applications.SubmitInput) applications.SubmitInput {
+	if in.ApplicantName == "" {
+		in.ApplicantName = "Test Applicant"
+	}
+	in.Phone = "555-0100"
+	in.VesselName = "Sea Breeze"
+	in.VesselType = "sailboat"
+	loa := 28.0
+	in.VesselLoaFt = &loa
+	return in
+}
+
 func TestSubmitPointSeamless(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	p := pt(-70.178, 42.046)
-	id, created, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{
+	id, created, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{
 		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test", ApplicantName: "Bo", Host: "app.localhost",
-	})
+	}))
 	if err != nil || id == uuid.Nil {
 		t.Fatalf("submit: %v", err)
 	}
@@ -103,7 +117,7 @@ func TestSubmitPointInvalidPlacement(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	p := pt(-70.185, 42.053) // inside the restricted area
-	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "a@x.test"})
+	_, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "a@x.test"}))
 	var inv applications.ErrInvalidPlacement
 	if !errors.As(err, &inv) || len(inv.Reasons) == 0 {
 		t.Fatalf("expected ErrInvalidPlacement, got %v", err)
@@ -114,7 +128,7 @@ func TestSubmitClaimExistingThenDoubleClaim(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	mid := f.mooringID
-	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	_, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"}))
 	if err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
@@ -125,7 +139,7 @@ func TestSubmitClaimExistingThenDoubleClaim(t *testing.T) {
 		t.Fatalf("expected applied_for, got %s", status)
 	}
 	// a second claim is rejected
-	_, _, err = f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "b@x.test"})
+	_, _, err = f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "b@x.test"}))
 	if !errors.Is(err, applications.ErrMooringUnavailable) {
 		t.Fatalf("expected ErrMooringUnavailable, got %v", err)
 	}
@@ -136,11 +150,11 @@ func TestSubmitClaimBox(t *testing.T) {
 	ctx := context.Background()
 	inBox := pt(-70.1775, 42.0455) // inside the claim box + boundary
 	cb := f.claimBox
-	if _, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimBox, Point: &inBox, ClaimBoxID: &cb, ApplicantEmail: "a@x.test"}); err != nil {
+	if _, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimBox, Point: &inBox, ClaimBoxID: &cb, ApplicantEmail: "a@x.test"})); err != nil {
 		t.Fatalf("claim_box in box: %v", err)
 	}
 	outBox := pt(-70.178, 42.057) // valid water but outside the box
-	_, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimBox, Point: &outBox, ClaimBoxID: &cb, ApplicantEmail: "b@x.test"})
+	_, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimBox, Point: &outBox, ClaimBoxID: &cb, ApplicantEmail: "b@x.test"}))
 	if err == nil {
 		t.Fatal("expected rejection for point outside the claim box")
 	}

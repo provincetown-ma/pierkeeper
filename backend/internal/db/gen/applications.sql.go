@@ -39,22 +39,28 @@ func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uu
 
 const createApplication = `-- name: CreateApplication :one
 
-INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note)
+INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
 VALUES ($1, $2, $3,
-        CASE WHEN $5::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($5), 4326) END,
-        $6, $7, $4)
+        CASE WHEN $8::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($8), 4326) END,
+        $9, $10, $4,
+        $5, $6, $7, $11)
 RETURNING id, status
 `
 
 type CreateApplicationParams struct {
-	TenantID   uuid.UUID   `json:"tenant_id"`
-	UserID     uuid.UUID   `json:"user_id"`
-	Kind       string      `json:"kind"`
-	Note       string      `json:"note"`
-	Point      *string     `json:"point"`
-	ClaimBoxID pgtype.UUID `json:"claim_box_id"`
-	MooringID  pgtype.UUID `json:"mooring_id"`
+	TenantID       uuid.UUID   `json:"tenant_id"`
+	UserID         uuid.UUID   `json:"user_id"`
+	Kind           string      `json:"kind"`
+	Note           string      `json:"note"`
+	ApplicantPhone string      `json:"applicant_phone"`
+	VesselName     string      `json:"vessel_name"`
+	VesselType     string      `json:"vessel_type"`
+	Point          *string     `json:"point"`
+	ClaimBoxID     pgtype.UUID `json:"claim_box_id"`
+	MooringID      pgtype.UUID `json:"mooring_id"`
+	VesselLoaFt    *float64    `json:"vessel_loa_ft"`
 }
 
 type CreateApplicationRow struct {
@@ -72,9 +78,13 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.UserID,
 		arg.Kind,
 		arg.Note,
+		arg.ApplicantPhone,
+		arg.VesselName,
+		arg.VesselType,
 		arg.Point,
 		arg.ClaimBoxID,
 		arg.MooringID,
+		arg.VesselLoaFt,
 	)
 	var i CreateApplicationRow
 	err := row.Scan(&i.ID, &i.Status)
@@ -143,6 +153,7 @@ func (q *Queries) InsertApplicationEvent(ctx context.Context, arg InsertApplicat
 const listApplicationsForQueue = `-- name: ListApplicationsForQueue :many
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
+       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
 FROM mooring_applications a JOIN users u ON u.id = a.user_id
 ORDER BY a.created_at DESC
@@ -156,6 +167,10 @@ type ListApplicationsForQueueRow struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	PointJson      string             `json:"point_json"`
 	MooringID      pgtype.UUID        `json:"mooring_id"`
+	ApplicantPhone string             `json:"applicant_phone"`
+	VesselName     string             `json:"vessel_name"`
+	VesselType     string             `json:"vessel_type"`
+	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
 	ApplicantEmail string             `json:"applicant_email"`
 	ApplicantName  *string            `json:"applicant_name"`
 }
@@ -177,6 +192,10 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicati
 			&i.CreatedAt,
 			&i.PointJson,
 			&i.MooringID,
+			&i.ApplicantPhone,
+			&i.VesselName,
+			&i.VesselType,
+			&i.VesselLoaFt,
 			&i.ApplicantEmail,
 			&i.ApplicantName,
 		); err != nil {

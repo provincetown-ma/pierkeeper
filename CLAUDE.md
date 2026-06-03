@@ -223,7 +223,14 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 
 - **Tables** (tenant-scoped, RLS forced): `mooring_applications` (kind
   `point`/`claim_existing`/`claim_box`, status, requested_point, claim_box_id,
-  mooring_id, note) + `mooring_application_events` (status history + admin audit).
+  mooring_id, note, **+ intake fields: applicant_phone, vessel_name, vessel_type,
+  vessel_loa_ft** — migration 0019) + `mooring_application_events` (status history + audit).
+- **Required intake (Slice 1):** every application requires name, email, phone, vessel
+  name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
+  vessel are per-application snapshots, name/email live on the `users` account. The apply
+  form (`ApplyPanel`) collects them; the admin queue (`GET /admin/applications` →
+  `AdminApplications`) shows them. *(Roadmap: this is slice 1 of the mooring-application
+  expansion — next: HM approval workspace w/ map + permit #, mooring info popups, counter-proposal + notifications.)*
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
   under_review → approved → assigned`, with `rejected`/`withdrawn` off-ramps; illegal
   transitions are 409. Every transition writes an event.

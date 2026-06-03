@@ -813,6 +813,12 @@ export interface components {
             email: string;
             displayName?: string | null;
         };
+        Vessel: {
+            name?: string;
+            type?: string;
+            /** @description length overall, feet */
+            loaFt?: number;
+        };
         ApplyRequest: {
             /** @description point | claim_existing | claim_box */
             kind: string;
@@ -825,6 +831,8 @@ export interface components {
             /** Format: uuid */
             mooringId?: string | null;
             note?: string;
+            phone?: string;
+            vessel?: components["schemas"]["Vessel"];
             applicant?: {
                 /** Format: email */
                 email?: string;
@@ -858,6 +866,8 @@ export interface components {
             mooringId?: string | null;
             applicantEmail: string;
             applicantName?: string | null;
+            phone?: string;
+            vessel?: components["schemas"]["Vessel"];
         };
         TransitionRequest: {
             note?: string;

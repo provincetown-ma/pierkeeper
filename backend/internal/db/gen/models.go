@@ -67,6 +67,10 @@ type MooringApplication struct {
 	Note           string             `json:"note"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ApplicantPhone string             `json:"applicant_phone"`
+	VesselName     string             `json:"vessel_name"`
+	VesselType     string             `json:"vessel_type"`
+	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
 }
 
 type MooringApplicationEvent struct {

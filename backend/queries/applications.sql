@@ -4,11 +4,13 @@
 -- in ONE transaction for atomicity.
 
 -- name: CreateApplication :one
-INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note)
+INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
 VALUES ($1, $2, $3,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
-        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $4)
+        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $4,
+        $5, $6, $7, sqlc.narg(vessel_loa_ft))
 RETURNING id, status;
 
 -- name: GetApplication :one
@@ -29,6 +31,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7);
 -- name: ListApplicationsForQueue :many
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
+       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
 FROM mooring_applications a JOIN users u ON u.id = a.user_id
 ORDER BY a.created_at DESC;

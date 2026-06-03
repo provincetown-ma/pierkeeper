@@ -39,6 +39,21 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	}
 	in.ClaimBoxID = (*uuid.UUID)(b.ClaimBoxId)
 	in.MooringID = (*uuid.UUID)(b.MooringId)
+	if b.Phone != nil {
+		in.Phone = *b.Phone
+	}
+	if b.Vessel != nil {
+		if b.Vessel.Name != nil {
+			in.VesselName = *b.Vessel.Name
+		}
+		if b.Vessel.Type != nil {
+			in.VesselType = *b.Vessel.Type
+		}
+		if b.Vessel.LoaFt != nil {
+			v := float64(*b.Vessel.LoaFt)
+			in.VesselLoaFt = &v
+		}
+	}
 	// authenticated tenant user → that user; else seamless via applicant email.
 	if id, ok := auth.IdentityFrom(ctx); ok && id.Realm == auth.RealmTenant {
 		uid := id.SubjectID
@@ -113,10 +128,18 @@ func (s *Server) ListApplicationQueue(ctx context.Context, _ ListApplicationQueu
 	}
 	out := make([]QueueApplication, 0, len(rows))
 	for _, a := range rows {
+		a := a
+		var loa *float32
+		if a.VesselLoaFt != nil {
+			v := float32(*a.VesselLoaFt)
+			loa = &v
+		}
 		out = append(out, QueueApplication{
 			Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
 			ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
 			MooringId: parseUUIDPtr(a.MooringID),
+			Phone:     &a.Phone,
+			Vessel:    &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
 		})
 	}
 	return ListApplicationQueue200JSONResponse(out), nil

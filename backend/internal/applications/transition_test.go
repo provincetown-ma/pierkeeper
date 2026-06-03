@@ -15,7 +15,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	ctx := context.Background()
 	admin := f.adminID
 	p := pt(-70.178, 42.046)
-	id, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test"})
+	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestAssignClaimExistingAssignsTarget(t *testing.T) {
 	ctx := context.Background()
 	admin := f.adminID
 	mid := f.mooringID
-	id, _, err := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestRejectClaimExistingReleasesMooring(t *testing.T) {
 	ctx := context.Background()
 	admin := f.adminID
 	mid := f.mooringID
-	id, _, _ := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"})
+	id, _, _ := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"}))
 	if err := f.svc.Reject(ctx, f.tenant, id, admin, "no"); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestWithdrawByOwnerOnly(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	p := pt(-70.178, 42.046)
-	id, _, _ := f.svc.Submit(ctx, f.tenant, applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "owner@x.test"})
+	id, _, _ := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "owner@x.test"}))
 	// find the owner id
 	var owner uuid.UUID
 	_ = f.superPool.QueryRow(ctx, `SELECT user_id FROM mooring_applications WHERE id=$1`, id).Scan(&owner)

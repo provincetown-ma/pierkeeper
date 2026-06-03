@@ -48,6 +48,10 @@ type SubmitInput struct {
 	Note           string
 	ApplicantEmail string
 	ApplicantName  string
+	Phone          string
+	VesselName     string
+	VesselType     string
+	VesselLoaFt    *float64
 	AuthedUserID   *uuid.UUID // set when the request is authenticated
 	Host           string     // for the email link
 }
@@ -56,6 +60,16 @@ type SubmitInput struct {
 // placement, flip a claim_existing target, and write the application + event — all in
 // ONE transaction. Returns the new application id and whether a new account was made.
 func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput) (uuid.UUID, bool, error) {
+	// Required intake fields (server is the source of truth). Phone + vessel are required
+	// for every applicant; name/email are required for anonymous submitters (authenticated
+	// ones already have them on their account).
+	if in.Phone == "" || in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
+		return uuid.Nil, false, ErrBadRequest
+	}
+	if in.AuthedUserID == nil && (in.ApplicantEmail == "" || in.ApplicantName == "") {
+		return uuid.Nil, false, ErrBadRequest
+	}
+
 	var appID uuid.UUID
 	var created bool
 	var toEmail string
@@ -88,7 +102,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		}
 
 		// 2. validate by kind
-		params := gen.CreateApplicationParams{TenantID: tenantID, UserID: userID, Kind: in.Kind, Note: in.Note}
+		params := gen.CreateApplicationParams{
+			TenantID: tenantID, UserID: userID, Kind: in.Kind, Note: in.Note,
+			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
+		}
 		switch in.Kind {
 		case KindPoint, KindClaimBox:
 			if in.Point == nil {
@@ -164,8 +181,12 @@ type Application struct {
 
 type QueueApplication struct {
 	Application
-	ApplicantEmail string  `json:"applicantEmail"`
-	ApplicantName  *string `json:"applicantName"`
+	ApplicantEmail string   `json:"applicantEmail"`
+	ApplicantName  *string  `json:"applicantName"`
+	Phone          string   `json:"phone"`
+	VesselName     string   `json:"vesselName"`
+	VesselType     string   `json:"vesselType"`
+	VesselLoaFt    *float64 `json:"vesselLoaFt"`
 }
 
 // ---------- applicant ----------
@@ -223,6 +244,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 			out = append(out, QueueApplication{
 				Application:    Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
 				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
+				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 			})
 		}
 		return e
