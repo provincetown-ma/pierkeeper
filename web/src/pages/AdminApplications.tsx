@@ -60,7 +60,7 @@ export default function AdminApplications() {
             <li key={a.id} className="rounded-xl border bg-white p-4">
               <div className="flex justify-between items-center">
                 <div>
-                  <div className="font-medium text-slate-800">{a.applicantName || a.applicantEmail}</div>
+                  <Link to={`/admin/applications/${a.id}`} className="font-medium text-slate-800 hover:underline">{a.applicantName || a.applicantEmail}</Link>
                   <div className="text-xs text-slate-400">{a.kind} · {a.applicantEmail}{a.phone ? ` · ${a.phone}` : ""}</div>
                   {a.vessel?.name && (
                     <div className="text-sm text-slate-600 mt-1">
@@ -69,7 +69,10 @@ export default function AdminApplications() {
                   )}
                   {a.note && <div className="text-sm text-slate-500 mt-1">“{a.note}”</div>}
                 </div>
-                <StatusBadge status={a.status} />
+                <div className="flex items-center gap-3">
+                  <Link to={`/admin/applications/${a.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
+                  <StatusBadge status={a.status} />
+                </div>
               </div>
               {(ACTIONS[a.status] ?? []).length > 0 && (
                 <div className="mt-3 flex gap-2">

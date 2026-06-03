@@ -249,13 +249,21 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 - **Mooring-status interplay:** `claim_existing` submit reserves the target
   (`applied_for`); reject/withdraw releases it; **assign** creates a new mooring for
   `point`/`claim_box` or assigns the target for `claim_existing` (owner = applicant).
+- **Approval workspace (Slice 2):** **assign** accepts an optional moved `point` (the HM's
+  final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
+  applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
+  migration **0021**). `GET /admin/applications/{id}` returns full detail for the workspace.
 - **Email** (Postmark via `Mailer`) on submit/approve/reject/assign; best-effort.
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
   authed `GET /applications/mine` + `POST /applications/{id}/withdraw`, admin
-  `GET /admin/applications` + `POST /admin/applications/{id}/{start-review|approve|reject|assign}`.
+  `GET /admin/applications` + `GET /admin/applications/{id}` +
+  `POST /admin/applications/{id}/{start-review|approve|reject|assign}` (assign body:
+  `{point?, permitNumber?, note?}`).
 - **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
   validated point, a mooring → claim it, a green zone → claim box); `/applications`
-  (my apps) and `/admin/applications` (review queue).
+  (my apps), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
+  (`pages/ApplicationWorkspace.tsx`): map + all submitted info + a draggable "proposed" pin
+  with live validity + permit field + approve/reject/assign.
 
 ## Platform console (built)
 

@@ -15,6 +15,7 @@ import AdminUsers from "./pages/AdminUsers";
 import AdminHarbor from "./pages/AdminHarbor";
 import MyApplications from "./pages/MyApplications";
 import AdminApplications from "./pages/AdminApplications";
+import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
 // The root path depends on host context:
 //   - a municipality host always shows its harbor map;
@@ -69,6 +70,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminApplications />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/applications/:id"
+            element={
+              <RequireAdmin>
+                <ApplicationWorkspace />
               </RequireAdmin>
             }
           />
