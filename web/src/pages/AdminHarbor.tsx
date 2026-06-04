@@ -186,6 +186,18 @@ export default function AdminHarbor() {
         if (f) void saveGeomRef.current(f.geometry);
         draw.clear();
       });
+      // While editing in select mode, mirror live vertex/midpoint edits back into the
+      // lat/long textarea so it never goes stale — otherwise "Apply lat/long" would
+      // revert the shape the HM just dragged.
+      draw.on("change", (ids) => {
+        if (draw.getMode() !== "select") return;
+        const fid = editFeatureIdRef.current;
+        if (!fid || !ids.map(String).includes(fid)) return;
+        const f = draw.getSnapshot().find((x) => String(x.id) === fid);
+        if (f && f.geometry.type === "Polygon") {
+          setCoordText(ringToText(firstRing(f.geometry as unknown as Harbor["geom"])));
+        }
+      });
       drawRef.current = draw;
     });
     return () => {
