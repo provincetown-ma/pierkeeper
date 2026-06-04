@@ -122,8 +122,8 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 const createAssignedMooring = `-- name: CreateAssignedMooring :one
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
                       permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
-VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($7), 4326), 'assigned', $2, '',
-        $3, $4, $5, $6, $8)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($7), 4326), 'assigned', $2, $8,
+        $3, $4, $5, $6, $9)
 RETURNING id
 `
 
@@ -135,6 +135,7 @@ type CreateAssignedMooringParams struct {
 	VesselName   string      `json:"vessel_name"`
 	VesselType   string      `json:"vessel_type"`
 	Geom         interface{} `json:"geom"`
+	Label        string      `json:"label"`
 	VesselLoaFt  *float64    `json:"vessel_loa_ft"`
 }
 
@@ -147,6 +148,7 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 		arg.VesselName,
 		arg.VesselType,
 		arg.Geom,
+		arg.Label,
 		arg.VesselLoaFt,
 	)
 	var id uuid.UUID

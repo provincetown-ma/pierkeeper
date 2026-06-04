@@ -345,7 +345,7 @@ paths:
     put:
       operationId: updateRestrictedArea
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaUpdate" } } } }
       responses: { "204": { description: saved } }
     delete:
       operationId: deleteRestrictedArea
@@ -363,7 +363,7 @@ paths:
     put:
       operationId: updateClaimBox
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaUpdate" } } } }
       responses: { "204": { description: saved } }
     delete:
       operationId: deleteClaimBox
@@ -381,7 +381,7 @@ paths:
     put:
       operationId: updateMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringInput" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MooringUpdate" } } } }
       responses: { "204": { description: saved } }
     delete:
       operationId: deleteMooring
@@ -692,6 +692,12 @@ components:
       properties:
         name: { type: string }
         geom: { type: object, additionalProperties: true }
+    AreaUpdate:
+      type: object
+      description: "Partial update; omitted fields are left unchanged."
+      properties:
+        name: { type: string }
+        geom: { type: object, additionalProperties: true }
     Mooring:
       type: object
       required: [id, geom, status]
@@ -705,6 +711,15 @@ components:
     MooringInput:
       type: object
       required: [geom, status]
+      properties:
+        geom: { type: object, additionalProperties: true }
+        reservedRadiusM: { type: number, nullable: true }
+        status: { type: string }
+        ownerUserId: { type: string, format: uuid, nullable: true }
+        label: { type: string }
+    MooringUpdate:
+      type: object
+      description: "Partial update; omitted fields are left unchanged."
       properties:
         geom: { type: object, additionalProperties: true }
         reservedRadiusM: { type: number, nullable: true }

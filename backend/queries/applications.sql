@@ -71,7 +71,7 @@ WHERE id = $1;
 -- name: CreateAssignedMooring :one
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
                       permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
-VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'assigned', $2, '',
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'assigned', $2, sqlc.arg(label),
         $3, $4, $5, $6, sqlc.narg(vessel_loa_ft))
 RETURNING id;
 

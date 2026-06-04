@@ -12,6 +12,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countMoorings = `-- name: CountMoorings :one
+SELECT COUNT(*) FROM moorings
+`
+
+func (q *Queries) CountMoorings(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countMoorings)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createClaimBox = `-- name: CreateClaimBox :one
 INSERT INTO claim_boxes (tenant_id, name, geom)
 VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326))
@@ -393,13 +404,16 @@ func (q *Queries) ListTenantUsersForPicker(ctx context.Context) ([]ListTenantUse
 }
 
 const updateClaimBox = `-- name: UpdateClaimBox :exec
-UPDATE claim_boxes SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON($3), 4326) WHERE id = $1
+UPDATE claim_boxes SET
+  name = COALESCE($2, name),
+  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
+WHERE id = $1
 `
 
 type UpdateClaimBoxParams struct {
-	ID   uuid.UUID   `json:"id"`
-	Name string      `json:"name"`
-	Geom interface{} `json:"geom"`
+	ID   uuid.UUID `json:"id"`
+	Name *string   `json:"name"`
+	Geom *string   `json:"geom"`
 }
 
 func (q *Queries) UpdateClaimBox(ctx context.Context, arg UpdateClaimBoxParams) error {
@@ -427,39 +441,47 @@ func (q *Queries) UpdateHarbor(ctx context.Context, arg UpdateHarborParams) erro
 }
 
 const updateMooring = `-- name: UpdateMooring :exec
-UPDATE moorings SET geom = ST_SetSRID(ST_GeomFromGeoJSON($6), 4326),
-  reserved_radius_m = $2, status = $3, owner_user_id = $4, label = $5 WHERE id = $1
+UPDATE moorings SET
+  geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($2::text), 4326), geom),
+  reserved_radius_m = COALESCE($3, reserved_radius_m),
+  status            = COALESCE($4, status),
+  owner_user_id     = COALESCE($5, owner_user_id),
+  label             = COALESCE($6, label)
+WHERE id = $1
 `
 
 type UpdateMooringParams struct {
 	ID              uuid.UUID   `json:"id"`
+	Geom            *string     `json:"geom"`
 	ReservedRadiusM *float64    `json:"reserved_radius_m"`
-	Status          string      `json:"status"`
+	Status          *string     `json:"status"`
 	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
-	Label           string      `json:"label"`
-	Geom            interface{} `json:"geom"`
+	Label           *string     `json:"label"`
 }
 
 func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) error {
 	_, err := q.db.Exec(ctx, updateMooring,
 		arg.ID,
+		arg.Geom,
 		arg.ReservedRadiusM,
 		arg.Status,
 		arg.OwnerUserID,
 		arg.Label,
-		arg.Geom,
 	)
 	return err
 }
 
 const updateRestrictedArea = `-- name: UpdateRestrictedArea :exec
-UPDATE restricted_areas SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON($3), 4326) WHERE id = $1
+UPDATE restricted_areas SET
+  name = COALESCE($2, name),
+  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
+WHERE id = $1
 `
 
 type UpdateRestrictedAreaParams struct {
-	ID   uuid.UUID   `json:"id"`
-	Name string      `json:"name"`
-	Geom interface{} `json:"geom"`
+	ID   uuid.UUID `json:"id"`
+	Name *string   `json:"name"`
+	Geom *string   `json:"geom"`
 }
 
 func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestrictedAreaParams) error {

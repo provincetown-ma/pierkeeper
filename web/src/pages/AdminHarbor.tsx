@@ -65,6 +65,10 @@ export default function AdminHarbor() {
   const [msg, setMsg] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const [latlng, setLatLng] = useState({ lat: "", lng: "" });
+  // Name for the next drawn feature. null = use the auto-suggested default (next
+  // number); a string = the admin's override. Reset after each save / target switch.
+  const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
+  const effectiveDrawNameRef = useRef("");
 
   const refetch = useCallback(async () => {
     const { data } = await api.GET("/map");
@@ -106,9 +110,9 @@ export default function AdminHarbor() {
         setEditHarborId(null);
         setNewHarborName("");
       } else if (t === "restricted") {
-        await api.POST("/admin/restricted-areas", { body: { geom } as never });
+        await api.POST("/admin/restricted-areas", { body: { geom, name: effectiveDrawNameRef.current } as never });
       } else if (t === "claim") {
-        await api.POST("/admin/claim-boxes", { body: { geom } as never });
+        await api.POST("/admin/claim-boxes", { body: { geom, name: effectiveDrawNameRef.current } as never });
       } else {
         const o = mooringOptsRef.current;
         await api.POST("/admin/moorings", {
@@ -117,10 +121,12 @@ export default function AdminHarbor() {
             status: o.status,
             ownerUserId: o.ownerUserId || undefined,
             reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined,
+            label: effectiveDrawNameRef.current,
           } as never,
         });
       }
       setMsg(`Saved ${t}.`);
+      setDrawNameOverride(null); // revert to the (now incremented) suggested default
       await refetch();
     } catch (e) {
       setMsg(`Failed to save ${t}.`);
@@ -235,7 +241,17 @@ export default function AdminHarbor() {
     }
     targetRef.current = t;
     setActive(t);
+    setDrawNameOverride(null); // show the fresh suggested default for the new target
     drawRef.current?.setMode(t === "mooring" ? "point" : "polygon");
+  }
+
+  async function renameArea(kind: "restricted-areas" | "claim-boxes", id: string, name: string) {
+    await api.PUT(`/admin/${kind}/{id}` as never, { params: { path: { id } }, body: { name } } as never);
+    await refetch();
+  }
+  async function renameMooring(id: string, label: string) {
+    await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { label } as never });
+    await refetch();
   }
 
   async function addMooringByLatLng() {
@@ -354,6 +370,17 @@ export default function AdminHarbor() {
   const restricted = featuresOf(data?.restrictedAreas);
   const claims = featuresOf(data?.claimBoxes);
 
+  // Suggested default name for the next drawn feature (next sequential number). The
+  // input shows the admin's override if they typed one, else this live default.
+  const suggestedName = (t: Target): string => {
+    if (t === "restricted") return `Restricted area ${restricted.length + 1}`;
+    if (t === "claim") return `Claim box ${claims.length + 1}`;
+    if (t === "mooring") return `Mooring ${moorings.length + 1}`;
+    return "";
+  };
+  const effectiveDrawName = drawNameOverride ?? suggestedName(active);
+  effectiveDrawNameRef.current = effectiveDrawName;
+
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex" }}>
       <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
@@ -423,6 +450,16 @@ export default function AdminHarbor() {
           <p className="text-xs text-slate-400 mt-1">
             {active === "mooring" ? "Click the map to place a mooring." : "Click to add vertices; double-click to finish the polygon."}
           </p>
+          {active !== "harbor" && (
+            <label className="block mt-2 text-xs text-slate-600">
+              {active === "mooring" ? "Mooring number (the next one you place)" : "Name (the next one you draw)"}
+              <input
+                className="w-full border rounded px-2 py-1 mt-0.5"
+                value={effectiveDrawName}
+                onChange={(e) => setDrawNameOverride(e.target.value)}
+              />
+            </label>
+          )}
         </div>
 
         <div className="border-t pt-3">
@@ -457,9 +494,12 @@ export default function AdminHarbor() {
           </button>
         </div>
 
-        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} onDelete={(id) => void del("moorings", id)} />
-        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} onDelete={(id) => void del("restricted-areas", id)} />
-        <FeatureList title={`Claim boxes (${claims.length})`} items={claims} onDelete={(id) => void del("claim-boxes", id)} />
+        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" noun="mooring"
+          onRename={(id, name) => void renameMooring(id, name)} onDelete={(id) => void del("moorings", id)} />
+        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" noun="restricted area"
+          onRename={(id, name) => void renameArea("restricted-areas", id, name)} onDelete={(id) => void del("restricted-areas", id)} />
+        <FeatureList title={`Claim boxes (${claims.length})`} items={claims} nameKey="name" noun="claim box"
+          onRename={(id, name) => void renameArea("claim-boxes", id, name)} onDelete={(id) => void del("claim-boxes", id)} />
       </aside>
     </div>
   );
@@ -470,18 +510,36 @@ function featuresOf(fc: unknown): Feat[] {
   return ((fc as { features?: Feat[] })?.features) ?? [];
 }
 
-function FeatureList({ title, items, onDelete }: { title: string; items: Feat[]; onDelete: (id: string) => void }) {
+function FeatureList({ title, items, nameKey, noun, onRename, onDelete }: {
+  title: string;
+  items: Feat[];
+  nameKey?: "name" | "label";
+  noun?: string;
+  onRename?: (id: string, name: string) => void;
+  onDelete: (id: string) => void;
+}) {
   return (
     <div className="border-t pt-3">
       <div className="font-medium text-slate-700 mb-1">{title}</div>
       <ul className="space-y-1">
         {items.map((f, i) => {
           const id = String(f.properties?.id ?? "");
-          const label = String(f.properties?.label ?? f.properties?.name ?? id.slice(0, 8));
+          const current = nameKey ? String(f.properties?.[nameKey] ?? "") : "";
+          const fallback = String(f.properties?.label ?? f.properties?.name ?? id.slice(0, 8));
           return (
-            <li key={id || i} className="flex justify-between items-center">
-              <span className="truncate">{label}</span>
-              {id && <button onClick={() => onDelete(id)} className="text-red-600 text-xs hover:underline">delete</button>}
+            <li key={id || i} className="flex justify-between items-center gap-2">
+              {onRename && nameKey ? (
+                <input
+                  key={`${id}:${current}`}
+                  className="flex-1 min-w-0 bg-transparent outline-none border-b border-transparent hover:border-slate-200 focus:border-slate-300"
+                  defaultValue={current}
+                  placeholder={`Name this ${noun ?? "item"}`}
+                  onBlur={(e) => { const v = e.target.value.trim(); if (v !== current) onRename(id, v); }}
+                />
+              ) : (
+                <span className="truncate">{fallback}</span>
+              )}
+              {id && <button onClick={() => onDelete(id)} className="text-red-600 text-xs hover:underline shrink-0">delete</button>}
             </li>
           );
         })}

@@ -278,7 +278,9 @@ func (s *Service) CreateRestrictedArea(ctx context.Context, tid uuid.UUID, name,
 	return a, err
 }
 
-func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, name, geomJSON string) error {
+// UpdateRestrictedArea is a partial update: nil fields are left unchanged (COALESCE),
+// so a rename can send only the name without disturbing the geometry.
+func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON})
 	})
@@ -312,7 +314,8 @@ func (s *Service) CreateClaimBox(ctx context.Context, tid uuid.UUID, name, geomJ
 	return a, err
 }
 
-func (s *Service) UpdateClaimBox(ctx context.Context, tid, id uuid.UUID, name, geomJSON string) error {
+// UpdateClaimBox is a partial update: nil fields are left unchanged (COALESCE).
+func (s *Service) UpdateClaimBox(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpdateClaimBox(ctx, gen.UpdateClaimBoxParams{ID: id, Name: name, Geom: geomJSON})
 	})
@@ -352,12 +355,27 @@ func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON str
 	return m, err
 }
 
-func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON string, radius *float64, status string, ownerID *uuid.UUID, label string) error {
+// UpdateMooring is a partial update: nil fields are left unchanged (COALESCE), so a
+// rename can send only the label. (owner is left unchanged when nil — clearing an
+// owner is not exposed here.)
+func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON *string, radius *float64, status *string, ownerID *uuid.UUID, label *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpdateMooring(ctx, gen.UpdateMooringParams{
 			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status, OwnerUserID: pgUUID(ownerID), Label: label,
 		})
 	})
+}
+
+// CountMoorings returns the number of moorings for the tenant (used to suggest the
+// next default mooring label, e.g. "Mooring N", when one is created without a label).
+func (s *Service) CountMoorings(ctx context.Context, tid uuid.UUID) (int64, error) {
+	var n int64
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		c, e := q.CountMoorings(ctx)
+		n = c
+		return e
+	})
+	return n, err
 }
 
 func (s *Service) DeleteMooring(ctx context.Context, tid, id uuid.UUID) error {

@@ -90,14 +90,18 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", obj("permitNumber", "PT-2025-001")); r.StatusCode != 204 {
 		t.Fatalf("assign: %d", r.StatusCode)
 	}
-	var permit, vesselName string
+	var permit, vesselName, label string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT m.permit_number, m.vessel_name FROM moorings m
-		 JOIN mooring_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName); err != nil {
+		`SELECT m.permit_number, m.vessel_name, m.label FROM moorings m
+		 JOIN mooring_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName, &label); err != nil {
 		t.Fatalf("mooring lookup: %v", err)
 	}
 	if permit != "PT-2025-001" || vesselName != "Sea Breeze" {
 		t.Fatalf("mooring snapshot wrong: permit=%q vessel=%q", permit, vesselName)
+	}
+	// assign-created moorings are auto-named so nothing is unnamed (no more blank labels)
+	if label == "" {
+		t.Fatalf("assigned mooring should have an auto-generated label, got empty")
 	}
 	// illegal: assign again -> 409
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 409 {

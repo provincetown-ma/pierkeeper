@@ -439,8 +439,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
 					return ErrInvalidPlacement{Reasons: reasons}
 				}
+				// Give the new mooring a default name so nothing is ever unnamed; the
+				// admin can rename it later in the harbor editor.
+				count, e := q.CountMoorings(ctx)
+				if e != nil {
+					return e
+				}
 				m, e := q.CreateAssignedMooring(ctx, gen.CreateAssignedMooringParams{
 					TenantID: tenantID, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
+					Label:        fmt.Sprintf("Mooring %d", count+1),
 					PermitNumber: permit, HolderName: holder,
 					VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
 				})

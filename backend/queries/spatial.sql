@@ -49,7 +49,10 @@ VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
 -- name: UpdateRestrictedArea :exec
-UPDATE restricted_areas SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326) WHERE id = $1;
+UPDATE restricted_areas SET
+  name = COALESCE(sqlc.narg(name), name),
+  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom)
+WHERE id = $1;
 
 -- name: DeleteRestrictedArea :exec
 DELETE FROM restricted_areas WHERE id = $1;
@@ -63,7 +66,10 @@ VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
 -- name: UpdateClaimBox :exec
-UPDATE claim_boxes SET name = $2, geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326) WHERE id = $1;
+UPDATE claim_boxes SET
+  name = COALESCE(sqlc.narg(name), name),
+  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom)
+WHERE id = $1;
 
 -- name: DeleteClaimBox :exec
 DELETE FROM claim_boxes WHERE id = $1;
@@ -82,11 +88,19 @@ VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $2, $3, $4, $5
 RETURNING id, ST_AsGeoJSON(geom)::text AS geom_json, reserved_radius_m, status, owner_user_id, label;
 
 -- name: UpdateMooring :exec
-UPDATE moorings SET geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326),
-  reserved_radius_m = $2, status = $3, owner_user_id = $4, label = $5 WHERE id = $1;
+UPDATE moorings SET
+  geom              = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom),
+  reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
+  status            = COALESCE(sqlc.narg(status), status),
+  owner_user_id     = COALESCE(sqlc.narg(owner_user_id), owner_user_id),
+  label             = COALESCE(sqlc.narg(label), label)
+WHERE id = $1;
 
 -- name: DeleteMooring :exec
 DELETE FROM moorings WHERE id = $1;
+
+-- name: CountMoorings :one
+SELECT COUNT(*) FROM moorings;
 
 -- name: ValidateMooringPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),

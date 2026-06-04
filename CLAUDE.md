@@ -215,6 +215,15 @@ PostGIS spatial domain + interactive maps.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
   `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users` (owner picker).
+- **Everything is named.** `restricted_areas.name`, `claim_boxes.name`, `moorings.label`
+  (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
+  prefills the next sequential default — "Restricted area N" / "Claim box N" / "Mooring N" —
+  editable), and **assign-created moorings are auto-labeled** server-side (`CountMoorings`
+  → "Mooring N") so nothing is ever blank. The **PUT update endpoints are partial**
+  (`AreaUpdate`/`MooringUpdate` schemas → `COALESCE(sqlc.narg(x), x)`): omitted fields are
+  left unchanged, so a **rename sends only `{name}`/`{label}`** without disturbing
+  geometry/status/owner. (Existing pre-feature rows keep blank names until renamed by hand —
+  no backfill.)
 - **Web:** MapLibre GL JS + OSM raster basemap with a **satellite toggle** on every map
   (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
@@ -228,7 +237,10 @@ PostGIS spatial domain + interactive maps.
   (they fire on every edit) — the boundary stays editable until the HM commits explicitly via
   **Save boundary**; only drawing-mode `finish` auto-saves. Edits are mirrored **live** into a
   **lat/long textarea** (one `lat, lng` per line; `draw.on("change")`) so "Apply lat/long"
-  never reverts a dragged shape. Save via the dragged shape or "Apply lat/long".
+  never reverts a dragged shape. Save via the dragged shape or "Apply lat/long". The editor's
+  draw panel collects a **name/number** for the next feature (prefilled, editable), and each
+  Moorings / Restricted areas / Claim boxes list row is an **inline-editable name** (blur →
+  name-only PUT) for renaming existing items.
 
 ## Applications / lifecycle (built)
 

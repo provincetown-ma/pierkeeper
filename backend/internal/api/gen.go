@@ -87,6 +87,12 @@ type AreaInput struct {
 	Name *string                `json:"name,omitempty"`
 }
 
+// AreaUpdate Partial update; omitted fields are left unchanged.
+type AreaUpdate struct {
+	Geom *map[string]interface{} `json:"geom,omitempty"`
+	Name *string                 `json:"name,omitempty"`
+}
+
 // AssignRequest defines model for AssignRequest.
 type AssignRequest struct {
 	Note         *string `json:"note,omitempty"`
@@ -220,6 +226,15 @@ type MooringInput struct {
 	OwnerUserId     *openapi_types.UUID    `json:"ownerUserId,omitempty"`
 	ReservedRadiusM *float32               `json:"reservedRadiusM,omitempty"`
 	Status          string                 `json:"status"`
+}
+
+// MooringUpdate Partial update; omitted fields are left unchanged.
+type MooringUpdate struct {
+	Geom            *map[string]interface{} `json:"geom,omitempty"`
+	Label           *string                 `json:"label,omitempty"`
+	OwnerUserId     *openapi_types.UUID     `json:"ownerUserId,omitempty"`
+	ReservedRadiusM *float32                `json:"reservedRadiusM,omitempty"`
+	Status          *string                 `json:"status,omitempty"`
 }
 
 // Municipality defines model for Municipality.
@@ -418,7 +433,7 @@ type StartReviewApplicationJSONRequestBody = TransitionRequest
 type CreateClaimBoxJSONRequestBody = AreaInput
 
 // UpdateClaimBoxJSONRequestBody defines body for UpdateClaimBox for application/json ContentType.
-type UpdateClaimBoxJSONRequestBody = AreaInput
+type UpdateClaimBoxJSONRequestBody = AreaUpdate
 
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
@@ -433,7 +448,7 @@ type UpdateHarborJSONRequestBody = HarborUpdate
 type CreateMooringJSONRequestBody = MooringInput
 
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
-type UpdateMooringJSONRequestBody = MooringInput
+type UpdateMooringJSONRequestBody = MooringUpdate
 
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = ProductInput
@@ -445,7 +460,7 @@ type UpdateProductJSONRequestBody = ProductUpdate
 type CreateRestrictedAreaJSONRequestBody = AreaInput
 
 // UpdateRestrictedAreaJSONRequestBody defines body for UpdateRestrictedArea for application/json ContentType.
-type UpdateRestrictedAreaJSONRequestBody = AreaInput
+type UpdateRestrictedAreaJSONRequestBody = AreaUpdate
 
 // CreateTenantJSONRequestBody defines body for CreateTenant for application/json ContentType.
 type CreateTenantJSONRequestBody = CreateMunicipalityRequest

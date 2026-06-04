@@ -948,6 +948,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** @description Partial update; omitted fields are left unchanged. */
+        AreaUpdate: {
+            name?: string;
+            geom?: {
+                [key: string]: unknown;
+            };
+        };
         Mooring: {
             /** Format: uuid */
             id: string;
@@ -966,6 +973,17 @@ export interface components {
             };
             reservedRadiusM?: number | null;
             status: string;
+            /** Format: uuid */
+            ownerUserId?: string | null;
+            label?: string;
+        };
+        /** @description Partial update; omitted fields are left unchanged. */
+        MooringUpdate: {
+            geom?: {
+                [key: string]: unknown;
+            };
+            reservedRadiusM?: number | null;
+            status?: string;
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
@@ -2293,7 +2311,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AreaInput"];
+                "application/json": components["schemas"]["AreaUpdate"];
             };
         };
         responses: {
@@ -2381,7 +2399,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AreaInput"];
+                "application/json": components["schemas"]["AreaUpdate"];
             };
         };
         responses: {
@@ -2469,7 +2487,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MooringInput"];
+                "application/json": components["schemas"]["MooringUpdate"];
             };
         };
         responses: {

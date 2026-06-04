@@ -15,6 +15,16 @@ func marshalGeom(v any) string {
 	return string(b)
 }
 
+// marshalGeomPtr marshals an optional GeoJSON object for a partial update: nil in →
+// nil out (the column is left unchanged via COALESCE).
+func marshalGeomPtr(v *map[string]interface{}) *string {
+	if v == nil {
+		return nil
+	}
+	s := marshalGeom(*v)
+	return &s
+}
+
 func strOrEmpty(p *string) string {
 	if p == nil {
 		return ""
@@ -170,7 +180,7 @@ func (s *Server) UpdateRestrictedArea(ctx context.Context, req UpdateRestrictedA
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateRestrictedArea(ctx, tid, req.Id, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom)); err != nil {
+	if err := s.spatial.UpdateRestrictedArea(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
 		return nil, err
 	}
 	return UpdateRestrictedArea204Response{}, nil
@@ -222,7 +232,7 @@ func (s *Server) UpdateClaimBox(ctx context.Context, req UpdateClaimBoxRequestOb
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateClaimBox(ctx, tid, req.Id, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom)); err != nil {
+	if err := s.spatial.UpdateClaimBox(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
 		return nil, err
 	}
 	return UpdateClaimBox204Response{}, nil
@@ -274,7 +284,7 @@ func (s *Server) UpdateMooring(ctx context.Context, req UpdateMooringRequestObje
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeom(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, strOrEmpty(req.Body.Label)); err != nil {
+	if err := s.spatial.UpdateMooring(ctx, tid, req.Id, marshalGeomPtr(req.Body.Geom), f64p(req.Body.ReservedRadiusM), req.Body.Status, req.Body.OwnerUserId, req.Body.Label); err != nil {
 		return nil, err
 	}
 	return UpdateMooring204Response{}, nil
