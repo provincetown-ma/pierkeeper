@@ -221,8 +221,14 @@ PostGIS spatial domain + interactive maps.
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/claim/moorings via **Terra
   Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
-  **select mode** (drag the shape, drag/add-midpoint/delete vertices) and mirrors it into a
-  **lat/long textarea** (one `lat, lng` per line) — save via the dragged shape or "Apply lat/long".
+  **select mode**. Gestures for mapping complex shapes: drag a **white vertex** to move it,
+  drag an **orange edge-midpoint handle** out to add+position a node in one motion
+  (`midpoints:{draggable:true}` — "pull and morph"), **right-click a vertex** to delete it,
+  drag the shape body to move the whole polygon. Select-mode `finish` events are **ignored**
+  (they fire on every edit) — the boundary stays editable until the HM commits explicitly via
+  **Save boundary**; only drawing-mode `finish` auto-saves. Edits are mirrored **live** into a
+  **lat/long textarea** (one `lat, lng` per line; `draw.on("change")`) so "Apply lat/long"
+  never reverts a dragged shape. Save via the dragged shape or "Apply lat/long".
 
 ## Applications / lifecycle (built)
 

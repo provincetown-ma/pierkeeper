@@ -153,18 +153,36 @@ export default function AdminHarbor() {
     map.on("load", () => {
       addSatelliteToggle(map);
       renderHarborLayers(map, dataRef.current!, brandRef.current);
+      const brandHex = brandRef.current as `#${string}`;
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
         modes: [
           new TerraDrawPolygonMode(),
           new TerraDrawPointMode(),
-          // Edit existing boundaries: drag the whole shape, drag/add(midpoints)/delete vertices.
+          // Edit existing boundaries. Vertices (white dots) drag to reshape; the
+          // orange midpoint handle on every edge can be dragged OUT to add a node in
+          // one motion ("pull and morph" for complex shapes); right-click a vertex to
+          // delete it. Handles are sized up so they're visible on the satellite basemap.
           new TerraDrawSelectMode({
+            styles: {
+              selectedPolygonColor: brandHex,
+              selectedPolygonFillOpacity: 0.08,
+              selectedPolygonOutlineColor: brandHex,
+              selectedPolygonOutlineWidth: 2,
+              selectionPointColor: "#ffffff",
+              selectionPointOutlineColor: brandHex,
+              selectionPointOutlineWidth: 2,
+              selectionPointWidth: 7,
+              midPointColor: "#f97316",
+              midPointOutlineColor: "#ffffff",
+              midPointOutlineWidth: 1,
+              midPointWidth: 5,
+            },
             flags: {
               polygon: {
                 feature: {
                   draggable: true,
-                  coordinates: { midpoints: true, draggable: true, deletable: true },
+                  coordinates: { midpoints: { draggable: true }, draggable: true, deletable: true },
                 },
               },
             },
