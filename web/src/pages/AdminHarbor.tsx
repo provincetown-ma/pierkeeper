@@ -173,7 +173,15 @@ export default function AdminHarbor() {
       });
       draw.start();
       draw.setMode("point");
-      draw.on("finish", (id) => {
+      // `finish` fires in TWO situations: (1) a NEW shape is completed in a drawing
+      // mode (polygon/point) — we auto-save it and clear the scratch feature; (2) EVERY
+      // edit in select mode (vertex drag, midpoint insert, whole-shape drag) emits
+      // `finish` too. Select-mode editing is committed explicitly via "Save boundary",
+      // so those events must NOT auto-save or clear — clearing wiped the in-progress
+      // edit, which made vertices appear un-draggable and dropped the polygon out of
+      // edit mode on release.
+      draw.on("finish", (id, context) => {
+        if (context.mode === "select") return;
         const f = draw.getSnapshot().find((x) => x.id === id);
         if (f) void saveGeomRef.current(f.geometry);
         draw.clear();
