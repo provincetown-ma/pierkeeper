@@ -13,6 +13,7 @@ import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import AdminHarbor from "./pages/AdminHarbor";
+import AdminProducts from "./pages/AdminProducts";
 import MyApplications from "./pages/MyApplications";
 import AdminApplications from "./pages/AdminApplications";
 import ApplicationWorkspace from "./pages/ApplicationWorkspace";
@@ -54,6 +55,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminHarbor />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/products"
+            element={
+              <RequireAdmin>
+                <AdminProducts />
               </RequireAdmin>
             }
           />

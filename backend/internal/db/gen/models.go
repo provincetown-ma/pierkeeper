@@ -124,6 +124,17 @@ type PlatformAuthToken struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type Product struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	PriceCents  int32              `json:"price_cents"`
+	GlCode      string             `json:"gl_code"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type RestrictedArea struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`

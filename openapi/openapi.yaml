@@ -388,6 +388,34 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
 
+  /admin/products:
+    get:
+      operationId: listProducts
+      summary: List the municipality's product/service catalog (admin)
+      responses:
+        "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createProduct
+      summary: Add a catalog product (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProductInput" } } } }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/products/{id}:
+    put:
+      operationId: updateProduct
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProductUpdate" } } } }
+      responses: { "204": { description: saved }, "400": { description: invalid }, "401": { description: unauth }, "403": { description: forbidden } }
+    delete:
+      operationId: deleteProduct
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
+
   /applications:
     post:
       operationId: apply
@@ -696,6 +724,33 @@ components:
         name: { type: string }
         type: { type: string }
         loaFt: { type: number, description: "length overall, feet" }
+    Product:
+      type: object
+      required: [id, name, priceCents, glCode, active]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer, description: "price in cents, USD" }
+        glCode: { type: string, description: "GL accounting code" }
+        active: { type: boolean }
+    ProductInput:
+      type: object
+      required: [name, priceCents, glCode]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        glCode: { type: string }
+        active: { type: boolean }
+    ProductUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        glCode: { type: string }
+        active: { type: boolean }
     ApplyRequest:
       type: object
       required: [kind]

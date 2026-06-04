@@ -84,6 +84,11 @@ export default function Harbor() {
                 Manage admins
               </Link>
             )}
+            {isAdmin && (
+              <Link to="/admin/products" className="block hover:underline" style={{ color: brand }}>
+                Manage catalog
+              </Link>
+            )}
             <button onClick={() => void logout()} className="text-slate-500 hover:underline">
               Sign out
             </button>

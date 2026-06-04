@@ -314,6 +314,28 @@ creation (`internal/platform`).
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
 
+## Billing — product/service catalog (built; first billing slice)
+
+The tenant-configured catalog of what a municipality charges for (mooring permits, kayak
+racks, fees). First slice of the Stripe Connect billing roadmap; invoices/payments build on
+it (`internal/billing`).
+
+- **Table** (tenant-scoped, RLS forced — migration 0023): `products` (`id, tenant_id,
+  name, description, price_cents int CHECK(>=0), gl_code text, active bool default true,
+  created_at`), GiST-free, `idx_products_tenant`, `tenant_isolation` policy. Each product
+  carries a **price** and a **GL code** (accounting category — a single account, not a
+  routing key). The GL code will be **snapshotted onto each invoice line item** at purchase
+  (stable accounting history) when invoices land (B3).
+- **Service** (`internal/billing/service.go`): `List/Create/Update/Delete`, all via
+  `store.WithTenantTx` (RLS-scoped). `UpdateInput` uses pointer fields → COALESCE
+  (`sqlc.narg`) partial update; price stays `int` cents end-to-end.
+- **Endpoints** (`auth.RequireAdmin`, tenant admin): `GET/POST /admin/products`,
+  `PUT/DELETE /admin/products/{id}`. Create requires name + glCode + priceCents≥0 (else 400);
+  Update rejects negative price (400). Non-admin → 403 (gate: `billing_e2e_test.go`).
+- **Web (tenant admin):** `pages/AdminProducts.tsx` (`/admin/products`, `RequireAdmin`) —
+  list + create/edit/delete form (dollars↔cents conversion, GL code, active toggle); linked
+  as **"Manage catalog"** from the harbor map admin overlay (`Harbor.tsx`).
+
 ## Deployment (Railway)
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
@@ -372,13 +394,17 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
 - Application lifecycle state machine (`submitted → under_review → approved →
   assigned`, with `rejected`/`withdrawn`) + admin review queue.
-- Billing: invoices, line items, payment status behind a `PaymentProvider` interface.
-  **Stripe Connect** with per-municipality connected accounts (funds settle directly
-  to the municipality; platform takes an application fee). Tenant-configured
-  **product/service catalog** (e.g. mooring permit, kayak rack), each product carries
-  a price and a **GL code**; the GL code is **snapshotted onto each invoice line item**
-  at purchase (stable history). GL code = accounting category (single account), not a
-  routing key.
+- Billing (Stripe Connect, decomposed into slices):
+  - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
+    each product carries a price and a **GL code**.~~ **Done** — see "Billing — product/
+    service catalog (built)" above.
+  - **Stripe Connect onboarding** — per-municipality connected (Express) accounts so
+    funds settle directly to the municipality; platform takes an application fee.
+  - **Invoices + line items + payment status** behind a `PaymentProvider` interface;
+    the product's GL code + name + price are **snapshotted onto each invoice line item**
+    at purchase (stable history). GL code = accounting category (single account), not a
+    routing key.
+  - **Lifecycle integration** — assigning a mooring raises the permit invoice.
 - Admin console: municipality CRUD + branding + domains + first-admin invite is
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows
   are already recorded), municipality soft-disable/delete, richer user management.
