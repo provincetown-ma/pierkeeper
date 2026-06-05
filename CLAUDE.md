@@ -313,7 +313,35 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   The applicant gets a waitlist-confirmation email (`sendWaitlisted`) instead of the submitted
   one, and admins are NOT notified (no review action yet). `Submit` resolves the flag via
   `GetActivePermitType` (now selects `waitlist_open`) or `GetPermitTypeWaitlistOpen` (built-in/
-  fallback path). Position math + the offer cycle + the admin toggle (B3) are still to come.
+  fallback path). The admin toggle UI (B3) is still to come.
+- **Offer cycle (Slice 2, B2 — built; `internal/applications/waitlist.go`, `queries/waitlist.sql`):**
+  FIFO position + the HM offer → applicant accept/decline → auto-advance loop. All methods run in
+  one `WithTenantTx`, each transition writes an event.
+  - **Position** is by `waitlisted_at` (status ∈ {waitlisted, offered} = "in line"). `WaitlistPosition`
+    returns 1-based `pos` + `sz`; the `Application`/`QueueApplication` DTOs carry
+    `waitlistPosition`/`waitlistSize`, populated (via `waitlistInfo`) only for in-line statuses, null
+    otherwise (wired into `ListMine`/`Queue`/`Get`).
+  - **HM actions** (`auth.RequireAdmin`): `POST /admin/applications/{id}/waitlist` (`Waitlist`:
+    submitted|under_review → waitlisted, restamps `waitlisted_at=now()`, opens the type's
+    `waitlist_open`; NO retroactive sweep), `POST /admin/applications/{id}/offer` (`Offer`:
+    waitlisted → offered, emails the applicant), `POST /admin/permit-types/{id}/offer-next`
+    (`OfferNext`: offers the top **waitlisted** app via `NextWaitlisted` …`FOR UPDATE SKIP LOCKED`;
+    no-op if empty), `GET /admin/waitlist?permitTypeId=…` (`ListWaitlist` → ordered `WaitlistEntry`s).
+  - **Applicant actions** (`RequireTenant`+`RequireAuth`, `requireOwner`→403): `POST
+    /applications/{id}/accept-offer` (`AcceptOffer`: mooring type → `approved` so the HM finalizes
+    placement+permit in the workspace, else → `granted` which mints the permit) and `POST
+    /applications/{id}/decline-offer {stay}` (`DeclineOffer`: `stay:true` → back to `waitlisted` via a
+    **status-only** `SetApplicationStatus` that does NOT touch `waitlisted_at`, so FIFO position is
+    preserved; `stay:false` → `withdrawn`). These are **distinct** from the counter-proposal
+    `/accept`+`/decline` routes.
+  - **Auto-advance:** any decline (stay or leave) offers the next-in-line in the SAME tx — selected
+    **before** the declining app is flipped (so a decline-to-stay can't re-offer itself), with a
+    **system** actor (`actor_user_id` NULL, `actor_kind='system'`; the offer event is written by
+    `offerTx`, not the `transition` helper which requires a real admin id).
+  - **Mooring-release gating:** `reservedMooring(status, kind)` gates `ReleaseMooring` in
+    `Withdraw`/`transition`(reject) — a `claim_existing` leaving from **waitlisted/offered** never
+    reserved the target (B1 deferred the reservation), so it must NOT release (that would free a
+    different app's legit reservation). Only non-waitlist-flow claim_existing apps release.
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
   **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or
@@ -392,9 +420,12 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   returns the count of open applications (submitted/under_review/proposed) for the in-app
   badge on the admin's "Review applications" link (`Harbor.tsx`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
-  authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw`,
+  authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw` +
+  `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2),
   admin `GET /admin/applications` + `GET /admin/applications/{id}` + `GET /admin/permits` +
-  `POST /admin/applications/{id}/{start-review|approve|reject|grant}` (grant body:
+  `GET /admin/waitlist?permitTypeId=…` (B2) +
+  `POST /admin/applications/{id}/{start-review|approve|reject|grant|waitlist|offer}` +
+  `POST /admin/permit-types/{id}/offer-next` (B2) (grant body:
   `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
   a permit instance").
 - **Web:** the map's **"Get a mooring"** activates apply mode (click open water →

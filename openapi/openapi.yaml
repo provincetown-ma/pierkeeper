@@ -494,6 +494,58 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the applicant }
         "409": { description: not in a proposed state }
+  /applications/{id}/accept-offer:
+    post:
+      operationId: acceptOffer
+      summary: Applicant accepts a waitlist offer → approved (mooring) or granted (other)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: accepted }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "409": { description: not in an offered state }
+        "422": { description: placement no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+  /applications/{id}/decline-offer:
+    post:
+      operationId: declineOffer
+      summary: Applicant declines a waitlist offer (stay → keep place; else withdraw); auto-advances the next in line
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DeclineOfferRequest" } } } }
+      responses:
+        "204": { description: declined }
+        "400": { description: invalid input }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "409": { description: not in an offered state }
+  /admin/waitlist:
+    get:
+      operationId: getWaitlist
+      summary: The ordered waitlist for a permit type (admin)
+      parameters: [{ in: query, name: permitTypeId, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: waitlist, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WaitlistEntry" } } } } }
+        "400": { description: missing permitTypeId }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/applications/{id}/waitlist:
+    post:
+      operationId: waitlistApplication
+      summary: HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/applications/{id}/offer:
+    post:
+      operationId: offerApplication
+      summary: HM offers the open spot to a specific waitlisted application (→ offered)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/permit-types/{id}/offer-next:
+    post:
+      operationId: offerNextWaitlisted
+      summary: HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses: { "204": { description: ok (offered the next, or no-op if empty) }, "403": { description: forbidden } }
   /admin/applications:
     get:
       operationId: listApplicationQueue
@@ -883,6 +935,8 @@ components:
         mooringId: { type: string, format: uuid, nullable: true }
         permitTypeName: { type: string, description: "the permit type this application is for" }
         fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
+        waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
+        waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
     QueueApplication:
       type: object
       required: [id, kind, status, applicantEmail]
@@ -899,6 +953,23 @@ components:
         applicantName: { type: string, nullable: true }
         phone: { type: string }
         vessel: { $ref: "#/components/schemas/Vessel" }
+        waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
+        waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
+    WaitlistEntry:
+      type: object
+      required: [id, status, position, email]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+        position: { type: integer, description: "1-based FIFO position" }
+        email: { type: string }
+        displayName: { type: string, nullable: true }
+        waitlistedAt: { type: string, description: "RFC3339 timestamp the app joined the waitlist, or empty" }
+    DeclineOfferRequest:
+      type: object
+      required: [stay]
+      properties:
+        stay: { type: boolean, description: "true → keep the place on the waitlist (position preserved); false → leave (withdrawn)" }
     TransitionRequest:
       type: object
       properties:

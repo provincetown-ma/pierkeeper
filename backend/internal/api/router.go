@@ -75,6 +75,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
 			r.Post("/applications/{id}/accept", si.AcceptProposal)
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
+			r.Post("/applications/{id}/accept-offer", si.AcceptOffer)
+			r.Post("/applications/{id}/decline-offer", si.DeclineOffer)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
@@ -89,6 +91,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
 			r.Post("/admin/applications/{id}/grant", si.GrantApplication)
 			r.Post("/admin/applications/{id}/propose", si.ProposeApplication)
+			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
+			r.Get("/admin/waitlist", si.GetWaitlist)
+			r.Post("/admin/applications/{id}/waitlist", si.WaitlistApplication)
+			r.Post("/admin/applications/{id}/offer", si.OfferApplication)
+			r.Post("/admin/permit-types/{id}/offer-next", si.OfferNextWaitlisted)
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)

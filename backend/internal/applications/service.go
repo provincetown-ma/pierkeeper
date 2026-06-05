@@ -310,6 +310,9 @@ type Application struct {
 	MooringID      *string        `json:"mooringId"`
 	PermitTypeName string         `json:"permitTypeName"`
 	FieldValues    map[string]any `json:"fieldValues"`
+	// FIFO waitlist position + size, populated only when status ∈ {waitlisted, offered}.
+	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
+	WaitlistSize     *int `json:"waitlistSize,omitempty"`
 }
 
 type QueueApplication struct {
@@ -340,7 +343,7 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 		if !CanTransition(app.Status, StatusWithdrawn) {
 			return ErrIllegalTransition
 		}
-		if derefStr(app.Kind) == KindClaimExisting && app.MooringID.Valid {
+		if reservedMooring(app.Status, derefStr(app.Kind)) && app.MooringID.Valid {
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
 				return e
 			}
@@ -359,10 +362,15 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 	var out []Application
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListMyApplications(ctx, userID)
-		for _, r := range rows {
-			out = append(out, Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)})
+		if e != nil {
+			return e
 		}
-		return e
+		for _, r := range rows {
+			a := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
+			a.WaitlistPosition, a.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			out = append(out, a)
+		}
+		return nil
 	})
 	return out, err
 }
@@ -380,10 +388,12 @@ func (s *Service) Get(ctx context.Context, tenantID, appID uuid.UUID) (*QueueApp
 		if e != nil {
 			return e
 		}
+		app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
+		app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
 		out = &QueueApplication{
-			Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)},
+			Application:    app,
 			ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
-			Phone:          r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
+			Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 		}
 		return nil
 	})
@@ -394,14 +404,19 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 	var out []QueueApplication
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListApplicationsForQueue(ctx)
+		if e != nil {
+			return e
+		}
 		for _, r := range rows {
+			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
+			app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
 			out = append(out, QueueApplication{
-				Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)},
+				Application:    app,
 				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 			})
 		}
-		return e
+		return nil
 	})
 	return out, err
 }
@@ -493,6 +508,7 @@ func (s *Service) requireOwner(ctx context.Context, tenantID, appID, userID uuid
 		return nil
 	})
 }
+
 // AssignOpts carries the harbor master's final placement decision (Slice 2): an
 // optional moved location and a permit number.
 type AssignOpts struct {
@@ -523,7 +539,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		typeName = app.PermitTypeName
 
 		switch {
-		case to == StatusRejected && derefStr(app.Kind) == KindClaimExisting && app.MooringID.Valid:
+		case to == StatusRejected && reservedMooring(app.Status, derefStr(app.Kind)) && app.MooringID.Valid:
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
 				return e
 			}
@@ -664,6 +680,18 @@ func pgUUIDToStr(u pgtype.UUID) *string {
 	}
 	s := uuid.UUID(u.Bytes).String()
 	return &s
+}
+
+// reservedMooring reports whether a claim_existing application leaving from `status` actually
+// holds a mooring reservation (status='applied_for') that must be released. A waitlisted or
+// offered claim never reserved the target (B1 deferred reservation until grant), so releasing
+// it would wrongly free a DIFFERENT application's legitimate reservation. Only claim_existing
+// applications that passed through the normal (non-waitlist) flow hold a reservation.
+func reservedMooring(status, kind string) bool {
+	if kind != KindClaimExisting {
+		return false
+	}
+	return status != StatusWaitlisted && status != StatusOffered
 }
 
 // derefStr unwraps a nullable string column to "" when absent. The application

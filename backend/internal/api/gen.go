@@ -181,6 +181,12 @@ type Application struct {
 	// ProposedPoint GeoJSON text of the HM's proposed location (when status=proposed)
 	ProposedPoint *string `json:"proposedPoint,omitempty"`
 	Status        string  `json:"status"`
+
+	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
+	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
+
+	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
+	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
 
 // ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots.
@@ -287,6 +293,12 @@ type CreateMunicipalityRequest struct {
 // CsrfToken defines model for CsrfToken.
 type CsrfToken struct {
 	Token string `json:"token"`
+}
+
+// DeclineOfferRequest defines model for DeclineOfferRequest.
+type DeclineOfferRequest struct {
+	// Stay true → keep the place on the waitlist (position preserved); false → leave (withdrawn)
+	Stay bool `json:"stay"`
 }
 
 // EmailRequest defines model for EmailRequest.
@@ -550,6 +562,12 @@ type QueueApplication struct {
 	Point          *string `json:"point,omitempty"`
 	Status         string  `json:"status"`
 	Vessel         *Vessel `json:"vessel,omitempty"`
+
+	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
+	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
+
+	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
+	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
 
 // RegisterRequest defines model for RegisterRequest.
@@ -631,9 +649,28 @@ type Vessel struct {
 	Type  *string  `json:"type,omitempty"`
 }
 
+// WaitlistEntry defines model for WaitlistEntry.
+type WaitlistEntry struct {
+	DisplayName *string            `json:"displayName,omitempty"`
+	Email       string             `json:"email"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Position 1-based FIFO position
+	Position int    `json:"position"`
+	Status   string `json:"status"`
+
+	// WaitlistedAt RFC3339 timestamp the app joined the waitlist, or empty
+	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
+}
+
+// GetWaitlistParams defines parameters for GetWaitlist.
+type GetWaitlistParams struct {
+	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
@@ -650,6 +687,9 @@ type RejectApplicationJSONRequestBody = TransitionRequest
 
 // StartReviewApplicationJSONRequestBody defines body for StartReviewApplication for application/json ContentType.
 type StartReviewApplicationJSONRequestBody = TransitionRequest
+
+// WaitlistApplicationJSONRequestBody defines body for WaitlistApplication for application/json ContentType.
+type WaitlistApplicationJSONRequestBody = TransitionRequest
 
 // CreateClaimBoxJSONRequestBody defines body for CreateClaimBox for application/json ContentType.
 type CreateClaimBoxJSONRequestBody = AreaInput
@@ -702,6 +742,9 @@ type CreateAdminJSONRequestBody = CreateAdminRequest
 // ApplyJSONRequestBody defines body for Apply for application/json ContentType.
 type ApplyJSONRequestBody = ApplyRequest
 
+// DeclineOfferJSONRequestBody defines body for DeclineOffer for application/json ContentType.
+type DeclineOfferJSONRequestBody = DeclineOfferRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -740,6 +783,9 @@ type ServerInterface interface {
 	// Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
 	// (POST /admin/applications/{id}/grant)
 	GrantApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// HM offers the open spot to a specific waitlisted application (→ offered)
+	// (POST /admin/applications/{id}/offer)
+	OfferApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -749,6 +795,9 @@ type ServerInterface interface {
 
 	// (POST /admin/applications/{id}/start-review)
 	StartReviewApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
+	// (POST /admin/applications/{id}/waitlist)
+	WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(w http.ResponseWriter, r *http.Request)
@@ -803,6 +852,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/permit-types/{id})
 	UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
+	// (POST /admin/permit-types/{id}/offer-next)
+	OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request)
@@ -854,6 +906,9 @@ type ServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The ordered waitlist for a permit type (admin)
+	// (GET /admin/waitlist)
+	GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams)
 	// Apply for a mooring (public; tenant required; seamless account if anonymous)
 	// (POST /applications)
 	Apply(w http.ResponseWriter, r *http.Request)
@@ -863,9 +918,15 @@ type ServerInterface interface {
 	// Applicant accepts the harbor master's proposed location → assigned
 	// (POST /applications/{id}/accept)
 	AcceptProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Applicant accepts a waitlist offer → approved (mooring) or granted (other)
+	// (POST /applications/{id}/accept-offer)
+	AcceptOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Applicant declines the proposed location → back to under review
 	// (POST /applications/{id}/decline)
 	DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Applicant declines a waitlist offer (stay → keep place; else withdraw); auto-advances the next in line
+	// (POST /applications/{id}/decline-offer)
+	DeclineOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -949,6 +1010,12 @@ func (_ Unimplemented) GrantApplication(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// HM offers the open spot to a specific waitlisted application (→ offered)
+// (POST /admin/applications/{id}/offer)
+func (_ Unimplemented) OfferApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Propose a different location for the applicant to accept (→ proposed)
 // (POST /admin/applications/{id}/propose)
 func (_ Unimplemented) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -962,6 +1029,12 @@ func (_ Unimplemented) RejectApplication(w http.ResponseWriter, r *http.Request,
 
 // (POST /admin/applications/{id}/start-review)
 func (_ Unimplemented) StartReviewApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
+// (POST /admin/applications/{id}/waitlist)
+func (_ Unimplemented) WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1058,6 +1131,12 @@ func (_ Unimplemented) DeletePermitType(w http.ResponseWriter, r *http.Request, 
 
 // (PUT /admin/permit-types/{id})
 func (_ Unimplemented) UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
+// (POST /admin/permit-types/{id}/offer-next)
+func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1158,6 +1237,12 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The ordered waitlist for a permit type (admin)
+// (GET /admin/waitlist)
+func (_ Unimplemented) GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Apply for a mooring (public; tenant required; seamless account if anonymous)
 // (POST /applications)
 func (_ Unimplemented) Apply(w http.ResponseWriter, r *http.Request) {
@@ -1176,9 +1261,21 @@ func (_ Unimplemented) AcceptProposal(w http.ResponseWriter, r *http.Request, id
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Applicant accepts a waitlist offer → approved (mooring) or granted (other)
+// (POST /applications/{id}/accept-offer)
+func (_ Unimplemented) AcceptOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Applicant declines the proposed location → back to under review
 // (POST /applications/{id}/decline)
 func (_ Unimplemented) DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Applicant declines a waitlist offer (stay → keep place; else withdraw); auto-advances the next in line
+// (POST /applications/{id}/decline-offer)
+func (_ Unimplemented) DeclineOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1389,6 +1486,32 @@ func (siw *ServerInterfaceWrapper) GrantApplication(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// OfferApplication operation middleware
+func (siw *ServerInterfaceWrapper) OfferApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OfferApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ProposeApplication operation middleware
 func (siw *ServerInterfaceWrapper) ProposeApplication(w http.ResponseWriter, r *http.Request) {
 
@@ -1458,6 +1581,32 @@ func (siw *ServerInterfaceWrapper) StartReviewApplication(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.StartReviewApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// WaitlistApplication operation middleware
+func (siw *ServerInterfaceWrapper) WaitlistApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.WaitlistApplication(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1806,6 +1955,32 @@ func (siw *ServerInterfaceWrapper) UpdatePermitType(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdatePermitType(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// OfferNextWaitlisted operation middleware
+func (siw *ServerInterfaceWrapper) OfferNextWaitlisted(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.OfferNextWaitlisted(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2210,6 +2385,39 @@ func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetWaitlist operation middleware
+func (siw *ServerInterfaceWrapper) GetWaitlist(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWaitlistParams
+
+	// ------------- Required query parameter "permitTypeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "permitTypeId", r.URL.Query(), &params.PermitTypeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permitTypeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permitTypeId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWaitlist(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Apply operation middleware
 func (siw *ServerInterfaceWrapper) Apply(w http.ResponseWriter, r *http.Request) {
 
@@ -2264,6 +2472,32 @@ func (siw *ServerInterfaceWrapper) AcceptProposal(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptOffer operation middleware
+func (siw *ServerInterfaceWrapper) AcceptOffer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptOffer(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeclineProposal operation middleware
 func (siw *ServerInterfaceWrapper) DeclineProposal(w http.ResponseWriter, r *http.Request) {
 
@@ -2281,6 +2515,32 @@ func (siw *ServerInterfaceWrapper) DeclineProposal(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeclineProposal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeclineOffer operation middleware
+func (siw *ServerInterfaceWrapper) DeclineOffer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeclineOffer(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2655,6 +2915,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/applications/{id}/grant", wrapper.GrantApplication)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/offer", wrapper.OfferApplication)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/propose", wrapper.ProposeApplication)
 	})
 	r.Group(func(r chi.Router) {
@@ -2662,6 +2925,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/start-review", wrapper.StartReviewApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/waitlist", wrapper.WaitlistApplication)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/claim-boxes", wrapper.ListClaimBoxes)
@@ -2718,6 +2984,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/permit-types/{id}", wrapper.UpdatePermitType)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permit-types/{id}/offer-next", wrapper.OfferNextWaitlisted)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
 	})
 	r.Group(func(r chi.Router) {
@@ -2769,6 +3038,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications", wrapper.Apply)
 	})
 	r.Group(func(r chi.Router) {
@@ -2778,7 +3050,13 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/applications/{id}/accept", wrapper.AcceptProposal)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/accept-offer", wrapper.AcceptOffer)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications/{id}/decline", wrapper.DeclineProposal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/decline-offer", wrapper.DeclineOffer)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications/{id}/withdraw", wrapper.WithdrawApplication)
@@ -3032,6 +3310,38 @@ func (response GrantApplication422JSONResponse) VisitGrantApplicationResponse(w 
 	return err
 }
 
+type OfferApplicationRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type OfferApplicationResponseObject interface {
+	VisitOfferApplicationResponse(w http.ResponseWriter) error
+}
+
+type OfferApplication204Response struct {
+}
+
+func (response OfferApplication204Response) VisitOfferApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type OfferApplication403Response struct {
+}
+
+func (response OfferApplication403Response) VisitOfferApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type OfferApplication409Response struct {
+}
+
+func (response OfferApplication409Response) VisitOfferApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type ProposeApplicationRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *ProposeApplicationJSONRequestBody
@@ -3149,6 +3459,39 @@ type StartReviewApplication409Response struct {
 }
 
 func (response StartReviewApplication409Response) VisitStartReviewApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type WaitlistApplicationRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *WaitlistApplicationJSONRequestBody
+}
+
+type WaitlistApplicationResponseObject interface {
+	VisitWaitlistApplicationResponse(w http.ResponseWriter) error
+}
+
+type WaitlistApplication204Response struct {
+}
+
+func (response WaitlistApplication204Response) VisitWaitlistApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type WaitlistApplication403Response struct {
+}
+
+func (response WaitlistApplication403Response) VisitWaitlistApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type WaitlistApplication409Response struct {
+}
+
+func (response WaitlistApplication409Response) VisitWaitlistApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
 }
@@ -3674,6 +4017,30 @@ type UpdatePermitType403Response struct {
 }
 
 func (response UpdatePermitType403Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type OfferNextWaitlistedRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type OfferNextWaitlistedResponseObject interface {
+	VisitOfferNextWaitlistedResponse(w http.ResponseWriter) error
+}
+
+type OfferNextWaitlisted204Response struct {
+}
+
+func (response OfferNextWaitlisted204Response) VisitOfferNextWaitlistedResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type OfferNextWaitlisted403Response struct {
+}
+
+func (response OfferNextWaitlisted403Response) VisitOfferNextWaitlistedResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -4339,6 +4706,52 @@ func (response DeactivateAdmin403Response) VisitDeactivateAdminResponse(w http.R
 	return nil
 }
 
+type GetWaitlistRequestObject struct {
+	Params GetWaitlistParams
+}
+
+type GetWaitlistResponseObject interface {
+	VisitGetWaitlistResponse(w http.ResponseWriter) error
+}
+
+type GetWaitlist200JSONResponse []WaitlistEntry
+
+func (response GetWaitlist200JSONResponse) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWaitlist400Response struct {
+}
+
+func (response GetWaitlist400Response) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type GetWaitlist401Response struct {
+}
+
+func (response GetWaitlist401Response) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetWaitlist403Response struct {
+}
+
+func (response GetWaitlist403Response) VisitGetWaitlistResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ApplyRequestObject struct {
 	Body *ApplyJSONRequestBody
 }
@@ -4482,6 +4895,60 @@ func (response AcceptProposal422JSONResponse) VisitAcceptProposalResponse(w http
 	return err
 }
 
+type AcceptOfferRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type AcceptOfferResponseObject interface {
+	VisitAcceptOfferResponse(w http.ResponseWriter) error
+}
+
+type AcceptOffer204Response struct {
+}
+
+func (response AcceptOffer204Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AcceptOffer401Response struct {
+}
+
+func (response AcceptOffer401Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AcceptOffer403Response struct {
+}
+
+func (response AcceptOffer403Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AcceptOffer409Response struct {
+}
+
+func (response AcceptOffer409Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type AcceptOffer422JSONResponse ValidationResult
+
+func (response AcceptOffer422JSONResponse) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeclineProposalRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -4518,6 +4985,55 @@ type DeclineProposal409Response struct {
 }
 
 func (response DeclineProposal409Response) VisitDeclineProposalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type DeclineOfferRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *DeclineOfferJSONRequestBody
+}
+
+type DeclineOfferResponseObject interface {
+	VisitDeclineOfferResponse(w http.ResponseWriter) error
+}
+
+type DeclineOffer204Response struct {
+}
+
+func (response DeclineOffer204Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeclineOffer400Response struct {
+}
+
+func (response DeclineOffer400Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type DeclineOffer401Response struct {
+}
+
+func (response DeclineOffer401Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeclineOffer403Response struct {
+}
+
+func (response DeclineOffer403Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeclineOffer409Response struct {
+}
+
+func (response DeclineOffer409Response) VisitDeclineOfferResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
 }
@@ -4951,6 +5467,9 @@ type StrictServerInterface interface {
 	// Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
 	// (POST /admin/applications/{id}/grant)
 	GrantApplication(ctx context.Context, request GrantApplicationRequestObject) (GrantApplicationResponseObject, error)
+	// HM offers the open spot to a specific waitlisted application (→ offered)
+	// (POST /admin/applications/{id}/offer)
+	OfferApplication(ctx context.Context, request OfferApplicationRequestObject) (OfferApplicationResponseObject, error)
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(ctx context.Context, request ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error)
@@ -4960,6 +5479,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/applications/{id}/start-review)
 	StartReviewApplication(ctx context.Context, request StartReviewApplicationRequestObject) (StartReviewApplicationResponseObject, error)
+	// HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
+	// (POST /admin/applications/{id}/waitlist)
+	WaitlistApplication(ctx context.Context, request WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(ctx context.Context, request ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error)
@@ -5014,6 +5536,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/permit-types/{id})
 	UpdatePermitType(ctx context.Context, request UpdatePermitTypeRequestObject) (UpdatePermitTypeResponseObject, error)
+	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
+	// (POST /admin/permit-types/{id}/offer-next)
+	OfferNextWaitlisted(ctx context.Context, request OfferNextWaitlistedRequestObject) (OfferNextWaitlistedResponseObject, error)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
@@ -5065,6 +5590,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
+	// The ordered waitlist for a permit type (admin)
+	// (GET /admin/waitlist)
+	GetWaitlist(ctx context.Context, request GetWaitlistRequestObject) (GetWaitlistResponseObject, error)
 	// Apply for a mooring (public; tenant required; seamless account if anonymous)
 	// (POST /applications)
 	Apply(ctx context.Context, request ApplyRequestObject) (ApplyResponseObject, error)
@@ -5074,9 +5602,15 @@ type StrictServerInterface interface {
 	// Applicant accepts the harbor master's proposed location → assigned
 	// (POST /applications/{id}/accept)
 	AcceptProposal(ctx context.Context, request AcceptProposalRequestObject) (AcceptProposalResponseObject, error)
+	// Applicant accepts a waitlist offer → approved (mooring) or granted (other)
+	// (POST /applications/{id}/accept-offer)
+	AcceptOffer(ctx context.Context, request AcceptOfferRequestObject) (AcceptOfferResponseObject, error)
 	// Applicant declines the proposed location → back to under review
 	// (POST /applications/{id}/decline)
 	DeclineProposal(ctx context.Context, request DeclineProposalRequestObject) (DeclineProposalResponseObject, error)
+	// Applicant declines a waitlist offer (stay → keep place; else withdraw); auto-advances the next in line
+	// (POST /applications/{id}/decline-offer)
+	DeclineOffer(ctx context.Context, request DeclineOfferRequestObject) (DeclineOfferResponseObject, error)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(ctx context.Context, request WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error)
@@ -5302,6 +5836,32 @@ func (sh *strictHandler) GrantApplication(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// OfferApplication operation middleware
+func (sh *strictHandler) OfferApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request OfferApplicationRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.OfferApplication(ctx, request.(OfferApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OfferApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OfferApplicationResponseObject); ok {
+		if err := validResponse.VisitOfferApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ProposeApplication operation middleware
 func (sh *strictHandler) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request ProposeApplicationRequestObject
@@ -5400,6 +5960,42 @@ func (sh *strictHandler) StartReviewApplication(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartReviewApplicationResponseObject); ok {
 		if err := validResponse.VisitStartReviewApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// WaitlistApplication operation middleware
+func (sh *strictHandler) WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request WaitlistApplicationRequestObject
+
+	request.Id = id
+
+	var body WaitlistApplicationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.WaitlistApplication(ctx, request.(WaitlistApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "WaitlistApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(WaitlistApplicationResponseObject); ok {
+		if err := validResponse.VisitWaitlistApplicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5918,6 +6514,32 @@ func (sh *strictHandler) UpdatePermitType(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// OfferNextWaitlisted operation middleware
+func (sh *strictHandler) OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request OfferNextWaitlistedRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.OfferNextWaitlisted(ctx, request.(OfferNextWaitlistedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "OfferNextWaitlisted")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(OfferNextWaitlistedResponseObject); ok {
+		if err := validResponse.VisitOfferNextWaitlistedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListPermits operation middleware
 func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
 	var request ListPermitsRequestObject
@@ -6399,6 +7021,32 @@ func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// GetWaitlist operation middleware
+func (sh *strictHandler) GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams) {
+	var request GetWaitlistRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWaitlist(ctx, request.(GetWaitlistRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWaitlist")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWaitlistResponseObject); ok {
+		if err := validResponse.VisitGetWaitlistResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Apply operation middleware
 func (sh *strictHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	var request ApplyRequestObject
@@ -6480,6 +7128,32 @@ func (sh *strictHandler) AcceptProposal(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// AcceptOffer operation middleware
+func (sh *strictHandler) AcceptOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request AcceptOfferRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AcceptOffer(ctx, request.(AcceptOfferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptOffer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptOfferResponseObject); ok {
+		if err := validResponse.VisitAcceptOfferResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeclineProposal operation middleware
 func (sh *strictHandler) DeclineProposal(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request DeclineProposalRequestObject
@@ -6499,6 +7173,39 @@ func (sh *strictHandler) DeclineProposal(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeclineProposalResponseObject); ok {
 		if err := validResponse.VisitDeclineProposalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeclineOffer operation middleware
+func (sh *strictHandler) DeclineOffer(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeclineOfferRequestObject
+
+	request.Id = id
+
+	var body DeclineOfferJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeclineOffer(ctx, request.(DeclineOfferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeclineOffer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeclineOfferResponseObject); ok {
+		if err := validResponse.VisitDeclineOfferResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -13,7 +13,7 @@ import (
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -217,8 +217,9 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
 		MooringId:      parseUUIDPtr(a.MooringID),
 		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
-		Phone:  &a.Phone,
-		Vessel: &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
+		Phone:            &a.Phone,
+		Vessel:           &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
+		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
 	}
 }
 
