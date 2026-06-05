@@ -116,6 +116,47 @@ func TestPlatformCreateSeedsMooringType(t *testing.T) {
 	}
 }
 
+// TestMigration0025DownIsReversible proves the 0025 down migration is reversible:
+// after applying all migrations (which seeds spatial_mode='mooring' permit types and
+// widens the spatial_mode CHECK), stepping 0025 down must NOT fail — the down must
+// delete those seeded rows before restoring the narrower pre-0025 CHECK. We then
+// re-apply 0025 to confirm the round-trip is clean.
+func TestMigration0025DownIsReversible(t *testing.T) {
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Up to latest (0025 seeds mooring permit types + widens the CHECK).
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate up: %v", err)
+	}
+	// Roll back exactly 0025 — this previously failed with SQLSTATE 23514 because the
+	// restored CHECK rejected the seeded spatial_mode='mooring' rows.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0025: %v", err)
+	}
+	// Re-apply 0025 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0025: %v", err)
+	}
+}
+
 func mooringTypeCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID) int {
 	t.Helper()
 	var n int
