@@ -416,6 +416,17 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
 
+  /apply/permit-types:
+    get:
+      operationId: listApplyPermitTypes
+      summary: The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
+      description: >-
+        Returns every active permit type with its custom fields and, for spatial_mode=spots types,
+        only the spots that are currently available (no active permit).
+      responses:
+        "200": { description: active permit types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApplyPermitType" } } } } }
+        "404": { description: platform context }
+
   /applications:
     post:
       operationId: apply
@@ -785,6 +796,27 @@ components:
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
+    ApplyPermitType:
+      type: object
+      description: A permit type as the boater Apply page sees it — fields + only the available spots.
+      required: [id, name, spatialMode, billingPeriod, priceCents, fields, spots]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        priceCents: { type: integer }
+        billingPeriod: { type: string }
+        spatialMode: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
+        spots:
+          type: array
+          description: AVAILABLE spots only (no active permit)
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id: { type: string, format: uuid }
+              label: { type: string }
     PermitTypeInput:
       type: object
       required: [name, priceCents, glCode, billingPeriod, spatialMode]

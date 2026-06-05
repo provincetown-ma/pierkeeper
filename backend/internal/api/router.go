@@ -63,7 +63,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/tenant", si.GetTenant)
 			r.Get("/map", si.GetMap)
 			r.Post("/moorings/validate", si.ValidateMooring)
-			r.Post("/applications", si.Apply) // seamless apply (auth optional)
+			r.Get("/apply/permit-types", si.ListApplyPermitTypes) // boater Apply read (auth optional)
+			r.Post("/applications", si.Apply)                     // seamless apply (auth optional)
 		})
 
 		// Applicant's own applications (require auth).

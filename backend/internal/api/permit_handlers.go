@@ -5,8 +5,10 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // ---- service <-> API mapping ----
@@ -103,6 +105,47 @@ func (s *Server) permitByID(ctx context.Context, tid, id uuid.UUID) (PermitType,
 }
 
 // ---- handlers ----
+
+// ListApplyPermitTypes is the public boater Apply read: active permit types with their
+// fields and only the currently-available spots. Tenant-scoped (404 in platform context),
+// auth optional.
+func (s *Server) ListApplyPermitTypes(ctx context.Context, _ ListApplyPermitTypesRequestObject) (ListApplyPermitTypesResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return ListApplyPermitTypes404Response{}, nil
+	}
+	ps, err := s.permits.ListApplyPermitTypes(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ApplyPermitType, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, applyPermitTypeToAPI(p))
+	}
+	return ListApplyPermitTypes200JSONResponse(out), nil
+}
+
+func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
+	desc := p.Description
+	out := ApplyPermitType{
+		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents,
+		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
+		Fields: make([]PermitField, 0, len(p.Fields)),
+	}
+	for _, f := range p.Fields {
+		id, req, opts := f.ID, f.Required, f.Options
+		out.Fields = append(out.Fields, PermitField{
+			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts,
+		})
+	}
+	for _, sp := range p.Spots {
+		out.Spots = append(out.Spots, struct {
+			Id    openapi_types.UUID `json:"id"`
+			Label string             `json:"label"`
+		}{Id: sp.ID, Label: sp.Label})
+	}
+	return out
+}
 
 func (s *Server) ListPermitTypes(ctx context.Context, _ ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
 	tid, ok := adminTenant(ctx)

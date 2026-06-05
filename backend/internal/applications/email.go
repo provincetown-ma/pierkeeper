@@ -20,46 +20,57 @@ func (s *Service) brandForTenant(ctx context.Context, tenantID uuid.UUID) email.
 	return email.DefaultBrand
 }
 
+// typeNameOr returns the permit type's name, defaulting to "permit" when unknown so the
+// emails never read awkwardly (e.g. "Your permit application…").
+func typeNameOr(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return "permit"
+	}
+	return name
+}
+
 // sendSubmitted emails the applicant a confirmation. For a newly-created unclaimed
 // account it offers a button to set a password (via the existing /reset flow) so they
 // can track the application.
-func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool) {
+func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string) {
 	if to == "" {
 		return
 	}
-	body := []string{"Your mooring application has been submitted. We'll email you as it's reviewed."}
+	name := typeNameOr(typeName)
+	body := []string{"Your " + name + " application has been submitted. We'll email you as it's reviewed."}
 	var btn *email.Button
 	if newAccount {
 		body = append(body, "Set a password to track your application's progress.")
 		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
 	}
-	s.sendRendered(ctx, to, "Mooring application received", email.Message{
+	s.sendRendered(ctx, to, name+" application received", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
-		Preheader: "We received your mooring application.",
+		Preheader: "We received your " + name + " application.",
 		Heading:   "Application received",
 		Body:      body,
 		Button:    btn,
 	})
 }
 
-func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status string) {
+func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName string) {
 	if to == "" {
 		return
 	}
+	name := typeNameOr(typeName)
 	var line string
 	switch status {
 	case StatusApproved:
-		line = "Your mooring application has been approved."
+		line = "Your " + name + " application has been approved."
 	case StatusRejected:
-		line = "Your mooring application was not approved."
+		line = "Your " + name + " application was not approved."
 	case StatusGranted:
-		line = "A mooring has been assigned to you."
+		line = "Your " + name + " application has been granted."
 	case StatusProposed:
-		line = "The harbor master has proposed a location for your mooring. Sign in to review and accept or decline it."
+		line = "The harbor master has proposed a location for your " + name + ". Sign in to review and accept or decline it."
 	default:
 		return
 	}
-	s.sendRendered(ctx, to, "Mooring application update", email.Message{
+	s.sendRendered(ctx, to, name+" application update", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: line,
 		Heading:   "Application update",
@@ -69,7 +80,7 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 
 // notifyAdmins emails the municipality's admins that a new application needs review
 // (best-effort, after commit). The button links to the tenant's review queue.
-func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName string) {
+func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName, typeName string) {
 	var emails []string
 	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListTenantAdmins(ctx)
@@ -83,24 +94,26 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 	if len(emails) == 0 {
 		return
 	}
+	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
 		who = "An applicant"
 	}
-	line := who + " submitted a mooring application"
+	line := who + " submitted a " + name + " application"
 	if vesselName != "" {
 		line += " for " + vesselName
 	}
+	subject := "New " + name + " application"
 	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/applications"
 	htmlBody, textBody := email.Render(email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
-		Preheader: "A new mooring application needs review.",
-		Heading:   "New mooring application",
+		Preheader: "A new " + name + " application needs review.",
+		Heading:   subject,
 		Body:      []string{line + ". Review it in the harbor console."},
 		Button:    &email.Button{Text: "Review applications", URL: queueURL},
 	})
 	for _, to := range emails {
-		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: "New mooring application", HTMLBody: htmlBody, TextBody: textBody})
+		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
 	}
 }
 

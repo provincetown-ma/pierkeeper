@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -122,6 +123,84 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 			}
 			if pt.Spots == nil {
 				pt.Spots = []Spot{}
+			}
+			out = append(out, pt)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ApplySpot is one currently-available spot (no active permit) for the boater Apply page.
+type ApplySpot struct {
+	ID    uuid.UUID `json:"id"`
+	Label string    `json:"label"`
+}
+
+// ApplyPermitType is a permit type as the public Apply page sees it: the core facts + its
+// custom fields + only the spots that are still available.
+type ApplyPermitType struct {
+	ID            uuid.UUID   `json:"id"`
+	Name          string      `json:"name"`
+	Description   string      `json:"description"`
+	PriceCents    int         `json:"priceCents"`
+	BillingPeriod string      `json:"billingPeriod"`
+	SpatialMode   string      `json:"spatialMode"`
+	Fields        []Field     `json:"fields"`
+	Spots         []ApplySpot `json:"spots"`
+}
+
+// ListApplyPermitTypes returns every ACTIVE permit type with its fields and, for
+// spatial_mode='spots' types, only the spots that are currently available (no active
+// permit). Used by the public boater Apply page. Runs inside one WithTenantTx (RLS).
+func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]ApplyPermitType, error) {
+	var out []ApplyPermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListPermitTypes(ctx)
+		if e != nil {
+			return e
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		spots, e := q.ListPermitSpots(ctx)
+		if e != nil {
+			return e
+		}
+		byField := map[uuid.UUID][]Field{}
+		for _, f := range fields {
+			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
+				Options: decodeOptions(f.Options), Position: int(f.Position),
+			})
+		}
+		// Only available spots: a spot is taken if it has an active granted permit.
+		bySpot := map[uuid.UUID][]ApplySpot{}
+		for _, sp := range spots {
+			taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
+			if e != nil {
+				return e
+			}
+			if taken {
+				continue
+			}
+			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label})
+		}
+		for _, r := range rows {
+			if !r.Active {
+				continue
+			}
+			pt := ApplyPermitType{
+				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
+				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+				Fields: byField[r.ID], Spots: bySpot[r.ID],
+			}
+			if pt.Fields == nil {
+				pt.Fields = []Field{}
+			}
+			if pt.Spots == nil {
+				pt.Spots = []ApplySpot{}
 			}
 			out = append(out, pt)
 		}

@@ -83,6 +83,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var appID uuid.UUID
 	var created bool
 	var toEmail string
+	var permitTypeName string // captured for the confirmation/notify emails
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// 1. resolve applicant
@@ -126,13 +127,13 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			if !pt.Active {
 				return ErrInvalidPermitType
 			}
-			permitTypeID, spatialMode = pt.ID, pt.SpatialMode
+			permitTypeID, spatialMode, permitTypeName = pt.ID, pt.SpatialMode, pt.Name
 		} else {
-			id, e := q.GetMooringPermitTypeID(ctx)
+			mt, e := q.GetMooringPermitTypeID(ctx)
 			if e != nil {
 				return e
 			}
-			permitTypeID = id
+			permitTypeID, permitTypeName = mt.ID, mt.Name
 		}
 
 		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
@@ -245,9 +246,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 
 	// best-effort emails (after commit): confirm to applicant + notify the admins.
 	if toEmail != "" {
-		s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created)
+		s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
 	}
-	s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName)
+	s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName, permitTypeName)
 	return appID, created, nil
 }
 
@@ -387,7 +388,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 	if point == "" {
 		return ErrBadRequest
 	}
-	var toEmail, host string
+	var toEmail, host, typeName string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -395,6 +396,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		} else if e != nil {
 			return e
 		}
+		typeName = app.PermitTypeName
 		if !CanTransition(app.Status, StatusProposed) {
 			return ErrIllegalTransition
 		}
@@ -422,7 +424,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		return err
 	}
 	_ = host
-	s.sendStatus(ctx, tenantID, toEmail, StatusProposed)
+	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName)
 	return nil
 }
 
@@ -472,7 +474,7 @@ func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, 
 // and emails the applicant (best-effort, after commit) — all in one tx. opts is non-nil
 // only for assign (the moved location + permit number); actorKind is "admin" or "applicant".
 func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind string, opts *AssignOpts) error {
-	var toEmail string
+	var toEmail, typeName string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -484,6 +486,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			return ErrIllegalTransition
 		}
 		toEmail = app.ApplicantEmail
+		typeName = app.PermitTypeName
 
 		switch {
 		case to == StatusRejected && derefStr(app.Kind) == KindClaimExisting && app.MooringID.Valid:
@@ -603,7 +606,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, to)
+	s.sendStatus(ctx, tenantID, toEmail, to, typeName)
 	return nil
 }
 

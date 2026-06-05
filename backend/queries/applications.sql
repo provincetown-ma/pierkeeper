@@ -6,11 +6,11 @@
 -- name: GetMooringPermitTypeID :one
 -- The tenant's built-in Mooring permit type (RLS-scoped). Mooring applications reference it
 -- so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
-SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
+SELECT id, name FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 
 -- name: GetActivePermitType :one
 -- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
-SELECT id, spatial_mode, active FROM permit_types WHERE id = $1;
+SELECT id, name, spatial_mode, active FROM permit_types WHERE id = $1;
 
 -- name: GetPermitTypeGrantInfo :one
 -- The spatial/billing facts needed when granting an application of this type (RLS-scoped).

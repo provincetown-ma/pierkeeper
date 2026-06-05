@@ -160,11 +160,12 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 }
 
 const getActivePermitType = `-- name: GetActivePermitType :one
-SELECT id, spatial_mode, active FROM permit_types WHERE id = $1
+SELECT id, name, spatial_mode, active FROM permit_types WHERE id = $1
 `
 
 type GetActivePermitTypeRow struct {
 	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
 	SpatialMode string    `json:"spatial_mode"`
 	Active      bool      `json:"active"`
 }
@@ -173,7 +174,12 @@ type GetActivePermitTypeRow struct {
 func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetActivePermitTypeRow, error) {
 	row := q.db.QueryRow(ctx, getActivePermitType, id)
 	var i GetActivePermitTypeRow
-	err := row.Scan(&i.ID, &i.SpatialMode, &i.Active)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.SpatialMode,
+		&i.Active,
+	)
 	return i, err
 }
 
@@ -275,8 +281,13 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 
 const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
 
-SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
+SELECT id, name FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
 `
+
+type GetMooringPermitTypeIDRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
 
 // Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
 // Geometry crosses sqlc only as GeoJSON text. The Submit flow composes several of
@@ -284,11 +295,11 @@ SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
 // in ONE transaction for atomicity.
 // The tenant's built-in Mooring permit type (RLS-scoped). Mooring applications reference it
 // so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
-func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (uuid.UUID, error) {
+func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitTypeIDRow, error) {
 	row := q.db.QueryRow(ctx, getMooringPermitTypeID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i GetMooringPermitTypeIDRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
 }
 
 const getPermitSpot = `-- name: GetPermitSpot :one

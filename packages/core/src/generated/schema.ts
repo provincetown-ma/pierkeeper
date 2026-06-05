@@ -575,6 +575,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apply/permit-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
+         * @description Returns every active permit type with its custom fields and, for spatial_mode=spots types, only the spots that are currently available (no active permit).
+         */
+        get: operations["listApplyPermitTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications": {
         parameters: {
             query?: never;
@@ -1073,6 +1093,23 @@ export interface components {
             } | null;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
+        };
+        /** @description A permit type as the boater Apply page sees it — fields + only the available spots. */
+        ApplyPermitType: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description?: string;
+            priceCents: number;
+            billingPeriod: string;
+            spatialMode: string;
+            fields: components["schemas"]["PermitField"][];
+            /** @description AVAILABLE spots only (no active permit) */
+            spots: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            }[];
         };
         PermitTypeInput: {
             name: string;
@@ -2782,6 +2819,33 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listApplyPermitTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description active permit types */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyPermitType"][];
+                };
+            };
+            /** @description platform context */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

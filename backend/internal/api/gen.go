@@ -183,6 +183,23 @@ type Application struct {
 	Status        string  `json:"status"`
 }
 
+// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots.
+type ApplyPermitType struct {
+	BillingPeriod string             `json:"billingPeriod"`
+	Description   *string            `json:"description,omitempty"`
+	Fields        []PermitField      `json:"fields"`
+	Id            openapi_types.UUID `json:"id"`
+	Name          string             `json:"name"`
+	PriceCents    int                `json:"priceCents"`
+	SpatialMode   string             `json:"spatialMode"`
+
+	// Spots AVAILABLE spots only (no active permit)
+	Spots []struct {
+		Id    openapi_types.UUID `json:"id"`
+		Label string             `json:"label"`
+	} `json:"spots"`
+}
+
 // ApplyRequest defines model for ApplyRequest.
 type ApplyRequest struct {
 	Applicant *struct {
@@ -852,6 +869,9 @@ type ServerInterface interface {
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
+	// (GET /apply/permit-types)
+	ListApplyPermitTypes(w http.ResponseWriter, r *http.Request)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
@@ -1164,6 +1184,12 @@ func (_ Unimplemented) DeclineProposal(w http.ResponseWriter, r *http.Request, i
 
 // (POST /applications/{id}/withdraw)
 func (_ Unimplemented) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
+// (GET /apply/permit-types)
+func (_ Unimplemented) ListApplyPermitTypes(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2290,6 +2316,20 @@ func (siw *ServerInterfaceWrapper) WithdrawApplication(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// ListApplyPermitTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListApplyPermitTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApplyPermitTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCsrf operation middleware
 func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Request) {
 
@@ -2742,6 +2782,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications/{id}/withdraw", wrapper.WithdrawApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/apply/permit-types", wrapper.ListApplyPermitTypes)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/csrf", wrapper.GetCsrf)
@@ -4519,6 +4562,35 @@ func (response WithdrawApplication409Response) VisitWithdrawApplicationResponse(
 	return nil
 }
 
+type ListApplyPermitTypesRequestObject struct {
+}
+
+type ListApplyPermitTypesResponseObject interface {
+	VisitListApplyPermitTypesResponse(w http.ResponseWriter) error
+}
+
+type ListApplyPermitTypes200JSONResponse []ApplyPermitType
+
+func (response ListApplyPermitTypes200JSONResponse) VisitListApplyPermitTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListApplyPermitTypes404Response struct {
+}
+
+func (response ListApplyPermitTypes404Response) VisitListApplyPermitTypesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetCsrfRequestObject struct {
 }
 
@@ -5008,6 +5080,9 @@ type StrictServerInterface interface {
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(ctx context.Context, request WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error)
+	// The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
+	// (GET /apply/permit-types)
+	ListApplyPermitTypes(ctx context.Context, request ListApplyPermitTypesRequestObject) (ListApplyPermitTypesResponseObject, error)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
@@ -6450,6 +6525,30 @@ func (sh *strictHandler) WithdrawApplication(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(WithdrawApplicationResponseObject); ok {
 		if err := validResponse.VisitWithdrawApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListApplyPermitTypes operation middleware
+func (sh *strictHandler) ListApplyPermitTypes(w http.ResponseWriter, r *http.Request) {
+	var request ListApplyPermitTypesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListApplyPermitTypes(ctx, request.(ListApplyPermitTypesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListApplyPermitTypes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListApplyPermitTypesResponseObject); ok {
+		if err := validResponse.VisitListApplyPermitTypesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

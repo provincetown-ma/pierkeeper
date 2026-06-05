@@ -356,6 +356,17 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
   migration **0021**). `GET /admin/applications/{id}` returns full detail for the workspace.
 - **Email** (Postmark via `Mailer`) on submit/approve/reject/grant/propose; best-effort.
+  Transactional copy **names the permit type** (e.g. "Your Kayak rack application…", "New
+  Kayak rack application") rather than hardcoding "mooring" — `Submit` captures the type name
+  (from `GetActivePermitType`/`GetMooringPermitTypeID`, both now select `name`) and the
+  transition/propose flows read it off the loaded application (`permit_type_name`); empty →
+  "permit" (`typeNameOr` in `applications/email.go`).
+- **Boater Apply read (B4):** public `GET /apply/permit-types` (`tenancy.RequireTenant`,
+  auth optional → 404 at the apex) lists **all active** permit types — including the built-in
+  `mooring` type (the web Apply page renders that as "apply via the map") — each with its
+  custom `fields` and, for `spatial_mode='spots'` types, **only currently-available spots**
+  (no active permit, via `SpotHasActivePermit`). Served by `permits.ListApplyPermitTypes`
+  (one `WithTenantTx`). Schema: `ApplyPermitType` (reuses `PermitField`).
 - **HM notifications (Slice 4b):** every new submission also emails the municipality's
   active admins (branded, links to the review queue); `GET /admin/applications/open-count`
   returns the count of open applications (submitted/under_review/proposed) for the in-app
