@@ -8,7 +8,7 @@ const (
 	StatusUnderReview = "under_review"
 	StatusApproved    = "approved"
 	StatusProposed    = "proposed" // HM proposed a different location; awaiting applicant
-	StatusAssigned    = "assigned"
+	StatusGranted     = "granted"  // permit granted (mooring assigned); terminal success state
 	StatusRejected    = "rejected"
 	StatusWithdrawn   = "withdrawn"
 )
@@ -24,8 +24,8 @@ const (
 var allowed = map[string]map[string]bool{
 	StatusSubmitted:   {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true},
 	StatusUnderReview: {StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true},
-	StatusApproved:    {StatusAssigned: true, StatusProposed: true, StatusRejected: true},
-	StatusProposed:    {StatusAssigned: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusApproved:    {StatusGranted: true, StatusProposed: true, StatusRejected: true},
+	StatusProposed:    {StatusGranted: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
 }
 
 // CanTransition reports whether status `from` may move to `to`.

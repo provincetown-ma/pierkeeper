@@ -103,7 +103,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 
 		// 2. validate by kind
 		params := gen.CreateApplicationParams{
-			TenantID: tenantID, UserID: userID, Kind: in.Kind, Note: in.Note,
+			TenantID: tenantID, UserID: userID, Kind: &in.Kind, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
 		}
 		switch in.Kind {
@@ -221,7 +221,7 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 		if !CanTransition(app.Status, StatusWithdrawn) {
 			return ErrIllegalTransition
 		}
-		if app.Kind == KindClaimExisting && app.MooringID.Valid {
+		if derefStr(app.Kind) == KindClaimExisting && app.MooringID.Valid {
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
 				return e
 			}
@@ -241,7 +241,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListMyApplications(ctx, userID)
 		for _, r := range rows {
-			out = append(out, Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID)})
+			out = append(out, Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID)})
 		}
 		return e
 	})
@@ -262,7 +262,7 @@ func (s *Service) Get(ctx context.Context, tenantID, appID uuid.UUID) (*QueueApp
 			return e
 		}
 		out = &QueueApplication{
-			Application:    Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+			Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
 			ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 			Phone:          r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 		}
@@ -277,7 +277,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 		rows, e := q.ListApplicationsForQueue(ctx)
 		for _, r := range rows {
 			out = append(out, QueueApplication{
-				Application:    Application{ID: r.ID, Kind: r.Kind, Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+				Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
 				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 			})
@@ -347,7 +347,7 @@ func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID)
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	return s.transition(ctx, tenantID, appID, StatusAssigned, userID, "", "applicant", nil)
+	return s.transition(ctx, tenantID, appID, StatusGranted, userID, "", "applicant", nil)
 }
 
 // Decline (applicant) rejects a proposed location → back to under_review.
@@ -381,7 +381,7 @@ type AssignOpts struct {
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
-	return s.transition(ctx, tenantID, appID, StatusAssigned, admin, note, "admin", &opts)
+	return s.transition(ctx, tenantID, appID, StatusGranted, admin, note, "admin", &opts)
 }
 
 // transition validates the move, applies mooring-status effects, records the event,
@@ -402,11 +402,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		toEmail = app.ApplicantEmail
 
 		switch {
-		case to == StatusRejected && app.Kind == KindClaimExisting && app.MooringID.Valid:
+		case to == StatusRejected && derefStr(app.Kind) == KindClaimExisting && app.MooringID.Valid:
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
 				return e
 			}
-		case to == StatusAssigned:
+		case to == StatusGranted:
 			holder := ""
 			if app.ApplicantName != nil {
 				holder = *app.ApplicantName
@@ -429,7 +429,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					permit = opts.PermitNumber
 				}
 			}
-			switch app.Kind {
+			switch derefStr(app.Kind) {
 			case KindPoint, KindClaimBox:
 				// The harbor master's placement obeys the same rules as an applicant's.
 				vr, e := q.ValidateMooringPoint(ctx, finalPoint)
@@ -507,4 +507,14 @@ func pgUUIDToStr(u pgtype.UUID) *string {
 	}
 	s := uuid.UUID(u.Bytes).String()
 	return &s
+}
+
+// derefStr unwraps a nullable string column to "" when absent. The application
+// `kind` column became nullable in migration 0025 (generic non-mooring permits
+// won't set it), so sqlc now generates *string; mooring applications always set it.
+func derefStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

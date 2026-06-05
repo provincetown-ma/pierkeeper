@@ -52,7 +52,7 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		line = "Your mooring application has been approved."
 	case StatusRejected:
 		line = "Your mooring application was not approved."
-	case StatusAssigned:
+	case StatusGranted:
 		line = "A mooring has been assigned to you."
 	case StatusProposed:
 		line = "The harbor master has proposed a location for your mooring. Sign in to review and accept or decline it."

@@ -93,7 +93,7 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	var permit, vesselName, label string
 	if err := e.superPool.QueryRow(context.Background(),
 		`SELECT m.permit_number, m.vessel_name, m.label FROM moorings m
-		 JOIN mooring_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName, &label); err != nil {
+		 JOIN permit_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName, &label); err != nil {
 		t.Fatalf("mooring lookup: %v", err)
 	}
 	if permit != "PT-2025-001" || vesselName != "Sea Breeze" {
@@ -191,11 +191,11 @@ func TestCounterProposalE2E(t *testing.T) {
 		}
 		var status, permit string
 		if err := e.superPool.QueryRow(context.Background(),
-			`SELECT a.status, COALESCE(m.permit_number,'') FROM mooring_applications a LEFT JOIN moorings m ON m.id=a.mooring_id WHERE a.id=$1`, id).Scan(&status, &permit); err != nil {
+			`SELECT a.status, COALESCE(m.permit_number,'') FROM permit_applications a LEFT JOIN moorings m ON m.id=a.mooring_id WHERE a.id=$1`, id).Scan(&status, &permit); err != nil {
 			t.Fatalf("lookup: %v", err)
 		}
-		if status != "assigned" || permit != "PROP-1" {
-			t.Fatalf("expected assigned + PROP-1, got status=%q permit=%q", status, permit)
+		if status != "granted" || permit != "PROP-1" {
+			t.Fatalf("expected granted + PROP-1, got status=%q permit=%q", status, permit)
 		}
 	})
 
@@ -208,7 +208,7 @@ func TestCounterProposalE2E(t *testing.T) {
 			t.Fatalf("decline: %d", r.StatusCode)
 		}
 		var status string
-		_ = e.superPool.QueryRow(context.Background(), `SELECT status FROM mooring_applications WHERE id=$1`, id).Scan(&status)
+		_ = e.superPool.QueryRow(context.Background(), `SELECT status FROM permit_applications WHERE id=$1`, id).Scan(&status)
 		if status != "under_review" {
 			t.Fatalf("expected under_review after decline, got %q", status)
 		}

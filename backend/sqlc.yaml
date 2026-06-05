@@ -28,6 +28,7 @@ sql:
       - "migrations/0022_application_proposal.up.sql"
       - "migrations/0023_products.up.sql"
       - "migrations/0024_permit_types.up.sql"
+      - "migrations/0025_unified_permit_applications.up.sql"
     queries: "queries"
     gen:
       go:

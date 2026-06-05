@@ -54,7 +54,7 @@ func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uu
 }
 
 const countOpenApplications = `-- name: CountOpenApplications :one
-SELECT count(*)::int FROM mooring_applications
+SELECT count(*)::int FROM permit_applications
 WHERE status IN ('submitted', 'under_review', 'proposed')
 `
 
@@ -67,7 +67,7 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 
 const createApplication = `-- name: CreateApplication :one
 
-INSERT INTO mooring_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
+INSERT INTO permit_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
 VALUES ($1, $2, $3,
         CASE WHEN $8::text IS NULL THEN NULL
@@ -80,7 +80,7 @@ RETURNING id, status
 type CreateApplicationParams struct {
 	TenantID       uuid.UUID   `json:"tenant_id"`
 	UserID         uuid.UUID   `json:"user_id"`
-	Kind           string      `json:"kind"`
+	Kind           *string     `json:"kind"`
 	Note           string      `json:"note"`
 	ApplicantPhone string      `json:"applicant_phone"`
 	VesselName     string      `json:"vessel_name"`
@@ -159,13 +159,13 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 const getApplication = `-- name: GetApplication :one
 SELECT id, user_id, kind, status, mooring_id, claim_box_id,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
-FROM mooring_applications WHERE id = $1
+FROM permit_applications WHERE id = $1
 `
 
 type GetApplicationRow struct {
 	ID         uuid.UUID   `json:"id"`
 	UserID     uuid.UUID   `json:"user_id"`
-	Kind       string      `json:"kind"`
+	Kind       *string     `json:"kind"`
 	Status     string      `json:"status"`
 	MooringID  pgtype.UUID `json:"mooring_id"`
 	ClaimBoxID pgtype.UUID `json:"claim_box_id"`
@@ -194,14 +194,14 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM mooring_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a JOIN users u ON u.id = a.user_id
 WHERE a.id = $1
 `
 
 type GetApplicationForAdminRow struct {
 	ID                   uuid.UUID   `json:"id"`
 	UserID               uuid.UUID   `json:"user_id"`
-	Kind                 string      `json:"kind"`
+	Kind                 *string     `json:"kind"`
 	Status               string      `json:"status"`
 	MooringID            pgtype.UUID `json:"mooring_id"`
 	ClaimBoxID           pgtype.UUID `json:"claim_box_id"`
@@ -242,7 +242,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 }
 
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec
-INSERT INTO mooring_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
+INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
@@ -274,13 +274,13 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM mooring_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a JOIN users u ON u.id = a.user_id
 ORDER BY a.created_at DESC
 `
 
 type ListApplicationsForQueueRow struct {
 	ID             uuid.UUID          `json:"id"`
-	Kind           string             `json:"kind"`
+	Kind           *string            `json:"kind"`
 	Status         string             `json:"status"`
 	Note           string             `json:"note"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
@@ -332,12 +332,12 @@ const listMyApplications = `-- name: ListMyApplications :many
 SELECT id, kind, status, note, created_at,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(proposed_point)::text, '')::text AS proposed_point_json, mooring_id
-FROM mooring_applications WHERE user_id = $1 ORDER BY created_at DESC
+FROM permit_applications WHERE user_id = $1 ORDER BY created_at DESC
 `
 
 type ListMyApplicationsRow struct {
 	ID                uuid.UUID          `json:"id"`
-	Kind              string             `json:"kind"`
+	Kind              *string            `json:"kind"`
 	Status            string             `json:"status"`
 	Note              string             `json:"note"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
@@ -402,7 +402,7 @@ func (q *Queries) ReleaseMooring(ctx context.Context, id uuid.UUID) error {
 }
 
 const setApplicationMooring = `-- name: SetApplicationMooring :exec
-UPDATE mooring_applications SET mooring_id = $2, updated_at = now() WHERE id = $1
+UPDATE permit_applications SET mooring_id = $2, updated_at = now() WHERE id = $1
 `
 
 type SetApplicationMooringParams struct {
@@ -416,7 +416,7 @@ func (q *Queries) SetApplicationMooring(ctx context.Context, arg SetApplicationM
 }
 
 const setApplicationProposal = `-- name: SetApplicationProposal :exec
-UPDATE mooring_applications
+UPDATE permit_applications
 SET proposed_point = ST_SetSRID(ST_GeomFromGeoJSON($3), 4326),
     proposed_permit_number = $2, updated_at = now()
 WHERE id = $1
@@ -434,7 +434,7 @@ func (q *Queries) SetApplicationProposal(ctx context.Context, arg SetApplication
 }
 
 const setApplicationStatus = `-- name: SetApplicationStatus :exec
-UPDATE mooring_applications SET status = $2, updated_at = now() WHERE id = $1
+UPDATE permit_applications SET status = $2, updated_at = now() WHERE id = $1
 `
 
 type SetApplicationStatusParams struct {

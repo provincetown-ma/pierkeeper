@@ -84,7 +84,7 @@ func TestWithdrawByOwnerOnly(t *testing.T) {
 	id, _, _ := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "owner@x.test"}))
 	// find the owner id
 	var owner uuid.UUID
-	_ = f.superPool.QueryRow(ctx, `SELECT user_id FROM mooring_applications WHERE id=$1`, id).Scan(&owner)
+	_ = f.superPool.QueryRow(ctx, `SELECT user_id FROM permit_applications WHERE id=$1`, id).Scan(&owner)
 	// non-owner cannot withdraw
 	if err := f.svc.Withdraw(ctx, f.tenant, id, uuid.New()); !errors.Is(err, applications.ErrNotOwner) {
 		t.Fatalf("expected ErrNotOwner, got %v", err)
