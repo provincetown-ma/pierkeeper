@@ -451,10 +451,11 @@ creation (`internal/platform`).
 What a municipality issues/charges for (mooring permit, kayak rack, dock slip, fees). The HM
 builds a **permit type** with pricing, a billing frequency, a typed custom-field schema, and
 an optional spatial designation. This is the evolution of the old "products" catalog
-(migration 0023's `products` table was **renamed** to `permit_types` in 0024). Boater
-apply/purchase + invoicing are later slices; moorings remain their own specialized flow for
-now (convergence is future work). Code lives in `internal/permits` (the catalog; future
-invoicing = a separate billing concern).
+(migration 0023's `products` table was **renamed** to `permit_types` in 0024). **Boater apply
+→ grant is delivered** (migration 0025, Slice 1): moorings are now the built-in **Mooring**
+permit type (`spatial_mode='mooring'`) and flow through the same application→grant lifecycle
+as every other type — see "Applications / lifecycle". Payments/waitlist are later slices.
+Code lives in `internal/permits` (the catalog; future invoicing = a separate billing concern).
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
