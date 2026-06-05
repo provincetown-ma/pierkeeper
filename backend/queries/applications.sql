@@ -8,14 +8,27 @@
 -- so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
 SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 
+-- name: GetActivePermitType :one
+-- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
+SELECT id, spatial_mode, active FROM permit_types WHERE id = $1;
+
+-- name: ListFieldsForPermitType :many
+SELECT id, field_type, required, options FROM permit_type_fields
+WHERE permit_type_id = $1 ORDER BY position;
+
+-- name: GetPermitSpot :one
+SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
+
 -- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
-                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
+                                  field_values, permit_spot_id)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
         sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $5,
-        $6, $7, $8, sqlc.narg(vessel_loa_ft))
+        $6, $7, $8, sqlc.narg(vessel_loa_ft),
+        sqlc.arg(field_values), sqlc.narg(permit_spot_id))
 RETURNING id, status;
 
 -- name: GetApplication :one

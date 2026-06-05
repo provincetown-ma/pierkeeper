@@ -67,12 +67,14 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
-                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
+                                  field_values, permit_spot_id)
 VALUES ($1, $2, $3, $4,
         CASE WHEN $9::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
         $10, $11, $5,
-        $6, $7, $8, $12)
+        $6, $7, $8, $12,
+        $13, $14)
 RETURNING id, status
 `
 
@@ -89,6 +91,8 @@ type CreateApplicationParams struct {
 	ClaimBoxID     pgtype.UUID `json:"claim_box_id"`
 	MooringID      pgtype.UUID `json:"mooring_id"`
 	VesselLoaFt    *float64    `json:"vessel_loa_ft"`
+	FieldValues    []byte      `json:"field_values"`
+	PermitSpotID   pgtype.UUID `json:"permit_spot_id"`
 }
 
 type CreateApplicationRow struct {
@@ -110,6 +114,8 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.ClaimBoxID,
 		arg.MooringID,
 		arg.VesselLoaFt,
+		arg.FieldValues,
+		arg.PermitSpotID,
 	)
 	var i CreateApplicationRow
 	err := row.Scan(&i.ID, &i.Status)
@@ -151,6 +157,24 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getActivePermitType = `-- name: GetActivePermitType :one
+SELECT id, spatial_mode, active FROM permit_types WHERE id = $1
+`
+
+type GetActivePermitTypeRow struct {
+	ID          uuid.UUID `json:"id"`
+	SpatialMode string    `json:"spatial_mode"`
+	Active      bool      `json:"active"`
+}
+
+// An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
+func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetActivePermitTypeRow, error) {
+	row := q.db.QueryRow(ctx, getActivePermitType, id)
+	var i GetActivePermitTypeRow
+	err := row.Scan(&i.ID, &i.SpatialMode, &i.Active)
+	return i, err
 }
 
 const getApplication = `-- name: GetApplication :one
@@ -256,6 +280,22 @@ func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (uuid.UUID, error)
 	return id, err
 }
 
+const getPermitSpot = `-- name: GetPermitSpot :one
+SELECT id, permit_type_id FROM permit_spots WHERE id = $1
+`
+
+type GetPermitSpotRow struct {
+	ID           uuid.UUID `json:"id"`
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+}
+
+func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpotRow, error) {
+	row := q.db.QueryRow(ctx, getPermitSpot, id)
+	var i GetPermitSpotRow
+	err := row.Scan(&i.ID, &i.PermitTypeID)
+	return i, err
+}
+
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec
 INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -332,6 +372,43 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicati
 			&i.VesselLoaFt,
 			&i.ApplicantEmail,
 			&i.ApplicantName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFieldsForPermitType = `-- name: ListFieldsForPermitType :many
+SELECT id, field_type, required, options FROM permit_type_fields
+WHERE permit_type_id = $1 ORDER BY position
+`
+
+type ListFieldsForPermitTypeRow struct {
+	ID        uuid.UUID `json:"id"`
+	FieldType string    `json:"field_type"`
+	Required  bool      `json:"required"`
+	Options   []byte    `json:"options"`
+}
+
+func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid.UUID) ([]ListFieldsForPermitTypeRow, error) {
+	rows, err := q.db.Query(ctx, listFieldsForPermitType, permitTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFieldsForPermitTypeRow
+	for rows.Next() {
+		var i ListFieldsForPermitTypeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FieldType,
+			&i.Required,
+			&i.Options,
 		); err != nil {
 			return nil, err
 		}

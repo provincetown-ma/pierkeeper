@@ -18,9 +18,19 @@ import (
 // Sentinel errors (handlers map these to status codes).
 var (
 	ErrBadRequest         = errors.New("bad request")
+	ErrInvalidPermitType  = errors.New("invalid or inactive permit type")
 	ErrMooringUnavailable = errors.New("mooring is not available")
+	ErrSpotUnavailable    = errors.New("spot is not available")
 	ErrNotOwner           = errors.New("not the applicant")
 	ErrIllegalTransition  = errors.New("illegal status transition")
+)
+
+// Spatial modes a permit type can declare (mirrors permit_types.spatial_mode).
+const (
+	spatialNone    = "none"
+	spatialArea    = "area"
+	spatialSpots   = "spots"
+	spatialMooring = "mooring"
 )
 
 // ErrInvalidPlacement carries the placement reason codes (→ 422).
@@ -42,7 +52,10 @@ func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string)
 
 type SubmitInput struct {
 	Kind           string
-	Point          *string // GeoJSON Point text (point/claim_box)
+	PermitTypeID   *uuid.UUID     // nil → built-in Mooring type (back-compat)
+	FieldValues    map[string]any // values for the type's custom fields, keyed by field id
+	PermitSpotID   *uuid.UUID     // selected spot for a spatial_mode='spots' type
+	Point          *string        // GeoJSON Point text (point/claim_box)
 	ClaimBoxID     *uuid.UUID
 	MooringID      *uuid.UUID
 	Note           string
@@ -60,12 +73,9 @@ type SubmitInput struct {
 // placement, flip a claim_existing target, and write the application + event — all in
 // ONE transaction. Returns the new application id and whether a new account was made.
 func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput) (uuid.UUID, bool, error) {
-	// Required intake fields (server is the source of truth). Phone + vessel are required
-	// for every applicant; name/email are required for anonymous submitters (authenticated
-	// ones already have them on their account).
-	if in.Phone == "" || in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
-		return uuid.Nil, false, ErrBadRequest
-	}
+	// Anonymous submitters must supply name/email (authenticated ones already have them on
+	// their account). Mooring-specific intake (phone/vessel) is enforced below, gated on the
+	// resolved permit type's spatial mode (generic types don't require vessel info).
 	if in.AuthedUserID == nil && (in.ApplicantEmail == "" || in.ApplicantName == "") {
 		return uuid.Nil, false, ErrBadRequest
 	}
@@ -101,58 +111,124 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
-		// 2. validate by kind
-		// Mooring applications reference the tenant's built-in Mooring permit type
-		// (permit_type_id is NOT NULL since migration 0025).
-		permitTypeID, e := q.GetMooringPermitTypeID(ctx)
-		if e != nil {
-			return e
-		}
-		params := gen.CreateApplicationParams{
-			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Kind: &in.Kind, Note: in.Note,
-			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
-		}
-		switch in.Kind {
-		case KindPoint, KindClaimBox:
-			if in.Point == nil {
-				return ErrBadRequest
-			}
-			row, e := q.ValidateMooringPoint(ctx, *in.Point)
-			if e != nil {
-				return e
-			}
-			if reasons := spatial.ReasonsFor(row.InsideBoundary, row.InRestricted, row.TooClose); len(reasons) > 0 {
-				return ErrInvalidPlacement{Reasons: reasons}
-			}
-			params.Point = in.Point
-			if in.Kind == KindClaimBox {
-				if in.ClaimBoxID == nil {
-					return ErrBadRequest
-				}
-				inBox, e := q.PointInClaimBox(ctx, gen.PointInClaimBoxParams{ID: *in.ClaimBoxID, Point: *in.Point})
-				if e != nil {
-					return e
-				}
-				if !inBox {
-					return ErrInvalidPlacement{Reasons: []string{"point_not_in_claim_box"}}
-				}
-				params.ClaimBoxID = pgUUID(in.ClaimBoxID)
-			}
-		case KindClaimExisting:
-			if in.MooringID == nil {
-				return ErrBadRequest
-			}
-			if _, e := q.ClaimMooringIfAvailable(ctx, *in.MooringID); errors.Is(e, pgx.ErrNoRows) {
-				return ErrMooringUnavailable
+		// 2. resolve the permit type. An explicit permitTypeId selects any active type for
+		// this tenant; absent it, fall back to the built-in Mooring type (back-compat with the
+		// existing map "Get a mooring" flow, which sends no permitTypeId).
+		var permitTypeID uuid.UUID
+		spatialMode := spatialMooring
+		if in.PermitTypeID != nil {
+			pt, e := q.GetActivePermitType(ctx, *in.PermitTypeID)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrInvalidPermitType
 			} else if e != nil {
 				return e
 			}
-			params.MooringID = pgUUID(in.MooringID)
+			if !pt.Active {
+				return ErrInvalidPermitType
+			}
+			permitTypeID, spatialMode = pt.ID, pt.SpatialMode
+		} else {
+			id, e := q.GetMooringPermitTypeID(ctx)
+			if e != nil {
+				return e
+			}
+			permitTypeID = id
+		}
+
+		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
+		if spatialMode == spatialMooring {
+			if in.Phone == "" || in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
+				return ErrBadRequest
+			}
+		}
+
+		// 3. validate the type's custom field values.
+		defs, e := s.fieldDefs(ctx, q, permitTypeID)
+		if e != nil {
+			return e
+		}
+		if e := ValidateFieldValues(defs, in.FieldValues); e != nil {
+			return ErrBadRequest
+		}
+		fv, e := marshalFieldValues(in.FieldValues)
+		if e != nil {
+			return ErrBadRequest
+		}
+
+		params := gen.CreateApplicationParams{
+			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
+			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
+			FieldValues: fv,
+		}
+
+		// 4. spatial validation by the resolved type's spatial mode.
+		switch spatialMode {
+		case spatialMooring:
+			params.Kind = &in.Kind
+			switch in.Kind {
+			case KindPoint, KindClaimBox:
+				if in.Point == nil {
+					return ErrBadRequest
+				}
+				row, e := q.ValidateMooringPoint(ctx, *in.Point)
+				if e != nil {
+					return e
+				}
+				if reasons := spatial.ReasonsFor(row.InsideBoundary, row.InRestricted, row.TooClose); len(reasons) > 0 {
+					return ErrInvalidPlacement{Reasons: reasons}
+				}
+				params.Point = in.Point
+				if in.Kind == KindClaimBox {
+					if in.ClaimBoxID == nil {
+						return ErrBadRequest
+					}
+					inBox, e := q.PointInClaimBox(ctx, gen.PointInClaimBoxParams{ID: *in.ClaimBoxID, Point: *in.Point})
+					if e != nil {
+						return e
+					}
+					if !inBox {
+						return ErrInvalidPlacement{Reasons: []string{"point_not_in_claim_box"}}
+					}
+					params.ClaimBoxID = pgUUID(in.ClaimBoxID)
+				}
+			case KindClaimExisting:
+				if in.MooringID == nil {
+					return ErrBadRequest
+				}
+				if _, e := q.ClaimMooringIfAvailable(ctx, *in.MooringID); errors.Is(e, pgx.ErrNoRows) {
+					return ErrMooringUnavailable
+				} else if e != nil {
+					return e
+				}
+				params.MooringID = pgUUID(in.MooringID)
+			default:
+				return ErrBadRequest
+			}
+		case spatialSpots:
+			if in.PermitSpotID == nil {
+				return ErrBadRequest
+			}
+			spot, e := q.GetPermitSpot(ctx, *in.PermitSpotID)
+			if errors.Is(e, pgx.ErrNoRows) || (e == nil && spot.PermitTypeID != permitTypeID) {
+				return ErrBadRequest
+			} else if e != nil {
+				return e
+			}
+			taken, e := q.SpotHasActivePermit(ctx, pgUUID(in.PermitSpotID))
+			if e != nil {
+				return e
+			}
+			if taken {
+				return ErrSpotUnavailable
+			}
+			params.PermitSpotID = pgUUID(in.PermitSpotID)
+		case spatialNone, spatialArea:
+			// No spatial selection is stored; ignore any point/spot supplied.
 		default:
 			return ErrBadRequest
 		}
 
-		// 3. create application + event
+		// 5. create application + event
 		app, e := q.CreateApplication(ctx, params)
 		if e != nil {
 			return e

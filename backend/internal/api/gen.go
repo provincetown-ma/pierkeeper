@@ -186,11 +186,20 @@ type ApplyRequest struct {
 	} `json:"applicant,omitempty"`
 	ClaimBoxId *openapi_types.UUID `json:"claimBoxId,omitempty"`
 
-	// Kind point | claim_existing | claim_box
-	Kind      string              `json:"kind"`
+	// FieldValues values for the permit type's custom fields, keyed by field id
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+
+	// Kind point | claim_existing | claim_box (mooring permit type only)
+	Kind      *string             `json:"kind,omitempty"`
 	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
 	Note      *string             `json:"note,omitempty"`
-	Phone     *string             `json:"phone,omitempty"`
+
+	// PermitSpotId selected spot for a spatial_mode=spots permit type
+	PermitSpotId *openapi_types.UUID `json:"permitSpotId,omitempty"`
+
+	// PermitTypeId the permit type to apply for; omit for the built-in Mooring type (back-compat)
+	PermitTypeId *openapi_types.UUID `json:"permitTypeId,omitempty"`
+	Phone        *string             `json:"phone,omitempty"`
 
 	// Point GeoJSON Point (point/claim_box)
 	Point  *map[string]interface{} `json:"point,omitempty"`

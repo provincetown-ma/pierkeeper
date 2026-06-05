@@ -1057,8 +1057,22 @@ export interface components {
             spots?: components["schemas"]["PermitSpot"][];
         };
         ApplyRequest: {
-            /** @description point | claim_existing | claim_box */
-            kind: string;
+            /** @description point | claim_existing | claim_box (mooring permit type only) */
+            kind?: string;
+            /**
+             * Format: uuid
+             * @description the permit type to apply for; omit for the built-in Mooring type (back-compat)
+             */
+            permitTypeId?: string;
+            /** @description values for the permit type's custom fields, keyed by field id */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: uuid
+             * @description selected spot for a spatial_mode=spots permit type
+             */
+            permitSpotId?: string | null;
             /** @description GeoJSON Point (point/claim_box) */
             point?: {
                 [key: string]: unknown;

@@ -306,6 +306,19 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   validation (reusing the `spatial` `ValidateMooringPoint` query) + insert + the
   conditional `available→applied_for` flip — all in ONE `WithTenantTx`, so
   double-claims are guarded (a racing second `claim_existing` → 409).
+- **Generic permit submit (B1):** `Submit` works for ANY permit type, not just moorings.
+  The request may carry `permitTypeId` + `fieldValues` (custom-field values keyed by the
+  field's UUID) + `permitSpotId`. **Back-compat:** no `permitTypeId` → the tenant's built-in
+  Mooring type (the existing map "Get a mooring" flow is unchanged and sends none). The
+  resolved type's `spatial_mode` drives spatial handling: `mooring` → the existing
+  point/claim_existing/claim_box `kind` switch (+ the mooring-only phone/vessel intake
+  requirement, gated on this mode); `spots` → a required `permitSpotId` that must belong to
+  the type and have no active permit (`SpotHasActivePermit`) else `ErrSpotUnavailable` (409);
+  `none`/`area` → no spatial selection stored. **Field values** are validated by the pure
+  `ValidateFieldValues(defs, values)` (`internal/applications/fields.go`: required present,
+  select∈options, numeric/date/boolean typing — invalid → 400) and stored on
+  `permit_applications.field_values` (jsonb). Sentinels: `ErrInvalidPermitType` (400),
+  `ErrSpotUnavailable` (409). (Grant→`permits` creation + the taken-spot-on-grant guard is B2.)
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.

@@ -28,7 +28,15 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		return Apply404Response{}, nil
 	}
 	b := req.Body
-	in := applications.SubmitInput{Kind: b.Kind, Host: hostFrom(ctx)}
+	in := applications.SubmitInput{Host: hostFrom(ctx)}
+	if b.Kind != nil {
+		in.Kind = *b.Kind
+	}
+	in.PermitTypeID = (*uuid.UUID)(b.PermitTypeId)
+	in.PermitSpotID = (*uuid.UUID)(b.PermitSpotId)
+	if b.FieldValues != nil {
+		in.FieldValues = *b.FieldValues
+	}
 	if b.Note != nil {
 		in.Note = *b.Note
 	}
@@ -72,9 +80,9 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	switch {
 	case errors.As(err, &inv):
 		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrMooringUnavailable):
+	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable):
 		return Apply409Response{}, nil
-	case errors.Is(err, applications.ErrBadRequest):
+	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400Response{}, nil
 	case err != nil:
 		return nil, err

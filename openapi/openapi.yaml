@@ -786,9 +786,11 @@ components:
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyRequest:
       type: object
-      required: [kind]
       properties:
-        kind: { type: string, description: "point | claim_existing | claim_box" }
+        kind: { type: string, description: "point | claim_existing | claim_box (mooring permit type only)" }
+        permitTypeId: { type: string, format: uuid, description: "the permit type to apply for; omit for the built-in Mooring type (back-compat)" }
+        fieldValues: { type: object, additionalProperties: true, description: "values for the permit type's custom fields, keyed by field id" }
+        permitSpotId: { type: string, format: uuid, nullable: true, description: "selected spot for a spatial_mode=spots permit type" }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point/claim_box)" }
         claimBoxId: { type: string, format: uuid, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
