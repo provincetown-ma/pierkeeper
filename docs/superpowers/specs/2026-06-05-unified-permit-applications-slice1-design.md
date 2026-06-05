@@ -69,7 +69,7 @@ Rename the table (and its indexes/policy follow it). New/changed columns:
 
 | column | type | notes |
 |---|---|---|
-| `permit_type_id` | `uuid NOT NULL REFERENCES permit_types(id)` | the type applied for |
+| `permit_type_id` | `uuid NOT NULL REFERENCES permit_types(id)` | the type applied for. **Added nullable, backfilled (§4.4 step 4), then set `NOT NULL`** — existing rows have no value at `ADD COLUMN` time |
 | `field_values` | `jsonb NOT NULL DEFAULT '{}'` | answers keyed by `permit_type_fields.id` |
 | `permit_spot_id` | `uuid REFERENCES permit_spots(id) ON DELETE SET NULL` | chosen spot (spots mode) |
 | `kind` | `text` (now **nullable**) | mooring sub-action; only set when `spatial_mode='mooring'` |
@@ -122,10 +122,13 @@ A spot is "taken" iff an `active` permit references it (enforced in-tx at grant)
    `UPDATE ... SET status='granted' WHERE status='assigned'`.
 5. Rename `mooring_application_events` → `permit_application_events`; migrate its status
    values `assigned→granted`.
-6. Create `permits`; **backfill one `permits` row per already-assigned mooring** so existing
-   granted moorings show up under "My permits" (holder = mooring `owner_user_id`,
-   `mooring_id` set, `permit_number` from the mooring, `period_*` null/derived). Where an
-   application exists, link `application_id`.
+6. Create `permits`; **backfill one `permits` row per already-granted mooring** so existing
+   granted moorings show up under "My permits". `permits.holder_user_id` is `NOT NULL` while
+   `moorings.owner_user_id` is **nullable**, so backfill **only moorings with
+   `status='assigned'` AND `owner_user_id IS NOT NULL`** (an owned, granted mooring); skip
+   available/unowned moorings (they are not granted permits). Set `mooring_id`,
+   `permit_number` from the mooring, `period_*` null/derived. Where an application exists,
+   link `application_id`.
 7. Down migration reverses (rename back, drop columns/tables, `granted→assigned`).
 
 `sqlc.yaml` schema list updated. This is the highest-risk step; see §8.
@@ -147,6 +150,9 @@ Validation (server is source of truth), all inside one `WithTenantTx`:
 - The permit type exists, is `active`, belongs to the tenant.
 - **Required custom fields** present in `field_values` (per `permit_type_fields.required`);
   `select` values must be one of the configured options; basic type sanity (number/date).
+- **`field_values` is keyed by `permit_type_fields.id`.** Views resolve labels at render
+  time from the *current* field definitions; values whose field was later deleted are still
+  shown by stored key (a small "unlabeled field" fallback). Acceptable for Slice 1.
 - **Spatial choice legal for the mode:**
   - `none` → no spatial fields.
   - `area` → no selection (informational only).
@@ -194,8 +200,8 @@ Existing branded mail on submit/approve/reject/grant stays; copy now names the p
   "Get a mooring" flow). Submit → confirmation (+ claim-account email for anonymous, as today).
 - **`/applications`** generalized to show pending applications for any type (type name +
   status + submitted info). 
-- **My permits**: a "Granted permits" section — combined page `/applications` shows two
-  sections ("Pending applications" + "My permits"), or a sibling route; one page recommended.
+- **My permits**: **decided — one combined page** at `/applications` with two sections,
+  "Pending applications" and "My permits" (granted). No sibling route.
 
 ### 7.2 HM
 - **`/admin/applications`** queue generalized: each row shows permit type + applicant +
@@ -243,7 +249,9 @@ Existing branded mail on submit/approve/reject/grant stays; copy now names the p
 - `openapi/openapi.yaml` (+ regen Go/TS); `internal/api/*` handlers + router.
 - `web/src/pages/Apply.tsx` (new), `MyApplications.tsx`/permits, `AdminApplications.tsx`,
   `ApplicationWorkspace.tsx`; nav links; `App.tsx` route.
-- `CLAUDE.md` (Applications section rewritten for the unified model).
+- `CLAUDE.md` (Applications section rewritten for the unified model; **also update the
+  "Permit types — built" section's caveat** "moorings remain their own specialized flow …
+  convergence is future work" so the doc doesn't contradict itself — convention #12).
 
 ## 11. Definition of done
 
