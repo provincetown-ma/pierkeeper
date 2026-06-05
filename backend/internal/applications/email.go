@@ -81,6 +81,10 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		return
 	}
 	name := typeNameOr(typeName)
+	// Subject + heading default to the generic "application update" used by the existing
+	// status arms; the waitlist/offer arms override them so the mail reads correctly.
+	subject := name + " application update"
+	heading := "Application update"
 	var line string
 	switch status {
 	case StatusApproved:
@@ -91,13 +95,21 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		line = "Your " + name + " application has been granted."
 	case StatusProposed:
 		line = "The harbor master has proposed a location for your " + name + ". Sign in to review and accept or decline it."
+	case StatusOffered:
+		subject = "A " + name + " is available for you"
+		heading = "It's your turn on the waitlist"
+		line = "A spot has opened up and it's your turn on the " + name + " waitlist. Sign in to your applications to accept or decline it now."
+	case StatusWaitlisted:
+		subject = "You're on the " + name + " waitlist"
+		heading = "You're on the waitlist"
+		line = "You've been added to the " + name + " waitlist. We'll email you when a spot is offered."
 	default:
 		return
 	}
-	s.sendRendered(ctx, to, name+" application update", email.Message{
+	s.sendRendered(ctx, to, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: line,
-		Heading:   "Application update",
+		Heading:   heading,
 		Body:      []string{line},
 	})
 }

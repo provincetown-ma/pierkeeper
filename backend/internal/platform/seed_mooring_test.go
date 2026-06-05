@@ -157,12 +157,15 @@ func TestMigration0025DownIsReversible(t *testing.T) {
 	}
 }
 
-// TestMigration0026DownIsReversible proves the 0026 down migration round-trips:
-// after applying all migrations (which widens the application status CHECK with
-// waitlisted/offered), stepping 0026 down must NOT fail — the down collapses any
-// waitlisted/offered rows (status column + events) before restoring the narrower
-// pre-0026 CHECK. We then re-apply 0026 to confirm the round-trip is clean.
+// TestMigration0026DownIsReversible proves the 0026 down migration round-trips AND that
+// its load-bearing collapse runs: after applying all migrations (which widens the
+// application status CHECK with waitlisted/offered), we seed real waitlisted/offered rows
+// (a permit_applications row at status='offered' + a permit_application_events row at
+// to_status='waitlisted'), then step 0026 DOWN. The down must collapse those statuses to
+// 'under_review' BEFORE restoring the narrower pre-0026 CHECK (otherwise SQLSTATE 23514).
+// We assert the row collapsed, then re-apply 0026 to confirm the round-trip is clean.
 func TestMigration0026DownIsReversible(t *testing.T) {
+	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -183,14 +186,69 @@ func TestMigration0026DownIsReversible(t *testing.T) {
 		t.Fatalf("migrate init: %v", err)
 	}
 
-	// Up to latest (0026 widens the application status CHECK).
+	// Up to latest (0026 widens the application status CHECK to include waitlisted/offered).
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("migrate up: %v", err)
 	}
-	// Roll back exactly 0026.
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Seed (as superuser, bypassing RLS) the rows whose statuses the down migration must
+	// collapse: a tenant, a user, a 'mooring' permit type, an 'offered' application, and an
+	// event recording the 'waitlisted' status. Without these the down's UPDATEs are no-ops.
+	var tid, uid, ptid, appID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('wl-down','Waitlist Down') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role) VALUES ($1,'wl@example.com','user') RETURNING id`, tid).Scan(&uid); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode)
+		 VALUES ($1,'Mooring permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
+		t.Fatalf("seed permit type: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,kind,status)
+		 VALUES ($1,$2,$3,'point','offered') RETURNING id`, tid, uid, ptid).Scan(&appID); err != nil {
+		t.Fatalf("seed offered application: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO permit_application_events (tenant_id,application_id,from_status,to_status,actor_kind)
+		 VALUES ($1,$2,'under_review','waitlisted','admin')`, tid, appID); err != nil {
+		t.Fatalf("seed waitlisted event: %v", err)
+	}
+
+	// Roll back exactly 0026 — the down must collapse offered/waitlisted before restoring
+	// the narrower CHECK (this previously could fail with SQLSTATE 23514 if it didn't).
 	if err := m.Steps(-1); err != nil {
 		t.Fatalf("step down 0026: %v", err)
 	}
+
+	// Assert the load-bearing collapse actually ran: the offered application is now
+	// under_review, and the waitlisted event's to_status was rewritten too.
+	var gotStatus, gotToStatus string
+	if err := superPool.QueryRow(ctx,
+		`SELECT status FROM permit_applications WHERE id=$1`, appID).Scan(&gotStatus); err != nil {
+		t.Fatalf("read collapsed application: %v", err)
+	}
+	if gotStatus != "under_review" {
+		t.Fatalf("after down, application status = %q, want under_review", gotStatus)
+	}
+	if err := superPool.QueryRow(ctx,
+		`SELECT to_status FROM permit_application_events WHERE application_id=$1`, appID).Scan(&gotToStatus); err != nil {
+		t.Fatalf("read collapsed event: %v", err)
+	}
+	if gotToStatus != "under_review" {
+		t.Fatalf("after down, event to_status = %q, want under_review", gotToStatus)
+	}
+
 	// Re-apply 0026 to confirm the round-trip is clean.
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("re-apply 0026: %v", err)

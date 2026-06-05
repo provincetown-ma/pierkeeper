@@ -348,6 +348,10 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `permits.SetWaitlistOpen` (`SetPermitTypeWaitlistOpen` query, `WithTenantTx`). The `PermitType`
   DTO + `GET /admin/permit-types` now expose `waitlistOpen` (added to `ListPermitTypes` SELECT).
   When open, new applications for the type auto-waitlist (B1); closing routes them normally.
+- **Status emails (Slice 2):** `sendStatus` (`internal/applications/email.go`) emails the applicant
+  on `waitlisted` (HM waitlist action) and `offered` (offer/auto-advance) — best-effort, branded
+  per-municipality, like the other status arms. *(Forward note: the recurring **waitlist-maintenance
+  fee is Slice 3** — still out of scope / future work.)*
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
   **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or
