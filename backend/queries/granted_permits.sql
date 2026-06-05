@@ -1,0 +1,41 @@
+-- Granted permit instances (tenant-scoped; run inside WithTenantTx so RLS applies).
+-- A permit is the granted outcome of a permit application: it records the holder,
+-- the permit type, the permit number, an active/expired/revoked lifecycle status,
+-- an optional validity period, and the spatial target it occupies (a mooring for the
+-- built-in 'mooring' spatial_mode, or a permit_spot for 'spots'). Written by
+-- internal/applications when an application is granted; read for holder/admin views.
+
+-- name: CreatePermit :one
+INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
+                     permit_number, status, period_start, period_end, field_values,
+                     mooring_id, permit_spot_id)
+VALUES ($1, $2, sqlc.narg(application_id), $3, $4, $5,
+        sqlc.narg(period_start), sqlc.narg(period_end), $6,
+        sqlc.narg(mooring_id), sqlc.narg(permit_spot_id))
+RETURNING id;
+
+-- name: ListPermitsByHolder :many
+SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
+       pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
+       pm.mooring_id, pm.permit_spot_id, pm.created_at,
+       pt.name AS permit_type_name,
+       COALESCE(ps.label, '') AS permit_spot_label
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+WHERE pm.holder_user_id = $1
+ORDER BY pm.created_at DESC;
+
+-- name: ListPermitsForTenant :many
+SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
+       pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
+       pm.mooring_id, pm.permit_spot_id, pm.created_at,
+       pt.name AS permit_type_name,
+       COALESCE(ps.label, '') AS permit_spot_label
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+ORDER BY pm.created_at DESC;
+
+-- name: SpotHasActivePermit :one
+SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean;

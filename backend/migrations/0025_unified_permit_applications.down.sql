@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS permits;
 ALTER TABLE permit_applications ALTER COLUMN permit_type_id DROP NOT NULL;
 UPDATE permit_application_events SET from_status = 'assigned' WHERE from_status = 'granted';
 UPDATE permit_application_events SET to_status   = 'assigned' WHERE to_status   = 'granted';

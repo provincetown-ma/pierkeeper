@@ -157,6 +157,105 @@ func TestMigration0025DownIsReversible(t *testing.T) {
 	}
 }
 
+// TestMigrationBackfillsGrantedPermits proves migration 0025's step 8 backfill:
+// for every granted (status='assigned'), owned mooring present before 0025 runs, exactly
+// one permits row is created (holder = owner, mooring_id = the mooring); an unowned
+// ('available') mooring produces NO permit. We step to 0024, seed the moorings, then apply
+// 0025 and inspect the real backfilled rows via the superuser pool (RLS would hide them).
+func TestMigrationBackfillsGrantedPermits(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Apply everything up to (and including) 0024 — before the unify migration so the
+	// moorings/users tables exist but permits + the backfill have not yet run.
+	if err := m.Migrate(24); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	var tid, ownerID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('ptown','Provincetown') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role) VALUES ($1,'owner@ptown.test','user') RETURNING id`,
+		tid).Scan(&ownerID); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	// Granted + owned mooring → should backfill exactly one permit.
+	var ownedMooringID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO moorings (tenant_id, geom, status, owner_user_id, permit_number)
+		 VALUES ($1, ST_SetSRID(ST_MakePoint(-70.18,41.05),4326), 'assigned', $2, 'P-100')
+		 RETURNING id`, tid, ownerID).Scan(&ownedMooringID); err != nil {
+		t.Fatalf("seed owned mooring: %v", err)
+	}
+	// Available + unowned mooring → must NOT backfill a permit.
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO moorings (tenant_id, geom, status)
+		 VALUES ($1, ST_SetSRID(ST_MakePoint(-70.19,41.06),4326), 'available')`, tid); err != nil {
+		t.Fatalf("seed available mooring: %v", err)
+	}
+
+	// Now apply 0025, which creates the permits table and runs the backfill.
+	if err := m.Migrate(25); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+
+	// Exactly one permit total, and it points at the owned mooring + its owner.
+	var total int
+	if err := superPool.QueryRow(ctx, `SELECT count(*) FROM permits`).Scan(&total); err != nil {
+		t.Fatalf("count permits: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("expected exactly 1 backfilled permit, got %d", total)
+	}
+
+	var holder, mooring uuid.UUID
+	var permitNumber, status string
+	if err := superPool.QueryRow(ctx,
+		`SELECT holder_user_id, mooring_id, permit_number, status FROM permits WHERE mooring_id=$1`,
+		ownedMooringID).Scan(&holder, &mooring, &permitNumber, &status); err != nil {
+		t.Fatalf("read backfilled permit: %v", err)
+	}
+	if holder != ownerID {
+		t.Fatalf("permit holder = %s, want owner %s", holder, ownerID)
+	}
+	if mooring != ownedMooringID {
+		t.Fatalf("permit mooring_id = %s, want %s", mooring, ownedMooringID)
+	}
+	if permitNumber != "P-100" {
+		t.Fatalf("permit_number = %q, want P-100", permitNumber)
+	}
+	if status != "active" {
+		t.Fatalf("status = %q, want active", status)
+	}
+}
+
 func mooringTypeCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID) int {
 	t.Helper()
 	var n int

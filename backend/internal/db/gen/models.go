@@ -62,6 +62,22 @@ type Mooring struct {
 	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
 }
 
+type Permit struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	PermitTypeID  uuid.UUID          `json:"permit_type_id"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	PermitNumber  string             `json:"permit_number"`
+	Status        string             `json:"status"`
+	PeriodStart   pgtype.Date        `json:"period_start"`
+	PeriodEnd     pgtype.Date        `json:"period_end"`
+	FieldValues   []byte             `json:"field_values"`
+	MooringID     pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID  pgtype.UUID        `json:"permit_spot_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type PermitApplication struct {
 	ID                   uuid.UUID          `json:"id"`
 	TenantID             uuid.UUID          `json:"tenant_id"`

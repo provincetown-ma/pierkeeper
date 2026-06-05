@@ -37,3 +37,36 @@ UPDATE permit_applications a
 SET permit_type_id = (SELECT p.id FROM permit_types p WHERE p.tenant_id = a.tenant_id AND p.spatial_mode = 'mooring' LIMIT 1)
 WHERE permit_type_id IS NULL;
 ALTER TABLE permit_applications ALTER COLUMN permit_type_id SET NOT NULL;
+
+-- 7. granted permit instances
+CREATE TABLE permits (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    permit_type_id uuid NOT NULL REFERENCES permit_types(id),
+    application_id uuid REFERENCES permit_applications(id) ON DELETE SET NULL,
+    holder_user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    permit_number  text NOT NULL DEFAULT '',
+    status         text NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','revoked')),
+    period_start   date,
+    period_end     date,
+    field_values   jsonb NOT NULL DEFAULT '{}',
+    mooring_id     uuid REFERENCES moorings(id) ON DELETE SET NULL,
+    permit_spot_id uuid REFERENCES permit_spots(id) ON DELETE SET NULL,
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_permits_tenant ON permits (tenant_id);
+CREATE INDEX idx_permits_holder ON permits (holder_user_id);
+CREATE INDEX idx_permits_type   ON permits (permit_type_id);
+ALTER TABLE permits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE permits FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON permits
+    USING      (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
+    WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::uuid);
+
+-- 8. backfill one permit per granted, owned mooring (holder is NOT NULL; owner_user_id is nullable)
+INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, mooring_id, field_values, status)
+SELECT m.tenant_id,
+       (SELECT p.id FROM permit_types p WHERE p.tenant_id = m.tenant_id AND p.spatial_mode='mooring' LIMIT 1),
+       m.owner_user_id, m.permit_number, m.id, '{}'::jsonb, 'active'
+FROM moorings m
+WHERE m.status = 'assigned' AND m.owner_user_id IS NOT NULL;

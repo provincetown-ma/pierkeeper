@@ -274,6 +274,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   doesn't roll back tenant creation). `applications.Service.Submit` looks up the tenant's
   Mooring type (`GetMooringPermitTypeID`) to populate `permit_type_id`. The dev/prod seeds
   (`backend/seed/*.sql`) also seed the Mooring type for the directly-inserted demo tenants.
+- **Granted permit instances (`permits` table, migration 0025 steps 7–8; tenant-scoped, RLS
+  forced):** the granted outcome of an application — `id, tenant_id, permit_type_id,
+  application_id (nullable, ON DELETE SET NULL), holder_user_id (NOT NULL), permit_number,
+  status (active|expired|revoked), period_start/period_end (date, nullable), field_values
+  jsonb, mooring_id (nullable), permit_spot_id (nullable), created_at`. 0025 **backfills one
+  active permit per already-granted, owned mooring** (`moorings.status='assigned' AND
+  owner_user_id IS NOT NULL`; holder = the owner, mooring_id = the mooring). Queries live in
+  `queries/granted_permits.sql` (`CreatePermit`, `ListPermitsByHolder`, `ListPermitsForTenant`
+  — both JOIN the type name + LEFT JOIN the spot label; `SpotHasActivePermit`). **A4 created
+  the table + queries only — no service logic is wired yet** (later tasks read/write it from
+  `internal/applications` at grant time). Migration backfill is covered by
+  `TestMigrationBackfillsGrantedPermits` (`internal/platform/seed_mooring_test.go`).
 - **Required intake (Slice 1):** every application requires name, email, phone, vessel
   name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
   vessel are per-application snapshots, name/email live on the `users` account. The apply
