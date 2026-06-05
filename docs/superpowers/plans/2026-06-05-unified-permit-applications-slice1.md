@@ -175,7 +175,7 @@ Add the reverse to the down migration **above** the table-rename reversal: `ALTE
 
 **Files:** 0025 migration (append); `backend/queries/permits.sql`.
 
-- [ ] **Step 1: Append `permits` DDL to the up migration** (place before the `permit_applications` parts? No — after, since it FKs them):
+- [ ] **Step 1: Append `permits` DDL to the up migration** (after the `permit_applications` rename/columns, since it FK-references that table):
 
 ```sql
 -- 7. granted permit instances
@@ -215,7 +215,7 @@ Down migration: `DROP TABLE IF EXISTS permits;` (place at the **top** of the dow
 
 - [ ] **Step 2: `queries/permits.sql`** — add: `CreatePermit :one`, `ListPermitsByHolder :many` (join permit_types for name), `ListPermitsForTenant :many`, `SpotHasActivePermit :one` (`SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id=$1 AND status='active')`), `GetMooringPermitTypeID :one` (`SELECT id FROM permit_types WHERE spatial_mode='mooring' LIMIT 1`). Geometry not needed here.
 - [ ] **Step 3: Regenerate sqlc; build.**
-- [ ] **Step 4: Migration backfill test.** In `internal/api` (or db), seed a tenant + an assigned+owned mooring via SQL, apply migrations (testutil already does), assert a `permits` row exists for it (holder + mooring_id). Since testutil applies migrations on a fresh DB, seed via the standard seed or insert in-test before asserting the *service* can read it. Simpler: cover backfill logic by a focused SQL test in `internal/db` using the superuser pool.
+- [ ] **Step 4: Migration backfill test.** Write a focused SQL test in `internal/db` using the **superuser pool** (RLS would otherwise hide the rows from a `harbor_app` read): on a freshly-migrated DB, INSERT a tenant + an `assigned` + owned mooring directly, re-run the relevant backfill INSERT (or assert against a DB the migration already processed), and assert exactly one `permits` row exists with that `holder_user_id` + `mooring_id`. (Use the superuser pool the isolation test already uses.)
 - [ ] **Step 5: Full suite green. Commit:** `feat(permits): permits (granted instances) table + backfill granted moorings`.
 
 ---
