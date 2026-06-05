@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { StatusBadge } from "./MyApplications";
+import { StatusBadge, PermitStatusBadge } from "./MyApplications";
 
 type QueueApp = {
   id: string;
@@ -13,10 +13,26 @@ type QueueApp = {
   applicantEmail: string;
   applicantName?: string | null;
   phone?: string;
+  permitTypeName?: string;
+  fieldValues?: Record<string, unknown>;
   vessel?: { name?: string; type?: string; loaFt?: number };
 };
 
-// allowed admin actions per current status
+type PermitField = { id?: string; label: string; type: string };
+type PermitType = { id: string; name: string; fields: PermitField[] };
+
+type Permit = {
+  id: string;
+  permitTypeName: string;
+  permitNumber?: string;
+  status: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  spotLabel?: string | null;
+};
+
+// allowed admin actions per current status (simple transitions; grant is handled
+// inline for non-mooring apps and in the map workspace for mooring apps)
 const ACTIONS: Record<string, { label: string; verb: string }[]> = {
   submitted: [
     { label: "Start review", verb: "start-review" },
@@ -27,20 +43,43 @@ const ACTIONS: Record<string, { label: string; verb: string }[]> = {
     { label: "Approve", verb: "approve" },
     { label: "Reject", verb: "reject" },
   ],
-  approved: [
-    { label: "Grant", verb: "grant" },
-    { label: "Reject", verb: "reject" },
-  ],
+  approved: [{ label: "Reject", verb: "reject" }],
 };
+
+// A mooring application has a non-empty kind (point/claim_existing/claim_box);
+// non-mooring applications have an empty/absent kind.
+const isMooring = (a: QueueApp) => !!a.kind;
+
+function fmtValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  return String(v);
+}
 
 export default function AdminApplications() {
   usePageTitle("Review applications");
   const brand = useBrand();
   const [apps, setApps] = useState<QueueApp[]>([]);
+  const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
+  const [permits, setPermits] = useState<Permit[]>([]);
 
   const load = useCallback(async () => {
-    const { data } = await api.GET("/admin/applications");
-    setApps((data as QueueApp[]) ?? []);
+    const [{ data: appsData }, { data: ptData }, { data: permitsData }] = await Promise.all([
+      api.GET("/admin/applications"),
+      api.GET("/admin/permit-types"),
+      api.GET("/admin/permits"),
+    ]);
+    setApps((appsData as QueueApp[]) ?? []);
+    // Flatten every permit type's fields into a global fieldId -> field map
+    // (field ids are globally unique UUIDs).
+    const m = new Map<string, PermitField>();
+    for (const pt of (ptData as PermitType[]) ?? []) {
+      for (const f of pt.fields ?? []) {
+        if (f.id) m.set(f.id, f);
+      }
+    }
+    setFieldLabels(m);
+    setPermits((permitsData as Permit[]) ?? []);
   }, []);
 
   useEffect(() => {
@@ -59,38 +98,170 @@ export default function AdminApplications() {
         <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>Application review queue</h1>
         <ul className="space-y-3">
           {apps.map((a) => (
-            <li key={a.id} className="rounded-xl border bg-white p-4">
-              <div className="flex justify-between items-center">
-                <div>
-                  <Link to={`/admin/applications/${a.id}`} className="font-medium text-slate-800 hover:underline">{a.applicantName || a.applicantEmail}</Link>
-                  <div className="text-xs text-slate-400">{a.kind} · {a.applicantEmail}{a.phone ? ` · ${a.phone}` : ""}</div>
-                  {a.vessel?.name && (
-                    <div className="text-sm text-slate-600 mt-1">
-                      🛥 {a.vessel.name} · {a.vessel.type}{a.vessel.loaFt ? ` · ${a.vessel.loaFt} ft` : ""}
-                    </div>
-                  )}
-                  {a.note && <div className="text-sm text-slate-500 mt-1">“{a.note}”</div>}
-                </div>
-                <div className="flex items-center gap-3">
-                  <Link to={`/admin/applications/${a.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
-                  <StatusBadge status={a.status} />
-                </div>
-              </div>
-              {(ACTIONS[a.status] ?? []).length > 0 && (
-                <div className="mt-3 flex gap-2">
-                  {(ACTIONS[a.status] ?? []).map((act2) => (
-                    <button key={act2.verb} onClick={() => void act(a.id, act2.verb)}
-                      className="rounded border px-2 py-1 text-sm hover:bg-slate-50" style={{ color: brand, borderColor: brand }}>
-                      {act2.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </li>
+            <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} onGranted={load} />
           ))}
           {apps.length === 0 && <li className="text-slate-400">No applications.</li>}
         </ul>
+
+        <GrantedPermits permits={permits} brand={brand} />
       </div>
     </main>
+  );
+}
+
+function QueueRow({
+  app,
+  fieldLabels,
+  brand,
+  onAct,
+  onGranted,
+}: {
+  app: QueueApp;
+  fieldLabels: Map<string, PermitField>;
+  brand: string;
+  onAct: (id: string, verb: string) => Promise<void>;
+  onGranted: () => Promise<void>;
+}) {
+  const mooring = isMooring(app);
+  const fields = useMemo(() => {
+    const fv = app.fieldValues ?? {};
+    return Object.entries(fv).map(([fid, val]) => ({
+      label: fieldLabels.get(fid)?.label ?? fid,
+      value: fmtValue(val),
+    }));
+  }, [app.fieldValues, fieldLabels]);
+
+  return (
+    <li className="rounded-xl border bg-white p-4">
+      <div className="flex justify-between items-center">
+        <div>
+          <div className="font-medium text-slate-800">{app.applicantName || app.applicantEmail}</div>
+          <div className="text-xs text-slate-400">
+            {app.permitTypeName ?? (mooring ? "Mooring" : "Permit")}
+            {mooring ? ` · ${app.kind}` : ""} · {app.applicantEmail}{app.phone ? ` · ${app.phone}` : ""}
+          </div>
+          {app.vessel?.name && (
+            <div className="text-sm text-slate-600 mt-1">
+              🛥 {app.vessel.name} · {app.vessel.type}{app.vessel.loaFt ? ` · ${app.vessel.loaFt} ft` : ""}
+            </div>
+          )}
+          {fields.length > 0 && (
+            <dl className="mt-1 text-sm text-slate-600 space-y-0.5">
+              {fields.map((f, i) => (
+                <div key={i}>
+                  <span className="text-slate-400">{f.label}:</span> {f.value}
+                </div>
+              ))}
+            </dl>
+          )}
+          {app.note && <div className="text-sm text-slate-500 mt-1">“{app.note}”</div>}
+        </div>
+        <div className="flex items-center gap-3">
+          {mooring && (
+            <Link to={`/admin/applications/${app.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
+          )}
+          <StatusBadge status={app.status} />
+        </div>
+      </div>
+
+      {(ACTIONS[app.status] ?? []).length > 0 && (
+        <div className="mt-3 flex gap-2">
+          {(ACTIONS[app.status] ?? []).map((a2) => (
+            <button key={a2.verb} onClick={() => void onAct(app.id, a2.verb)}
+              className="rounded border px-2 py-1 text-sm hover:bg-slate-50" style={{ color: brand, borderColor: brand }}>
+              {a2.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Grant: mooring apps grant in the map workspace; non-mooring apps grant inline. */}
+      {app.status === "approved" && (
+        mooring ? (
+          <div className="mt-3">
+            <Link to={`/admin/applications/${app.id}`} className="inline-block rounded px-3 py-1.5 text-sm text-white" style={{ background: brand }}>
+              Grant on map →
+            </Link>
+          </div>
+        ) : (
+          <InlineGrant id={app.id} brand={brand} onGranted={onGranted} />
+        )
+      )}
+    </li>
+  );
+}
+
+function InlineGrant({ id, brand, onGranted }: { id: string; brand: string; onGranted: () => Promise<void> }) {
+  const [permitNumber, setPermitNumber] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  async function grant() {
+    setBusy(true);
+    setMsg("");
+    const { response } = await api.POST("/admin/applications/{id}/grant", {
+      params: { path: { id } },
+      body: { permitNumber: permitNumber || undefined } as never,
+    });
+    setBusy(false);
+    if (response.status === 204) {
+      await onGranted();
+    } else if (response.status === 409) {
+      setMsg("Can't grant from the current status.");
+    } else {
+      setMsg("Grant failed.");
+    }
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+      <label className="block">
+        <span className="block text-xs text-slate-500 mb-1">Permit number (optional)</span>
+        <input
+          className="rounded border px-2 py-1 text-sm"
+          value={permitNumber}
+          onChange={(e) => setPermitNumber(e.target.value)}
+          placeholder="e.g. KR-2026-014"
+        />
+      </label>
+      <button
+        onClick={() => void grant()}
+        disabled={busy}
+        className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-50"
+        style={{ background: brand }}
+      >
+        Grant
+      </button>
+      {msg && <span className="text-sm text-red-600">{msg}</span>}
+    </div>
+  );
+}
+
+function GrantedPermits({ permits, brand }: { permits: Permit[]; brand: string }) {
+  const period = (p: Permit) =>
+    p.periodStart || p.periodEnd ? `${p.periodStart ?? "…"} → ${p.periodEnd ?? "…"}` : "";
+  return (
+    <section className="mt-10">
+      <h2 className="text-lg font-bold mb-3" style={{ color: brand }}>Granted permits</h2>
+      <ul className="space-y-2">
+        {permits.map((p) => (
+          <li key={p.id} className="flex items-center justify-between rounded-xl border bg-white px-4 py-3">
+            <div>
+              <div className="font-medium text-slate-800">
+                {p.permitTypeName}
+                {p.permitNumber ? <span className="text-slate-500"> · {p.permitNumber}</span> : ""}
+              </div>
+              <div className="text-xs text-slate-400">
+                {p.spotLabel ? `${p.spotLabel}` : ""}
+                {p.spotLabel && period(p) ? " · " : ""}
+                {period(p)}
+              </div>
+            </div>
+            <PermitStatusBadge status={p.status} />
+          </li>
+        ))}
+        {permits.length === 0 && <li className="text-slate-400 text-sm">No granted permits yet.</li>}
+      </ul>
+    </section>
   );
 }

@@ -384,9 +384,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
   applications"** from `GET /applications/mine`, now showing each application's
   `permitTypeName` (any permit type, not just mooring) alongside kind/status + the
-  counter-proposal accept/decline UI), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
-  (`pages/ApplicationWorkspace.tsx`): map + all submitted info + a draggable "proposed" pin
-  with live validity + permit field + approve/reject/grant.
+  counter-proposal accept/decline UI). **The HM review queue (`/admin/applications`,
+  `pages/AdminApplications.tsx`) is unified across ALL permit types**, not just moorings: each
+  row shows `permitTypeName`, applicant + status, and the submitted `fieldValues` rendered with
+  human labels (resolved via a flat `Map<fieldId,{label,type}>` built by flattening every
+  `GET /admin/permit-types` type's globally-unique `fields`). Start-review/approve/reject work
+  for every type. **An application is a mooring app iff its `kind` is non-empty** — mooring apps
+  keep the map workspace (`/admin/applications/{id}` → `pages/ApplicationWorkspace.tsx`: map +
+  all submitted info + a draggable "proposed" pin with live validity + permit field +
+  approve/reject/grant); **non-mooring apps grant inline** (an approved row reveals a permit-number
+  input + Grant button → `POST /admin/applications/{id}/grant {permitNumber}`, no map). The queue
+  page also shows a lightweight **"Granted permits"** list from `GET /admin/permits` (type name,
+  permit #, status badge, period, spot label).
 - **Apply page (`pages/Apply.tsx`, `/apply`, tenant context, NO auth guard):** the boater
   "Apply for a permit" page. Fetches `GET /apply/permit-types` and lists the tenant's active
   permit types as cards (name + price/period + description). The built-in **Mooring** type
