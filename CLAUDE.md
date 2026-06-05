@@ -441,7 +441,13 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
   applications"** from `GET /applications/mine`, now showing each application's
   `permitTypeName` (any permit type, not just mooring) alongside kind/status + the
-  counter-proposal accept/decline UI). **The HM review queue (`/admin/applications`,
+  counter-proposal accept/decline UI. **Waitlist UI (Slice 2, C1 — built):**
+  a `waitlisted` app shows a violet "Waitlisted — #{waitlistPosition} of {waitlistSize}"
+  line; an `offered` app renders a highlighted emerald offer card with three actions —
+  **Accept** (`POST /applications/{id}/accept-offer`; message branches on `kind`: mooring →
+  "harbormaster will finalize", else "permit has been granted"), **Decline (stay on the list)**
+  and **Decline (remove me)** (`POST /applications/{id}/decline-offer {stay}`), all via a
+  `respondOffer` helper distinct from the `proposed`-flow `respond`). **The HM review queue (`/admin/applications`,
   `pages/AdminApplications.tsx`) is unified across ALL permit types**, not just moorings: each
   row shows `permitTypeName`, applicant + status, and the submitted `fieldValues` rendered with
   human labels (resolved via a flat `Map<fieldId,{label,type}>` built by flattening every

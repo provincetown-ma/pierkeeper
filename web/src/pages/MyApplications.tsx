@@ -11,6 +11,8 @@ type Application = {
   note?: string;
   proposedPoint?: string;
   permitTypeName?: string;
+  waitlistPosition?: number | null;
+  waitlistSize?: number | null;
   fieldValues?: Record<string, unknown>;
 };
 
@@ -78,6 +80,29 @@ export default function MyApplications() {
     }
   }
 
+  async function respondOffer(a: Application, action: "accept" | "stay" | "leave") {
+    setMsg("");
+    const { response } =
+      action === "accept"
+        ? await api.POST("/applications/{id}/accept-offer", { params: { path: { id: a.id } } })
+        : await api.POST("/applications/{id}/decline-offer", {
+            params: { path: { id: a.id } },
+            body: { stay: action === "stay" },
+          });
+    if (response.status === 204) {
+      if (action === "accept") {
+        setMsg(a.kind ? "Accepted — the harbormaster will finalize your mooring." : "Accepted — your permit has been granted.");
+      } else if (action === "stay") {
+        setMsg("You kept your spot on the waitlist.");
+      } else {
+        setMsg("You've been removed from the waitlist.");
+      }
+      await load();
+    } else {
+      setMsg("Could not submit your response.");
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-2xl mx-auto">
@@ -125,6 +150,26 @@ export default function MyApplications() {
                         <StatusBadge status={a.status} />
                       </div>
                       <div className="mt-0.5 text-sm text-slate-500">{KIND_LABEL[a.kind] ?? a.kind}</div>
+                      {a.status === "waitlisted" && (
+                        <div className="mt-2 flex items-center gap-2 text-sm">
+                          <span className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs font-semibold">Waitlisted</span>
+                          <span className="text-slate-600">
+                            #{a.waitlistPosition ?? "—"} of {a.waitlistSize ?? "—"}
+                            {a.permitTypeName ? ` for ${a.permitTypeName}` : ""}
+                          </span>
+                        </div>
+                      )}
+                      {a.status === "offered" && (
+                        <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-300 p-3 text-sm">
+                          <div className="font-medium text-emerald-900">A spot is available for you{a.permitTypeName ? ` (${a.permitTypeName})` : ""}.</div>
+                          <div className="mt-0.5 text-emerald-800">Accept it now, or decline and choose whether to keep your place on the waitlist.</div>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <button onClick={() => void respondOffer(a, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
+                            <button onClick={() => void respondOffer(a, "stay")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
+                            <button onClick={() => void respondOffer(a, "leave")} className="rounded border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
+                          </div>
+                        </div>
+                      )}
                       {a.status === "proposed" && (
                         <div className="mt-2 rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm">
                           <div className="text-slate-700">The harbor master proposed a location{coords(a.proposedPoint) ? ` at ${coords(a.proposedPoint)}` : ""}.</div>
@@ -151,6 +196,8 @@ export function StatusBadge({ status }: { status: string }) {
     submitted: "bg-slate-200 text-slate-700",
     under_review: "bg-amber-100 text-amber-800",
     proposed: "bg-sky-100 text-sky-800",
+    waitlisted: "bg-violet-100 text-violet-800",
+    offered: "bg-emerald-100 text-emerald-800",
     approved: "bg-blue-100 text-blue-800",
     assigned: "bg-green-100 text-green-800",
     rejected: "bg-red-100 text-red-700",
