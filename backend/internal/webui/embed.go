@@ -38,8 +38,18 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	ogStatic, _ := fs.ReadFile(sub, "og-image.png") // default card (apex / fallback)
 	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Link-preview image: branded per municipality on a tenant host, else the
+		// static default. Served dynamically so og:image={origin}/og-image.png works.
+		if r.URL.Path == "/og-image.png" {
+			tenant, _ := tenancy.FromContext(r.Context())
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			_, _ = w.Write(ogImageFor(tenant, ogStatic))
+			return
+		}
 		if r.URL.Path != "/" {
 			if f, err := sub.Open(r.URL.Path[1:]); err == nil {
 				_ = f.Close()

@@ -78,6 +78,10 @@ need; do not share the UI layer.
     Twitter `<meta>` + the `og-image.png`) lives in `web/index.html` + `web/public/`;
     the Go SPA handler (`internal/webui`) rewrites the title/description **per host** so
     a shared municipality link reads as e.g. "Provincetown Harbor — moorings & permits".
+    The `og:image` itself is **generated per municipality** (name + brand color) at
+    request time by `internal/webui/ogimage.go` (pure-Go `fogleman/gg` + embedded Go
+    fonts — works in the distroless image), cached in-memory; the apex serves the static
+    `og-image.png`.
 
 ## Multi-tenancy mechanics (the spine)
 
