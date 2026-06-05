@@ -282,9 +282,9 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   active permit per already-granted, owned mooring** (`moorings.status='assigned' AND
   owner_user_id IS NOT NULL`; holder = the owner, mooring_id = the mooring). Queries live in
   `queries/granted_permits.sql` (`CreatePermit`, `ListPermitsByHolder`, `ListPermitsForTenant`
-  — both JOIN the type name + LEFT JOIN the spot label; `SpotHasActivePermit`). **A4 created
-  the table + queries only — no service logic is wired yet** (later tasks read/write it from
-  `internal/applications` at grant time). Migration backfill is covered by
+  — both JOIN the type name + LEFT JOIN the spot label; `SpotHasActivePermit`). **B2 wires the
+  write side: granting an application creates one `permits` row** (see "Grant creates a permit
+  instance" below); the read side (`/permits/mine`) is B3. Migration backfill is covered by
   `TestMigrationBackfillsGrantedPermits` (`internal/platform/seed_mooring_test.go`).
 - **Required intake (Slice 1):** every application requires name, email, phone, vessel
   name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
@@ -293,14 +293,14 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `AdminApplications`) shows them. *(Roadmap: this is slice 1 of the mooring-application
   expansion — next: HM approval workspace w/ map + permit #, mooring info popups, counter-proposal + notifications.)*
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
-  under_review → approved → assigned`, with `rejected`/`withdrawn` off-ramps; illegal
+  under_review → approved → granted`, with `rejected`/`withdrawn` off-ramps; illegal
   transitions are 409. Every transition writes an event.
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
-  **accepts** (→ `assigned` at the proposed point, snapshotting vessel/holder/permit) or
+  **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or
   **declines** (→ back to `under_review`). Endpoints: admin `POST …/propose {point,permitNumber?}`;
   applicant `POST /applications/{id}/{accept|decline}` (own application; `ErrNotOwner`→403).
-  Assign's snapshot logic is shared (accept reuses it). Applicant sees the proposal on
+  Grant's snapshot + permit-creation logic is shared (accept reuses it). Applicant sees the proposal on
   `/applications` (`proposedPoint` on the DTO) with Accept/Decline.
 - **Atomic submit:** `Service.Submit` runs resolve/create-applicant + placement
   validation (reusing the `spatial` `ValidateMooringPoint` query) + insert + the
@@ -318,18 +318,32 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `ValidateFieldValues(defs, values)` (`internal/applications/fields.go`: required present,
   select∈options, numeric/date/boolean typing — invalid → 400) and stored on
   `permit_applications.field_values` (jsonb). Sentinels: `ErrInvalidPermitType` (400),
-  `ErrSpotUnavailable` (409). (Grant→`permits` creation + the taken-spot-on-grant guard is B2.)
+  `ErrSpotUnavailable` (409).
+- **Grant creates a permit instance (B2):** granting an application (`POST
+  /admin/applications/{id}/grant`, renamed from `…/assign`) inserts one `permits` row inside
+  the same grant `WithTenantTx` (atomic with the status flip + side-effects). `transition`
+  loads the type's `spatial_mode` + `billing_period` (`GetPermitTypeGrantInfo`) and branches:
+  `mooring` → the existing create/assign mooring logic runs unchanged, capturing the new
+  mooring id; `spots` → an **authoritative double-grant guard** re-checks `SpotHasActivePermit`
+  *inside the tx* (two pending apps for one spot: first grant wins, second → `ErrSpotUnavailable`
+  409); `none`/`area` → permit only. `permits.go`'s `grantPermit` then writes the row: holder =
+  applicant, `permit_type_id`, `application_id`, snapshotted `field_values`, status `active`,
+  `period_start = today`, `period_end = addPeriod(today, billing_period)` (one_time → NULL;
+  daily/weekly/monthly +1d/7d/1mo; seasonal +6mo; annual +1yr — pure `time.AddDate`), and the
+  `mooring_id` (mooring) or `permit_spot_id` (spots) target. Covered by `TestPermitApplyE2E`
+  (none-grant creates an active permit; two spots apps → first 204, second 409). The handler
+  maps `ErrSpotUnavailable` → 409 (same as illegal transition).
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.
 - **Mooring-status interplay:** `claim_existing` submit reserves the target
-  (`applied_for`); reject/withdraw releases it; **assign** creates a new mooring for
+  (`applied_for`); reject/withdraw releases it; **grant** creates a new mooring for
   `point`/`claim_box` or assigns the target for `claim_existing` (owner = applicant).
-- **Approval workspace (Slice 2):** **assign** accepts an optional moved `point` (the HM's
+- **Approval workspace (Slice 2):** **grant** accepts an optional moved `point` (the HM's
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
   migration **0021**). `GET /admin/applications/{id}` returns full detail for the workspace.
-- **Email** (Postmark via `Mailer`) on submit/approve/reject/assign/propose; best-effort.
+- **Email** (Postmark via `Mailer`) on submit/approve/reject/grant/propose; best-effort.
 - **HM notifications (Slice 4b):** every new submission also emails the municipality's
   active admins (branded, links to the review queue); `GET /admin/applications/open-count`
   returns the count of open applications (submitted/under_review/proposed) for the in-app
@@ -337,13 +351,14 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
   authed `GET /applications/mine` + `POST /applications/{id}/withdraw`, admin
   `GET /admin/applications` + `GET /admin/applications/{id}` +
-  `POST /admin/applications/{id}/{start-review|approve|reject|assign}` (assign body:
-  `{point?, permitNumber?, note?}`).
+  `POST /admin/applications/{id}/{start-review|approve|reject|grant}` (grant body:
+  `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
+  a permit instance").
 - **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
   validated point, a mooring → claim it, a green zone → claim box); `/applications`
   (my apps), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
   (`pages/ApplicationWorkspace.tsx`): map + all submitted info + a draggable "proposed" pin
-  with live validity + permit field + approve/reject/assign.
+  with live validity + permit field + approve/reject/grant.
 
 ## Platform console (built)
 
@@ -479,7 +494,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   claim-existing / claim-box).
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
 - Application lifecycle state machine (`submitted → under_review → approved →
-  assigned`, with `rejected`/`withdrawn`) + admin review queue.
+  granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
   fields, spatial mode: none/area/spots) by extending the catalog.~~ **Done** — see "Permit
   types (built)" above. (Next: boater apply/purchase for arbitrary permit types; HM issue →

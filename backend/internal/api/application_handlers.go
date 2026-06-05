@@ -320,7 +320,7 @@ func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequest
 	return DeclineProposal204Response{}, nil
 }
 
-func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationRequestObject) (AssignApplicationResponseObject, error) {
+func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationRequestObject) (GrantApplicationResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
@@ -345,11 +345,11 @@ func (s *Server) AssignApplication(ctx context.Context, req AssignApplicationReq
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
-		return AssignApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrIllegalTransition):
-		return AssignApplication409Response{}, nil
+		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable):
+		return GrantApplication409Response{}, nil
 	case err != nil:
 		return nil, err
 	}
-	return AssignApplication204Response{}, nil
+	return GrantApplication204Response{}, nil
 }

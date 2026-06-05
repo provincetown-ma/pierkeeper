@@ -141,11 +141,11 @@ export default function ApplicationWorkspace() {
     setMsg("");
     const body: Record<string, unknown> = { permitNumber: permit || undefined };
     if (proposed) body.point = { type: "Point", coordinates: [proposed.lng, proposed.lat] };
-    const { response } = await api.POST("/admin/applications/{id}/assign", { params: { path: { id } }, body: body as never });
+    const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: body as never });
     if (response.status === 204) nav("/admin/applications");
     else if (response.status === 422) setMsg("That location isn't allowed — move the pin to valid water.");
-    else if (response.status === 409) setMsg("Approve the application before assigning.");
-    else setMsg("Assign failed.");
+    else if (response.status === 409) setMsg("Approve the application first, or the spot is already taken.");
+    else setMsg("Grant failed.");
   }
 
   if (!detail || !mapData) {

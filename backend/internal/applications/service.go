@@ -511,45 +511,81 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					permit = opts.PermitNumber
 				}
 			}
-			switch derefStr(app.Kind) {
-			case KindPoint, KindClaimBox:
-				// The harbor master's placement obeys the same rules as an applicant's.
-				vr, e := q.ValidateMooringPoint(ctx, finalPoint)
-				if e != nil {
-					return e
+
+			// The granted permit instance + any spatial target depend on the permit type's
+			// spatial mode. Granting is atomic with the status flip (all in this tx).
+			gi, e := q.GetPermitTypeGrantInfo(ctx, app.PermitTypeID)
+			if e != nil {
+				return e
+			}
+
+			var mooringID *uuid.UUID
+			switch gi.SpatialMode {
+			case spatialMooring:
+				// Mooring create/assign (unchanged behavior), capturing the mooring id so the
+				// permit can reference it.
+				switch derefStr(app.Kind) {
+				case KindPoint, KindClaimBox:
+					// The harbor master's placement obeys the same rules as an applicant's.
+					vr, e := q.ValidateMooringPoint(ctx, finalPoint)
+					if e != nil {
+						return e
+					}
+					if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+						return ErrInvalidPlacement{Reasons: reasons}
+					}
+					// Give the new mooring a default name so nothing is ever unnamed; the
+					// admin can rename it later in the harbor editor.
+					count, e := q.CountMoorings(ctx)
+					if e != nil {
+						return e
+					}
+					m, e := q.CreateAssignedMooring(ctx, gen.CreateAssignedMooringParams{
+						TenantID: tenantID, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
+						Label:        fmt.Sprintf("Mooring %d", count+1),
+						PermitNumber: permit, HolderName: holder,
+						VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+					})
+					if e != nil {
+						return e
+					}
+					if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&m)}); e != nil {
+						return e
+					}
+					mooringID = &m
+				case KindClaimExisting:
+					if !app.MooringID.Valid {
+						return ErrBadRequest
+					}
+					if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{
+						ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID),
+						PermitNumber: permit, HolderName: holder,
+						VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+					}); e != nil {
+						return e
+					}
+					mid := uuid.UUID(app.MooringID.Bytes)
+					mooringID = &mid
 				}
-				if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
-					return ErrInvalidPlacement{Reasons: reasons}
-				}
-				// Give the new mooring a default name so nothing is ever unnamed; the
-				// admin can rename it later in the harbor editor.
-				count, e := q.CountMoorings(ctx)
-				if e != nil {
-					return e
-				}
-				m, e := q.CreateAssignedMooring(ctx, gen.CreateAssignedMooringParams{
-					TenantID: tenantID, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
-					Label:        fmt.Sprintf("Mooring %d", count+1),
-					PermitNumber: permit, HolderName: holder,
-					VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
-				})
-				if e != nil {
-					return e
-				}
-				if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&m)}); e != nil {
-					return e
-				}
-			case KindClaimExisting:
-				if !app.MooringID.Valid {
+			case spatialSpots:
+				// Authoritative double-grant guard: re-check the spot INSIDE this tx. Two pending
+				// applications for one spot → the first grant wins; the second 409s here.
+				if !app.PermitSpotID.Valid {
 					return ErrBadRequest
 				}
-				if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{
-					ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID),
-					PermitNumber: permit, HolderName: holder,
-					VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
-				}); e != nil {
+				taken, e := q.SpotHasActivePermit(ctx, app.PermitSpotID)
+				if e != nil {
 					return e
 				}
+				if taken {
+					return ErrSpotUnavailable
+				}
+			case spatialNone, spatialArea:
+				// No spatial target; just the permit instance below.
+			}
+
+			if _, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID); e != nil {
+				return e
 			}
 		}
 

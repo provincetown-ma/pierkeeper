@@ -12,6 +12,10 @@ SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 -- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
 SELECT id, spatial_mode, active FROM permit_types WHERE id = $1;
 
+-- name: GetPermitTypeGrantInfo :one
+-- The spatial/billing facts needed when granting an application of this type (RLS-scoped).
+SELECT spatial_mode, billing_period FROM permit_types WHERE id = $1;
+
 -- name: ListFieldsForPermitType :many
 SELECT id, field_type, required, options FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position;
@@ -72,6 +76,7 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+       a.permit_type_id, a.field_values, a.permit_spot_id,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,

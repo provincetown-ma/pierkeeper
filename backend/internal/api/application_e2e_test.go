@@ -83,11 +83,11 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 		t.Fatalf("approve: %d", r.StatusCode)
 	}
 	// assign to an INVALID moved point -> 422 (HM placement obeys the same rules)
-	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", obj("point", point(-70.30, 42.05), "permitNumber", "PT-1")); r.StatusCode != 422 {
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/grant", obj("point", point(-70.30, 42.05), "permitNumber", "PT-1")); r.StatusCode != 422 {
 		t.Fatalf("assign to invalid point expected 422, got %d", r.StatusCode)
 	}
 	// assign with a permit number (keep requested point) -> mooring snapshots vessel + permit
-	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", obj("permitNumber", "PT-2025-001")); r.StatusCode != 204 {
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/grant", obj("permitNumber", "PT-2025-001")); r.StatusCode != 204 {
 		t.Fatalf("assign: %d", r.StatusCode)
 	}
 	var permit, vesselName, label string
@@ -104,7 +104,7 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 		t.Fatalf("assigned mooring should have an auto-generated label, got empty")
 	}
 	// illegal: assign again -> 409
-	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/assign", nil); r.StatusCode != 409 {
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/grant", nil); r.StatusCode != 409 {
 		t.Fatalf("re-assign expected 409, got %d", r.StatusCode)
 	}
 

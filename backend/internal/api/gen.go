@@ -592,8 +592,8 @@ type ListAdminsParams struct {
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
 type ApproveApplicationJSONRequestBody = TransitionRequest
 
-// AssignApplicationJSONRequestBody defines body for AssignApplication for application/json ContentType.
-type AssignApplicationJSONRequestBody = AssignRequest
+// GrantApplicationJSONRequestBody defines body for GrantApplication for application/json ContentType.
+type GrantApplicationJSONRequestBody = AssignRequest
 
 // ProposeApplicationJSONRequestBody defines body for ProposeApplication for application/json ContentType.
 type ProposeApplicationJSONRequestBody = ProposeRequest
@@ -690,9 +690,9 @@ type ServerInterface interface {
 
 	// (POST /admin/applications/{id}/approve)
 	ApproveApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
-	// (POST /admin/applications/{id}/assign)
-	AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
+	// (POST /admin/applications/{id}/grant)
+	GrantApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -887,9 +887,9 @@ func (_ Unimplemented) ApproveApplication(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
-// (POST /admin/applications/{id}/assign)
-func (_ Unimplemented) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+// Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
+// (POST /admin/applications/{id}/grant)
+func (_ Unimplemented) GrantApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1289,8 +1289,8 @@ func (siw *ServerInterfaceWrapper) ApproveApplication(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// AssignApplication operation middleware
-func (siw *ServerInterfaceWrapper) AssignApplication(w http.ResponseWriter, r *http.Request) {
+// GrantApplication operation middleware
+func (siw *ServerInterfaceWrapper) GrantApplication(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -1305,7 +1305,7 @@ func (siw *ServerInterfaceWrapper) AssignApplication(w http.ResponseWriter, r *h
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AssignApplication(w, r, id)
+		siw.Handler.GrantApplication(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2536,7 +2536,7 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/applications/{id}/approve", wrapper.ApproveApplication)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/applications/{id}/assign", wrapper.AssignApplication)
+		r.Post(options.BaseURL+"/admin/applications/{id}/grant", wrapper.GrantApplication)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/propose", wrapper.ProposeApplication)
@@ -2860,42 +2860,42 @@ func (response ApproveApplication409Response) VisitApproveApplicationResponse(w 
 	return nil
 }
 
-type AssignApplicationRequestObject struct {
+type GrantApplicationRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
-	Body *AssignApplicationJSONRequestBody
+	Body *GrantApplicationJSONRequestBody
 }
 
-type AssignApplicationResponseObject interface {
-	VisitAssignApplicationResponse(w http.ResponseWriter) error
+type GrantApplicationResponseObject interface {
+	VisitGrantApplicationResponse(w http.ResponseWriter) error
 }
 
-type AssignApplication204Response struct {
+type GrantApplication204Response struct {
 }
 
-func (response AssignApplication204Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication204Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type AssignApplication403Response struct {
+type GrantApplication403Response struct {
 }
 
-func (response AssignApplication403Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication403Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
 
-type AssignApplication409Response struct {
+type GrantApplication409Response struct {
 }
 
-func (response AssignApplication409Response) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication409Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
 }
 
-type AssignApplication422JSONResponse ValidationResult
+type GrantApplication422JSONResponse ValidationResult
 
-func (response AssignApplication422JSONResponse) VisitAssignApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication422JSONResponse) VisitGrantApplicationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -4728,9 +4728,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/applications/{id}/approve)
 	ApproveApplication(ctx context.Context, request ApproveApplicationRequestObject) (ApproveApplicationResponseObject, error)
-	// Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
-	// (POST /admin/applications/{id}/assign)
-	AssignApplication(ctx context.Context, request AssignApplicationRequestObject) (AssignApplicationResponseObject, error)
+	// Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
+	// (POST /admin/applications/{id}/grant)
+	GrantApplication(ctx context.Context, request GrantApplicationRequestObject) (GrantApplicationResponseObject, error)
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(ctx context.Context, request ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error)
@@ -5037,13 +5037,13 @@ func (sh *strictHandler) ApproveApplication(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// AssignApplication operation middleware
-func (sh *strictHandler) AssignApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request AssignApplicationRequestObject
+// GrantApplication operation middleware
+func (sh *strictHandler) GrantApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GrantApplicationRequestObject
 
 	request.Id = id
 
-	var body AssignApplicationJSONRequestBody
+	var body GrantApplicationJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		if !errors.Is(err, io.EOF) {
 			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
@@ -5054,18 +5054,18 @@ func (sh *strictHandler) AssignApplication(w http.ResponseWriter, r *http.Reques
 	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AssignApplication(ctx, request.(AssignApplicationRequestObject))
+		return sh.ssi.GrantApplication(ctx, request.(GrantApplicationRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AssignApplication")
+		handler = middleware(handler, "GrantApplication")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AssignApplicationResponseObject); ok {
-		if err := validResponse.VisitAssignApplicationResponse(w); err != nil {
+	} else if validResponse, ok := response.(GrantApplicationResponseObject); ok {
+		if err := validResponse.VisitGrantApplicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

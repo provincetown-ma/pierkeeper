@@ -758,7 +758,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/applications/{id}/assign": {
+    "/admin/applications/{id}/grant": {
         parameters: {
             query?: never;
             header?: never;
@@ -767,8 +767,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit */
-        post: operations["assignApplication"];
+        /** Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point) */
+        post: operations["grantApplication"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3161,7 +3161,7 @@ export interface operations {
             };
         };
     };
-    assignApplication: {
+    grantApplication: {
         parameters: {
             query?: never;
             header?: never;
@@ -3190,7 +3190,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description illegal transition */
+            /** @description illegal transition or spot unavailable */
             409: {
                 headers: {
                     [name: string]: unknown;

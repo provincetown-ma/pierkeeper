@@ -84,7 +84,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/start-review", si.StartReviewApplication)
 			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
-			r.Post("/admin/applications/{id}/assign", si.AssignApplication)
+			r.Post("/admin/applications/{id}/grant", si.GrantApplication)
 			r.Post("/admin/applications/{id}/propose", si.ProposeApplication)
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)

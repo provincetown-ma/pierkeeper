@@ -1,6 +1,9 @@
 package api_test
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // TestPermitApplyE2E exercises the generic (non-mooring) permit application path: an admin
 // builds a `none`-mode type with one required text field and a `spots`-mode type with two
@@ -115,5 +118,59 @@ func TestPermitApplyE2E(t *testing.T) {
 		"phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
 	)); r.StatusCode != 200 {
 		t.Fatalf("back-compat mooring apply expected 200, got %d", r.StatusCode)
+	}
+
+	// --- granting creates a permit instance (none-type) ---
+	// Move the none-mode application through the lifecycle and grant it. A grant must
+	// follow approval (state machine), so approve first.
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
+		t.Fatalf("approve none app: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/grant", obj("permitNumber", "NONE-1")); r.StatusCode != 204 {
+		t.Fatalf("grant none app expected 204, got %d", r.StatusCode)
+	}
+	// A permits row was created for it (read via the superuser pool — /permits/mine is B3).
+	var pStatus, pNumber string
+	var pHolder, pType string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT status, permit_number, holder_user_id::text, permit_type_id::text
+		 FROM permits WHERE application_id=$1`, res.Id).Scan(&pStatus, &pNumber, &pHolder, &pType); err != nil {
+		t.Fatalf("permit lookup (none): %v", err)
+	}
+	if pStatus != "active" || pType != noneType.ID {
+		t.Fatalf("none permit wrong: status=%q type=%q (want active / %s)", pStatus, pType, noneType.ID)
+	}
+
+	// --- spots: atomic double-grant guard ---
+	// A SECOND application for the SAME spot (B1's pre-check is best-effort, so this 200s).
+	var spotRes2 struct{ Id, Status string }
+	decode(t, user.post("/api/v1/applications", obj(
+		"permitTypeId", spotsType.ID,
+		"permitSpotId", spotID,
+	)), &spotRes2)
+	if spotRes2.Status != "submitted" || spotRes2.Id == "" {
+		t.Fatalf("second spots apply: %+v", spotRes2)
+	}
+	// Approve both, then grant the first → 204 + a permit pinned to the spot.
+	for _, id := range []string{spotRes.Id, spotRes2.Id} {
+		if r := admin.post("/api/v1/admin/applications/"+id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
+			t.Fatalf("approve spots app %s: %d", id, r.StatusCode)
+		}
+	}
+	if r := admin.post("/api/v1/admin/applications/"+spotRes.Id+"/grant", obj("permitNumber", "KAYAK-1")); r.StatusCode != 204 {
+		t.Fatalf("grant first spots app expected 204, got %d", r.StatusCode)
+	}
+	var grantedSpot string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT permit_spot_id::text FROM permits WHERE application_id=$1`, spotRes.Id).Scan(&grantedSpot); err != nil {
+		t.Fatalf("permit lookup (spots): %v", err)
+	}
+	if grantedSpot != spotID {
+		t.Fatalf("spots permit not pinned to spot: got %q want %q", grantedSpot, spotID)
+	}
+	// Granting the second → 409 (the spot now has an active permit). This is the
+	// authoritative atomic double-grant guard.
+	if r := admin.post("/api/v1/admin/applications/"+spotRes2.Id+"/grant", obj("permitNumber", "KAYAK-2")); r.StatusCode != 409 {
+		t.Fatalf("grant second spots app expected 409, got %d", r.StatusCode)
 	}
 }

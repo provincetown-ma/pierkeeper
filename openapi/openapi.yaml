@@ -512,15 +512,15 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
-  /admin/applications/{id}/assign:
+  /admin/applications/{id}/grant:
     post:
-      operationId: assignApplication
-      summary: Assign — places the mooring at the (optionally moved) point, snapshots vessel + permit
+      operationId: grantApplication
+      summary: Grant — creates the granted permit instance (and, for a mooring type, the mooring at the optionally-moved point)
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/AssignRequest" } } } }
       responses:
         "204": { description: ok }
-        "409": { description: illegal transition }
+        "409": { description: illegal transition or spot unavailable }
         "403": { description: forbidden }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
   /admin/applications/{id}/propose:

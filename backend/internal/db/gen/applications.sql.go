@@ -210,6 +210,7 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+       a.permit_type_id, a.field_values, a.permit_spot_id,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
@@ -227,6 +228,9 @@ type GetApplicationForAdminRow struct {
 	MooringID            pgtype.UUID `json:"mooring_id"`
 	ClaimBoxID           pgtype.UUID `json:"claim_box_id"`
 	Note                 string      `json:"note"`
+	PermitTypeID         uuid.UUID   `json:"permit_type_id"`
+	FieldValues          []byte      `json:"field_values"`
+	PermitSpotID         pgtype.UUID `json:"permit_spot_id"`
 	PointJson            string      `json:"point_json"`
 	ProposedPointJson    string      `json:"proposed_point_json"`
 	ProposedPermitNumber string      `json:"proposed_permit_number"`
@@ -249,6 +253,9 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.MooringID,
 		&i.ClaimBoxID,
 		&i.Note,
+		&i.PermitTypeID,
+		&i.FieldValues,
+		&i.PermitSpotID,
 		&i.PointJson,
 		&i.ProposedPointJson,
 		&i.ProposedPermitNumber,
@@ -293,6 +300,23 @@ func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpo
 	row := q.db.QueryRow(ctx, getPermitSpot, id)
 	var i GetPermitSpotRow
 	err := row.Scan(&i.ID, &i.PermitTypeID)
+	return i, err
+}
+
+const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
+SELECT spatial_mode, billing_period FROM permit_types WHERE id = $1
+`
+
+type GetPermitTypeGrantInfoRow struct {
+	SpatialMode   string `json:"spatial_mode"`
+	BillingPeriod string `json:"billing_period"`
+}
+
+// The spatial/billing facts needed when granting an application of this type (RLS-scoped).
+func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (GetPermitTypeGrantInfoRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeGrantInfo, id)
+	var i GetPermitTypeGrantInfoRow
+	err := row.Scan(&i.SpatialMode, &i.BillingPeriod)
 	return i, err
 }
 
