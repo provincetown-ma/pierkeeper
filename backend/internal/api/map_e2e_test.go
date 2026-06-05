@@ -30,6 +30,7 @@ type mapEnv struct {
 	adminEmail string
 	adminPass  string
 	ownerID    uuid.UUID
+	tenantID   uuid.UUID
 	superPool  *pgxpool.Pool
 }
 
@@ -88,7 +89,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, superPool: superPool}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool}
 }
 
 func (e *mapEnv) client(t *testing.T, host string) *client {

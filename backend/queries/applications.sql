@@ -10,7 +10,12 @@ SELECT id, name FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
 
 -- name: GetActivePermitType :one
 -- An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
-SELECT id, name, spatial_mode, active FROM permit_types WHERE id = $1;
+SELECT id, name, spatial_mode, active, waitlist_open FROM permit_types WHERE id = $1;
+
+-- name: GetPermitTypeWaitlistOpen :one
+-- Whether the given permit type's waitlist is open (RLS-scoped). Used by the
+-- built-in Mooring/fallback path, where GetMooringPermitTypeID returns only id+name.
+SELECT waitlist_open FROM permit_types WHERE id = $1;
 
 -- name: GetPermitTypeGrantInfo :one
 -- The spatial/billing facts needed when granting an application of this type (RLS-scoped).
@@ -26,13 +31,13 @@ SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
 -- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
-                                  field_values, permit_spot_id)
+                                  field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
         sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $5,
         $6, $7, $8, sqlc.narg(vessel_loa_ft),
-        sqlc.arg(field_values), sqlc.narg(permit_spot_id))
+        sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at))
 RETURNING id, status;
 
 -- name: GetApplication :one

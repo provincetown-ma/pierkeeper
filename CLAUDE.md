@@ -302,8 +302,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `approved` (mooring accept) / `waitlisted` (decline-stay) / `withdrawn` (decline-leave).
   0026 also adds `permit_types.waitlist_open boolean` (per-type toggle) +
   `permit_applications.waitlisted_at timestamptz` (FIFO ordering, indexed by
-  `(permit_type_id, waitlisted_at)`). Behavior (auto-waitlist on submit, the offer cycle, UI)
-  lands in later Slice-2 tasks; `moorings.status='assigned'` is a separate enum, untouched.
+  `(permit_type_id, waitlisted_at)`); `moorings.status='assigned'` is a separate enum, untouched.
+- **Auto-waitlist routing (Slice 2, B1 — built):** when the resolved permit type's
+  `waitlist_open` is true, `Submit` creates the NEW application as `status='waitlisted'` +
+  `waitlisted_at=now()` (instead of `submitted`) and writes the INITIAL event directly as
+  `NULL → waitlisted` (not a `submitted→waitlisted` hop). Field + spatial validation STILL run
+  (a waitlisted mooring app validates its requested point), but a waitlisted `claim_existing`
+  does **NOT** reserve the target mooring (`ClaimMooringIfAvailable` is skipped) — multiple
+  boaters may waitlist the same spot; placement/reservation happens when a spot is offered (B2).
+  The applicant gets a waitlist-confirmation email (`sendWaitlisted`) instead of the submitted
+  one, and admins are NOT notified (no review action yet). `Submit` resolves the flag via
+  `GetActivePermitType` (now selects `waitlist_open`) or `GetPermitTypeWaitlistOpen` (built-in/
+  fallback path). Position math + the offer cycle + the admin toggle (B3) are still to come.
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
   **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or
@@ -314,7 +324,8 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 - **Atomic submit:** `Service.Submit` runs resolve/create-applicant + placement
   validation (reusing the `spatial` `ValidateMooringPoint` query) + insert + the
   conditional `available→applied_for` flip — all in ONE `WithTenantTx`, so
-  double-claims are guarded (a racing second `claim_existing` → 409).
+  double-claims are guarded (a racing second `claim_existing` → 409). The flip is gated on
+  the non-waitlisted path (see "Auto-waitlist routing" above).
 - **Generic permit submit (B1):** `Submit` works for ANY permit type, not just moorings.
   The request may carry `permitTypeId` + `fieldValues` (custom-field values keyed by the
   field's UUID) + `permitSpotId`. **Back-compat:** no `permitTypeId` → the tenant's built-in

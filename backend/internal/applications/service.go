@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -84,6 +85,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var created bool
 	var toEmail string
 	var permitTypeName string // captured for the confirmation/notify emails
+	var waitlisted bool       // resolved type's waitlist was open → app landed on the waitlist
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// 1. resolve applicant
@@ -117,6 +119,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// existing map "Get a mooring" flow, which sends no permitTypeId).
 		var permitTypeID uuid.UUID
 		spatialMode := spatialMooring
+		var waitlistOpen bool
 		if in.PermitTypeID != nil {
 			pt, e := q.GetActivePermitType(ctx, *in.PermitTypeID)
 			if errors.Is(e, pgx.ErrNoRows) {
@@ -127,13 +130,18 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			if !pt.Active {
 				return ErrInvalidPermitType
 			}
-			permitTypeID, spatialMode, permitTypeName = pt.ID, pt.SpatialMode, pt.Name
+			permitTypeID, spatialMode, permitTypeName, waitlistOpen = pt.ID, pt.SpatialMode, pt.Name, pt.WaitlistOpen
 		} else {
 			mt, e := q.GetMooringPermitTypeID(ctx)
 			if e != nil {
 				return e
 			}
 			permitTypeID, permitTypeName = mt.ID, mt.Name
+			wo, e := q.GetPermitTypeWaitlistOpen(ctx, permitTypeID)
+			if e != nil {
+				return e
+			}
+			waitlistOpen = wo
 		}
 
 		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
@@ -156,10 +164,22 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return ErrBadRequest
 		}
 
+		// When the resolved type's waitlist is open, NEW applications go straight onto the
+		// waitlist (status='waitlisted' + waitlisted_at) instead of 'submitted'. Field/spatial
+		// validation below still runs (a waitlisted mooring app still validates its point), but
+		// a waitlisted claim does NOT reserve the target mooring — placement/reservation happens
+		// when the spot is offered/granted (B2).
+		initialStatus := StatusSubmitted
+		var waitlistedAt pgtype.Timestamptz
+		if waitlistOpen {
+			initialStatus = StatusWaitlisted
+			waitlistedAt = pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+		}
+
 		params := gen.CreateApplicationParams{
 			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
-			FieldValues: fv,
+			FieldValues: fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
 		}
 
 		// 4. spatial validation by the resolved type's spatial mode.
@@ -196,12 +216,18 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if in.MooringID == nil {
 					return ErrBadRequest
 				}
-				if _, e := q.ClaimMooringIfAvailable(ctx, *in.MooringID); errors.Is(e, pgx.ErrNoRows) {
-					return ErrMooringUnavailable
-				} else if e != nil {
-					return e
+				// A waitlisted claim records the target but does NOT lock it — multiple boaters
+				// may waitlist the same mooring; reservation happens when a spot is offered (B2).
+				if waitlistOpen {
+					params.MooringID = pgUUID(in.MooringID)
+				} else {
+					if _, e := q.ClaimMooringIfAvailable(ctx, *in.MooringID); errors.Is(e, pgx.ErrNoRows) {
+						return ErrMooringUnavailable
+					} else if e != nil {
+						return e
+					}
+					params.MooringID = pgUUID(in.MooringID)
 				}
-				params.MooringID = pgUUID(in.MooringID)
 			default:
 				return ErrBadRequest
 			}
@@ -235,8 +261,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		appID = app.ID
+		waitlisted = waitlistOpen
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
-			TenantID: tenantID, ApplicationID: appID, FromStatus: nil, ToStatus: StatusSubmitted,
+			TenantID: tenantID, ApplicationID: appID, FromStatus: nil, ToStatus: initialStatus,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant", Note: "",
 		})
 	})
@@ -244,11 +271,18 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		return uuid.Nil, false, err
 	}
 
-	// best-effort emails (after commit): confirm to applicant + notify the admins.
-	if toEmail != "" {
-		s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
+	// best-effort emails (after commit). A waitlisted application gets the waitlist
+	// confirmation; otherwise the normal submitted confirmation + admin review notice.
+	if waitlisted {
+		if toEmail != "" {
+			s.sendWaitlisted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
+		}
+	} else {
+		if toEmail != "" {
+			s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
+		}
+		s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName, permitTypeName)
 	}
-	s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName, permitTypeName)
 	return appID, created, nil
 }
 

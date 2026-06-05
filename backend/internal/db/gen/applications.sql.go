@@ -68,31 +68,33 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
-                                  field_values, permit_spot_id)
+                                  field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN $9::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
         $10, $11, $5,
         $6, $7, $8, $12,
-        $13, $14)
+        $13, $14, $15, $16)
 RETURNING id, status
 `
 
 type CreateApplicationParams struct {
-	TenantID       uuid.UUID   `json:"tenant_id"`
-	UserID         uuid.UUID   `json:"user_id"`
-	PermitTypeID   uuid.UUID   `json:"permit_type_id"`
-	Kind           *string     `json:"kind"`
-	Note           string      `json:"note"`
-	ApplicantPhone string      `json:"applicant_phone"`
-	VesselName     string      `json:"vessel_name"`
-	VesselType     string      `json:"vessel_type"`
-	Point          *string     `json:"point"`
-	ClaimBoxID     pgtype.UUID `json:"claim_box_id"`
-	MooringID      pgtype.UUID `json:"mooring_id"`
-	VesselLoaFt    *float64    `json:"vessel_loa_ft"`
-	FieldValues    []byte      `json:"field_values"`
-	PermitSpotID   pgtype.UUID `json:"permit_spot_id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	PermitTypeID   uuid.UUID          `json:"permit_type_id"`
+	Kind           *string            `json:"kind"`
+	Note           string             `json:"note"`
+	ApplicantPhone string             `json:"applicant_phone"`
+	VesselName     string             `json:"vessel_name"`
+	VesselType     string             `json:"vessel_type"`
+	Point          *string            `json:"point"`
+	ClaimBoxID     pgtype.UUID        `json:"claim_box_id"`
+	MooringID      pgtype.UUID        `json:"mooring_id"`
+	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
+	FieldValues    []byte             `json:"field_values"`
+	PermitSpotID   pgtype.UUID        `json:"permit_spot_id"`
+	Status         string             `json:"status"`
+	WaitlistedAt   pgtype.Timestamptz `json:"waitlisted_at"`
 }
 
 type CreateApplicationRow struct {
@@ -116,6 +118,8 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.VesselLoaFt,
 		arg.FieldValues,
 		arg.PermitSpotID,
+		arg.Status,
+		arg.WaitlistedAt,
 	)
 	var i CreateApplicationRow
 	err := row.Scan(&i.ID, &i.Status)
@@ -160,14 +164,15 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 }
 
 const getActivePermitType = `-- name: GetActivePermitType :one
-SELECT id, name, spatial_mode, active FROM permit_types WHERE id = $1
+SELECT id, name, spatial_mode, active, waitlist_open FROM permit_types WHERE id = $1
 `
 
 type GetActivePermitTypeRow struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	SpatialMode string    `json:"spatial_mode"`
-	Active      bool      `json:"active"`
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	SpatialMode  string    `json:"spatial_mode"`
+	Active       bool      `json:"active"`
+	WaitlistOpen bool      `json:"waitlist_open"`
 }
 
 // An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
@@ -179,6 +184,7 @@ func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetAct
 		&i.Name,
 		&i.SpatialMode,
 		&i.Active,
+		&i.WaitlistOpen,
 	)
 	return i, err
 }
@@ -333,6 +339,19 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 	var i GetPermitTypeGrantInfoRow
 	err := row.Scan(&i.SpatialMode, &i.BillingPeriod)
 	return i, err
+}
+
+const getPermitTypeWaitlistOpen = `-- name: GetPermitTypeWaitlistOpen :one
+SELECT waitlist_open FROM permit_types WHERE id = $1
+`
+
+// Whether the given permit type's waitlist is open (RLS-scoped). Used by the
+// built-in Mooring/fallback path, where GetMooringPermitTypeID returns only id+name.
+func (q *Queries) GetPermitTypeWaitlistOpen(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeWaitlistOpen, id)
+	var waitlist_open bool
+	err := row.Scan(&waitlist_open)
+	return waitlist_open, err
 }
 
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec

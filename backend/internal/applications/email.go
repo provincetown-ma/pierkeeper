@@ -52,6 +52,30 @@ func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, t
 	})
 }
 
+// sendWaitlisted confirms to the applicant that their application is on the permit
+// type's waitlist (the type's waitlist_open flag routed it there on submit). The full
+// position number arrives with the offer cycle (B2); here it's a simple confirmation.
+// A newly-created unclaimed account is offered the set-a-password link as on submit.
+func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string) {
+	if to == "" {
+		return
+	}
+	name := typeNameOr(typeName)
+	body := []string{"You're on the waitlist for " + name + ". We'll email you when a spot is offered."}
+	var btn *email.Button
+	if newAccount {
+		body = append(body, "Set a password to track your place on the waitlist.")
+		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
+	}
+	s.sendRendered(ctx, to, "You're on the "+name+" waitlist", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "You've been added to the " + name + " waitlist.",
+		Heading:   "You're on the waitlist",
+		Body:      body,
+		Button:    btn,
+	})
+}
+
 func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName string) {
 	if to == "" {
 		return
