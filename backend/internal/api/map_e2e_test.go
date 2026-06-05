@@ -53,6 +53,12 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	if _, err := superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'provincetown.localhost',true)`, tid); err != nil {
 		t.Fatal(err)
 	}
+	// Built-in Mooring permit type for this post-migration test tenant (mirrors platform.Create;
+	// mooring applications reference it via the now-NOT-NULL permit_type_id).
+	if _, err := superPool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+		VALUES ($1, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid); err != nil {
+		t.Fatal(err)
+	}
 	hash, err := auth.Hash("adminpassword12")
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +84,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store), permits.NewService(store)), resolver, sessions, store, nil)
+	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store)), permits.NewService(store)), resolver, sessions, store, nil)
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)

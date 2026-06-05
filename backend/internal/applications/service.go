@@ -102,8 +102,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		}
 
 		// 2. validate by kind
+		// Mooring applications reference the tenant's built-in Mooring permit type
+		// (permit_type_id is NOT NULL since migration 0025).
+		permitTypeID, e := q.GetMooringPermitTypeID(ctx)
+		if e != nil {
+			return e
+		}
 		params := gen.CreateApplicationParams{
-			TenantID: tenantID, UserID: userID, Kind: &in.Kind, Note: in.Note,
+			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Kind: &in.Kind, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
 		}
 		switch in.Kind {

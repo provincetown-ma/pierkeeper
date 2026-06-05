@@ -19,6 +19,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/permits"
 )
 
 var (
@@ -41,9 +42,14 @@ type Actor struct {
 	Email string
 }
 
-type Service struct{ store *db.Store }
+type Service struct {
+	store   *db.Store
+	permits *permits.Service
+}
 
-func NewService(store *db.Store) *Service { return &Service{store: store} }
+func NewService(store *db.Store, permitsSvc *permits.Service) *Service {
+	return &Service{store: store, permits: permitsSvc}
+}
 
 func (s *Service) List(ctx context.Context) ([]gen.ListTenantsRow, error) {
 	return s.store.Queries().ListTenants(ctx)
@@ -161,6 +167,13 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 		return gen.Tenant{}, ErrConflict
 	}
 	if err != nil {
+		return gen.Tenant{}, err
+	}
+	// Seed the built-in Mooring permit type AFTER the tenant row is committed. WithTenantTx
+	// (inside SeedMooringType) uses a separate pooled connection, so the FK
+	// permit_types.tenant_id -> tenants(id) needs the tenant visible there. A seed failure
+	// does NOT roll back tenant creation (separate tx); it's idempotent, so report and retry.
+	if err := s.permits.SeedMooringType(ctx, out.ID); err != nil {
 		return gen.Tenant{}, err
 	}
 	return out, nil

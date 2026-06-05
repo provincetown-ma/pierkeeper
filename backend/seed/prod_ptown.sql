@@ -14,6 +14,13 @@ INSERT INTO tenant_domains (tenant_id, hostname, is_primary)
 SELECT id, :'host', true FROM tenants WHERE slug='ptown'
 ON CONFLICT (hostname) DO NOTHING;
 
+-- Built-in Mooring permit type (idempotent). Required so the mooring apply flow works
+-- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.
+INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
+FROM tenants t WHERE t.slug='ptown'
+  AND NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
+
 -- Provincetown harbor geometry (~ -70.182, 42.049). Idempotent guards mirror seed.sql.
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
 SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM tenants WHERE slug='ptown'

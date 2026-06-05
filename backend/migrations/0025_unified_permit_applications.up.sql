@@ -25,3 +25,15 @@ ALTER TABLE permit_applications ADD CONSTRAINT permit_applications_status_check
   CHECK (status IN ('submitted','under_review','approved','granted','rejected','withdrawn','proposed'));
 UPDATE permit_application_events SET to_status   = 'granted' WHERE to_status   = 'assigned';
 UPDATE permit_application_events SET from_status = 'granted' WHERE from_status = 'assigned';
+
+-- 5. seed a built-in Mooring permit type per existing tenant
+INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
+FROM tenants t
+WHERE NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id = t.id AND p.spatial_mode = 'mooring');
+
+-- 6. backfill existing applications to their tenant's Mooring type, then enforce NOT NULL
+UPDATE permit_applications a
+SET permit_type_id = (SELECT p.id FROM permit_types p WHERE p.tenant_id = a.tenant_id AND p.spatial_mode = 'mooring' LIMIT 1)
+WHERE permit_type_id IS NULL;
+ALTER TABLE permit_applications ALTER COLUMN permit_type_id SET NOT NULL;

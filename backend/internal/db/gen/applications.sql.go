@@ -66,20 +66,20 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 }
 
 const createApplication = `-- name: CreateApplication :one
-
-INSERT INTO permit_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
+INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
-VALUES ($1, $2, $3,
-        CASE WHEN $8::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($8), 4326) END,
-        $9, $10, $4,
-        $5, $6, $7, $11)
+VALUES ($1, $2, $3, $4,
+        CASE WHEN $9::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
+        $10, $11, $5,
+        $6, $7, $8, $12)
 RETURNING id, status
 `
 
 type CreateApplicationParams struct {
 	TenantID       uuid.UUID   `json:"tenant_id"`
 	UserID         uuid.UUID   `json:"user_id"`
+	PermitTypeID   uuid.UUID   `json:"permit_type_id"`
 	Kind           *string     `json:"kind"`
 	Note           string      `json:"note"`
 	ApplicantPhone string      `json:"applicant_phone"`
@@ -96,14 +96,11 @@ type CreateApplicationRow struct {
 	Status string    `json:"status"`
 }
 
-// Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
-// Geometry crosses sqlc only as GeoJSON text. The Submit flow composes several of
-// these (plus ValidateMooringPoint / GetUserByEmail / CreateUserAccount / CreateMooring)
-// in ONE transaction for atomicity.
 func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationParams) (CreateApplicationRow, error) {
 	row := q.db.QueryRow(ctx, createApplication,
 		arg.TenantID,
 		arg.UserID,
+		arg.PermitTypeID,
 		arg.Kind,
 		arg.Note,
 		arg.ApplicantPhone,
@@ -239,6 +236,24 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.ApplicantName,
 	)
 	return i, err
+}
+
+const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
+
+SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
+`
+
+// Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
+// Geometry crosses sqlc only as GeoJSON text. The Submit flow composes several of
+// these (plus ValidateMooringPoint / GetUserByEmail / CreateUserAccount / CreateMooring)
+// in ONE transaction for atomicity.
+// The tenant's built-in Mooring permit type (RLS-scoped). Mooring applications reference it
+// so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
+func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getMooringPermitTypeID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec

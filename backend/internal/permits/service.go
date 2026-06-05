@@ -130,6 +130,29 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 	return out, err
 }
 
+// SeedMooringType creates the built-in 'mooring' permit type for a tenant if none exists.
+// Idempotent. permit_types is RLS-forced, so this runs inside WithTenantTx (sets the tenant
+// GUC); the existence check is RLS-scoped to this tenant. Callers must run this AFTER the
+// tenant row is committed (WithTenantTx uses a separate pooled connection, so the FK
+// permit_types.tenant_id -> tenants(id) needs the tenant visible there).
+func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		n, err := q.CountMooringTypes(ctx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		_, err = q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
+			TenantID: tid, Name: "Mooring permit", Description: "", PriceCents: 0,
+			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
+			SpatialMode: "mooring", AreaGeom: nil,
+		})
+		return err
+	})
+}
+
 // Create writes the core row + fields + spots atomically and returns the id.
 func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
 	var id uuid.UUID

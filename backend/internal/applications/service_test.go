@@ -60,8 +60,14 @@ func setup(t *testing.T) *fixture {
 		}
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('app','App') RETURNING id`).Scan(&tid))
+	// Mooring applications reference the tenant's built-in Mooring permit type (the migration
+	// seeds it for tenants that exist at migrate time; this fixture's tenant is inserted after,
+	// so seed it explicitly — mirrors what platform.Create does for new tenants).
+	_, e := pool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+		VALUES ($1, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid)
+	must(e)
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id) VALUES ('%s') RETURNING tenant_id`, tid)).Scan(new(uuid.UUID)))
-	_, e := pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))
+	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))
 	must(e)
 	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, geom) VALUES ('%s', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid))
 	must(e)

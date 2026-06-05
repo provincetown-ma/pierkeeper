@@ -85,6 +85,10 @@ func setupAPI(t *testing.T) *env {
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester')`,
 		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) SELECT id,'gloucester.localhost',true FROM tenants WHERE slug='glou'`,
 		`INSERT INTO platform_admins (email,status) VALUES ('ops@harbor.app','active')`,
+		// Built-in Mooring permit type for these post-migration test tenants (the migration
+		// seeds it only for tenants present at migrate time; mirrors platform.Create).
+		`INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+		 SELECT id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring' FROM tenants`,
 	} {
 		if _, err := superPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)
@@ -110,7 +114,7 @@ func setupAPI(t *testing.T) *env {
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store), permits.NewService(store))
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store)), permits.NewService(store))
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil)
 

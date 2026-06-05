@@ -80,7 +80,7 @@ type PermitApplication struct {
 	VesselLoaFt          *float64           `json:"vessel_loa_ft"`
 	ProposedPoint        interface{}        `json:"proposed_point"`
 	ProposedPermitNumber string             `json:"proposed_permit_number"`
-	PermitTypeID         pgtype.UUID        `json:"permit_type_id"`
+	PermitTypeID         uuid.UUID          `json:"permit_type_id"`
 	FieldValues          []byte             `json:"field_values"`
 	PermitSpotID         pgtype.UUID        `json:"permit_spot_id"`
 }

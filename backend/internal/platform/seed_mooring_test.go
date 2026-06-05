@@ -1,0 +1,157 @@
+package platform_test
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	migpg "github.com/golang-migrate/migrate/v4/database/postgres"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/permits"
+	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+	"github.com/arelenglish/harbor_master/backend/migrations"
+)
+
+// TestMigrationBackfillsMooringType proves migration 0025's seed/backfill step (5/6):
+// a tenant that exists BEFORE 0025 is applied ends up with exactly one built-in Mooring
+// permit type, and its applications reference it (permit_type_id is now NOT NULL). We step
+// migrations to 0024, insert a tenant, then apply 0025.
+func TestMigrationBackfillsMooringType(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Apply everything up to (and including) 0024 — before the unify migration.
+	if err := m.Migrate(24); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 24: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// A pre-existing tenant (exists before 0025 runs).
+	var tid uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('ptown','Provincetown') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+
+	// Now apply 0025, which seeds + backfills.
+	if err := m.Migrate(25); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 25: %v", err)
+	}
+
+	// Migration-applied check: every tenant present at migrate time has exactly one Mooring type.
+	assertEveryTenantHasOneMooringType(ctx, t, superPool)
+}
+
+// TestPlatformCreateSeedsMooringType proves the new-tenant path: creating a tenant through
+// the platform service seeds exactly one built-in Mooring permit type, and re-seeding is a
+// no-op (idempotent).
+func TestPlatformCreateSeedsMooringType(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("migrations: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatalf("app pool: %v", err)
+	}
+	defer appPool.Close()
+	store := db.NewStore(appPool)
+	svc := platform.NewService(store, permits.NewService(store))
+
+	created, err := svc.Create(ctx, platform.Actor{Email: "ops@harbor.app"}, platform.CreateParams{
+		Slug: "newport", Name: "Newport",
+	})
+	if err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+
+	if n := mooringTypeCount(ctx, t, superPool, created.ID); n != 1 {
+		t.Fatalf("new tenant should have exactly 1 mooring permit type, got %d", n)
+	}
+
+	// Idempotent: a second seed must not create a duplicate.
+	if err := permits.NewService(store).SeedMooringType(ctx, created.ID); err != nil {
+		t.Fatalf("re-seed: %v", err)
+	}
+	if n := mooringTypeCount(ctx, t, superPool, created.ID); n != 1 {
+		t.Fatalf("after re-seed still want 1 mooring permit type, got %d", n)
+	}
+}
+
+func mooringTypeCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, tid).Scan(&n); err != nil {
+		t.Fatalf("count mooring types: %v", err)
+	}
+	return n
+}
+
+func assertEveryTenantHasOneMooringType(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	rows, err := pool.Query(ctx, `
+		SELECT t.id,
+		       (SELECT count(*) FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring')
+		FROM tenants t`)
+	if err != nil {
+		t.Fatalf("query tenants: %v", err)
+	}
+	defer rows.Close()
+	seen := 0
+	for rows.Next() {
+		var id uuid.UUID
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		seen++
+		if count != 1 {
+			t.Fatalf("tenant %s should have exactly 1 mooring permit type, got %d", id, count)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if seen == 0 {
+		t.Fatal("expected at least one tenant")
+	}
+}

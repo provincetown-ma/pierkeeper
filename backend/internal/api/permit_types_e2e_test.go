@@ -79,10 +79,24 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		Spots         []any  `json:"spots"`
 	}
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
-	if len(list) != 1 {
-		t.Fatalf("expected 1 permit type, got %d", len(list))
+	// Besides the built-in Mooring type (spatial_mode='mooring'), only the Kayak rack we built.
+	var built []struct {
+		Id            string `json:"id"`
+		PriceCents    int    `json:"priceCents"`
+		BillingPeriod string `json:"billingPeriod"`
+		SpatialMode   string `json:"spatialMode"`
+		Fields        []any  `json:"fields"`
+		Spots         []any  `json:"spots"`
 	}
-	pt := list[0]
+	for _, p := range list {
+		if p.SpatialMode != "mooring" {
+			built = append(built, p)
+		}
+	}
+	if len(built) != 1 {
+		t.Fatalf("expected 1 non-mooring permit type, got %d", len(built))
+	}
+	pt := built[0]
 	if pt.PriceCents != 15000 || pt.BillingPeriod != "seasonal" || pt.SpatialMode != "none" {
 		t.Fatalf("update not applied: %+v", pt)
 	}
@@ -116,7 +130,14 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		t.Fatalf("delete: %d", r.StatusCode)
 	}
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
-	if len(list) != 0 {
-		t.Fatalf("expected 0 permit types after delete, got %d", len(list))
+	// Only the built-in Mooring type remains after deleting the Kayak rack.
+	remaining := 0
+	for _, p := range list {
+		if p.SpatialMode != "mooring" {
+			remaining++
+		}
+	}
+	if remaining != 0 {
+		t.Fatalf("expected 0 non-mooring permit types after delete, got %d", remaining)
 	}
 }

@@ -21,6 +21,18 @@ func (q *Queries) ClearPermitTypeArea(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const countMooringTypes = `-- name: CountMooringTypes :one
+SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring'
+`
+
+// RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
+func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countMooringTypes)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPermitType = `-- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
                           billing_period, spatial_mode, area_geom)

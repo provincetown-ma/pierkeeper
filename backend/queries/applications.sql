@@ -3,14 +3,19 @@
 -- these (plus ValidateMooringPoint / GetUserByEmail / CreateUserAccount / CreateMooring)
 -- in ONE transaction for atomicity.
 
+-- name: GetMooringPermitTypeID :one
+-- The tenant's built-in Mooring permit type (RLS-scoped). Mooring applications reference it
+-- so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
+SELECT id FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1;
+
 -- name: CreateApplication :one
-INSERT INTO permit_applications (tenant_id, user_id, kind, requested_point, claim_box_id, mooring_id, note,
+INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft)
-VALUES ($1, $2, $3,
+VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
-        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $4,
-        $5, $6, $7, sqlc.narg(vessel_loa_ft))
+        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $5,
+        $6, $7, $8, sqlc.narg(vessel_loa_ft))
 RETURNING id, status;
 
 -- name: GetApplication :one

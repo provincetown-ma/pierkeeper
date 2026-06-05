@@ -8,6 +8,10 @@ SELECT id, name, description, price_cents, gl_code, active, billing_period, spat
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, created_at
 FROM permit_types ORDER BY created_at;
 
+-- name: CountMooringTypes :one
+-- RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
+SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
+
 -- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
                           billing_period, spatial_mode, area_geom)

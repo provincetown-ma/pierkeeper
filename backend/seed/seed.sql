@@ -12,6 +12,14 @@ INSERT INTO tenant_domains (tenant_id, hostname, is_primary)
 SELECT id, 'gloucester.localhost', true FROM tenants WHERE slug='gloucester'
 ON CONFLICT (hostname) DO NOTHING;
 
+-- Built-in Mooring permit type per tenant (idempotent). New tenants created via the
+-- platform console get this automatically; this covers the directly-seeded demo tenants
+-- so the mooring apply flow (permit_applications.permit_type_id NOT NULL) works in dev.
+INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
+FROM tenants t
+WHERE NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
+
 -- ---------------------------------------------------------------------------
 -- Demo harbor geometry (idempotent: only seeds when a tenant has no boundary).
 -- Runs as superuser, so RLS is bypassed and we can write any tenant's rows.

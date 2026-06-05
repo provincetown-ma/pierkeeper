@@ -68,8 +68,8 @@ func main() {
 	})
 
 	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" })
-	platformsvc := platform.NewService(store)
 	permitsvc := permits.NewService(store)
+	platformsvc := platform.NewService(store, permitsvc)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)

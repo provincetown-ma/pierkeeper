@@ -257,10 +257,23 @@ PostGIS spatial domain + interactive maps.
 
 Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 
-- **Tables** (tenant-scoped, RLS forced): `mooring_applications` (kind
-  `point`/`claim_existing`/`claim_box`, status, requested_point, claim_box_id,
-  mooring_id, note, **+ intake fields: applicant_phone, vessel_name, vessel_type,
-  vessel_loa_ft** — migration 0019) + `mooring_application_events` (status history + audit).
+- **Tables** (tenant-scoped, RLS forced): `permit_applications` (was `mooring_applications`,
+  renamed in migration 0025; kind `point`/`claim_existing`/`claim_box` — now nullable,
+  status, requested_point, claim_box_id, mooring_id, note, **+ intake fields:
+  applicant_phone, vessel_name, vessel_type, vessel_loa_ft** — migration 0019) +
+  `permit_application_events` (was `mooring_application_events`; status history + audit).
+- **Unification (in progress, migration 0025):** mooring applications are generalizing into
+  a generic permit-application system. 0025 renamed the tables, added `permit_type_id`
+  (**NOT NULL** — every application references a permit type), `field_values jsonb`, and
+  `permit_spot_id`, relaxed `kind` to nullable, and migrated status `assigned → granted`.
+  **Moorings are the built-in "Mooring permit type"** (`permit_types.spatial_mode='mooring'`,
+  GL code `4000-MOORING`, seasonal): 0025 seeds one per existing tenant + backfills existing
+  applications; `permits.Service.SeedMooringType` (idempotent, RLS-scoped via `WithTenantTx`)
+  seeds one for every newly-created tenant — `platform.Service.Create` calls it **after** the
+  tenant tx commits (separate connection ⇒ FK needs the tenant row visible; a seed failure
+  doesn't roll back tenant creation). `applications.Service.Submit` looks up the tenant's
+  Mooring type (`GetMooringPermitTypeID`) to populate `permit_type_id`. The dev/prod seeds
+  (`backend/seed/*.sql`) also seed the Mooring type for the directly-inserted demo tenants.
 - **Required intake (Slice 1):** every application requires name, email, phone, vessel
   name, vessel type, and LOA (ft). `Service.Submit` enforces presence (→ 400); phone +
   vessel are per-application snapshots, name/email live on the `users` account. The apply
@@ -356,7 +369,9 @@ invoicing = a separate billing concern).
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
     active` **plus** `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
-    price = "$X per period"), `spatial_mode` (`none|area|spots`), and `area_geom
+    price = "$X per period"), `spatial_mode` (`none|area|spots|mooring`; `mooring` is the
+    built-in reserved mode added in 0025 — see Applications/unification — not offered in the
+    builder UI), and `area_geom
     geometry(Geometry,4326)` (the single designated place for `area` mode — a point *or* a
     polygon). GL code is still the accounting category, snapshotted onto invoice lines at
     purchase (later).
