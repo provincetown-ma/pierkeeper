@@ -28,7 +28,7 @@ const ACTIONS: Record<string, { label: string; verb: string }[]> = {
     { label: "Reject", verb: "reject" },
   ],
   approved: [
-    { label: "Assign", verb: "assign" },
+    { label: "Grant", verb: "grant" },
     { label: "Reject", verb: "reject" },
   ],
 };
