@@ -295,6 +295,15 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
   under_review → approved → granted`, with `rejected`/`withdrawn` off-ramps; illegal
   transitions are 409. Every transition writes an event.
+- **Waitlists (Slice 2, schema landed in migration 0026):** two new application statuses —
+  `waitlisted` (queued on a permit type) and `offered` (a spot opened; accept/decline window).
+  Transitions: `submitted`/`under_review` → `waitlisted`; `waitlisted` →
+  `offered`/`under_review`/`rejected`/`withdrawn`; `offered` → `granted` (non-mooring accept) /
+  `approved` (mooring accept) / `waitlisted` (decline-stay) / `withdrawn` (decline-leave).
+  0026 also adds `permit_types.waitlist_open boolean` (per-type toggle) +
+  `permit_applications.waitlisted_at timestamptz` (FIFO ordering, indexed by
+  `(permit_type_id, waitlisted_at)`). Behavior (auto-waitlist on submit, the offer cycle, UI)
+  lands in later Slice-2 tasks; `moorings.status='assigned'` is a separate enum, untouched.
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
   **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or

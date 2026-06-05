@@ -11,6 +11,8 @@ const (
 	StatusGranted     = "granted"  // permit granted (mooring assigned); terminal success state
 	StatusRejected    = "rejected"
 	StatusWithdrawn   = "withdrawn"
+	StatusWaitlisted  = "waitlisted" // queued for a future opening on a permit type
+	StatusOffered     = "offered"    // a spot opened; applicant may accept or decline
 )
 
 // Application kinds.
@@ -22,10 +24,12 @@ const (
 
 // allowed[from][to] is the single source of truth for legal transitions.
 var allowed = map[string]map[string]bool{
-	StatusSubmitted:   {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true},
-	StatusUnderReview: {StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusSubmitted:   {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true},
+	StatusUnderReview: {StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true},
 	StatusApproved:    {StatusGranted: true, StatusProposed: true, StatusRejected: true},
 	StatusProposed:    {StatusGranted: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusWaitlisted:  {StatusOffered: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusOffered:     {StatusGranted: true, StatusApproved: true, StatusWaitlisted: true, StatusWithdrawn: true},
 }
 
 // CanTransition reports whether status `from` may move to `to`.

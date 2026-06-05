@@ -157,6 +157,46 @@ func TestMigration0025DownIsReversible(t *testing.T) {
 	}
 }
 
+// TestMigration0026DownIsReversible proves the 0026 down migration round-trips:
+// after applying all migrations (which widens the application status CHECK with
+// waitlisted/offered), stepping 0026 down must NOT fail — the down collapses any
+// waitlisted/offered rows (status column + events) before restoring the narrower
+// pre-0026 CHECK. We then re-apply 0026 to confirm the round-trip is clean.
+func TestMigration0026DownIsReversible(t *testing.T) {
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Up to latest (0026 widens the application status CHECK).
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate up: %v", err)
+	}
+	// Roll back exactly 0026.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0026: %v", err)
+	}
+	// Re-apply 0026 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0026: %v", err)
+	}
+}
+
 // TestMigrationBackfillsGrantedPermits proves migration 0025's step 8 backfill:
 // for every granted (status='assigned'), owned mooring present before 0025 runs, exactly
 // one permits row is created (holder = owner, mooring_id = the mooring); an unowned

@@ -99,6 +99,7 @@ type PermitApplication struct {
 	PermitTypeID         uuid.UUID          `json:"permit_type_id"`
 	FieldValues          []byte             `json:"field_values"`
 	PermitSpotID         pgtype.UUID        `json:"permit_spot_id"`
+	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
 }
 
 type PermitApplicationEvent struct {
@@ -134,6 +135,7 @@ type PermitType struct {
 	BillingPeriod string             `json:"billing_period"`
 	SpatialMode   string             `json:"spatial_mode"`
 	AreaGeom      interface{}        `json:"area_geom"`
+	WaitlistOpen  bool               `json:"waitlist_open"`
 }
 
 type PermitTypeField struct {
