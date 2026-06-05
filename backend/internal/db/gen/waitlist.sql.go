@@ -12,18 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const getApplicationPermitTypeID = `-- name: GetApplicationPermitTypeID :one
-SELECT permit_type_id FROM permit_applications WHERE id = $1
-`
-
-// The permit_type_id for an application (used to drive auto-advance after a decline).
-func (q *Queries) GetApplicationPermitTypeID(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getApplicationPermitTypeID, id)
-	var permit_type_id uuid.UUID
-	err := row.Scan(&permit_type_id)
-	return permit_type_id, err
-}
-
 const listWaitlistForType = `-- name: ListWaitlistForType :many
 SELECT a.id, a.status, a.waitlisted_at,
        rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at) AS position,

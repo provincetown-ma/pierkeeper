@@ -50,7 +50,3 @@ WHERE id = $1;
 -- applications for that type auto-waitlist (B1 behavior).
 UPDATE permit_types SET waitlist_open = true
 WHERE permit_types.id = (SELECT pa.permit_type_id FROM permit_applications pa WHERE pa.id = $1);
-
--- name: GetApplicationPermitTypeID :one
--- The permit_type_id for an application (used to drive auto-advance after a decline).
-SELECT permit_type_id FROM permit_applications WHERE id = $1;
