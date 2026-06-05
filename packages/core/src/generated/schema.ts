@@ -541,25 +541,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/products": {
+    "/admin/permit-types": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List the municipality's product/service catalog (admin) */
-        get: operations["listProducts"];
+        /** List the municipality's permit types (admin) */
+        get: operations["listPermitTypes"];
         put?: never;
-        /** Add a catalog product (admin) */
-        post: operations["createProduct"];
+        /** Create a permit type (admin) */
+        post: operations["createPermitType"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/products/{id}": {
+    "/admin/permit-types/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -567,9 +567,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["updateProduct"];
+        put: operations["updatePermitType"];
         post?: never;
-        delete: operations["deleteProduct"];
+        delete: operations["deletePermitType"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1000,30 +1000,61 @@ export interface components {
             /** @description length overall, feet */
             loaFt?: number;
         };
-        Product: {
+        PermitField: {
+            /** Format: uuid */
+            id?: string;
+            label: string;
+            /** @enum {string} */
+            type: "text" | "number" | "date" | "select" | "boolean";
+            required?: boolean;
+            /** @description choices for type=select */
+            options?: string[];
+        };
+        PermitSpot: {
+            /** Format: uuid */
+            id?: string;
+            label: string;
+            /** @description GeoJSON Point */
+            geom: {
+                [key: string]: unknown;
+            };
+        };
+        PermitType: {
             /** Format: uuid */
             id: string;
             name: string;
             description?: string;
-            /** @description price in cents, USD */
+            /** @description price in cents, USD, per billing period */
             priceCents: number;
             /** @description GL accounting code */
             glCode: string;
             active: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            spatialMode: "none" | "area" | "spots";
+            /** @description GeoJSON for spatialMode=area */
+            areaGeom?: {
+                [key: string]: unknown;
+            } | null;
+            fields: components["schemas"]["PermitField"][];
+            spots: components["schemas"]["PermitSpot"][];
         };
-        ProductInput: {
+        PermitTypeInput: {
             name: string;
             description?: string;
             priceCents: number;
             glCode: string;
             active?: boolean;
-        };
-        ProductUpdate: {
-            name?: string;
-            description?: string;
-            priceCents?: number;
-            glCode?: string;
-            active?: boolean;
+            /** @enum {string} */
+            billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
+            /** @enum {string} */
+            spatialMode: "none" | "area" | "spots";
+            areaGeom?: {
+                [key: string]: unknown;
+            } | null;
+            fields?: components["schemas"]["PermitField"][];
+            spots?: components["schemas"]["PermitSpot"][];
         };
         ApplyRequest: {
             /** @description point | claim_existing | claim_box */
@@ -2520,7 +2551,7 @@ export interface operations {
             };
         };
     };
-    listProducts: {
+    listPermitTypes: {
         parameters: {
             query?: never;
             header?: never;
@@ -2529,13 +2560,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description products */
+            /** @description permit types */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Product"][];
+                    "application/json": components["schemas"]["PermitType"][];
                 };
             };
             /** @description unauth */
@@ -2554,7 +2585,7 @@ export interface operations {
             };
         };
     };
-    createProduct: {
+    createPermitType: {
         parameters: {
             query?: never;
             header?: never;
@@ -2563,7 +2594,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductInput"];
+                "application/json": components["schemas"]["PermitTypeInput"];
             };
         };
         responses: {
@@ -2573,7 +2604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Product"];
+                    "application/json": components["schemas"]["PermitType"];
                 };
             };
             /** @description invalid input */
@@ -2599,7 +2630,7 @@ export interface operations {
             };
         };
     };
-    updateProduct: {
+    updatePermitType: {
         parameters: {
             query?: never;
             header?: never;
@@ -2610,7 +2641,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductUpdate"];
+                "application/json": components["schemas"]["PermitTypeInput"];
             };
         };
         responses: {
@@ -2644,7 +2675,7 @@ export interface operations {
             };
         };
     };
-    deleteProduct: {
+    deletePermitType: {
         parameters: {
             query?: never;
             header?: never;

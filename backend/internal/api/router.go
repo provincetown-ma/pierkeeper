@@ -125,11 +125,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/moorings/{id}", si.UpdateMooring)
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
 
-			// Billing: product/service catalog (tenant admin).
-			r.Get("/admin/products", si.ListProducts)
-			r.Post("/admin/products", si.CreateProduct)
-			r.Put("/admin/products/{id}", si.UpdateProduct)
-			r.Delete("/admin/products/{id}", si.DeleteProduct)
+			// Permit types: the tenant's catalog of what it issues/charges for (admin).
+			r.Get("/admin/permit-types", si.ListPermitTypes)
+			r.Post("/admin/permit-types", si.CreatePermitType)
+			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
+			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)
 		})
 	})
 

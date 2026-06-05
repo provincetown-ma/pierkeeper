@@ -388,31 +388,31 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
 
-  /admin/products:
+  /admin/permit-types:
     get:
-      operationId: listProducts
-      summary: List the municipality's product/service catalog (admin)
+      operationId: listPermitTypes
+      summary: List the municipality's permit types (admin)
       responses:
-        "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } } }
+        "200": { description: permit types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PermitType" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
     post:
-      operationId: createProduct
-      summary: Add a catalog product (admin)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProductInput" } } } }
+      operationId: createPermitType
+      summary: Create a permit type (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PermitTypeInput" } } } }
       responses:
-        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
         "400": { description: invalid input }
         "401": { description: unauth }
         "403": { description: forbidden }
-  /admin/products/{id}:
+  /admin/permit-types/{id}:
     put:
-      operationId: updateProduct
+      operationId: updatePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProductUpdate" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PermitTypeInput" } } } }
       responses: { "204": { description: saved }, "400": { description: invalid }, "401": { description: unauth }, "403": { description: forbidden } }
     delete:
-      operationId: deleteProduct
+      operationId: deletePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
 
@@ -739,33 +739,51 @@ components:
         name: { type: string }
         type: { type: string }
         loaFt: { type: number, description: "length overall, feet" }
-    Product:
+    PermitField:
       type: object
-      required: [id, name, priceCents, glCode, active]
+      required: [label, type]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean] }
+        required: { type: boolean }
+        options: { type: array, items: { type: string }, description: "choices for type=select" }
+    PermitSpot:
+      type: object
+      required: [label, geom]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
+    PermitType:
+      type: object
+      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         description: { type: string }
-        priceCents: { type: integer, description: "price in cents, USD" }
+        priceCents: { type: integer, description: "price in cents, USD, per billing period" }
         glCode: { type: string, description: "GL accounting code" }
         active: { type: boolean }
-    ProductInput:
+        billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
+        spatialMode: { type: string, enum: [none, area, spots] }
+        areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
+        fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
+        spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
+    PermitTypeInput:
       type: object
-      required: [name, priceCents, glCode]
+      required: [name, priceCents, glCode, billingPeriod, spatialMode]
       properties:
         name: { type: string }
         description: { type: string }
         priceCents: { type: integer }
         glCode: { type: string }
         active: { type: boolean }
-    ProductUpdate:
-      type: object
-      properties:
-        name: { type: string }
-        description: { type: string }
-        priceCents: { type: integer }
-        glCode: { type: string }
-        active: { type: boolean }
+        billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
+        spatialMode: { type: string, enum: [none, area, spots] }
+        areaGeom: { type: object, additionalProperties: true, nullable: true }
+        fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
+        spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyRequest:
       type: object
       required: [kind]

@@ -18,6 +18,135 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for PermitFieldType.
+const (
+	Boolean PermitFieldType = "boolean"
+	Date    PermitFieldType = "date"
+	Number  PermitFieldType = "number"
+	Select  PermitFieldType = "select"
+	Text    PermitFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the PermitFieldType enum.
+func (e PermitFieldType) Valid() bool {
+	switch e {
+	case Boolean:
+		return true
+	case Date:
+		return true
+	case Number:
+		return true
+	case Select:
+		return true
+	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeBillingPeriod.
+const (
+	PermitTypeBillingPeriodAnnual   PermitTypeBillingPeriod = "annual"
+	PermitTypeBillingPeriodDaily    PermitTypeBillingPeriod = "daily"
+	PermitTypeBillingPeriodMonthly  PermitTypeBillingPeriod = "monthly"
+	PermitTypeBillingPeriodOneTime  PermitTypeBillingPeriod = "one_time"
+	PermitTypeBillingPeriodSeasonal PermitTypeBillingPeriod = "seasonal"
+	PermitTypeBillingPeriodWeekly   PermitTypeBillingPeriod = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeBillingPeriod enum.
+func (e PermitTypeBillingPeriod) Valid() bool {
+	switch e {
+	case PermitTypeBillingPeriodAnnual:
+		return true
+	case PermitTypeBillingPeriodDaily:
+		return true
+	case PermitTypeBillingPeriodMonthly:
+		return true
+	case PermitTypeBillingPeriodOneTime:
+		return true
+	case PermitTypeBillingPeriodSeasonal:
+		return true
+	case PermitTypeBillingPeriodWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeSpatialMode.
+const (
+	PermitTypeSpatialModeArea  PermitTypeSpatialMode = "area"
+	PermitTypeSpatialModeNone  PermitTypeSpatialMode = "none"
+	PermitTypeSpatialModeSpots PermitTypeSpatialMode = "spots"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeSpatialMode enum.
+func (e PermitTypeSpatialMode) Valid() bool {
+	switch e {
+	case PermitTypeSpatialModeArea:
+		return true
+	case PermitTypeSpatialModeNone:
+		return true
+	case PermitTypeSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputBillingPeriod.
+const (
+	PermitTypeInputBillingPeriodAnnual   PermitTypeInputBillingPeriod = "annual"
+	PermitTypeInputBillingPeriodDaily    PermitTypeInputBillingPeriod = "daily"
+	PermitTypeInputBillingPeriodMonthly  PermitTypeInputBillingPeriod = "monthly"
+	PermitTypeInputBillingPeriodOneTime  PermitTypeInputBillingPeriod = "one_time"
+	PermitTypeInputBillingPeriodSeasonal PermitTypeInputBillingPeriod = "seasonal"
+	PermitTypeInputBillingPeriodWeekly   PermitTypeInputBillingPeriod = "weekly"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputBillingPeriod enum.
+func (e PermitTypeInputBillingPeriod) Valid() bool {
+	switch e {
+	case PermitTypeInputBillingPeriodAnnual:
+		return true
+	case PermitTypeInputBillingPeriodDaily:
+		return true
+	case PermitTypeInputBillingPeriodMonthly:
+		return true
+	case PermitTypeInputBillingPeriodOneTime:
+		return true
+	case PermitTypeInputBillingPeriodSeasonal:
+		return true
+	case PermitTypeInputBillingPeriodWeekly:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputSpatialMode.
+const (
+	PermitTypeInputSpatialModeArea  PermitTypeInputSpatialMode = "area"
+	PermitTypeInputSpatialModeNone  PermitTypeInputSpatialMode = "none"
+	PermitTypeInputSpatialModeSpots PermitTypeInputSpatialMode = "spots"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputSpatialMode enum.
+func (e PermitTypeInputSpatialMode) Valid() bool {
+	switch e {
+	case PermitTypeInputSpatialModeArea:
+		return true
+	case PermitTypeInputSpatialModeNone:
+		return true
+	case PermitTypeInputSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
 // AddDomainRequest defines model for AddDomainRequest.
 type AddDomainRequest struct {
 	Hostname  string `json:"hostname"`
@@ -268,43 +397,80 @@ type OpenCount struct {
 	Count int `json:"count"`
 }
 
-// PickerUser defines model for PickerUser.
-type PickerUser struct {
-	DisplayName *string            `json:"displayName,omitempty"`
-	Email       string             `json:"email"`
-	Id          openapi_types.UUID `json:"id"`
+// PermitField defines model for PermitField.
+type PermitField struct {
+	Id    *openapi_types.UUID `json:"id,omitempty"`
+	Label string              `json:"label"`
+
+	// Options choices for type=select
+	Options  *[]string       `json:"options,omitempty"`
+	Required *bool           `json:"required,omitempty"`
+	Type     PermitFieldType `json:"type"`
 }
 
-// Product defines model for Product.
-type Product struct {
-	Active      bool    `json:"active"`
-	Description *string `json:"description,omitempty"`
+// PermitFieldType defines model for PermitField.Type.
+type PermitFieldType string
+
+// PermitSpot defines model for PermitSpot.
+type PermitSpot struct {
+	// Geom GeoJSON Point
+	Geom  map[string]interface{} `json:"geom"`
+	Id    *openapi_types.UUID    `json:"id,omitempty"`
+	Label string                 `json:"label"`
+}
+
+// PermitType defines model for PermitType.
+type PermitType struct {
+	Active bool `json:"active"`
+
+	// AreaGeom GeoJSON for spatialMode=area
+	AreaGeom      *map[string]interface{} `json:"areaGeom,omitempty"`
+	BillingPeriod PermitTypeBillingPeriod `json:"billingPeriod"`
+	Description   *string                 `json:"description,omitempty"`
+	Fields        []PermitField           `json:"fields"`
 
 	// GlCode GL accounting code
 	GlCode string             `json:"glCode"`
 	Id     openapi_types.UUID `json:"id"`
 	Name   string             `json:"name"`
 
-	// PriceCents price in cents, USD
-	PriceCents int `json:"priceCents"`
+	// PriceCents price in cents, USD, per billing period
+	PriceCents  int                   `json:"priceCents"`
+	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
+	Spots       []PermitSpot          `json:"spots"`
 }
 
-// ProductInput defines model for ProductInput.
-type ProductInput struct {
-	Active      *bool   `json:"active,omitempty"`
-	Description *string `json:"description,omitempty"`
-	GlCode      string  `json:"glCode"`
-	Name        string  `json:"name"`
-	PriceCents  int     `json:"priceCents"`
+// PermitTypeBillingPeriod defines model for PermitType.BillingPeriod.
+type PermitTypeBillingPeriod string
+
+// PermitTypeSpatialMode defines model for PermitType.SpatialMode.
+type PermitTypeSpatialMode string
+
+// PermitTypeInput defines model for PermitTypeInput.
+type PermitTypeInput struct {
+	Active        *bool                        `json:"active,omitempty"`
+	AreaGeom      *map[string]interface{}      `json:"areaGeom,omitempty"`
+	BillingPeriod PermitTypeInputBillingPeriod `json:"billingPeriod"`
+	Description   *string                      `json:"description,omitempty"`
+	Fields        *[]PermitField               `json:"fields,omitempty"`
+	GlCode        string                       `json:"glCode"`
+	Name          string                       `json:"name"`
+	PriceCents    int                          `json:"priceCents"`
+	SpatialMode   PermitTypeInputSpatialMode   `json:"spatialMode"`
+	Spots         *[]PermitSpot                `json:"spots,omitempty"`
 }
 
-// ProductUpdate defines model for ProductUpdate.
-type ProductUpdate struct {
-	Active      *bool   `json:"active,omitempty"`
-	Description *string `json:"description,omitempty"`
-	GlCode      *string `json:"glCode,omitempty"`
-	Name        *string `json:"name,omitempty"`
-	PriceCents  *int    `json:"priceCents,omitempty"`
+// PermitTypeInputBillingPeriod defines model for PermitTypeInput.BillingPeriod.
+type PermitTypeInputBillingPeriod string
+
+// PermitTypeInputSpatialMode defines model for PermitTypeInput.SpatialMode.
+type PermitTypeInputSpatialMode string
+
+// PickerUser defines model for PickerUser.
+type PickerUser struct {
+	DisplayName *string            `json:"displayName,omitempty"`
+	Email       string             `json:"email"`
+	Id          openapi_types.UUID `json:"id"`
 }
 
 // ProposeRequest defines model for ProposeRequest.
@@ -450,11 +616,11 @@ type CreateMooringJSONRequestBody = MooringInput
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
 
-// CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
-type CreateProductJSONRequestBody = ProductInput
+// CreatePermitTypeJSONRequestBody defines body for CreatePermitType for application/json ContentType.
+type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
-// UpdateProductJSONRequestBody defines body for UpdateProduct for application/json ContentType.
-type UpdateProductJSONRequestBody = ProductUpdate
+// UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
+type UpdatePermitTypeJSONRequestBody = PermitTypeInput
 
 // CreateRestrictedAreaJSONRequestBody defines body for CreateRestrictedArea for application/json ContentType.
 type CreateRestrictedAreaJSONRequestBody = AreaInput
@@ -569,18 +735,18 @@ type ServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// List the municipality's product/service catalog (admin)
-	// (GET /admin/products)
-	ListProducts(w http.ResponseWriter, r *http.Request)
-	// Add a catalog product (admin)
-	// (POST /admin/products)
-	CreateProduct(w http.ResponseWriter, r *http.Request)
+	// List the municipality's permit types (admin)
+	// (GET /admin/permit-types)
+	ListPermitTypes(w http.ResponseWriter, r *http.Request)
+	// Create a permit type (admin)
+	// (POST /admin/permit-types)
+	CreatePermitType(w http.ResponseWriter, r *http.Request)
 
-	// (DELETE /admin/products/{id})
-	DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// (DELETE /admin/permit-types/{id})
+	DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
-	// (PUT /admin/products/{id})
-	UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// (PUT /admin/permit-types/{id})
+	UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(w http.ResponseWriter, r *http.Request)
@@ -808,25 +974,25 @@ func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// List the municipality's product/service catalog (admin)
-// (GET /admin/products)
-func (_ Unimplemented) ListProducts(w http.ResponseWriter, r *http.Request) {
+// List the municipality's permit types (admin)
+// (GET /admin/permit-types)
+func (_ Unimplemented) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Add a catalog product (admin)
-// (POST /admin/products)
-func (_ Unimplemented) CreateProduct(w http.ResponseWriter, r *http.Request) {
+// Create a permit type (admin)
+// (POST /admin/permit-types)
+func (_ Unimplemented) CreatePermitType(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (DELETE /admin/products/{id})
-func (_ Unimplemented) DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+// (DELETE /admin/permit-types/{id})
+func (_ Unimplemented) DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (PUT /admin/products/{id})
-func (_ Unimplemented) UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+// (PUT /admin/permit-types/{id})
+func (_ Unimplemented) UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1486,11 +1652,11 @@ func (siw *ServerInterfaceWrapper) UpdateMooring(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// ListProducts operation middleware
-func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.Request) {
+// ListPermitTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListProducts(w, r)
+		siw.Handler.ListPermitTypes(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1500,11 +1666,11 @@ func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// CreateProduct operation middleware
-func (siw *ServerInterfaceWrapper) CreateProduct(w http.ResponseWriter, r *http.Request) {
+// CreatePermitType operation middleware
+func (siw *ServerInterfaceWrapper) CreatePermitType(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateProduct(w, r)
+		siw.Handler.CreatePermitType(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1514,8 +1680,8 @@ func (siw *ServerInterfaceWrapper) CreateProduct(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// DeleteProduct operation middleware
-func (siw *ServerInterfaceWrapper) DeleteProduct(w http.ResponseWriter, r *http.Request) {
+// DeletePermitType operation middleware
+func (siw *ServerInterfaceWrapper) DeletePermitType(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -1530,7 +1696,7 @@ func (siw *ServerInterfaceWrapper) DeleteProduct(w http.ResponseWriter, r *http.
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteProduct(w, r, id)
+		siw.Handler.DeletePermitType(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1540,8 +1706,8 @@ func (siw *ServerInterfaceWrapper) DeleteProduct(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// UpdateProduct operation middleware
-func (siw *ServerInterfaceWrapper) UpdateProduct(w http.ResponseWriter, r *http.Request) {
+// UpdatePermitType operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePermitType(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -1556,7 +1722,7 @@ func (siw *ServerInterfaceWrapper) UpdateProduct(w http.ResponseWriter, r *http.
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateProduct(w, r, id)
+		siw.Handler.UpdatePermitType(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2415,16 +2581,16 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/admin/products", wrapper.ListProducts)
+		r.Get(options.BaseURL+"/admin/permit-types", wrapper.ListPermitTypes)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/products", wrapper.CreateProduct)
+		r.Post(options.BaseURL+"/admin/permit-types", wrapper.CreatePermitType)
 	})
 	r.Group(func(r chi.Router) {
-		r.Delete(options.BaseURL+"/admin/products/{id}", wrapper.DeleteProduct)
+		r.Delete(options.BaseURL+"/admin/permit-types/{id}", wrapper.DeletePermitType)
 	})
 	r.Group(func(r chi.Router) {
-		r.Put(options.BaseURL+"/admin/products/{id}", wrapper.UpdateProduct)
+		r.Put(options.BaseURL+"/admin/permit-types/{id}", wrapper.UpdatePermitType)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/restricted-areas", wrapper.ListRestrictedAreas)
@@ -3222,16 +3388,16 @@ func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.Respo
 	return nil
 }
 
-type ListProductsRequestObject struct {
+type ListPermitTypesRequestObject struct {
 }
 
-type ListProductsResponseObject interface {
-	VisitListProductsResponse(w http.ResponseWriter) error
+type ListPermitTypesResponseObject interface {
+	VisitListPermitTypesResponse(w http.ResponseWriter) error
 }
 
-type ListProducts200JSONResponse []Product
+type ListPermitTypes200JSONResponse []PermitType
 
-func (response ListProducts200JSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+func (response ListPermitTypes200JSONResponse) VisitListPermitTypesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3243,33 +3409,33 @@ func (response ListProducts200JSONResponse) VisitListProductsResponse(w http.Res
 	return err
 }
 
-type ListProducts401Response struct {
+type ListPermitTypes401Response struct {
 }
 
-func (response ListProducts401Response) VisitListProductsResponse(w http.ResponseWriter) error {
+func (response ListPermitTypes401Response) VisitListPermitTypesResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
 
-type ListProducts403Response struct {
+type ListPermitTypes403Response struct {
 }
 
-func (response ListProducts403Response) VisitListProductsResponse(w http.ResponseWriter) error {
+func (response ListPermitTypes403Response) VisitListPermitTypesResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
 
-type CreateProductRequestObject struct {
-	Body *CreateProductJSONRequestBody
+type CreatePermitTypeRequestObject struct {
+	Body *CreatePermitTypeJSONRequestBody
 }
 
-type CreateProductResponseObject interface {
-	VisitCreateProductResponse(w http.ResponseWriter) error
+type CreatePermitTypeResponseObject interface {
+	VisitCreatePermitTypeResponse(w http.ResponseWriter) error
 }
 
-type CreateProduct200JSONResponse Product
+type CreatePermitType200JSONResponse PermitType
 
-func (response CreateProduct200JSONResponse) VisitCreateProductResponse(w http.ResponseWriter) error {
+func (response CreatePermitType200JSONResponse) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3281,99 +3447,99 @@ func (response CreateProduct200JSONResponse) VisitCreateProductResponse(w http.R
 	return err
 }
 
-type CreateProduct400Response struct {
+type CreatePermitType400Response struct {
 }
 
-func (response CreateProduct400Response) VisitCreateProductResponse(w http.ResponseWriter) error {
+func (response CreatePermitType400Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(400)
 	return nil
 }
 
-type CreateProduct401Response struct {
+type CreatePermitType401Response struct {
 }
 
-func (response CreateProduct401Response) VisitCreateProductResponse(w http.ResponseWriter) error {
+func (response CreatePermitType401Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
 
-type CreateProduct403Response struct {
+type CreatePermitType403Response struct {
 }
 
-func (response CreateProduct403Response) VisitCreateProductResponse(w http.ResponseWriter) error {
+func (response CreatePermitType403Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
 
-type DeleteProductRequestObject struct {
+type DeletePermitTypeRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
 
-type DeleteProductResponseObject interface {
-	VisitDeleteProductResponse(w http.ResponseWriter) error
+type DeletePermitTypeResponseObject interface {
+	VisitDeletePermitTypeResponse(w http.ResponseWriter) error
 }
 
-type DeleteProduct204Response struct {
+type DeletePermitType204Response struct {
 }
 
-func (response DeleteProduct204Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+func (response DeletePermitType204Response) VisitDeletePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type DeleteProduct401Response struct {
+type DeletePermitType401Response struct {
 }
 
-func (response DeleteProduct401Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+func (response DeletePermitType401Response) VisitDeletePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
 
-type DeleteProduct403Response struct {
+type DeletePermitType403Response struct {
 }
 
-func (response DeleteProduct403Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+func (response DeletePermitType403Response) VisitDeletePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
 
-type UpdateProductRequestObject struct {
+type UpdatePermitTypeRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
-	Body *UpdateProductJSONRequestBody
+	Body *UpdatePermitTypeJSONRequestBody
 }
 
-type UpdateProductResponseObject interface {
-	VisitUpdateProductResponse(w http.ResponseWriter) error
+type UpdatePermitTypeResponseObject interface {
+	VisitUpdatePermitTypeResponse(w http.ResponseWriter) error
 }
 
-type UpdateProduct204Response struct {
+type UpdatePermitType204Response struct {
 }
 
-func (response UpdateProduct204Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+func (response UpdatePermitType204Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type UpdateProduct400Response struct {
+type UpdatePermitType400Response struct {
 }
 
-func (response UpdateProduct400Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+func (response UpdatePermitType400Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(400)
 	return nil
 }
 
-type UpdateProduct401Response struct {
+type UpdatePermitType401Response struct {
 }
 
-func (response UpdateProduct401Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+func (response UpdatePermitType401Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
 
-type UpdateProduct403Response struct {
+type UpdatePermitType403Response struct {
 }
 
-func (response UpdateProduct403Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+func (response UpdatePermitType403Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -4607,18 +4773,18 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
-	// List the municipality's product/service catalog (admin)
-	// (GET /admin/products)
-	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
-	// Add a catalog product (admin)
-	// (POST /admin/products)
-	CreateProduct(ctx context.Context, request CreateProductRequestObject) (CreateProductResponseObject, error)
+	// List the municipality's permit types (admin)
+	// (GET /admin/permit-types)
+	ListPermitTypes(ctx context.Context, request ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error)
+	// Create a permit type (admin)
+	// (POST /admin/permit-types)
+	CreatePermitType(ctx context.Context, request CreatePermitTypeRequestObject) (CreatePermitTypeResponseObject, error)
 
-	// (DELETE /admin/products/{id})
-	DeleteProduct(ctx context.Context, request DeleteProductRequestObject) (DeleteProductResponseObject, error)
+	// (DELETE /admin/permit-types/{id})
+	DeletePermitType(ctx context.Context, request DeletePermitTypeRequestObject) (DeletePermitTypeResponseObject, error)
 
-	// (PUT /admin/products/{id})
-	UpdateProduct(ctx context.Context, request UpdateProductRequestObject) (UpdateProductResponseObject, error)
+	// (PUT /admin/permit-types/{id})
+	UpdatePermitType(ctx context.Context, request UpdatePermitTypeRequestObject) (UpdatePermitTypeResponseObject, error)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(ctx context.Context, request ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error)
@@ -5400,23 +5566,23 @@ func (sh *strictHandler) UpdateMooring(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
-// ListProducts operation middleware
-func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
-	var request ListProductsRequestObject
+// ListPermitTypes operation middleware
+func (sh *strictHandler) ListPermitTypes(w http.ResponseWriter, r *http.Request) {
+	var request ListPermitTypesRequestObject
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListProducts(ctx, request.(ListProductsRequestObject))
+		return sh.ssi.ListPermitTypes(ctx, request.(ListPermitTypesRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListProducts")
+		handler = middleware(handler, "ListPermitTypes")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListProductsResponseObject); ok {
-		if err := validResponse.VisitListProductsResponse(w); err != nil {
+	} else if validResponse, ok := response.(ListPermitTypesResponseObject); ok {
+		if err := validResponse.VisitListPermitTypesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5424,11 +5590,11 @@ func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// CreateProduct operation middleware
-func (sh *strictHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
-	var request CreateProductRequestObject
+// CreatePermitType operation middleware
+func (sh *strictHandler) CreatePermitType(w http.ResponseWriter, r *http.Request) {
+	var request CreatePermitTypeRequestObject
 
-	var body CreateProductJSONRequestBody
+	var body CreatePermitTypeJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -5436,18 +5602,18 @@ func (sh *strictHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateProduct(ctx, request.(CreateProductRequestObject))
+		return sh.ssi.CreatePermitType(ctx, request.(CreatePermitTypeRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateProduct")
+		handler = middleware(handler, "CreatePermitType")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateProductResponseObject); ok {
-		if err := validResponse.VisitCreateProductResponse(w); err != nil {
+	} else if validResponse, ok := response.(CreatePermitTypeResponseObject); ok {
+		if err := validResponse.VisitCreatePermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5455,25 +5621,25 @@ func (sh *strictHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// DeleteProduct operation middleware
-func (sh *strictHandler) DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request DeleteProductRequestObject
+// DeletePermitType operation middleware
+func (sh *strictHandler) DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeletePermitTypeRequestObject
 
 	request.Id = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteProduct(ctx, request.(DeleteProductRequestObject))
+		return sh.ssi.DeletePermitType(ctx, request.(DeletePermitTypeRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteProduct")
+		handler = middleware(handler, "DeletePermitType")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteProductResponseObject); ok {
-		if err := validResponse.VisitDeleteProductResponse(w); err != nil {
+	} else if validResponse, ok := response.(DeletePermitTypeResponseObject); ok {
+		if err := validResponse.VisitDeletePermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5481,13 +5647,13 @@ func (sh *strictHandler) DeleteProduct(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
-// UpdateProduct operation middleware
-func (sh *strictHandler) UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request UpdateProductRequestObject
+// UpdatePermitType operation middleware
+func (sh *strictHandler) UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdatePermitTypeRequestObject
 
 	request.Id = id
 
-	var body UpdateProductJSONRequestBody
+	var body UpdatePermitTypeJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -5495,18 +5661,18 @@ func (sh *strictHandler) UpdateProduct(w http.ResponseWriter, r *http.Request, i
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdateProduct(ctx, request.(UpdateProductRequestObject))
+		return sh.ssi.UpdatePermitType(ctx, request.(UpdatePermitTypeRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateProduct")
+		handler = middleware(handler, "UpdatePermitType")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateProductResponseObject); ok {
-		if err := validResponse.VisitUpdateProductResponse(w); err != nil {
+	} else if validResponse, ok := response.(UpdatePermitTypeResponseObject); ok {
+		if err := validResponse.VisitUpdatePermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

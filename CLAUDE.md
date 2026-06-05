@@ -332,27 +332,44 @@ creation (`internal/platform`).
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
 
-## Billing — product/service catalog (built; first billing slice)
+## Permit types — the HM's catalog builder (built)
 
-The tenant-configured catalog of what a municipality charges for (mooring permits, kayak
-racks, fees). First slice of the Stripe Connect billing roadmap; invoices/payments build on
-it (`internal/billing`).
+What a municipality issues/charges for (mooring permit, kayak rack, dock slip, fees). The HM
+builds a **permit type** with pricing, a billing frequency, a typed custom-field schema, and
+an optional spatial designation. This is the evolution of the old "products" catalog
+(migration 0023's `products` table was **renamed** to `permit_types` in 0024). Boater
+apply/purchase + invoicing are later slices; moorings remain their own specialized flow for
+now (convergence is future work). Code lives in `internal/permits` (the catalog; future
+invoicing = a separate billing concern).
 
-- **Table** (tenant-scoped, RLS forced — migration 0023): `products` (`id, tenant_id,
-  name, description, price_cents int CHECK(>=0), gl_code text, active bool default true,
-  created_at`), GiST-free, `idx_products_tenant`, `tenant_isolation` policy. Each product
-  carries a **price** and a **GL code** (accounting category — a single account, not a
-  routing key). The GL code will be **snapshotted onto each invoice line item** at purchase
-  (stable accounting history) when invoices land (B3).
-- **Service** (`internal/billing/service.go`): `List/Create/Update/Delete`, all via
-  `store.WithTenantTx` (RLS-scoped). `UpdateInput` uses pointer fields → COALESCE
-  (`sqlc.narg`) partial update; price stays `int` cents end-to-end.
-- **Endpoints** (`auth.RequireAdmin`, tenant admin): `GET/POST /admin/products`,
-  `PUT/DELETE /admin/products/{id}`. Create requires name + glCode + priceCents≥0 (else 400);
-  Update rejects negative price (400). Non-admin → 403 (gate: `billing_e2e_test.go`).
-- **Web (tenant admin):** `pages/AdminProducts.tsx` (`/admin/products`, `RequireAdmin`) —
-  list + create/edit/delete form (dollars↔cents conversion, GL code, active toggle); linked
-  as **"Manage catalog"** from the harbor map admin overlay (`Harbor.tsx`).
+- **Tables** (tenant-scoped, RLS forced — migration 0024):
+  - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
+    active` **plus** `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
+    price = "$X per period"), `spatial_mode` (`none|area|spots`), and `area_geom
+    geometry(Geometry,4326)` (the single designated place for `area` mode — a point *or* a
+    polygon). GL code is still the accounting category, snapshotted onto invoice lines at
+    purchase (later).
+  - `permit_type_fields`: the typed custom-field schema — `label, field_type
+    (text|number|date|select|boolean), required, options jsonb (dropdown choices), position`.
+  - `permit_spots`: individual selectable spots for `spatial_mode='spots'` (e.g. each kayak-
+    rack slot) — `label + geom(Point)`, GiST-indexed.
+- **Service** (`internal/permits/service.go`): a `PermitType` **aggregate** (core + fields +
+  spots + area). `Create`/`Update` write the core row and **replace** the field/spot sets
+  **atomically** in one `WithTenantTx`; core columns use COALESCE (`sqlc.narg`) partial
+  update; `area_geom` is kept consistent with the resolved `spatial_mode` (cleared when not
+  `area`). Geometry follows the house rule (`ST_AsGeoJSON` read / `ST_GeomFromGeoJSON` write;
+  area reads wrap `COALESCE(...,'')` since the column is nullable).
+- **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
+  `PUT/DELETE /admin/permit-types/{id}`. The POST/PUT body is the **whole permit type**
+  (`PermitTypeInput`: core + `fields[]` + `spots[]` + `areaGeom`). Server validates (source of
+  truth): name+glCode required, price≥0, enums valid, `select` fields need ≥1 option, `area`
+  mode requires `areaGeom`. Non-admin → 403 (gate: `permit_types_e2e_test.go`).
+- **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
+  — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
+  (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
+  selector. The `area`/`spots` maps use `map/PermitMapEditor.tsx` (MapLibre + Terra Draw:
+  `area` draws one marker or zone; `spots` clicks to place + label points). One atomic Save.
+  Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`).
 
 ## Deployment (Railway)
 
@@ -412,10 +429,14 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
 - Application lifecycle state machine (`submitted → under_review → approved →
   assigned`, with `rejected`/`withdrawn`) + admin review queue.
+- ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
+  fields, spatial mode: none/area/spots) by extending the catalog.~~ **Done** — see "Permit
+  types (built)" above. (Next: boater apply/purchase for arbitrary permit types; HM issue →
+  permit instance; show permit spots on the public map; fold moorings into permit types.)
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
-    each product carries a price and a **GL code**.~~ **Done** — see "Billing — product/
-    service catalog (built)" above.
+    each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
+    builder above (`products` → `permit_types`).
   - **Stripe Connect onboarding** — per-municipality connected (Express) accounts so
     funds settle directly to the municipality; platform takes an application fee.
   - **Invoices + line items + payment status** behind a `PaymentProvider` interface;

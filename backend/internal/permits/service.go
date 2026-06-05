@@ -1,0 +1,270 @@
+// Package permits holds the permit-type catalog: what a municipality issues/charges for
+// (mooring permit, kayak rack, dock slip, fees). A permit type carries a price + GL code
+// (billing) plus a frequency, a typed custom-field schema, and an optional spatial
+// designation (one area, or individual spots). Tables are tenant-scoped (RLS), so
+// everything runs inside WithTenantTx. (Invoicing against these lands later as billing.)
+package permits
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+type Service struct{ store *db.Store }
+
+func NewService(store *db.Store) *Service { return &Service{store: store} }
+
+// Field is one typed piece of information a permit captures (e.g. a slip number).
+type Field struct {
+	ID       uuid.UUID `json:"id"`
+	Label    string    `json:"label"`
+	Type     string    `json:"type"`
+	Required bool      `json:"required"`
+	Options  []string  `json:"options"`
+	Position int       `json:"position"`
+}
+
+// Spot is one placed, selectable location for a spatial_mode='spots' permit type.
+type Spot struct {
+	ID       uuid.UUID `json:"id"`
+	Label    string    `json:"label"`
+	GeomJSON string    `json:"geom"`
+}
+
+// PermitType is the full aggregate: core row + its fields + its spots.
+type PermitType struct {
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	PriceCents    int       `json:"priceCents"`
+	GLCode        string    `json:"glCode"`
+	Active        bool      `json:"active"`
+	BillingPeriod string    `json:"billingPeriod"`
+	SpatialMode   string    `json:"spatialMode"`
+	AreaGeomJSON  string    `json:"areaGeom"` // "" = none
+	Fields        []Field   `json:"fields"`
+	Spots         []Spot    `json:"spots"`
+}
+
+type FieldInput struct {
+	Label    string
+	Type     string
+	Required bool
+	Options  []string
+}
+
+type SpotInput struct {
+	Label    string
+	GeomJSON string
+}
+
+type CreateInput struct {
+	Name, Description, GLCode  string
+	PriceCents                 int
+	Active                     bool
+	BillingPeriod, SpatialMode string
+	AreaGeomJSON               *string // nil = none
+	Fields                     []FieldInput
+	Spots                      []SpotInput
+}
+
+type UpdateInput struct {
+	Name, Description, GLCode  *string
+	PriceCents                 *int
+	Active                     *bool
+	BillingPeriod, SpatialMode *string
+	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
+	Fields                     *[]FieldInput // non-nil = replace the whole set
+	Spots                      *[]SpotInput  // non-nil = replace the whole set
+}
+
+// List returns every permit type with its fields and spots assembled.
+func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error) {
+	var out []PermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListPermitTypes(ctx)
+		if e != nil {
+			return e
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		spots, e := q.ListPermitSpots(ctx)
+		if e != nil {
+			return e
+		}
+		byField := map[uuid.UUID][]Field{}
+		for _, f := range fields {
+			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
+				Options: decodeOptions(f.Options), Position: int(f.Position),
+			})
+		}
+		bySpot := map[uuid.UUID][]Spot{}
+		for _, sp := range spots {
+			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], Spot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
+		}
+		for _, r := range rows {
+			pt := PermitType{
+				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
+				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
+				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
+				Fields: byField[r.ID], Spots: bySpot[r.ID],
+			}
+			if pt.Fields == nil {
+				pt.Fields = []Field{}
+			}
+			if pt.Spots == nil {
+				pt.Spots = []Spot{}
+			}
+			out = append(out, pt)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Create writes the core row + fields + spots atomically and returns the id.
+func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
+			TenantID: tid, Name: in.Name, Description: in.Description, PriceCents: int32(in.PriceCents),
+			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
+			SpatialMode: in.SpatialMode, AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
+		})
+		if e != nil {
+			return e
+		}
+		id = newID
+		if e := writeFields(ctx, q, tid, newID, in.Fields); e != nil {
+			return e
+		}
+		return writeSpots(ctx, q, tid, newID, in.SpatialMode, in.Spots)
+	})
+	return id, err
+}
+
+// Update partially updates the core row (COALESCE) and, when provided, replaces the
+// whole field/spot set. The area is kept consistent with the resolved spatial mode.
+func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput) error {
+	var price *int32
+	if in.PriceCents != nil {
+		v := int32(*in.PriceCents)
+		price = &v
+	}
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		mode := ""
+		if in.SpatialMode != nil {
+			mode = *in.SpatialMode
+		}
+		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
+			ID: id, Name: in.Name, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
+			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
+			AreaGeom: areaArg(mode, in.AreaGeomJSON),
+		}); e != nil {
+			return e
+		}
+		// When the mode is explicitly not 'area', drop any stored area geometry.
+		if in.SpatialMode != nil && *in.SpatialMode != "area" {
+			if e := q.ClearPermitTypeArea(ctx, id); e != nil {
+				return e
+			}
+		}
+		if in.Fields != nil {
+			if e := q.DeletePermitTypeFields(ctx, id); e != nil {
+				return e
+			}
+			if e := writeFields(ctx, q, tid, id, *in.Fields); e != nil {
+				return e
+			}
+		}
+		if in.Spots != nil {
+			if e := q.DeletePermitSpots(ctx, id); e != nil {
+				return e
+			}
+			modeForSpots := "spots"
+			if in.SpatialMode != nil {
+				modeForSpots = *in.SpatialMode
+			}
+			if e := writeSpots(ctx, q, tid, id, modeForSpots, *in.Spots); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.DeletePermitType(ctx, id) // fields + spots cascade
+	})
+}
+
+// --- helpers ---
+
+// areaArg returns the GeoJSON to store only when the mode is 'area'; otherwise nil so
+// the query leaves/clears the column.
+func areaArg(mode string, area *string) *string {
+	if mode == "area" {
+		return area
+	}
+	return nil
+}
+
+func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, fields []FieldInput) error {
+	for i, f := range fields {
+		if err := q.InsertPermitTypeField(ctx, gen.InsertPermitTypeFieldParams{
+			TenantID: tid, PermitTypeID: ptID, Label: f.Label, FieldType: f.Type,
+			Required: f.Required, Options: encodeOptions(f.Options), Position: int32(i),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeSpots inserts placed spots only for 'spots' mode (ignored otherwise).
+func writeSpots(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, mode string, spots []SpotInput) error {
+	if mode != "spots" {
+		return nil
+	}
+	for _, sp := range spots {
+		if err := q.InsertPermitSpot(ctx, gen.InsertPermitSpotParams{
+			TenantID: tid, PermitTypeID: ptID, Label: sp.Label, Geom: sp.GeomJSON,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// asString narrows the interface{} that sqlc infers for COALESCE(...::text, '').
+func asString(v interface{}) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func encodeOptions(opts []string) []byte {
+	if opts == nil {
+		opts = []string{}
+	}
+	b, _ := json.Marshal(opts)
+	return b
+}
+
+func decodeOptions(b []byte) []string {
+	out := []string{}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}

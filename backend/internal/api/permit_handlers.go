@@ -1,0 +1,176 @@
+package api
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/permits"
+)
+
+// ---- service <-> API mapping ----
+
+func permitTypeToAPI(p permits.PermitType) PermitType {
+	desc := p.Description
+	out := PermitType{
+		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
+		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
+		SpatialMode: PermitTypeSpatialMode(p.SpatialMode),
+		Fields:      make([]PermitField, 0, len(p.Fields)),
+		Spots:       make([]PermitSpot, 0, len(p.Spots)),
+	}
+	if p.AreaGeomJSON != "" {
+		m := geomToMap(p.AreaGeomJSON)
+		out.AreaGeom = &m
+	}
+	for _, f := range p.Fields {
+		id, req, opts := f.ID, f.Required, f.Options
+		out.Fields = append(out.Fields, PermitField{
+			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts,
+		})
+	}
+	for _, sp := range p.Spots {
+		id := sp.ID
+		out.Spots = append(out.Spots, PermitSpot{Id: &id, Label: sp.Label, Geom: geomToMap(sp.GeomJSON)})
+	}
+	return out
+}
+
+// buildPermitInput validates a PermitTypeInput and converts it to a service CreateInput.
+// ok=false means the input is invalid (handler returns 400).
+func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
+	if b.Name == "" || b.GlCode == "" || b.PriceCents < 0 {
+		return permits.CreateInput{}, false
+	}
+	if !b.BillingPeriod.Valid() || !b.SpatialMode.Valid() {
+		return permits.CreateInput{}, false
+	}
+
+	fields := []permits.FieldInput{}
+	if b.Fields != nil {
+		for _, f := range *b.Fields {
+			if f.Label == "" || !f.Type.Valid() {
+				return permits.CreateInput{}, false
+			}
+			opts := []string{}
+			if f.Options != nil {
+				opts = *f.Options
+			}
+			if f.Type == Select && len(opts) == 0 {
+				return permits.CreateInput{}, false // a dropdown needs choices
+			}
+			req := f.Required != nil && *f.Required
+			fields = append(fields, permits.FieldInput{Label: f.Label, Type: string(f.Type), Required: req, Options: opts})
+		}
+	}
+
+	spots := []permits.SpotInput{}
+	var area *string
+	switch string(b.SpatialMode) {
+	case "spots":
+		if b.Spots != nil {
+			for _, sp := range *b.Spots {
+				spots = append(spots, permits.SpotInput{Label: sp.Label, GeomJSON: marshalGeom(sp.Geom)})
+			}
+		}
+	case "area":
+		if b.AreaGeom == nil {
+			return permits.CreateInput{}, false // area mode requires a designated shape
+		}
+		area = marshalGeomPtr(b.AreaGeom)
+	}
+
+	active := b.Active == nil || *b.Active
+	return permits.CreateInput{
+		Name: b.Name, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
+		Active: active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
+		AreaGeomJSON: area, Fields: fields, Spots: spots,
+	}, true
+}
+
+func (s *Server) permitByID(ctx context.Context, tid, id uuid.UUID) (PermitType, error) {
+	pts, err := s.permits.List(ctx, tid)
+	if err != nil {
+		return PermitType{}, err
+	}
+	for _, p := range pts {
+		if p.ID == id {
+			return permitTypeToAPI(p), nil
+		}
+	}
+	return PermitType{}, fmt.Errorf("permit type %s not found", id)
+}
+
+// ---- handlers ----
+
+func (s *Server) ListPermitTypes(ctx context.Context, _ ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	ps, err := s.permits.List(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PermitType, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, permitTypeToAPI(p))
+	}
+	return ListPermitTypes200JSONResponse(out), nil
+}
+
+func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeRequestObject) (CreatePermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	in, valid := buildPermitInput(*req.Body)
+	if !valid {
+		return CreatePermitType400Response{}, nil
+	}
+	id, err := s.permits.Create(ctx, tid, in)
+	if err != nil {
+		return nil, err
+	}
+	pt, err := s.permitByID(ctx, tid, id)
+	if err != nil {
+		return nil, err
+	}
+	return CreatePermitType200JSONResponse(pt), nil
+}
+
+func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeRequestObject) (UpdatePermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	in, valid := buildPermitInput(*req.Body)
+	if !valid {
+		return UpdatePermitType400Response{}, nil
+	}
+	// The builder always sends the full permit type, so update every field + replace
+	// the field/spot sets (core columns still go through COALESCE in the query).
+	name, desc, gl, price := in.Name, in.Description, in.GLCode, in.PriceCents
+	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
+	fields, spots := in.Fields, in.Spots
+	if err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
+		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, Active: &active,
+		BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
+		Fields: &fields, Spots: &spots,
+	}); err != nil {
+		return nil, err
+	}
+	return UpdatePermitType204Response{}, nil
+}
+
+func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeRequestObject) (DeletePermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.permits.Delete(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return DeletePermitType204Response{}, nil
+}

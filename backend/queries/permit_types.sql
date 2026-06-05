@@ -1,0 +1,58 @@
+-- Permit-type catalog (tenant-scoped; run inside WithTenantTx so RLS applies).
+-- A permit type = the core row (price + GL code + frequency + spatial mode) plus a set
+-- of typed fields and, for spatial_mode='spots', a set of placed spots. Create/update
+-- replace the fields/spots set atomically in one transaction.
+
+-- name: ListPermitTypes :many
+SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, created_at
+FROM permit_types ORDER BY created_at;
+
+-- name: CreatePermitType :one
+INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
+                          billing_period, spatial_mode, area_geom)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+        CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END)
+RETURNING id;
+
+-- name: UpdatePermitType :exec
+UPDATE permit_types SET
+  name           = COALESCE(sqlc.narg(name), name),
+  description    = COALESCE(sqlc.narg(description), description),
+  price_cents    = COALESCE(sqlc.narg(price_cents), price_cents),
+  gl_code        = COALESCE(sqlc.narg(gl_code), gl_code),
+  active         = COALESCE(sqlc.narg(active), active),
+  billing_period = COALESCE(sqlc.narg(billing_period), billing_period),
+  spatial_mode   = COALESCE(sqlc.narg(spatial_mode), spatial_mode),
+  area_geom      = CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END
+WHERE id = $1;
+
+-- name: ClearPermitTypeArea :exec
+UPDATE permit_types SET area_geom = NULL WHERE id = $1;
+
+-- name: DeletePermitType :exec
+DELETE FROM permit_types WHERE id = $1;
+
+-- name: ListPermitTypeFields :many
+SELECT id, permit_type_id, label, field_type, required, options, position
+FROM permit_type_fields ORDER BY permit_type_id, position;
+
+-- name: InsertPermitTypeField :exec
+INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, required, options, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: DeletePermitTypeFields :exec
+DELETE FROM permit_type_fields WHERE permit_type_id = $1;
+
+-- name: ListPermitSpots :many
+SELECT id, permit_type_id, label, ST_AsGeoJSON(geom)::text AS geom_json
+FROM permit_spots ORDER BY permit_type_id, created_at;
+
+-- name: InsertPermitSpot :exec
+INSERT INTO permit_spots (tenant_id, permit_type_id, label, geom)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326));
+
+-- name: DeletePermitSpots :exec
+DELETE FROM permit_spots WHERE permit_type_id = $1;

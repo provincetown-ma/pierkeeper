@@ -85,8 +85,8 @@ export default function Harbor() {
               </Link>
             )}
             {isAdmin && (
-              <Link to="/admin/products" className="block hover:underline" style={{ color: brand }}>
-                Manage catalog
+              <Link to="/admin/permit-types" className="block hover:underline" style={{ color: brand }}>
+                Permit types
               </Link>
             )}
             <button onClick={() => void logout()} className="text-slate-500 hover:underline">

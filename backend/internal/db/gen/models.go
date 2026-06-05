@@ -94,6 +94,41 @@ type MooringApplicationEvent struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type PermitSpot struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	PermitTypeID uuid.UUID          `json:"permit_type_id"`
+	Label        string             `json:"label"`
+	Geom         interface{}        `json:"geom"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type PermitType struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	Name          string             `json:"name"`
+	Description   string             `json:"description"`
+	PriceCents    int32              `json:"price_cents"`
+	GlCode        string             `json:"gl_code"`
+	Active        bool               `json:"active"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	BillingPeriod string             `json:"billing_period"`
+	SpatialMode   string             `json:"spatial_mode"`
+	AreaGeom      interface{}        `json:"area_geom"`
+}
+
+type PermitTypeField struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	PermitTypeID uuid.UUID          `json:"permit_type_id"`
+	Label        string             `json:"label"`
+	FieldType    string             `json:"field_type"`
+	Required     bool               `json:"required"`
+	Options      []byte             `json:"options"`
+	Position     int32              `json:"position"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type PlatformAdmin struct {
 	ID              uuid.UUID          `json:"id"`
 	Email           string             `json:"email"`
@@ -122,17 +157,6 @@ type PlatformAuthToken struct {
 	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
 	ConsumedAt      pgtype.Timestamptz `json:"consumed_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-}
-
-type Product struct {
-	ID          uuid.UUID          `json:"id"`
-	TenantID    uuid.UUID          `json:"tenant_id"`
-	Name        string             `json:"name"`
-	Description string             `json:"description"`
-	PriceCents  int32              `json:"price_cents"`
-	GlCode      string             `json:"gl_code"`
-	Active      bool               `json:"active"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type RestrictedArea struct {
