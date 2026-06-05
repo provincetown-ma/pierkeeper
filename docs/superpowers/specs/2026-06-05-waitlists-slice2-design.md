@@ -71,8 +71,10 @@ currently-`offered` person sits at the top (position 1). One read query returns
 Single migration (0026): add the two columns + a `waitlisted_at` index
 (`permit_type_id, waitlisted_at`) for ordering; widen the status CHECK. Down reverses
 (drop columns/index, restore the Slice-1 CHECK — first `UPDATE` any `waitlisted`/`offered`
-rows to `under_review` so the narrower CHECK doesn't reject them, mirroring the 0025
-mooring-rows lesson). Seed/backfill: none (new columns default sensibly).
+rows in **both** `permit_applications.status` **and** `permit_application_events`
+`from_status`/`to_status` to `under_review` so the narrower CHECK doesn't reject them and the
+events table carries no orphan status strings, mirroring the 0025 mooring-rows lesson).
+Seed/backfill: none (new columns default sensibly).
 
 ## 5. Lifecycle / state machine
 
@@ -80,7 +82,10 @@ New transitions added to `allowed` (`statemachine.go`):
 - `submitted → waitlisted`, `under_review → waitlisted` (HM waitlists; also the entry point
   for an auto-waitlisted new application, which is *created* directly as `waitlisted`).
 - `waitlisted → offered` (HM offers the top, or the system auto-offers the next).
-- `offered → granted` (accept).
+- `offered → granted` (accept, **non-mooring** types — direct grant, see §6.3).
+- `offered → approved` (accept, **mooring** type — off the waitlist, awaiting the HM to
+  finalize placement + permit number in the workspace; the existing `approved → granted`
+  then completes it).
 - `offered → waitlisted` (decline-but-stay; `waitlisted_at` unchanged).
 - `offered → withdrawn` (decline-and-leave).
 - `waitlisted → withdrawn` (applicant leaves), `waitlisted → rejected` (HM removes),
@@ -97,19 +102,26 @@ In `Submit`: after resolving the permit type, if `permit_type.waitlist_open` is 
 the application directly as `waitlisted` (set `waitlisted_at = now()`), skipping the normal
 `submitted` path. (Spatial validation for moorings still runs — a waitlisted mooring app can
 still carry a requested point; placement is finalized at grant.) Field-value validation
-unchanged. Email: "you're on the waitlist for {Type} — position #N."
+unchanged. The initial event for an auto-waitlisted app is written `to_status = waitlisted`
+(from NULL) — **not** a `submitted → waitlisted` hop (that hop never happened). Email:
+"you're on the waitlist for {Type} — position #N."
 
 ### 6.2 HM actions
 - `Waitlist(appID)` — transition `submitted|under_review → waitlisted`, set `waitlisted_at`,
-  and set the type's `waitlist_open = true` (implicit open). Event + email.
+  and set the type's `waitlist_open = true` (implicit open). Event + email. The flag flips for
+  **future** submissions only — already-`submitted` applications are **not** retroactively
+  swept onto the waitlist (no sweep; YAGNI).
 - `SetWaitlistOpen(permitTypeID, open bool)` — explicit toggle (also exposed in the builder).
 - `Offer(appID)` — transition `waitlisted → offered`; email the applicant "a spot is
   available — accept or decline." (Convenience `OfferNext(permitTypeID)` = offer the current
   top waitlisted application.)
 
 ### 6.3 Applicant actions (own application only; `ErrNotOwner` → 403)
-- `AcceptOffer(appID)` — `offered → granted`. Reuses the Slice 1 grant path (creates the
-  `permits` row; mooring/spots/none by mode). For moorings, acceptance routes the HM to the
+- `AcceptOffer(appID)` — branch on the permit type's `spatial_mode` (read via the existing
+  `GetPermitTypeGrantInfo` query the grant path already uses — **not** re-derived from the
+  mooring-only nullable `kind`): `mooring` → `offered → approved` (HM finalizes in the
+  workspace); else `offered → granted` reusing the Slice 1 grant path (creates the `permits`
+  row; spots/none by mode). For moorings, acceptance routes the HM to the
   workspace to finalize placement, OR accept-then-grant — see §7; the *state* goes to granted
   via the existing grant logic when the HM completes it. (Decision: accept moves to a
   grantable state; the actual permit creation uses the existing grant. To keep it simple,
@@ -124,7 +136,9 @@ unchanged. Email: "you're on the waitlist for {Type} — position #N."
 
 ### 6.4 Reads
 - Application DTOs (`/applications/mine`, admin queue/detail) gain `waitlistPosition`
-  (int, only when status ∈ {waitlisted, offered}; null otherwise) + `waitlistSize`.
+  (int, only when status ∈ {waitlisted, offered}; null otherwise) + `waitlistSize` (M in
+  "#N of M" = the count of {`waitlisted`,`offered`} applications for that permit type,
+  consistent with the §4.3 position partition).
 - `GET /admin/waitlist?permitTypeId=` → the ordered waitlist for a type (position, applicant,
   status, waitlisted_at).
 
