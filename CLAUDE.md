@@ -379,7 +379,12 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   a permit instance").
 - **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
   validated point, a mooring → claim it, a green zone → claim box); `/applications`
-  (my apps), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
+  (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
+  two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
+  (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
+  applications"** from `GET /applications/mine`, now showing each application's
+  `permitTypeName` (any permit type, not just mooring) alongside kind/status + the
+  counter-proposal accept/decline UI), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
   (`pages/ApplicationWorkspace.tsx`): map + all submitted info + a draggable "proposed" pin
   with live validity + permit field + approve/reject/grant.
 - **Apply page (`pages/Apply.tsx`, `/apply`, tenant context, NO auth guard):** the boater

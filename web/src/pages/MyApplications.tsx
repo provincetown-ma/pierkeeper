@@ -4,7 +4,28 @@ import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 
-type Application = { id: string; kind: string; status: string; note?: string; proposedPoint?: string };
+type Application = {
+  id: string;
+  kind: string;
+  status: string;
+  note?: string;
+  proposedPoint?: string;
+  permitTypeName?: string;
+  fieldValues?: Record<string, unknown>;
+};
+
+type Permit = {
+  id: string;
+  permitTypeId: string;
+  permitTypeName: string;
+  permitNumber?: string;
+  status: string;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  fieldValues?: Record<string, unknown>;
+  spotLabel?: string | null;
+  mooringId?: string | null;
+};
 
 const KIND_LABEL: Record<string, string> = {
   point: "New location",
@@ -23,15 +44,20 @@ function coords(geojson?: string): string {
 }
 
 export default function MyApplications() {
-  usePageTitle("My applications");
+  usePageTitle("My permits & applications");
   const brand = useBrand();
   const [apps, setApps] = useState<Application[]>([]);
+  const [permits, setPermits] = useState<Permit[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
-    const { data } = await api.GET("/applications/mine");
-    setApps((data as Application[]) ?? []);
+    const [appsRes, permitsRes] = await Promise.all([
+      api.GET("/applications/mine"),
+      api.GET("/permits/mine"),
+    ]);
+    setApps((appsRes.data as Application[]) ?? []);
+    setPermits((permitsRes.data as Permit[]) ?? []);
     setLoaded(true);
   }, []);
 
@@ -56,33 +82,63 @@ export default function MyApplications() {
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-2xl mx-auto">
         <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
-        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>My applications</h1>
+        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>My permits &amp; applications</h1>
+        {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-4">{msg}</div>}
+
         {!loaded ? (
           <p className="text-slate-400">Loading…</p>
-        ) : apps.length === 0 ? (
-          <p className="text-slate-500">No applications yet. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
         ) : (
           <>
-            {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-3">{msg}</div>}
-            <ul className="divide-y rounded-xl border bg-white">
-              {apps.map((a) => (
-                <li key={a.id} className="px-4 py-3">
-                  <div className="flex justify-between items-center">
-                    <span>{KIND_LABEL[a.kind] ?? a.kind}</span>
-                    <StatusBadge status={a.status} />
-                  </div>
-                  {a.status === "proposed" && (
-                    <div className="mt-2 rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm">
-                      <div className="text-slate-700">The harbor master proposed a location{coords(a.proposedPoint) ? ` at ${coords(a.proposedPoint)}` : ""}.</div>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => void respond(a.id, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
-                        <button onClick={() => void respond(a.id, "decline")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+            <section className="mb-8">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">My permits (granted)</h2>
+              {permits.length === 0 ? (
+                <p className="text-slate-500">No permits yet.</p>
+              ) : (
+                <ul className="divide-y rounded-xl border bg-white">
+                  {permits.map((p) => (
+                    <li key={p.id} className="px-4 py-3">
+                      <div className="flex justify-between items-center">
+                        <span className="font-medium text-slate-800">{p.permitTypeName}</span>
+                        <PermitStatusBadge status={p.status} />
                       </div>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                      <div className="mt-1 text-sm text-slate-500 space-x-3">
+                        {p.permitNumber && <span>Permit #{p.permitNumber}</span>}
+                        <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
+                        {p.spotLabel && <span>{p.spotLabel}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Pending applications</h2>
+              {apps.length === 0 ? (
+                <p className="text-slate-500">No applications yet. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
+              ) : (
+                <ul className="divide-y rounded-xl border bg-white">
+                  {apps.map((a) => (
+                    <li key={a.id} className="px-4 py-3">
+                      <div className="flex justify-between items-center">
+                        <span className="font-medium text-slate-800">{a.permitTypeName ?? "Mooring"}</span>
+                        <StatusBadge status={a.status} />
+                      </div>
+                      <div className="mt-0.5 text-sm text-slate-500">{KIND_LABEL[a.kind] ?? a.kind}</div>
+                      {a.status === "proposed" && (
+                        <div className="mt-2 rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm">
+                          <div className="text-slate-700">The harbor master proposed a location{coords(a.proposedPoint) ? ` at ${coords(a.proposedPoint)}` : ""}.</div>
+                          <div className="mt-2 flex gap-2">
+                            <button onClick={() => void respond(a.id, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
+                            <button onClick={() => void respond(a.id, "decline")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </>
         )}
       </div>
@@ -101,4 +157,13 @@ export function StatusBadge({ status }: { status: string }) {
     withdrawn: "bg-slate-100 text-slate-500",
   };
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status.replace("_", " ")}</span>;
+}
+
+export function PermitStatusBadge({ status }: { status: string }) {
+  const color: Record<string, string> = {
+    active: "bg-green-100 text-green-800",
+    expired: "bg-slate-200 text-slate-600",
+    revoked: "bg-red-100 text-red-700",
+  };
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status}</span>;
 }
