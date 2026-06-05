@@ -382,6 +382,19 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   (my apps), `/admin/applications` (review queue) → **`/admin/applications/{id}`**
   (`pages/ApplicationWorkspace.tsx`): map + all submitted info + a draggable "proposed" pin
   with live validity + permit field + approve/reject/grant.
+- **Apply page (`pages/Apply.tsx`, `/apply`, tenant context, NO auth guard):** the boater
+  "Apply for a permit" page. Fetches `GET /apply/permit-types` and lists the tenant's active
+  permit types as cards (name + price/period + description). The built-in **Mooring** type
+  (`spatialMode: "mooring"`) hands off to the map apply flow — its Apply button navigates to
+  `/` with `state: { apply: true }`, which `Harbor.tsx` reads to enable apply mode. Other
+  types expand an inline form that renders each custom `field` by `type`
+  (text/number/date/select/boolean, respecting `required`), plus a **spot picker** (`<select>`
+  of available `spots`) when `spatialMode: "spots"`, a contextual note for `area`, and nothing
+  for `none`. Anonymous applicants get a required **email** input (logged-in users omit it);
+  submit `POST /applications` with `{ permitTypeId, fieldValues (keyed by field id),
+  permitSpotId?, applicant: { email } }`. The "Apply for a permit" link is in the map overlay
+  (`Harbor.tsx`) for both anonymous and logged-in tenant users. *(Slice C1 — the catalog-driven
+  generic apply flow; C2/C3 build on it.)*
 
 ## Platform console (built)
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useMapData } from "../map/useMapData";
@@ -19,7 +19,9 @@ export default function Harbor() {
   const title = tenant?.name ?? "Harbor Master";
   const isAdmin = me?.role === "admin" || me?.role === "super_admin";
 
-  const [applyMode, setApplyMode] = useState(false);
+  const location = useLocation();
+  // The Apply page hands the built-in Mooring type off here via navigation state.
+  const [applyMode, setApplyMode] = useState(() => (location.state as { apply?: boolean } | null)?.apply === true);
   const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[] }) | null>(null);
   const [openCount, setOpenCount] = useState(0);
 
@@ -67,6 +69,7 @@ export default function Harbor() {
             <button onClick={() => setApplyMode(true)} className="w-full rounded-lg px-3 py-2 text-white font-medium" style={{ background: brand }}>
               Get a mooring
             </button>
+            <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
             <Link to="/applications" className="block hover:underline" style={{ color: brand }}>My applications</Link>
             {isAdmin && (
               <Link to="/admin/applications" className="flex items-center gap-2 font-medium hover:underline" style={{ color: brand }}>
@@ -105,6 +108,7 @@ export default function Harbor() {
             >
               Get a mooring
             </button>
+            <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
             <div className="flex gap-3">
               <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link>
               <Link to="/register" className="hover:underline" style={{ color: brand }}>Create account</Link>

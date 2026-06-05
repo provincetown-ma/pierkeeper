@@ -14,6 +14,7 @@ import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
+import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
 import AdminApplications from "./pages/AdminApplications";
 import ApplicationWorkspace from "./pages/ApplicationWorkspace";
@@ -37,6 +38,7 @@ export default function App() {
       <AuthProvider>
         <Routes>
           <Route path="/" element={<Root />} />
+          <Route path="/apply" element={<Apply />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/set-password" element={<SetPassword />} />
