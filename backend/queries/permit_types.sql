@@ -5,7 +5,7 @@
 
 -- name: ListPermitTypes :many
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, created_at
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open, created_at
 FROM permit_types ORDER BY created_at;
 
 -- name: CountMooringTypes :one
@@ -35,6 +35,11 @@ WHERE id = $1;
 
 -- name: ClearPermitTypeArea :exec
 UPDATE permit_types SET area_geom = NULL WHERE id = $1;
+
+-- name: SetPermitTypeWaitlistOpen :exec
+-- Open/close a permit type's waitlist directly (HM toggle, B3). When open, new applications
+-- for the type auto-waitlist on submit; closing it routes new applications normally.
+UPDATE permit_types SET waitlist_open = $2 WHERE id = $1;
 
 -- name: DeletePermitType :exec
 DELETE FROM permit_types WHERE id = $1;

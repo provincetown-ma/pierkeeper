@@ -48,6 +48,7 @@ type PermitType struct {
 	BillingPeriod string    `json:"billingPeriod"`
 	SpatialMode   string    `json:"spatialMode"`
 	AreaGeomJSON  string    `json:"areaGeom"` // "" = none
+	WaitlistOpen  bool      `json:"waitlistOpen"`
 	Fields        []Field   `json:"fields"`
 	Spots         []Spot    `json:"spots"`
 }
@@ -116,7 +117,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
-				Fields: byField[r.ID], Spots: bySpot[r.ID],
+				WaitlistOpen: r.WaitlistOpen,
+				Fields:       byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
 				pt.Fields = []Field{}
@@ -306,6 +308,14 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.DeletePermitType(ctx, id) // fields + spots cascade
+	})
+}
+
+// SetWaitlistOpen opens/closes a permit type's waitlist directly (HM toggle, B3). When open,
+// new applications for the type auto-waitlist on submit; closing it routes them normally.
+func (s *Service) SetWaitlistOpen(ctx context.Context, tid, permitTypeID uuid.UUID, open bool) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.SetPermitTypeWaitlistOpen(ctx, gen.SetPermitTypeWaitlistOpenParams{ID: permitTypeID, WaitlistOpen: open})
 	})
 }
 

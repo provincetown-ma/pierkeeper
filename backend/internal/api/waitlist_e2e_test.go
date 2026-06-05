@@ -5,12 +5,11 @@ import (
 	"testing"
 )
 
-// TestWaitlistAutoRouteE2E exercises Task B1: when a permit type's waitlist_open flag is
-// true, a NEW application for it lands on the waitlist (status='waitlisted') instead of
-// 'submitted'. A second type with the flag closed routes normally.
-//
-// The B3 toggle endpoint doesn't exist yet, so the flag is set directly via the test's
-// superuser pool (bypassing RLS) — exactly how a future admin toggle will flip it.
+// TestWaitlistAutoRouteE2E exercises Tasks B1 + B3: the HM toggles a permit type's waitlist
+// open via POST /admin/permit-types/{id}/waitlist-open, and a NEW application for it lands on
+// the waitlist (status='waitlisted') instead of 'submitted'. A second type left closed routes
+// normally; toggling A closed again routes its next application normally too. GET
+// /admin/permit-types reflects the waitlistOpen flag; non-admins are 403 on the toggle.
 func TestWaitlistAutoRouteE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
@@ -44,9 +43,31 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	typeA := mkType("Waitlisted permit", "7000-WAIT")
 	typeB := mkType("Open permit", "7001-OPEN")
 
-	// Open type A's waitlist directly via the superuser pool (B3 toggle endpoint TBD).
-	if _, err := e.superPool.Exec(ctx, `UPDATE permit_types SET waitlist_open = true WHERE id = $1`, typeA.ID); err != nil {
-		t.Fatalf("open waitlist: %v", err)
+	// Types are created with the waitlist closed by default — GET reflects waitlistOpen=false.
+	waitlistOpenOf := func(id string) bool {
+		var types []struct {
+			ID           string `json:"id"`
+			WaitlistOpen bool   `json:"waitlistOpen"`
+		}
+		decode(t, admin.get("/api/v1/admin/permit-types"), &types)
+		for _, tp := range types {
+			if tp.ID == id {
+				return tp.WaitlistOpen
+			}
+		}
+		t.Fatalf("permit type %s not in GET /admin/permit-types", id)
+		return false
+	}
+	if waitlistOpenOf(typeA.ID) || waitlistOpenOf(typeB.ID) {
+		t.Fatalf("new types should default to waitlistOpen=false")
+	}
+
+	// HM opens type A's waitlist via the B3 toggle endpoint.
+	if r := admin.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
+		t.Fatalf("open waitlist: %d", r.StatusCode)
+	}
+	if !waitlistOpenOf(typeA.ID) {
+		t.Fatalf("GET should reflect type A waitlistOpen=true after toggle")
 	}
 
 	// A registered tenant user applies to each type.
@@ -75,17 +96,46 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 		ID     string `json:"id"`
 		Status string `json:"status"`
 	}
-	var mine []mineApp
-	decode(t, user.get("/api/v1/applications/mine"), &mine)
-	statusByID := map[string]string{}
-	for _, a := range mine {
-		statusByID[a.ID] = a.Status
+	statusOf := func(id string) string {
+		var mine []mineApp
+		decode(t, user.get("/api/v1/applications/mine"), &mine)
+		for _, a := range mine {
+			if a.ID == id {
+				return a.Status
+			}
+		}
+		return ""
 	}
-	if got := statusByID[idA]; got != "waitlisted" {
+	if got := statusOf(idA); got != "waitlisted" {
 		t.Fatalf("type A (waitlist open) expected status 'waitlisted', got %q", got)
 	}
-	if got := statusByID[idB]; got != "submitted" {
+	if got := statusOf(idB); got != "submitted" {
 		t.Fatalf("type B (waitlist closed) expected status 'submitted', got %q", got)
+	}
+
+	// HM closes type A's waitlist → a NEW application for it now routes normally ('submitted').
+	if r := admin.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", false)); r.StatusCode != 204 {
+		t.Fatalf("close waitlist: %d", r.StatusCode)
+	}
+	if waitlistOpenOf(typeA.ID) {
+		t.Fatalf("GET should reflect type A waitlistOpen=false after close")
+	}
+	user2 := e.client(t, ptown)
+	user2.ensureCSRF()
+	if r := user2.post("/api/v1/auth/register", obj("email", "boater2@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register user2: %d", r.StatusCode)
+	}
+	var afterClose struct{ Id, Status string }
+	decode(t, user2.post("/api/v1/applications", obj(
+		"permitTypeId", typeA.ID, "fieldValues", obj(typeA.Fields[0].ID, "later"),
+	)), &afterClose)
+	if afterClose.Status != "submitted" {
+		t.Fatalf("after closing A's waitlist, new app should be 'submitted', got %q", afterClose.Status)
+	}
+
+	// Non-admin (the boater) cannot toggle the waitlist → 403.
+	if r := user.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 403 {
+		t.Fatalf("non-admin toggle want 403, got %d", r.StatusCode)
 	}
 
 	// The waitlisted application carries waitlisted_at; the closed one does not, and the
@@ -144,8 +194,8 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)
 	}
-	if _, err := e.superPool.Exec(ctx, `UPDATE permit_types SET waitlist_open = true WHERE id = $1`, pt.ID); err != nil {
-		t.Fatalf("open waitlist: %v", err)
+	if r := admin.post("/api/v1/admin/permit-types/"+pt.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
+		t.Fatalf("open waitlist: %d", r.StatusCode)
 	}
 
 	// Register two tenant users and apply (both auto-waitlist).

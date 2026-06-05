@@ -342,6 +342,12 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
     `Withdraw`/`transition`(reject) — a `claim_existing` leaving from **waitlisted/offered** never
     reserved the target (B1 deferred the reservation), so it must NOT release (that would free a
     different app's legit reservation). Only non-waitlist-flow claim_existing apps release.
+- **Waitlist open/close toggle (Slice 2, B3 — built; `internal/permits`):** the HM opens/closes a
+  permit type's waitlist directly, independent of waitlisting a specific application. `POST
+  /admin/permit-types/{id}/waitlist-open {open}` (`auth.RequireAdmin`, 204; non-admin 403) →
+  `permits.SetWaitlistOpen` (`SetPermitTypeWaitlistOpen` query, `WithTenantTx`). The `PermitType`
+  DTO + `GET /admin/permit-types` now expose `waitlistOpen` (added to `ListPermitTypes` SELECT).
+  When open, new applications for the type auto-waitlist (B1); closing routes them normally.
 - **Counter-proposal (Slice 4a):** the HM can **propose** a different location (→ `proposed`,
   storing `proposed_point` + `proposed_permit_number`, migration 0022); the applicant
   **accepts** (→ `granted` at the proposed point, snapshotting vessel/holder/permit) or

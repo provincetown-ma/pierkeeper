@@ -140,6 +140,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
 			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)
+			r.Post("/admin/permit-types/{id}/waitlist-open", si.SetPermitTypeWaitlistOpen)
 		})
 	})
 

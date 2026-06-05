@@ -815,6 +815,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permit-types/{id}/waitlist-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** HM opens/closes a permit type's waitlist (new applications auto-waitlist when open) */
+        post: operations["setPermitTypeWaitlistOpen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/applications": {
         parameters: {
             query?: never;
@@ -1193,6 +1210,8 @@ export interface components {
             areaGeom?: {
                 [key: string]: unknown;
             } | null;
+            /** @description when true, new applications for this type auto-waitlist on submit */
+            waitlistOpen: boolean;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
         };
@@ -1349,6 +1368,10 @@ export interface components {
         DeclineOfferRequest: {
             /** @description true → keep the place on the waitlist (position preserved); false → leave (withdrawn) */
             stay: boolean;
+        };
+        WaitlistOpenInput: {
+            /** @description true opens the permit type's waitlist (new applications auto-waitlist); false closes it */
+            open: boolean;
         };
         TransitionRequest: {
             note?: string;
@@ -3482,6 +3505,51 @@ export interface operations {
         responses: {
             /** @description ok (offered the next */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setPermitTypeWaitlistOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitlistOpenInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

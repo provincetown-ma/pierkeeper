@@ -18,9 +18,10 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 	out := PermitType{
 		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
-		SpatialMode: PermitTypeSpatialMode(p.SpatialMode),
-		Fields:      make([]PermitField, 0, len(p.Fields)),
-		Spots:       make([]PermitSpot, 0, len(p.Spots)),
+		SpatialMode:  PermitTypeSpatialMode(p.SpatialMode),
+		WaitlistOpen: p.WaitlistOpen,
+		Fields:       make([]PermitField, 0, len(p.Fields)),
+		Spots:        make([]PermitSpot, 0, len(p.Spots)),
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -216,4 +217,17 @@ func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeReque
 		return nil, err
 	}
 	return DeletePermitType204Response{}, nil
+}
+
+// SetPermitTypeWaitlistOpen opens/closes a permit type's waitlist directly (B3). When open,
+// new applications for the type auto-waitlist on submit.
+func (s *Server) SetPermitTypeWaitlistOpen(ctx context.Context, req SetPermitTypeWaitlistOpenRequestObject) (SetPermitTypeWaitlistOpenResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return SetPermitTypeWaitlistOpen400Response{}, nil
+	}
+	if err := s.permits.SetWaitlistOpen(ctx, tid, req.Id, req.Body.Open); err != nil {
+		return nil, err
+	}
+	return SetPermitTypeWaitlistOpen204Response{}, nil
 }

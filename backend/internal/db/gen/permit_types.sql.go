@@ -231,7 +231,7 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 const listPermitTypes = `-- name: ListPermitTypes :many
 
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, created_at
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open, created_at
 FROM permit_types ORDER BY created_at
 `
 
@@ -245,6 +245,7 @@ type ListPermitTypesRow struct {
 	BillingPeriod string             `json:"billing_period"`
 	SpatialMode   string             `json:"spatial_mode"`
 	AreaGeomJson  interface{}        `json:"area_geom_json"`
+	WaitlistOpen  bool               `json:"waitlist_open"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -271,6 +272,7 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.BillingPeriod,
 			&i.SpatialMode,
 			&i.AreaGeomJson,
+			&i.WaitlistOpen,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -281,6 +283,22 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPermitTypeWaitlistOpen = `-- name: SetPermitTypeWaitlistOpen :exec
+UPDATE permit_types SET waitlist_open = $2 WHERE id = $1
+`
+
+type SetPermitTypeWaitlistOpenParams struct {
+	ID           uuid.UUID `json:"id"`
+	WaitlistOpen bool      `json:"waitlist_open"`
+}
+
+// Open/close a permit type's waitlist directly (HM toggle, B3). When open, new applications
+// for the type auto-waitlist on submit; closing it routes new applications normally.
+func (q *Queries) SetPermitTypeWaitlistOpen(ctx context.Context, arg SetPermitTypeWaitlistOpenParams) error {
+	_, err := q.db.Exec(ctx, setPermitTypeWaitlistOpen, arg.ID, arg.WaitlistOpen)
+	return err
 }
 
 const updatePermitType = `-- name: UpdatePermitType :exec
