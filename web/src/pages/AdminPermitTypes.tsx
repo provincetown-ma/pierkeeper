@@ -20,6 +20,7 @@ type PermitType = {
   billingPeriod: string;
   spatialMode: SpatialMode;
   areaGeom?: Geom | null;
+  waitlistOpen: boolean;
   fields: Field[];
   spots: { id?: string; label: string; geom: Geom }[];
 };
@@ -161,6 +162,11 @@ export default function AdminPermitTypes() {
     await load();
   }
 
+  async function setWaitlistOpen(id: string, open: boolean) {
+    await api.POST("/admin/permit-types/{id}/waitlist-open", { params: { path: { id } }, body: { open } });
+    await load();
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-3xl mx-auto">
@@ -187,6 +193,11 @@ export default function AdminPermitTypes() {
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
                       {p.spatialMode === "spots" ? ` · ${p.spots.length} spot${p.spots.length === 1 ? "" : "s"}` : p.spatialMode === "area" ? " · mapped area" : ""}
                     </div>
+                    <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                      <input type="checkbox" checked={p.waitlistOpen} onChange={(e) => void setWaitlistOpen(p.id, e.target.checked)} />
+                      Open waitlist
+                      <span className="text-slate-400">— when open, new applications join the waitlist.</span>
+                    </label>
                   </div>
                   <div className="flex gap-3 text-sm">
                     <button onClick={() => setDraft(toDraft(p))} className="hover:underline" style={{ color: brand }}>edit</button>

@@ -16,10 +16,21 @@ type QueueApp = {
   permitTypeName?: string;
   fieldValues?: Record<string, unknown>;
   vessel?: { name?: string; type?: string; loaFt?: number };
+  waitlistPosition?: number | null;
+  waitlistSize?: number | null;
 };
 
 type PermitField = { id?: string; label: string; type: string };
-type PermitType = { id: string; name: string; fields: PermitField[] };
+type PermitType = { id: string; name: string; fields: PermitField[]; waitlistOpen?: boolean };
+
+type WaitlistEntry = {
+  id: string;
+  status: string;
+  position: number;
+  email: string;
+  displayName?: string | null;
+  waitlistedAt?: string;
+};
 
 type Permit = {
   id: string;
@@ -37,10 +48,12 @@ const ACTIONS: Record<string, { label: string; verb: string }[]> = {
   submitted: [
     { label: "Start review", verb: "start-review" },
     { label: "Approve", verb: "approve" },
+    { label: "Waitlist", verb: "waitlist" },
     { label: "Reject", verb: "reject" },
   ],
   under_review: [
     { label: "Approve", verb: "approve" },
+    { label: "Waitlist", verb: "waitlist" },
     { label: "Reject", verb: "reject" },
   ],
   approved: [{ label: "Reject", verb: "reject" }],
@@ -62,6 +75,8 @@ export default function AdminApplications() {
   const [apps, setApps] = useState<QueueApp[]>([]);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
   const [permits, setPermits] = useState<Permit[]>([]);
+  const [openTypes, setOpenTypes] = useState<PermitType[]>([]);
+  const [waitlists, setWaitlists] = useState<Map<string, WaitlistEntry[]>>(new Map());
 
   const load = useCallback(async () => {
     const [{ data: appsData }, { data: ptData }, { data: permitsData }] = await Promise.all([
@@ -70,16 +85,29 @@ export default function AdminApplications() {
       api.GET("/admin/permits"),
     ]);
     setApps((appsData as QueueApp[]) ?? []);
+    const types = (ptData as PermitType[]) ?? [];
     // Flatten every permit type's fields into a global fieldId -> field map
     // (field ids are globally unique UUIDs).
     const m = new Map<string, PermitField>();
-    for (const pt of (ptData as PermitType[]) ?? []) {
+    for (const pt of types) {
       for (const f of pt.fields ?? []) {
         if (f.id) m.set(f.id, f);
       }
     }
     setFieldLabels(m);
     setPermits((permitsData as Permit[]) ?? []);
+
+    // Fetch the ordered waitlist for each type whose waitlist is open.
+    const open = types.filter((pt) => pt.waitlistOpen);
+    setOpenTypes(open);
+    const wl = new Map<string, WaitlistEntry[]>();
+    await Promise.all(
+      open.map(async (pt) => {
+        const { data } = await api.GET("/admin/waitlist", { params: { query: { permitTypeId: pt.id } } });
+        wl.set(pt.id, (data as WaitlistEntry[]) ?? []);
+      }),
+    );
+    setWaitlists(wl);
   }, []);
 
   useEffect(() => {
@@ -88,6 +116,11 @@ export default function AdminApplications() {
 
   async function act(id: string, verb: string) {
     await api.POST(`/admin/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
+    await load();
+  }
+
+  async function offerNext(permitTypeId: string) {
+    await api.POST("/admin/permit-types/{id}/offer-next", { params: { path: { id: permitTypeId } } });
     await load();
   }
 
@@ -103,9 +136,65 @@ export default function AdminApplications() {
           {apps.length === 0 && <li className="text-slate-400">No applications.</li>}
         </ul>
 
+        <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
+
         <GrantedPermits permits={permits} brand={brand} />
       </div>
     </main>
+  );
+}
+
+function WaitlistView({
+  types,
+  waitlists,
+  brand,
+  onOfferNext,
+}: {
+  types: PermitType[];
+  waitlists: Map<string, WaitlistEntry[]>;
+  brand: string;
+  onOfferNext: (permitTypeId: string) => Promise<void>;
+}) {
+  if (types.length === 0) return null;
+  return (
+    <section className="mt-10">
+      <h2 className="text-lg font-bold mb-3" style={{ color: brand }}>Waitlists</h2>
+      <div className="space-y-4">
+        {types.map((pt) => {
+          const entries = waitlists.get(pt.id) ?? [];
+          return (
+            <div key={pt.id} className="rounded-xl border bg-white p-4">
+              <div className="flex items-center justify-between mb-2">
+                <div className="font-medium text-slate-800">{pt.name}</div>
+                <button
+                  onClick={() => void onOfferNext(pt.id)}
+                  disabled={entries.length === 0}
+                  className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-40"
+                  style={{ background: brand }}
+                >
+                  Offer to next
+                </button>
+              </div>
+              {entries.length === 0 ? (
+                <p className="text-sm text-slate-400">No one waiting.</p>
+              ) : (
+                <ul className="divide-y text-sm">
+                  {entries.map((e) => (
+                    <li key={e.id} className="flex items-center justify-between py-1.5">
+                      <span className="text-slate-700">
+                        <span className="text-slate-400 mr-2">#{e.position}</span>
+                        {e.displayName || e.email}
+                      </span>
+                      <StatusBadge status={e.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -157,6 +246,14 @@ function QueueRow({
           {app.note && <div className="text-sm text-slate-500 mt-1">“{app.note}”</div>}
         </div>
         <div className="flex items-center gap-3">
+          {app.status === "waitlisted" && app.waitlistPosition != null && (
+            <span className="text-xs text-slate-500">
+              #{app.waitlistPosition}{app.waitlistSize != null ? ` of ${app.waitlistSize}` : ""}
+            </span>
+          )}
+          {app.status === "offered" && (
+            <span className="text-xs text-slate-500">awaiting applicant response</span>
+          )}
           {mooring && (
             <Link to={`/admin/applications/${app.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
           )}

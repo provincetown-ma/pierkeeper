@@ -458,7 +458,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   approve/reject/grant); **non-mooring apps grant inline** (an approved row reveals a permit-number
   input + Grant button → `POST /admin/applications/{id}/grant {permitNumber}`, no map). The queue
   page also shows a lightweight **"Granted permits"** list from `GET /admin/permits` (type name,
-  permit #, status badge, period, spot label).
+  permit #, status badge, period, spot label). **HM waitlist controls (Slice 2, C2 — built):**
+  the `submitted`/`under_review` action rows add a **Waitlist** button (`POST
+  /admin/applications/{id}/waitlist`); a `waitlisted` row shows "#{waitlistPosition} of
+  {waitlistSize}" and an `offered` row shows "awaiting applicant response". Below the queue a
+  **"Waitlists"** section lists every permit type with `waitlistOpen` true (from `GET
+  /admin/permit-types`) and, for each, the ordered entries from `GET
+  /admin/waitlist?permitTypeId={id}` (position · displayName/email · status badge) with an
+  **Offer to next** button (`POST /admin/permit-types/{id}/offer-next`, disabled when empty);
+  all waitlist fetches fold into the page's `load()` and every action refreshes. On the
+  **permit-type builder** (`pages/AdminPermitTypes.tsx`) each list row carries an **Open
+  waitlist** checkbox reflecting `waitlistOpen` → `POST /admin/permit-types/{id}/waitlist-open
+  {open}` ("when open, new applications join the waitlist").
 - **Apply page (`pages/Apply.tsx`, `/apply`, tenant context, NO auth guard):** the boater
   "Apply for a permit" page. Fetches `GET /apply/permit-types` and lists the tenant's active
   permit types as cards (name + price/period + description). The built-in **Mooring** type
