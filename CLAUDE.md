@@ -333,6 +333,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `mooring_id` (mooring) or `permit_spot_id` (spots) target. Covered by `TestPermitApplyE2E`
   (none-grant creates an active permit; two spots apps → first 204, second 409). The handler
   maps `ErrSpotUnavailable` → 409 (same as illegal transition).
+- **Granted-permit reads (B3):** boaters list their permits at authed `GET /permits/mine`
+  (holder-scoped: RLS to the tenant + `holder_user_id = me`), the HM lists the tenant's
+  permits at admin `GET /admin/permits`. Both return `[Permit]` (`permitTypeName`, status,
+  `permitNumber`, `periodStart`/`periodEnd` as `YYYY-MM-DD` or null, `fieldValues` object,
+  nullable `spotLabel`/`mooringId`) via `ListPermitsByHolder`/`ListPermitsForTenant` (JOIN
+  permit_types, LEFT JOIN permit_spots). Service: `Service.ListMyPermits`/`ListTenantPermits`
+  in `applications/permits_read.go`. Covered by `TestPermitApplyE2E` (holder A sees both grants
+  active; user B sees none; admin sees the tenant's two; non-admin → 403).
+- **Generalized application DTOs (B3):** `Application` + `QueueApplication` now also carry
+  `permitTypeName` + `fieldValues` (the `ListMyApplications`/`ListApplicationsForQueue`/
+  `GetApplicationForAdmin` queries JOIN `permit_types` for the name; `field_values` jsonb →
+  JSON object), so the unified UI can render any permit type's submitted answers.
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.
@@ -349,8 +361,8 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   returns the count of open applications (submitted/under_review/proposed) for the in-app
   badge on the admin's "Review applications" link (`Harbor.tsx`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
-  authed `GET /applications/mine` + `POST /applications/{id}/withdraw`, admin
-  `GET /admin/applications` + `GET /admin/applications/{id}` +
+  authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw`,
+  admin `GET /admin/applications` + `GET /admin/applications/{id}` + `GET /admin/permits` +
   `POST /admin/applications/{id}/{start-review|approve|reject|grant}` (grant body:
   `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
   a permit instance").

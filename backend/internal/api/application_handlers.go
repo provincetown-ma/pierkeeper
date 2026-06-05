@@ -13,7 +13,7 @@ import (
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -215,10 +215,62 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 	return QueueApplication{
 		Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
 		ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
-		MooringId: parseUUIDPtr(a.MooringID),
-		Phone:     &a.Phone,
-		Vessel:    &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
+		MooringId:      parseUUIDPtr(a.MooringID),
+		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
+		Phone:  &a.Phone,
+		Vessel: &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
 	}
+}
+
+// permitToAPI maps a service Permit to the generated API model. Empty dates become a
+// nil pointer (JSON null); a non-empty spot label / mooring id round-trips through.
+func permitToAPI(p applications.Permit) Permit {
+	out := Permit{
+		Id: p.ID, PermitTypeId: p.PermitTypeID, PermitTypeName: p.PermitTypeName,
+		PermitNumber: &p.PermitNumber, Status: p.Status,
+		FieldValues: &p.FieldValues, SpotLabel: p.SpotLabel,
+	}
+	if p.PeriodStart != "" {
+		out.PeriodStart = &p.PeriodStart
+	}
+	if p.PeriodEnd != "" {
+		out.PeriodEnd = &p.PeriodEnd
+	}
+	out.MooringId = parseUUIDPtr(p.MooringID)
+	return out
+}
+
+func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return ListMyPermits401Response{}, nil
+	}
+	rows, err := s.apps.ListMyPermits(ctx, t.ID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Permit, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, permitToAPI(p))
+	}
+	return ListMyPermits200JSONResponse(out), nil
+}
+
+func (s *Server) ListPermits(ctx context.Context, _ ListPermitsRequestObject) (ListPermitsResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.apps.ListTenantPermits(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Permit, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, permitToAPI(p))
+	}
+	return ListPermits200JSONResponse(out), nil
 }
 
 func (s *Server) GetOpenApplicationCount(ctx context.Context, _ GetOpenApplicationCountRequestObject) (GetOpenApplicationCountResponseObject, error) {

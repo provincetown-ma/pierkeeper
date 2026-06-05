@@ -210,13 +210,15 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
-       a.permit_type_id, a.field_values, a.permit_spot_id,
+       a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM permit_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1
 `
 
@@ -231,6 +233,7 @@ type GetApplicationForAdminRow struct {
 	PermitTypeID         uuid.UUID   `json:"permit_type_id"`
 	FieldValues          []byte      `json:"field_values"`
 	PermitSpotID         pgtype.UUID `json:"permit_spot_id"`
+	PermitTypeName       string      `json:"permit_type_name"`
 	PointJson            string      `json:"point_json"`
 	ProposedPointJson    string      `json:"proposed_point_json"`
 	ProposedPermitNumber string      `json:"proposed_permit_number"`
@@ -256,6 +259,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.PermitTypeID,
 		&i.FieldValues,
 		&i.PermitSpotID,
+		&i.PermitTypeName,
 		&i.PointJson,
 		&i.ProposedPointJson,
 		&i.ProposedPermitNumber,
@@ -352,8 +356,11 @@ const listApplicationsForQueue = `-- name: ListApplicationsForQueue :many
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
+       a.field_values, pt.name AS permit_type_name,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM permit_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
 ORDER BY a.created_at DESC
 `
 
@@ -369,6 +376,8 @@ type ListApplicationsForQueueRow struct {
 	VesselName     string             `json:"vessel_name"`
 	VesselType     string             `json:"vessel_type"`
 	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
+	FieldValues    []byte             `json:"field_values"`
+	PermitTypeName string             `json:"permit_type_name"`
 	ApplicantEmail string             `json:"applicant_email"`
 	ApplicantName  *string            `json:"applicant_name"`
 }
@@ -394,6 +403,8 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicati
 			&i.VesselName,
 			&i.VesselType,
 			&i.VesselLoaFt,
+			&i.FieldValues,
+			&i.PermitTypeName,
 			&i.ApplicantEmail,
 			&i.ApplicantName,
 		); err != nil {
@@ -445,10 +456,12 @@ func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid
 }
 
 const listMyApplications = `-- name: ListMyApplications :many
-SELECT id, kind, status, note, created_at,
-       COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json,
-       COALESCE(ST_AsGeoJSON(proposed_point)::text, '')::text AS proposed_point_json, mooring_id
-FROM permit_applications WHERE user_id = $1 ORDER BY created_at DESC
+SELECT a.id, a.kind, a.status, a.note, a.created_at,
+       COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
+       COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
+       a.field_values, pt.name AS permit_type_name
+FROM permit_applications a JOIN permit_types pt ON pt.id = a.permit_type_id
+WHERE a.user_id = $1 ORDER BY a.created_at DESC
 `
 
 type ListMyApplicationsRow struct {
@@ -460,6 +473,8 @@ type ListMyApplicationsRow struct {
 	PointJson         string             `json:"point_json"`
 	ProposedPointJson string             `json:"proposed_point_json"`
 	MooringID         pgtype.UUID        `json:"mooring_id"`
+	FieldValues       []byte             `json:"field_values"`
+	PermitTypeName    string             `json:"permit_type_name"`
 }
 
 func (q *Queries) ListMyApplications(ctx context.Context, userID uuid.UUID) ([]ListMyApplicationsRow, error) {
@@ -480,6 +495,8 @@ func (q *Queries) ListMyApplications(ctx context.Context, userID uuid.UUID) ([]L
 			&i.PointJson,
 			&i.ProposedPointJson,
 			&i.MooringID,
+			&i.FieldValues,
+			&i.PermitTypeName,
 		); err != nil {
 			return nil, err
 		}

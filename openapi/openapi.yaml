@@ -438,6 +438,21 @@ paths:
       responses:
         "200": { description: applications, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
         "401": { description: not authenticated }
+  /permits/mine:
+    get:
+      operationId: listMyPermits
+      summary: The authenticated user's granted permits
+      responses:
+        "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
+        "401": { description: not authenticated }
+  /admin/permits:
+    get:
+      operationId: listPermits
+      summary: All granted permits for the tenant (admin)
+      responses:
+        "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /applications/{id}/withdraw:
     post:
       operationId: withdrawApplication
@@ -809,6 +824,20 @@ components:
       properties:
         id: { type: string, format: uuid }
         status: { type: string }
+    Permit:
+      type: object
+      required: [id, permitTypeId, permitTypeName, status]
+      properties:
+        id: { type: string, format: uuid }
+        permitTypeId: { type: string, format: uuid }
+        permitTypeName: { type: string }
+        permitNumber: { type: string }
+        status: { type: string }
+        periodStart: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        periodEnd: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
+        spotLabel: { type: string, nullable: true }
+        mooringId: { type: string, format: uuid, nullable: true }
     Application:
       type: object
       required: [id, kind, status]
@@ -820,6 +849,8 @@ components:
         point: { type: string, description: "GeoJSON text or empty" }
         proposedPoint: { type: string, description: "GeoJSON text of the HM's proposed location (when status=proposed)" }
         mooringId: { type: string, format: uuid, nullable: true }
+        permitTypeName: { type: string, description: "the permit type this application is for" }
+        fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
     QueueApplication:
       type: object
       required: [id, kind, status, applicantEmail]
@@ -830,6 +861,8 @@ components:
         note: { type: string }
         point: { type: string }
         mooringId: { type: string, format: uuid, nullable: true }
+        permitTypeName: { type: string, description: "the permit type this application is for" }
+        fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
         applicantEmail: { type: string }
         applicantName: { type: string, nullable: true }
         phone: { type: string }

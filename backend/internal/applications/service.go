@@ -266,13 +266,15 @@ func (s *Service) OpenCount(ctx context.Context, tenantID uuid.UUID) (int, error
 // ---------- DTOs ----------
 
 type Application struct {
-	ID            uuid.UUID `json:"id"`
-	Kind          string    `json:"kind"`
-	Status        string    `json:"status"`
-	Note          string    `json:"note"`
-	PointJSON     string    `json:"point"`
-	ProposedPoint string    `json:"proposedPoint"`
-	MooringID     *string   `json:"mooringId"`
+	ID             uuid.UUID      `json:"id"`
+	Kind           string         `json:"kind"`
+	Status         string         `json:"status"`
+	Note           string         `json:"note"`
+	PointJSON      string         `json:"point"`
+	ProposedPoint  string         `json:"proposedPoint"`
+	MooringID      *string        `json:"mooringId"`
+	PermitTypeName string         `json:"permitTypeName"`
+	FieldValues    map[string]any `json:"fieldValues"`
 }
 
 type QueueApplication struct {
@@ -323,7 +325,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListMyApplications(ctx, userID)
 		for _, r := range rows {
-			out = append(out, Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID)})
+			out = append(out, Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)})
 		}
 		return e
 	})
@@ -344,7 +346,7 @@ func (s *Service) Get(ctx context.Context, tenantID, appID uuid.UUID) (*QueueApp
 			return e
 		}
 		out = &QueueApplication{
-			Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+			Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)},
 			ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 			Phone:          r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 		}
@@ -359,7 +361,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 		rows, e := q.ListApplicationsForQueue(ctx)
 		for _, r := range rows {
 			out = append(out, QueueApplication{
-				Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID)},
+				Application:    Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)},
 				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 			})

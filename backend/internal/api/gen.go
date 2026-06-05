@@ -165,10 +165,15 @@ type AdminUser struct {
 
 // Application defines model for Application.
 type Application struct {
-	Id        openapi_types.UUID  `json:"id"`
-	Kind      string              `json:"kind"`
-	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
-	Note      *string             `json:"note,omitempty"`
+	// FieldValues the type's custom field values
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id          openapi_types.UUID      `json:"id"`
+	Kind        string                  `json:"kind"`
+	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+	Note        *string                 `json:"note,omitempty"`
+
+	// PermitTypeName the permit type this application is for
+	PermitTypeName *string `json:"permitTypeName,omitempty"`
 
 	// Point GeoJSON text or empty
 	Point *string `json:"point,omitempty"`
@@ -406,6 +411,25 @@ type OpenCount struct {
 	Count int `json:"count"`
 }
 
+// Permit defines model for Permit.
+type Permit struct {
+	// FieldValues the type's custom field values
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id          openapi_types.UUID      `json:"id"`
+	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+
+	// PeriodEnd ISO date (YYYY-MM-DD) or null
+	PeriodEnd *string `json:"periodEnd,omitempty"`
+
+	// PeriodStart ISO date (YYYY-MM-DD) or null
+	PeriodStart    *string            `json:"periodStart,omitempty"`
+	PermitNumber   *string            `json:"permitNumber,omitempty"`
+	PermitTypeId   openapi_types.UUID `json:"permitTypeId"`
+	PermitTypeName string             `json:"permitTypeName"`
+	SpotLabel      *string            `json:"spotLabel,omitempty"`
+	Status         string             `json:"status"`
+}
+
 // PermitField defines model for PermitField.
 type PermitField struct {
 	Id    *openapi_types.UUID `json:"id,omitempty"`
@@ -493,16 +517,22 @@ type ProposeRequest struct {
 
 // QueueApplication defines model for QueueApplication.
 type QueueApplication struct {
-	ApplicantEmail string              `json:"applicantEmail"`
-	ApplicantName  *string             `json:"applicantName,omitempty"`
-	Id             openapi_types.UUID  `json:"id"`
-	Kind           string              `json:"kind"`
-	MooringId      *openapi_types.UUID `json:"mooringId,omitempty"`
-	Note           *string             `json:"note,omitempty"`
-	Phone          *string             `json:"phone,omitempty"`
-	Point          *string             `json:"point,omitempty"`
-	Status         string              `json:"status"`
-	Vessel         *Vessel             `json:"vessel,omitempty"`
+	ApplicantEmail string  `json:"applicantEmail"`
+	ApplicantName  *string `json:"applicantName,omitempty"`
+
+	// FieldValues the type's custom field values
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id          openapi_types.UUID      `json:"id"`
+	Kind        string                  `json:"kind"`
+	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+	Note        *string                 `json:"note,omitempty"`
+
+	// PermitTypeName the permit type this application is for
+	PermitTypeName *string `json:"permitTypeName,omitempty"`
+	Phone          *string `json:"phone,omitempty"`
+	Point          *string `json:"point,omitempty"`
+	Status         string  `json:"status"`
+	Vessel         *Vessel `json:"vessel,omitempty"`
 }
 
 // RegisterRequest defines model for RegisterRequest.
@@ -756,6 +786,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/permit-types/{id})
 	UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// All granted permits for the tenant (admin)
+	// (GET /admin/permits)
+	ListPermits(w http.ResponseWriter, r *http.Request)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(w http.ResponseWriter, r *http.Request)
@@ -855,6 +888,9 @@ type ServerInterface interface {
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(w http.ResponseWriter, r *http.Request)
+	// The authenticated user's granted permits
+	// (GET /permits/mine)
+	ListMyPermits(w http.ResponseWriter, r *http.Request)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
@@ -1002,6 +1038,12 @@ func (_ Unimplemented) DeletePermitType(w http.ResponseWriter, r *http.Request, 
 
 // (PUT /admin/permit-types/{id})
 func (_ Unimplemented) UpdatePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// All granted permits for the tenant (admin)
+// (GET /admin/permits)
+func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1191,6 +1233,12 @@ func (_ Unimplemented) GetMap(w http.ResponseWriter, r *http.Request) {
 // Authoritative placement check for a candidate point (preview)
 // (POST /moorings/validate)
 func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated user's granted permits
+// (GET /permits/mine)
+func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1732,6 +1780,20 @@ func (siw *ServerInterfaceWrapper) UpdatePermitType(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdatePermitType(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPermits operation middleware
+func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPermits(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2396,6 +2458,20 @@ func (siw *ServerInterfaceWrapper) ValidateMooring(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyPermits operation middleware
+func (siw *ServerInterfaceWrapper) ListMyPermits(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyPermits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTenant operation middleware
 func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Request) {
 
@@ -2602,6 +2678,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/permit-types/{id}", wrapper.UpdatePermitType)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/restricted-areas", wrapper.ListRestrictedAreas)
 	})
 	r.Group(func(r chi.Router) {
@@ -2699,6 +2778,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/moorings/validate", wrapper.ValidateMooring)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
@@ -3549,6 +3631,43 @@ type UpdatePermitType403Response struct {
 }
 
 func (response UpdatePermitType403Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListPermitsRequestObject struct {
+}
+
+type ListPermitsResponseObject interface {
+	VisitListPermitsResponse(w http.ResponseWriter) error
+}
+
+type ListPermits200JSONResponse []Permit
+
+func (response ListPermits200JSONResponse) VisitListPermitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPermits401Response struct {
+}
+
+func (response ListPermits401Response) VisitListPermitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListPermits403Response struct {
+}
+
+func (response ListPermits403Response) VisitListPermitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -4685,6 +4804,35 @@ func (response ValidateMooring200JSONResponse) VisitValidateMooringResponse(w ht
 	return err
 }
 
+type ListMyPermitsRequestObject struct {
+}
+
+type ListMyPermitsResponseObject interface {
+	VisitListMyPermitsResponse(w http.ResponseWriter) error
+}
+
+type ListMyPermits200JSONResponse []Permit
+
+func (response ListMyPermits200JSONResponse) VisitListMyPermitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyPermits401Response struct {
+}
+
+func (response ListMyPermits401Response) VisitListMyPermitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type GetTenantRequestObject struct {
 }
 
@@ -4794,6 +4942,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/permit-types/{id})
 	UpdatePermitType(ctx context.Context, request UpdatePermitTypeRequestObject) (UpdatePermitTypeResponseObject, error)
+	// All granted permits for the tenant (admin)
+	// (GET /admin/permits)
+	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(ctx context.Context, request ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error)
@@ -4893,6 +5044,9 @@ type StrictServerInterface interface {
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(ctx context.Context, request ValidateMooringRequestObject) (ValidateMooringResponseObject, error)
+	// The authenticated user's granted permits
+	// (GET /permits/mine)
+	ListMyPermits(ctx context.Context, request ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
@@ -5682,6 +5836,30 @@ func (sh *strictHandler) UpdatePermitType(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdatePermitTypeResponseObject); ok {
 		if err := validResponse.VisitUpdatePermitTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPermits operation middleware
+func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
+	var request ListPermitsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPermits(ctx, request.(ListPermitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPermits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPermitsResponseObject); ok {
+		if err := validResponse.VisitListPermitsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6609,6 +6787,30 @@ func (sh *strictHandler) ValidateMooring(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ValidateMooringResponseObject); ok {
 		if err := validResponse.VisitValidateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyPermits operation middleware
+func (sh *strictHandler) ListMyPermits(w http.ResponseWriter, r *http.Request) {
+	var request ListMyPermitsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyPermits(ctx, request.(ListMyPermitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyPermits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyPermitsResponseObject); ok {
+		if err := validResponse.VisitListMyPermitsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

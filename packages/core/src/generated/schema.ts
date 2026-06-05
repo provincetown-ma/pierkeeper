@@ -609,6 +609,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/permits/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The authenticated user's granted permits */
+        get: operations["listMyPermits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All granted permits for the tenant (admin) */
+        get: operations["listPermits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -1095,6 +1129,26 @@ export interface components {
             id: string;
             status: string;
         };
+        Permit: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            permitTypeId: string;
+            permitTypeName: string;
+            permitNumber?: string;
+            status: string;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodStart?: string | null;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodEnd?: string | null;
+            /** @description the type's custom field values */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+            spotLabel?: string | null;
+            /** Format: uuid */
+            mooringId?: string | null;
+        };
         Application: {
             /** Format: uuid */
             id: string;
@@ -1107,6 +1161,12 @@ export interface components {
             proposedPoint?: string;
             /** Format: uuid */
             mooringId?: string | null;
+            /** @description the permit type this application is for */
+            permitTypeName?: string;
+            /** @description the type's custom field values */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
         };
         QueueApplication: {
             /** Format: uuid */
@@ -1117,6 +1177,12 @@ export interface components {
             point?: string;
             /** Format: uuid */
             mooringId?: string | null;
+            /** @description the permit type this application is for */
+            permitTypeName?: string;
+            /** @description the type's custom field values */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
             applicantEmail: string;
             applicantName?: string | null;
             phone?: string;
@@ -2797,6 +2863,67 @@ export interface operations {
             };
             /** @description not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMyPermits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permit"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listPermits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permit"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

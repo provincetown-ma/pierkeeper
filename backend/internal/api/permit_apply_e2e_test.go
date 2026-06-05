@@ -173,4 +173,61 @@ func TestPermitApplyE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/applications/"+spotRes2.Id+"/grant", obj("permitNumber", "KAYAK-2")); r.StatusCode != 409 {
 		t.Fatalf("grant second spots app expected 409, got %d", r.StatusCode)
 	}
+
+	// --- B3: granted-permit reads (/permits/mine, /admin/permits) ---
+	type apiPermit struct {
+		ID             string `json:"id"`
+		PermitTypeName string `json:"permitTypeName"`
+		PermitNumber   string `json:"permitNumber"`
+		Status         string `json:"status"`
+		SpotLabel      string `json:"spotLabel"`
+	}
+
+	// The applicant (holder of both granted permits) sees exactly their two permits,
+	// each carrying its permit type name + active status.
+	var mine []apiPermit
+	decode(t, user.get("/api/v1/permits/mine"), &mine)
+	if len(mine) != 2 {
+		t.Fatalf("/permits/mine expected 2 permits, got %d: %+v", len(mine), mine)
+	}
+	byNumber := map[string]apiPermit{}
+	for _, p := range mine {
+		if p.Status != "active" {
+			t.Fatalf("permit %q status = %q, want active", p.PermitNumber, p.Status)
+		}
+		byNumber[p.PermitNumber] = p
+	}
+	if byNumber["NONE-1"].PermitTypeName != "Beach sticker" {
+		t.Fatalf("NONE-1 permitTypeName = %q, want Beach sticker", byNumber["NONE-1"].PermitTypeName)
+	}
+	if byNumber["KAYAK-1"].PermitTypeName != "Kayak rack" {
+		t.Fatalf("KAYAK-1 permitTypeName = %q, want Kayak rack", byNumber["KAYAK-1"].PermitTypeName)
+	}
+	if byNumber["KAYAK-1"].SpotLabel != "Slot 1" {
+		t.Fatalf("KAYAK-1 spotLabel = %q, want Slot 1", byNumber["KAYAK-1"].SpotLabel)
+	}
+
+	// A DIFFERENT registered user (holder scoping) sees NONE of A's permits.
+	userB := e.client(t, ptown)
+	userB.ensureCSRF()
+	if r := userB.post("/api/v1/auth/register", obj("email", "other@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register userB: %d", r.StatusCode)
+	}
+	var mineB []apiPermit
+	decode(t, userB.get("/api/v1/permits/mine"), &mineB)
+	if len(mineB) != 0 {
+		t.Fatalf("/permits/mine for user B expected 0 (holder scoping), got %d: %+v", len(mineB), mineB)
+	}
+
+	// The admin lists the tenant's permits (both of A's grants).
+	var all []apiPermit
+	decode(t, admin.get("/api/v1/admin/permits"), &all)
+	if len(all) != 2 {
+		t.Fatalf("/admin/permits expected 2 permits, got %d: %+v", len(all), all)
+	}
+
+	// A non-admin registered user is forbidden from the admin list.
+	if r := userB.get("/api/v1/admin/permits"); r.StatusCode != 403 {
+		t.Fatalf("/admin/permits as non-admin expected 403, got %d", r.StatusCode)
+	}
 }

@@ -58,15 +58,20 @@ WHERE status IN ('submitted', 'under_review', 'proposed');
 SELECT a.id, a.kind, a.status, a.note, a.created_at,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
+       a.field_values, pt.name AS permit_type_name,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM permit_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many
-SELECT id, kind, status, note, created_at,
-       COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json,
-       COALESCE(ST_AsGeoJSON(proposed_point)::text, '')::text AS proposed_point_json, mooring_id
-FROM permit_applications WHERE user_id = $1 ORDER BY created_at DESC;
+SELECT a.id, a.kind, a.status, a.note, a.created_at,
+       COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
+       COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
+       a.field_values, pt.name AS permit_type_name
+FROM permit_applications a JOIN permit_types pt ON pt.id = a.permit_type_id
+WHERE a.user_id = $1 ORDER BY a.created_at DESC;
 
 -- name: ClaimMooringIfAvailable :one
 UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id;
@@ -76,13 +81,15 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
-       a.permit_type_id, a.field_values, a.permit_spot_id,
+       a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
-FROM permit_applications a JOIN users u ON u.id = a.user_id
+FROM permit_applications a
+  JOIN users u ON u.id = a.user_id
+  JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1;
 
 -- name: SetApplicationProposal :exec
