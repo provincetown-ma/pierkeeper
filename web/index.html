@@ -3,9 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Harbor Master — municipal harbor and mooring management." />
+    <title>HarborMaster — municipal harbor and mooring management</title>
+    <meta name="description" content="Find, apply for, and manage moorings and permits for your municipality." />
     <meta name="theme-color" content="#0ea5e9" />
-    <title>Harbor Master</title>
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph (iMessage / Slack / social link previews). The Go server rewrites the
+         title/description per municipality host and makes og:url/og:image absolute. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HarborMaster" />
+    <meta property="og:title" content="HarborMaster — municipal harbor and mooring management" />
+    <meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />
+    <meta property="og:url" content="https://www.harbormaster.boats/" />
+    <meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HarborMaster — municipal harbor and mooring management" />
+    <meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />
+    <meta name="twitter:image" content="https://www.harbormaster.boats/og-image.png" />
   </head>
   <body>
     <div id="root"></div>

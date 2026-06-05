@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode, TerraDrawSelectMode } from "terra-draw";
@@ -43,6 +44,7 @@ function parseRingText(text: string): { type: "Polygon"; coordinates: number[][]
 }
 
 export default function AdminHarbor() {
+  usePageTitle("Manage harbor");
   const tenant = useTenant();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
 

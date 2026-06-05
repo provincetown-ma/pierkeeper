@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
@@ -29,6 +30,7 @@ const SIMPLE: Record<string, { label: string; verb: string }[]> = {
 };
 
 export default function ApplicationWorkspace() {
+  usePageTitle("Application review");
   const { id = "" } = useParams();
   const nav = useNavigate();
   const brand = useBrand();

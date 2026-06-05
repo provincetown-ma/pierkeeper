@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
@@ -20,6 +21,7 @@ type Detail = {
 const BRAND = "#0f172a";
 
 export default function Municipality() {
+  usePageTitle("Municipality");
   const { slug = "" } = useParams();
   const [m, setM] = useState<Detail | null>(null);
   const [msg, setMsg] = useState("");

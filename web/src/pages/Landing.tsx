@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { usePageTitle } from "../usePageTitle";
 
 // The platform apex landing page (PLATFORM_HOST): the public marketing front door,
 // shown to logged-out visitors. A signed-in super-admin is redirected to the console by
@@ -9,6 +10,7 @@ const DEMO_MAILTO =
   "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20inquiry&body=Tell%20us%20about%20your%20harbor%3A";
 
 export default function Landing() {
+  usePageTitle("Municipal harbor & mooring management");
   return (
     <div className="min-h-screen bg-white text-slate-900">
       <Nav />

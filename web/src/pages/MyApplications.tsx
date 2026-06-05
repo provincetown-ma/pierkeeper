@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -22,6 +23,7 @@ function coords(geojson?: string): string {
 }
 
 export default function MyApplications() {
+  usePageTitle("My applications");
   const brand = useBrand();
   const [apps, setApps] = useState<Application[]>([]);
   const [loaded, setLoaded] = useState(false);

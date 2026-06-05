@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -18,6 +19,7 @@ type Municipality = {
 const BRAND = "#0f172a"; // platform (apex) brand; municipalities carry their own color
 
 export default function Municipalities() {
+  usePageTitle("Municipalities");
   const { me, logout } = useAuth();
   const [rows, setRows] = useState<Municipality[]>([]);
   const [name, setName] = useState("");

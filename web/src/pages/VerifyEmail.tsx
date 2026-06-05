@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Notice } from "../auth/ui";
 
 export default function VerifyEmail() {
+  usePageTitle("Verify email");
   const { verifyEmail, refresh } = useAuth();
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";

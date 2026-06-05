@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -33,6 +34,7 @@ const ACTIONS: Record<string, { label: string; verb: string }[]> = {
 };
 
 export default function AdminApplications() {
+  usePageTitle("Review applications");
   const brand = useBrand();
   const [apps, setApps] = useState<QueueApp[]>([]);
 

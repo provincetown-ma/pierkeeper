@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -67,6 +68,7 @@ function toDraft(p: PermitType): Draft {
 }
 
 export default function AdminPermitTypes() {
+  usePageTitle("Permit types");
   const brand = useBrand();
   const [list, setList] = useState<PermitType[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);

@@ -71,6 +71,13 @@ need; do not share the UI layer.
     never as a follow-up. If you finish a task and CLAUDE.md no longer matches
     reality, the task isn't done. Update the README too when user-facing setup or
     commands change.
+13. **Every page sets a title.** New web pages MUST call `usePageTitle("…")`
+    (`web/src/usePageTitle.ts`) as their first hook — it sets `document.title`,
+    suffixed with the municipality name on a tenant host (else "HarborMaster"). A page
+    without a title is unfinished. Link-preview decoration (favicon + Open Graph /
+    Twitter `<meta>` + the `og-image.png`) lives in `web/index.html` + `web/public/`;
+    the Go SPA handler (`internal/webui`) rewrites the title/description **per host** so
+    a shared municipality link reads as e.g. "Provincetown Harbor — moorings & permits".
 
 ## Multi-tenancy mechanics (the spine)
 

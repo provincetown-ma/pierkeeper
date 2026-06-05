@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
 
 export default function RequestReset() {
+  usePageTitle("Reset password");
   const { requestReset } = useAuth();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);

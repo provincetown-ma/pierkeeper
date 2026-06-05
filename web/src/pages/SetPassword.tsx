@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
 
 export default function SetPassword() {
+  usePageTitle("Set your password");
   const { setPassword } = useAuth();
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";

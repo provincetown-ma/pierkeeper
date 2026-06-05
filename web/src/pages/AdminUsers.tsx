@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -14,6 +15,7 @@ type AdminUser = {
 };
 
 export default function AdminUsers() {
+  usePageTitle("Manage admins");
   const { me } = useAuth();
   const brand = useBrand();
   const isPlatform = me?.realm === "platform";

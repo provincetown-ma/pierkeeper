@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
@@ -10,6 +11,7 @@ import { api } from "../auth/csrf";
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
 export default function Harbor() {
+  usePageTitle("Harbor map");
   const tenant = useTenant();
   const { me, loading, logout } = useAuth();
   const { data } = useMapData();

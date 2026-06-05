@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
 
 export default function Register() {
+  usePageTitle("Create account");
   const { register } = useAuth();
   const nav = useNavigate();
   const [email, setEmail] = useState("");
