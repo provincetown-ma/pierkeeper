@@ -38,14 +38,21 @@ the gate. Admin direct placement stays unconstrained (admins are authoritative).
   by `ALTER TABLE ... RENAME`; rename the index/policy identifiers for cleanliness too).
 - **Rename FK column** `permit_applications.claim_box_id` → `mooring_field_id` (still
   `REFERENCES mooring_fields(id) ON DELETE SET NULL`).
-- **Collapse kinds:** `UPDATE permit_applications SET kind='point' WHERE kind='claim_box';`
-  then relax the `kind` CHECK from `IN ('point','claim_existing','claim_box')` to
-  `IN ('point','claim_existing')` (kind is nullable since 0025 for generic permit types — keep
-  NULL allowed). Existing `claim_box` rows already carry `requested_point` + the (renamed)
-  `mooring_field_id`, so they convert losslessly.
-- **Down migration** reverses: re-widen the CHECK to include `claim_box`, rename the column and
-  table back. (No need to un-migrate the `claim_box→point` rows — they remain valid `point`
-  under the widened CHECK; document this as the accepted, non-lossy asymmetry.)
+- **Collapse kinds:** in this order — (1) `UPDATE permit_applications SET kind='point' WHERE
+  kind='claim_box';` **then** (2) swap the CHECK. The constraint is the **stale auto-named
+  `mooring_applications_kind_check`** (created inline in `0016`, NOT renamed by the 0025 table
+  rename — the same way `mooring_applications_status_check` survived). So:
+  `ALTER TABLE permit_applications DROP CONSTRAINT mooring_applications_kind_check;` then
+  `ADD CONSTRAINT permit_applications_kind_check CHECK (kind IS NULL OR kind IN
+  ('point','claim_existing'));` (kind is nullable since 0025 — write the `kind IS NULL OR …`
+  predicate explicitly). The column/table renames are independent objects and can happen before
+  or after the CHECK swap. Existing `claim_box` rows already carry `requested_point` + the
+  (renamed) `mooring_field_id`, so they convert losslessly.
+- **Down migration** reverses: rename table + column back, then re-add a CHECK widened to
+  include `claim_box` (re-using the original constraint name `mooring_applications_kind_check`
+  for an exact round-trip). Widening a CHECK never rejects existing `point`/`claim_existing`
+  rows, so the `claim_box→point` rows are not un-migrated — document this as the accepted,
+  non-lossy asymmetry.
 - Grandfathered: pre-existing `point` applications/moorings whose point is not inside any field
   are untouched (validation gates only *new* requests).
 
@@ -59,19 +66,33 @@ the gate. Admin direct placement stays unconstrained (admins are authoritative).
 
 - The mooring field **replaces** the harbor boundary as the containment gate (a field is the
   new "where moorings may go"). Reason codes become **`outside_mooring_field`** (new, replaces
-  `outside_harbor`), plus the unchanged `in_restricted_area` and `too_close_to_mooring`.
-- Containment is `ST_Contains(union-of-fields, point)` (inside *any* field). The same query
-  resolves the **containing field id** for storage at submit (one authoritative source).
+  `outside_harbor`), plus the unchanged `in_restricted_area` and `too_close_to_mooring`. The old
+  query used `bool_or(ST_Covers(harbors.geom, point))`; the new one uses
+  `bool_or(ST_Covers(mooring_fields.geom, point))` — **boundary-inclusive `ST_Covers`** (not
+  `ST_Contains`) to match prior behavior so a point exactly on a field edge is accepted.
+- **Empty-tenant fail-closed (intended):** `bool_or` over zero fields is `false`, so a tenant
+  with **no mooring fields drawn** rejects *every* new-mooring request (`outside_mooring_field`)
+  until the HM draws at least one field. This is the desired effect of "only inside a field" —
+  call it out so it isn't a surprise; the apply UI should make "no fields yet" legible.
+- Containment for the boolean is "inside *any* field." The same validation resolves the
+  **containing field id** for storage at submit deterministically:
+  `SELECT id FROM mooring_fields WHERE ST_Covers(geom, point) ORDER BY created_at LIMIT 1`
+  (overlapping fields are allowed; the oldest wins the tiebreak). Returned (nullable) alongside
+  the booleans so `Submit` records it without a second query.
 - Drives both the live preview (`POST /moorings/validate`) and `Submit`. Clicking open water
   previews red (`outside_mooring_field`); inside a field previews green unless restricted/too-close.
-- `internal/spatial` `ReasonsFor` is updated for the new boolean/reason; `ValidateMooringPoint`
-  may return the resolved `mooring_field_id` (nullable) alongside the booleans so `Submit`
-  records it without a second query.
+- `internal/spatial` `ReasonsFor` is updated for the new boolean/reason. **Also update the
+  hardcoded `outside_harbor` fallback in the `ValidateMooring` handler**
+  (`internal/api/map_handlers.go` — the no-tenant/no-body fallback returns
+  `Reasons:["outside_harbor"]`) → `outside_mooring_field`.
 
 ## 5. Application lifecycle
 
 - **Kinds:** `point` (new mooring at a chosen point — now always inside a field; carries
-  `mooring_field_id`) and `claim_existing` (unchanged). `claim_box` removed.
+  `mooring_field_id`) and `claim_existing` (unchanged). `claim_box` removed — delete the
+  `KindClaimBox = "claim_box"` constant (`internal/applications/statemachine.go`) and clean up
+  its references in `service.go` (the claim_box arm of the submit switch, the `PointInClaimBox`
+  call, and any kind-label/validation sites).
 - **Submit** (`internal/applications/service.go`, `spatialMooring` branch): for a `point`
   request, validate via the new `ValidateMooringPoint`; on success store the resolved
   `mooring_field_id`. The separate `PointInClaimBox` second-check is removed (folded into the
@@ -92,7 +113,10 @@ unconstrained. Only the boater-facing application lifecycle (§5) enforces the f
 
 - Rename endpoints: `GET/POST /admin/mooring-fields`, `PUT/DELETE /admin/mooring-fields/{id}`
   (were `/admin/claim-boxes`). Same shapes.
-- `MapData.claimBoxes` → `mooringFields` (FeatureCollection of named fields).
+- `MapData.claimBoxes` → `mooringFields` (FeatureCollection of named fields) — including the
+  **`required` array** entry (`required: [settings, restrictedAreas, moorings, claimBoxes]` →
+  `mooringFields`) and the Go DTO (`spatial.Service` `ClaimBoxes` field + its `json:"claimBoxes"`
+  tag, the `newFC()` init, and the map-assembly loop).
 - `ApplyRequest`: remove the `claim_box` kind from the `kind` description and **remove the
   `claimBoxId` field** (server resolves the field). `point`/`claim_existing` remain; `point`
   + `point`-geometry semantics unchanged except it must now fall in a field.
@@ -124,7 +148,12 @@ demo moorings already sit inside these zones in most cases; any that don't are g
 
 - **Spatial unit test** (`internal/spatial`): a point inside a field + clear → placeable; a
   point outside every field → `outside_mooring_field`; restricted / too-close still flagged;
-  the resolved field id is returned for an inside point.
+  the resolved field id is returned for an inside point. **Update the shared `seedHarbor`
+  fixture** to insert a `mooring_fields` polygon enclosing the existing "valid" coordinates —
+  otherwise every legacy positive assertion regresses to `outside_mooring_field`. Flip the
+  existing `outside_harbor` assertions (`validate_test.go`, `internal/api/map_e2e_test.go`) to
+  `outside_mooring_field`, and **rewrite/remove `TestSubmitClaimBox`** (it exercises
+  `KindClaimBox` + `PointInClaimBox`) as a `point`-inside-a-field case.
 - **Apply e2e:** `point` inside a field → submits & grants (mooring created, `mooring_field_id`
   recorded); `point` on open water → 422 `outside_mooring_field`; `claim_existing` unaffected;
   the HM grant with a moved point outside a field → 422.
