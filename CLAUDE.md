@@ -601,8 +601,14 @@ the boater sees their charges + outstanding balance.
   `POST /admin/charges/{id}/void` (204). Boater (`RequireTenant`+`RequireAuth`):
   `GET /charges/mine` → `{ charges: [Charge], balanceCents }` (balance = Σ amountCents over
   `owed`), holder-scoped to the current user. Non-admin → 403 (gate: `charges_e2e_test.go`).
-- **Web (C1/C2 — pending):** an HM charges page (list/record-payment/void) + a boater
-  "my charges + balance" view consume these.
+- **Web (C1 — built):** the boater's **balance + charges** section lives on
+  `pages/MyApplications.tsx` (`GET /charges/mine`, fetched in parallel with permits/apps).
+  A **Balance** card shows **Balance due: $X.XX** (amber when >0, else "You're all paid up —
+  $0.00") over a list of charges — each row: `description` · `$amount` · a `ChargeStatusBadge`
+  (owed=amber, paid=green, void=slate/strikethrough). `owed` rows show "Pay your harbormaster
+  directly (check or cash); they'll mark it paid." (no online pay button — online is a future
+  slice); `paid` rows show method/date; empty → "No charges." Cents→dollars via local `money()`.
+- **Web (C2 — pending):** an HM charges page (list/record-payment/void) consumes the admin endpoints.
 
 ## Deployment (Railway)
 

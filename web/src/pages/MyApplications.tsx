@@ -29,6 +29,25 @@ type Permit = {
   mooringId?: string | null;
 };
 
+type Charge = {
+  id: string;
+  kind: string;
+  description: string;
+  amountCents: number;
+  glCode: string;
+  status: string;
+  method?: string;
+  reference?: string;
+  paidAt?: string | null;
+  permitId?: string | null;
+  applicationId?: string | null;
+  createdAt: string;
+};
+
+function money(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
 const KIND_LABEL: Record<string, string> = {
   point: "New location",
   claim_existing: "Existing mooring",
@@ -50,16 +69,21 @@ export default function MyApplications() {
   const brand = useBrand();
   const [apps, setApps] = useState<Application[]>([]);
   const [permits, setPermits] = useState<Permit[]>([]);
+  const [charges, setCharges] = useState<Charge[]>([]);
+  const [balanceCents, setBalanceCents] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
-    const [appsRes, permitsRes] = await Promise.all([
+    const [appsRes, permitsRes, chargesRes] = await Promise.all([
       api.GET("/applications/mine"),
       api.GET("/permits/mine"),
+      api.GET("/charges/mine"),
     ]);
     setApps((appsRes.data as Application[]) ?? []);
     setPermits((permitsRes.data as Permit[]) ?? []);
+    setCharges(chargesRes.data?.charges ?? []);
+    setBalanceCents(chargesRes.data?.balanceCents ?? 0);
     setLoaded(true);
   }, []);
 
@@ -137,6 +161,59 @@ export default function MyApplications() {
               )}
             </section>
 
+            <section className="mb-8">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Balance</h2>
+              <div className="rounded-xl border bg-white">
+                <div className="flex items-baseline justify-between px-4 py-3 border-b">
+                  <span className="text-sm font-medium text-slate-600">
+                    {balanceCents > 0 ? "Balance due" : "Balance"}
+                  </span>
+                  <span
+                    className="text-xl font-bold"
+                    style={{ color: balanceCents > 0 ? "#b45309" : "#15803d" }}
+                  >
+                    {balanceCents > 0 ? money(balanceCents) : "You're all paid up — $0.00"}
+                  </span>
+                </div>
+                {charges.length === 0 ? (
+                  <p className="px-4 py-3 text-slate-500">No charges.</p>
+                ) : (
+                  <ul className="divide-y">
+                    {charges.map((c) => (
+                      <li key={c.id} className="px-4 py-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <span
+                            className={`font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}
+                          >
+                            {c.description}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}
+                            >
+                              {money(c.amountCents)}
+                            </span>
+                            <ChargeStatusBadge status={c.status} />
+                          </div>
+                        </div>
+                        {c.status === "owed" && (
+                          <div className="mt-1 text-xs text-slate-500">
+                            Pay your harbormaster directly (check or cash); they'll mark it paid.
+                          </div>
+                        )}
+                        {c.status === "paid" && (c.method || c.paidAt) && (
+                          <div className="mt-1 text-xs text-slate-500">
+                            Paid{c.method ? ` by ${c.method}` : ""}
+                            {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+
             <section>
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Pending applications</h2>
               {apps.length === 0 ? (
@@ -211,6 +288,15 @@ export function PermitStatusBadge({ status }: { status: string }) {
     active: "bg-green-100 text-green-800",
     expired: "bg-slate-200 text-slate-600",
     revoked: "bg-red-100 text-red-700",
+  };
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status}</span>;
+}
+
+export function ChargeStatusBadge({ status }: { status: string }) {
+  const color: Record<string, string> = {
+    owed: "bg-amber-100 text-amber-800",
+    paid: "bg-green-100 text-green-800",
+    void: "bg-slate-100 text-slate-500 line-through",
   };
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color[status] ?? "bg-slate-100"}`}>{status}</span>;
 }
