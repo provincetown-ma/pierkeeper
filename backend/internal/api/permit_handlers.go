@@ -249,12 +249,12 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	name, desc, gl, price := in.Name, in.Description, in.GLCode, in.PriceCents
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
 	waitlistFee := in.WaitlistFeeCents
-	wlMode, capMode, cap, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
+	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
 	fields, spots := in.Fields, in.Spots
 	if err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
 		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
-		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &cap, WaitlistAutoOffer: &autoOffer,
+		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		Fields: &fields, Spots: &spots,
 	}); err != nil {
 		return nil, err
