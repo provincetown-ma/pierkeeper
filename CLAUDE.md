@@ -247,8 +247,8 @@ PostGIS spatial domain + interactive maps.
   (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
-  (add/rename/delete + draw each boundary) and draws restricted/claim/moorings via **Terra
-  Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
+  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings via
+  **Terra Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
   **select mode**. Gestures for mapping complex shapes: drag a **white vertex** to move it,
   drag an **orange edge-midpoint handle** out to add+position a node in one motion
   (`midpoints:{draggable:true}` — "pull and morph"), **right-click a vertex** to delete it,
@@ -258,7 +258,7 @@ PostGIS spatial domain + interactive maps.
   **lat/long textarea** (one `lat, lng` per line; `draw.on("change")`) so "Apply lat/long"
   never reverts a dragged shape. Save via the dragged shape or "Apply lat/long". The editor's
   draw panel collects a **name/number** for the next feature (prefilled, editable), and each
-  Moorings / Restricted areas / Claim boxes list row is an **inline-editable name** (blur →
+  Moorings / Restricted areas / Mooring fields list row is an **inline-editable name** (blur →
   name-only PUT) for renaming existing items.
 
 ## Applications / lifecycle (built)
@@ -266,8 +266,8 @@ PostGIS spatial domain + interactive maps.
 Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 
 - **Tables** (tenant-scoped, RLS forced): `permit_applications` (was `mooring_applications`,
-  renamed in migration 0025; kind `point`/`claim_existing` — now nullable (the `claim_box`
-  kind was collapsed into `point` in migration 0030),
+  renamed in migration 0025; kind `point`/`claim_existing` (nullable; migration 0030 collapsed
+  the old `claim_box` kind into `point`),
   status, requested_point, mooring_field_id (renamed from `claim_box_id` in 0030), mooring_id, note, **+ intake fields:
   applicant_phone, vessel_name, vessel_type, vessel_loa_ft** — migration 0019) +
   `permit_application_events` (was `mooring_application_events`; status history + audit).
@@ -518,11 +518,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `POST /admin/permit-types/{id}/offer-next` (B2) (grant body:
   `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
   a permit instance").
-- **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
-  validated point, a mooring → claim it, a green zone → place a point inside a mooring field).
-  *(Migration 0030 collapsed the old `claim_box` apply kind into `point` and removed `claimBoxId`
-  from the contract; the web client is being reconciled in a follow-up task — it still references the
-  old zone terminology/payload until then.)* `/applications`
+- **Web:** the map's **"Get a mooring"** activates apply mode — click inside a **green mooring
+  field** to place a new mooring at a validated `point`, or click an existing mooring to
+  `claim_existing` it (the old `claim_box` kind was collapsed into `point` in migration 0030;
+  the contract no longer carries `claimBoxId`). `/applications`
   (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
   two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
   (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
