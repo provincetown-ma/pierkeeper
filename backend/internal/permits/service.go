@@ -39,19 +39,19 @@ type Spot struct {
 
 // PermitType is the full aggregate: core row + its fields + its spots.
 type PermitType struct {
-	ID            uuid.UUID `json:"id"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	PriceCents    int       `json:"priceCents"`
-	GLCode        string    `json:"glCode"`
-	Active        bool      `json:"active"`
-	BillingPeriod string    `json:"billingPeriod"`
-	SpatialMode   string    `json:"spatialMode"`
-	AreaGeomJSON  string    `json:"areaGeom"` // "" = none
-	WaitlistOpen  bool      `json:"waitlistOpen"`
-	WaitlistFeeCents int    `json:"waitlistFeeCents"`
-	Fields        []Field   `json:"fields"`
-	Spots         []Spot    `json:"spots"`
+	ID               uuid.UUID `json:"id"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	PriceCents       int       `json:"priceCents"`
+	GLCode           string    `json:"glCode"`
+	Active           bool      `json:"active"`
+	BillingPeriod    string    `json:"billingPeriod"`
+	SpatialMode      string    `json:"spatialMode"`
+	AreaGeomJSON     string    `json:"areaGeom"` // "" = none
+	WaitlistOpen     bool      `json:"waitlistOpen"`
+	WaitlistFeeCents int       `json:"waitlistFeeCents"`
+	Fields           []Field   `json:"fields"`
+	Spots            []Spot    `json:"spots"`
 }
 
 type FieldInput struct {
@@ -121,7 +121,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
 				WaitlistOpen: r.WaitlistOpen, WaitlistFeeCents: int(r.WaitlistFeeCents),
-				Fields:       byField[r.ID], Spots: bySpot[r.ID],
+				Fields: byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
 				pt.Fields = []Field{}
@@ -366,7 +366,7 @@ func writeSpots(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, mode s
 	return nil
 }
 
-// asString narrows the interface{} that sqlc infers for COALESCE(...::text, '').
+// asString narrows the interface{} that sqlc infers for COALESCE(...::text, ”).
 func asString(v interface{}) string {
 	if s, ok := v.(string); ok {
 		return s

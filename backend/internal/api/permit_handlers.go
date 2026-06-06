@@ -22,7 +22,7 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		WaitlistOpen:     p.WaitlistOpen,
 		WaitlistFeeCents: &p.WaitlistFeeCents,
 		Fields:           make([]PermitField, 0, len(p.Fields)),
-		Spots:        make([]PermitSpot, 0, len(p.Spots)),
+		Spots:            make([]PermitSpot, 0, len(p.Spots)),
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -96,7 +96,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	return permits.CreateInput{
 		Name: b.Name, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
-		Active: active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
+		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
 	}, true
 }

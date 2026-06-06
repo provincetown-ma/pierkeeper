@@ -121,7 +121,7 @@ func TestChargesE2E(t *testing.T) {
 
 	// --- 3. waitlist-fee on auto-join, then void on withdraw ---
 	// Create with a configured waitlistFeeCents (B3 — the builder field drives the B1 charge);
-	// the catalog round-trip is asserted in TestPermitTypeWaitlistFeeE2E. Open the waitlist via
+	// the catalog round-trip is asserted in TestPermitTypeBuilderE2E. Open the waitlist via
 	// the admin toggle, leaving the fee set through the catalog API only (no raw UPDATE).
 	var wl permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
