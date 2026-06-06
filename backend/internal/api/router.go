@@ -87,6 +87,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)
 			r.Get("/admin/permits", si.ListPermits)
+			r.Post("/admin/permits/{id}/revoke", si.RevokePermit)
 			// Charges ledger (HM): list, record an offline payment, void.
 			r.Get("/admin/charges", si.ListCharges)
 			r.Post("/admin/charges/{id}/record-payment", si.RecordChargePayment)

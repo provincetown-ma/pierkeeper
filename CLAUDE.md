@@ -444,6 +444,22 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   permit_types, LEFT JOIN permit_spots). Service: `Service.ListMyPermits`/`ListTenantPermits`
   in `applications/permits_read.go`. Covered by `TestPermitApplyE2E` (holder A sees both grants
   active; user B sees none; admin sees the tenant's two; non-admin → 403).
+- **Revoke + grant auto-assign (capacity-waitlists B1; `internal/applications/revoke.go`):**
+  the HM revokes an active permit to free its slot/spot via admin `POST /admin/permits/{id}/revoke`
+  (`auth.RequireAdmin`, 204; unknown → 404, non-active → 409, non-admin → 403). `Service.RevokePermit`
+  runs in one `WithTenantTx`: `GetPermitForRevoke` (404 if absent) → guard `status='active'` (else
+  `ErrIllegalTransition`/409) → `RevokePermit` (`status='active'`-guarded flip to `revoked`, freeing
+  the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop). If the type's
+  `waitlist_auto_offer` is true (`GetPermitTypeWaitlistAutoOffer`), the freed slot is **auto-offered**
+  to the top waitlisted applicant in the SAME tx (`NextWaitlisted` + `offerTx`, system actor; no-op on
+  an empty waitlist); false → the HM offers manually. **Grant auto-assigns a spot:** a waitlisted
+  `spatial_mode='spots'` application carries no chosen spot (none was free at submit), so granting it
+  (the `transition` `spots` branch) calls `NextAvailableSpot(permitTypeID)` — found → that spot is
+  used; none → `ErrInvalidPlacement` (422). `grantPermit` gained a `spotID *uuid.UUID` param
+  (defaults to the app's own `permit_spot_id`; the auto-assigned spot overrides it) so the chosen spot
+  reaches `CreatePermit`. Apps that picked a spot at submit are unchanged. Covered by
+  `TestRevokePermitE2E` (revoke frees a fixed-1 slot; auto_offer true→offered / false→waitlisted;
+  grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403).
 - **Generalized application DTOs (B3):** `Application` + `QueueApplication` now also carry
   `permitTypeName` + `fieldValues` (the `ListMyApplications`/`ListApplicationsForQueue`/
   `GetApplicationForAdmin` queries JOIN `permit_types` for the name; `field_values` jsonb →
@@ -478,6 +494,7 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw` +
   `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2),
   admin `GET /admin/applications` + `GET /admin/applications/{id}` + `GET /admin/permits` +
+  `POST /admin/permits/{id}/revoke` (capacity-waitlists B1 — frees a slot + optional auto-offer) +
   `GET /admin/waitlist?permitTypeId=…` (B2) +
   `POST /admin/applications/{id}/{start-review|approve|reject|grant|waitlist|offer}` +
   `POST /admin/permit-types/{id}/offer-next` (B2) (grant body:

@@ -101,6 +101,44 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 	return id, err
 }
 
+const getPermitForRevoke = `-- name: GetPermitForRevoke :one
+SELECT id, tenant_id, permit_type_id, status FROM permits WHERE id = $1
+`
+
+type GetPermitForRevokeRow struct {
+	ID           uuid.UUID `json:"id"`
+	TenantID     uuid.UUID `json:"tenant_id"`
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+	Status       string    `json:"status"`
+}
+
+// Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist
+// auto-offer routing), tenant, and current status (only an 'active' permit is revocable).
+func (q *Queries) GetPermitForRevoke(ctx context.Context, id uuid.UUID) (GetPermitForRevokeRow, error) {
+	row := q.db.QueryRow(ctx, getPermitForRevoke, id)
+	var i GetPermitForRevokeRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PermitTypeID,
+		&i.Status,
+	)
+	return i, err
+}
+
+const getPermitTypeWaitlistAutoOffer = `-- name: GetPermitTypeWaitlistAutoOffer :one
+SELECT waitlist_auto_offer FROM permit_types WHERE id = $1
+`
+
+// Whether a permit type auto-offers the freed slot to the next waitlisted applicant
+// (used by the revoke flow). False → the HM offers manually.
+func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeWaitlistAutoOffer, id)
+	var waitlist_auto_offer bool
+	err := row.Scan(&waitlist_auto_offer)
+	return waitlist_auto_offer, err
+}
+
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
@@ -232,6 +270,17 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTen
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokePermit = `-- name: RevokePermit :exec
+UPDATE permits SET status = 'revoked' WHERE id = $1 AND status = 'active'
+`
+
+// Flip an ACTIVE permit to 'revoked', freeing its slot/spot. Guarded to status='active'
+// so re-revoking a revoked/expired permit is a no-op (0 rows affected).
+func (q *Queries) RevokePermit(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokePermit, id)
+	return err
 }
 
 const spotHasActivePermit = `-- name: SpotHasActivePermit :one

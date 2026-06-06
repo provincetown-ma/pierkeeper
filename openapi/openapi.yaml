@@ -464,6 +464,17 @@ paths:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/permits/{id}/revoke:
+    post:
+      operationId: revokePermit
+      summary: HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: revoked }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: permit not found }
+        "409": { description: permit not active }
   /charges/mine:
     get:
       operationId: getMyCharges

@@ -73,3 +73,15 @@ VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326));
 
 -- name: DeletePermitSpots :exec
 DELETE FROM permit_spots WHERE permit_type_id = $1;
+
+-- name: NextAvailableSpot :one
+-- The oldest spot of a type with no active permit — used to auto-assign a spot when
+-- granting a waitlisted spots-application that has no chosen spot. pgx.ErrNoRows → none free.
+SELECT permit_spots.id FROM permit_spots
+WHERE permit_spots.permit_type_id = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM permits
+    WHERE permits.permit_spot_id = permit_spots.id AND permits.status = 'active'
+  )
+ORDER BY permit_spots.created_at
+LIMIT 1;

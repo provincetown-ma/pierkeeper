@@ -25,6 +25,7 @@ var (
 	ErrNotOwner           = errors.New("not the applicant")
 	ErrIllegalTransition  = errors.New("illegal status transition")
 	ErrSoldOut            = errors.New("sold out — applications closed")
+	ErrNotFound           = errors.New("not found")
 )
 
 // Spatial modes a permit type can declare (mirrors permit_types.spatial_mode).
@@ -659,6 +660,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			}
 
 			var mooringID *uuid.UUID
+			var spotID *uuid.UUID
 			switch gi.SpatialMode {
 			case spatialMooring:
 				// Mooring create/assign (unchanged behavior), capturing the mooring id so the
@@ -707,12 +709,24 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					mooringID = &mid
 				}
 			case spatialSpots:
-				// Authoritative double-grant guard: re-check the spot INSIDE this tx. Two pending
-				// applications for one spot → the first grant wins; the second 409s here.
+				// Resolve the spot to occupy. A waitlisted spots-application carries NO chosen
+				// spot (it had none free at submit) — auto-assign the oldest available spot here;
+				// none free → ErrInvalidPlacement (422). An application that picked a spot at
+				// submit keeps it (existing behavior).
+				targetSpot := app.PermitSpotID
 				if !app.PermitSpotID.Valid {
-					return ErrBadRequest
+					next, e := q.NextAvailableSpot(ctx, app.PermitTypeID)
+					if errors.Is(e, pgx.ErrNoRows) {
+						return ErrInvalidPlacement{Reasons: []string{"no_available_spot"}}
+					} else if e != nil {
+						return e
+					}
+					spotID = &next
+					targetSpot = pgUUID(&next)
 				}
-				taken, e := q.SpotHasActivePermit(ctx, app.PermitSpotID)
+				// Authoritative double-grant guard: re-check the resolved spot INSIDE this tx.
+				// Two pending applications for one spot → the first grant wins; the second 409s.
+				taken, e := q.SpotHasActivePermit(ctx, targetSpot)
 				if e != nil {
 					return e
 				}
@@ -723,7 +737,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				// No spatial target; just the permit instance below.
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID)
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID)
 			if e != nil {
 				return e
 			}
