@@ -102,18 +102,20 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 }
 
 const getPermitForRevoke = `-- name: GetPermitForRevoke :one
-SELECT id, tenant_id, permit_type_id, status FROM permits WHERE id = $1
+SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE id = $1
 `
 
 type GetPermitForRevokeRow struct {
-	ID           uuid.UUID `json:"id"`
-	TenantID     uuid.UUID `json:"tenant_id"`
-	PermitTypeID uuid.UUID `json:"permit_type_id"`
-	Status       string    `json:"status"`
+	ID            uuid.UUID   `json:"id"`
+	TenantID      uuid.UUID   `json:"tenant_id"`
+	PermitTypeID  uuid.UUID   `json:"permit_type_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+	Status        string      `json:"status"`
 }
 
 // Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist
-// auto-offer routing), tenant, and current status (only an 'active' permit is revocable).
+// auto-offer routing), tenant, current status (only an 'active' permit is revocable),
+// and the source application (for the revoke audit event; null for backfilled permits).
 func (q *Queries) GetPermitForRevoke(ctx context.Context, id uuid.UUID) (GetPermitForRevokeRow, error) {
 	row := q.db.QueryRow(ctx, getPermitForRevoke, id)
 	var i GetPermitForRevokeRow
@@ -121,6 +123,7 @@ func (q *Queries) GetPermitForRevoke(ctx context.Context, id uuid.UUID) (GetPerm
 		&i.ID,
 		&i.TenantID,
 		&i.PermitTypeID,
+		&i.ApplicationID,
 		&i.Status,
 	)
 	return i, err

@@ -42,8 +42,9 @@ SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'acti
 
 -- name: GetPermitForRevoke :one
 -- Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist
--- auto-offer routing), tenant, and current status (only an 'active' permit is revocable).
-SELECT id, tenant_id, permit_type_id, status FROM permits WHERE id = $1;
+-- auto-offer routing), tenant, current status (only an 'active' permit is revocable),
+-- and the source application (for the revoke audit event; null for backfilled permits).
+SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE id = $1;
 
 -- name: RevokePermit :exec
 -- Flip an ACTIVE permit to 'revoked', freeing its slot/spot. Guarded to status='active'

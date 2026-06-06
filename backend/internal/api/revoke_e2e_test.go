@@ -111,6 +111,18 @@ func TestRevokePermitE2E(t *testing.T) {
 			t.Fatalf("permit status after revoke = %q, want revoked", revoked)
 		}
 
+		// The revoke is audited (convention #11): an event on the source application records
+		// the admin actor.
+		var auditCount int
+		if err := e.superPool.QueryRow(ctx,
+			`SELECT count(*) FROM permit_application_events WHERE application_id=$1 AND to_status='permit_revoked' AND actor_kind='admin' AND actor_user_id IS NOT NULL`,
+			id1).Scan(&auditCount); err != nil {
+			t.Fatalf("query revoke audit event: %v", err)
+		}
+		if auditCount != 1 {
+			t.Fatalf("expected 1 permit_revoked audit event for app %s, got %d", id1, auditCount)
+		}
+
 		// Now a new application is NOT sold-out (slot freed) and can be granted again.
 		id2, st2 := applyNone(pt)
 		if st2 != "submitted" {
