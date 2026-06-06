@@ -544,6 +544,112 @@ func TestMigrationBackfillsGrantedPermits(t *testing.T) {
 	}
 }
 
+// TestMigration0030DownIsReversible proves migration 0030 (rename claim_boxes→mooring_fields,
+// rename permit_applications.claim_box_id→mooring_field_id, collapse kind='claim_box'→'point',
+// swap kind CHECK) round-trips. We migrate to 0029, seed a permit_applications row with
+// kind='claim_box' (valid under the pre-0030 CHECK), then apply 0030 (which collapses
+// claim_box→point and re-names the table/column). We assert the kind was collapsed to 'point'
+// and that mooring_fields exists while claim_boxes does not. Then we step 0030 DOWN and
+// re-apply it to confirm the round-trip is clean.
+func TestMigration0030DownIsReversible(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Apply up to 0029 — claim_boxes table exists; kind='claim_box' is still valid.
+	if err := m.Migrate(29); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 29: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Seed (as superuser, bypassing RLS) the FK chain needed for a permit_applications row:
+	// tenant, user, permit type, then an application with kind='claim_box'.
+	var tid, uid, ptid, appID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('mf-down','Mooring Fields Down') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role) VALUES ($1,'mf@example.com','user') RETURNING id`, tid).Scan(&uid); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode)
+		 VALUES ($1,'Mooring permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
+		t.Fatalf("seed permit type: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,kind,status)
+		 VALUES ($1,$2,$3,'claim_box','submitted') RETURNING id`, tid, uid, ptid).Scan(&appID); err != nil {
+		t.Fatalf("seed claim_box application: %v", err)
+	}
+
+	// Now apply 0030 — collapses claim_box→point, renames table+column, swaps CHECK.
+	if err := m.Migrate(30); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 30: %v", err)
+	}
+
+	// The load-bearing collapse: kind='claim_box' must now be 'point'.
+	var gotKind string
+	if err := superPool.QueryRow(ctx,
+		`SELECT kind FROM permit_applications WHERE id=$1`, appID).Scan(&gotKind); err != nil {
+		t.Fatalf("read collapsed kind: %v", err)
+	}
+	if gotKind != "point" {
+		t.Fatalf("after 0030 up, kind = %q, want point", gotKind)
+	}
+
+	// Structural assertions: mooring_fields must exist; claim_boxes must not.
+	var mfExists bool
+	if err := superPool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='mooring_fields')`).Scan(&mfExists); err != nil {
+		t.Fatalf("check mooring_fields exists: %v", err)
+	}
+	if !mfExists {
+		t.Fatal("after 0030 up, mooring_fields table does not exist")
+	}
+	var cbExists bool
+	if err := superPool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='claim_boxes')`).Scan(&cbExists); err != nil {
+		t.Fatalf("check claim_boxes exists: %v", err)
+	}
+	if cbExists {
+		t.Fatal("after 0030 up, claim_boxes table still exists (should have been renamed)")
+	}
+
+	// Roll back exactly 0030 — re-widens CHECK, renames column+table back.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0030: %v", err)
+	}
+
+	// Re-apply 0030 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0030: %v", err)
+	}
+}
+
 func mooringTypeCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID) int {
 	t.Helper()
 	var n int
