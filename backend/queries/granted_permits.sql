@@ -39,3 +39,40 @@ ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one
 SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean;
+
+-- name: GetPermitForRevoke :one
+-- Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist
+-- auto-offer routing), tenant, current status (only an 'active' permit is revocable),
+-- and the source application (for the revoke audit event; null for backfilled permits).
+SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE id = $1;
+
+-- name: RevokePermit :exec
+-- Flip an ACTIVE permit to 'revoked', freeing its slot/spot. Guarded to status='active'
+-- so re-revoking a revoked/expired permit is a no-op (0 rows affected).
+UPDATE permits SET status = 'revoked' WHERE id = $1 AND status = 'active';
+
+-- name: GetPermitTypeWaitlistAutoOffer :one
+-- Whether a permit type auto-offers the freed slot to the next waitlisted applicant
+-- (used by the revoke flow). False → the HM offers manually.
+SELECT waitlist_auto_offer FROM permit_types WHERE id = $1;
+
+-- name: CountActivePermitsForType :one
+-- "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
+-- matching SpotHasActivePermit semantics.)
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active';
+
+-- name: CountSpotsForType :one
+-- Total inventory for capacity_mode='inventory': number of defined spots for the type.
+SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1;
+
+-- name: CountTakenSpotsForType :one
+-- "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
+SELECT COUNT(*) FROM permit_spots ps
+WHERE ps.permit_type_id = $1
+  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active');
+
+-- name: CountWaitlistedForType :one
+-- Number of applications for a permit type currently "in line" (waitlisted OR offered) —
+-- the HM admin "waiting" count for the permit-types catalog read.
+SELECT COUNT(*) FROM permit_applications
+WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');

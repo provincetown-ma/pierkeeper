@@ -98,17 +98,11 @@ func (s *Service) OfferNext(ctx context.Context, tenantID, permitTypeID, admin u
 	var toEmail, typeName string
 	var offered bool
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		nextID, e := q.NextWaitlisted(ctx, permitTypeID)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // empty waitlist → no-op
-		} else if e != nil {
-			return e
-		}
-		em, tn, e := s.offerTx(ctx, q, tenantID, nextID, &admin, "admin")
+		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, &admin, "admin")
 		if e != nil {
 			return e
 		}
-		toEmail, typeName, offered = em, tn, true
+		toEmail, typeName, offered = em, tn, ok
 		return nil
 	})
 	if err != nil {
@@ -145,6 +139,25 @@ func (s *Service) offerTx(ctx context.Context, q *gen.Queries, tenantID, appID u
 		return "", "", e
 	}
 	return app.ApplicantEmail, app.PermitTypeName, nil
+}
+
+// offerTopWaitlisted offers the next WAITLISTED applicant for typeID within the caller's tx.
+// Returns offered=false (no error) when the waitlist is empty (the caller treats this as a
+// no-op). On a successful offer it returns the applicant email + permit-type name so the
+// caller can email after commit. actor is nil for a system-driven offer (auto-advance /
+// revoke) and the admin's id for an HM-driven "offer next"; actorKind is paired accordingly.
+func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenantID, typeID uuid.UUID, actor *uuid.UUID, actorKind string) (email, typeName string, offered bool, err error) {
+	nextID, e := q.NextWaitlisted(ctx, typeID)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", "", false, nil // empty waitlist → no-op
+	} else if e != nil {
+		return "", "", false, e
+	}
+	em, tn, e := s.offerTx(ctx, q, tenantID, nextID, actor, actorKind)
+	if e != nil {
+		return "", "", false, e
+	}
+	return em, tn, true, nil
 }
 
 // AcceptOffer (applicant) accepts the offered spot. For a mooring type the application goes
@@ -207,16 +220,15 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		}
 		permitTypeID := app.PermitTypeID
 
-		// Pick the next-in-line BEFORE flipping this app. NextWaitlisted only selects
-		// status='waitlisted', and this app is still 'offered' here — so even a decline-to-stay
-		// (which would make this app waitlisted again) can't re-offer itself.
-		nextID, e := q.NextWaitlisted(ctx, permitTypeID)
-		hasNext := true
-		if errors.Is(e, pgx.ErrNoRows) {
-			hasNext = false
-		} else if e != nil {
+		// Auto-advance BEFORE flipping this app: offer the open spot to the next waitlisted
+		// applicant (system actor). NextWaitlisted only selects status='waitlisted', and this
+		// app is still 'offered' here — so even a decline-to-stay (which would make this app
+		// waitlisted again) can't re-offer itself.
+		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, nil, "system")
+		if e != nil {
 			return e
 		}
+		nextEmail, nextType, nextOffered = em, tn, ok
 
 		// Status-only update. For stay this is critical: SetApplicationStatus does NOT touch
 		// waitlisted_at, so the original timestamp (and thus FIFO position) is preserved —
@@ -232,23 +244,10 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 			}
 		}
 		from := app.Status
-		if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: to,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
-		}); e != nil {
-			return e
-		}
-
-		// Auto-advance: offer the open spot to the next waitlisted applicant (system actor).
-		if !hasNext {
-			return nil
-		}
-		em, tn, e := s.offerTx(ctx, q, tenantID, nextID, nil, "system")
-		if e != nil {
-			return e
-		}
-		nextEmail, nextType, nextOffered = em, tn, true
-		return nil
+		})
 	})
 	if err != nil {
 		return err

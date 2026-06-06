@@ -35,24 +35,29 @@ func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
 
 const createPermitType = `-- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
-                          billing_period, spatial_mode, waitlist_fee_cents, area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        CASE WHEN $10::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($10::text), 4326) END)
+                          billing_period, spatial_mode, waitlist_fee_cents,
+                          waitlist_mode, capacity_mode, capacity, waitlist_auto_offer, area_geom)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        CASE WHEN $14::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($14::text), 4326) END)
 RETURNING id
 `
 
 type CreatePermitTypeParams struct {
-	TenantID         uuid.UUID `json:"tenant_id"`
-	Name             string    `json:"name"`
-	Description      string    `json:"description"`
-	PriceCents       int32     `json:"price_cents"`
-	GlCode           string    `json:"gl_code"`
-	Active           bool      `json:"active"`
-	BillingPeriod    string    `json:"billing_period"`
-	SpatialMode      string    `json:"spatial_mode"`
-	WaitlistFeeCents int32     `json:"waitlist_fee_cents"`
-	AreaGeom         *string   `json:"area_geom"`
+	TenantID          uuid.UUID `json:"tenant_id"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	PriceCents        int32     `json:"price_cents"`
+	GlCode            string    `json:"gl_code"`
+	Active            bool      `json:"active"`
+	BillingPeriod     string    `json:"billing_period"`
+	SpatialMode       string    `json:"spatial_mode"`
+	WaitlistFeeCents  int32     `json:"waitlist_fee_cents"`
+	WaitlistMode      string    `json:"waitlist_mode"`
+	CapacityMode      string    `json:"capacity_mode"`
+	Capacity          int32     `json:"capacity"`
+	WaitlistAutoOffer bool      `json:"waitlist_auto_offer"`
+	AreaGeom          *string   `json:"area_geom"`
 }
 
 func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypeParams) (uuid.UUID, error) {
@@ -66,6 +71,10 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 		arg.BillingPeriod,
 		arg.SpatialMode,
 		arg.WaitlistFeeCents,
+		arg.WaitlistMode,
+		arg.CapacityMode,
+		arg.Capacity,
+		arg.WaitlistAutoOffer,
 		arg.AreaGeom,
 	)
 	var id uuid.UUID
@@ -233,24 +242,28 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 const listPermitTypes = `-- name: ListPermitTypes :many
 
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open,
-       waitlist_fee_cents, created_at
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
 FROM permit_types ORDER BY created_at
 `
 
 type ListPermitTypesRow struct {
-	ID               uuid.UUID          `json:"id"`
-	Name             string             `json:"name"`
-	Description      string             `json:"description"`
-	PriceCents       int32              `json:"price_cents"`
-	GlCode           string             `json:"gl_code"`
-	Active           bool               `json:"active"`
-	BillingPeriod    string             `json:"billing_period"`
-	SpatialMode      string             `json:"spatial_mode"`
-	AreaGeomJson     interface{}        `json:"area_geom_json"`
-	WaitlistOpen     bool               `json:"waitlist_open"`
-	WaitlistFeeCents int32              `json:"waitlist_fee_cents"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ID                uuid.UUID          `json:"id"`
+	Name              string             `json:"name"`
+	Description       string             `json:"description"`
+	PriceCents        int32              `json:"price_cents"`
+	GlCode            string             `json:"gl_code"`
+	Active            bool               `json:"active"`
+	BillingPeriod     string             `json:"billing_period"`
+	SpatialMode       string             `json:"spatial_mode"`
+	AreaGeomJson      interface{}        `json:"area_geom_json"`
+	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
+	WaitlistMode      string             `json:"waitlist_mode"`
+	CapacityMode      string             `json:"capacity_mode"`
+	Capacity          int32              `json:"capacity"`
+	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 // Permit-type catalog (tenant-scoped; run inside WithTenantTx so RLS applies).
@@ -276,8 +289,11 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.BillingPeriod,
 			&i.SpatialMode,
 			&i.AreaGeomJson,
-			&i.WaitlistOpen,
 			&i.WaitlistFeeCents,
+			&i.WaitlistMode,
+			&i.CapacityMode,
+			&i.Capacity,
+			&i.WaitlistAutoOffer,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -290,20 +306,24 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 	return items, nil
 }
 
-const setPermitTypeWaitlistOpen = `-- name: SetPermitTypeWaitlistOpen :exec
-UPDATE permit_types SET waitlist_open = $2 WHERE id = $1
+const nextAvailableSpot = `-- name: NextAvailableSpot :one
+SELECT permit_spots.id FROM permit_spots
+WHERE permit_spots.permit_type_id = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM permits
+    WHERE permits.permit_spot_id = permit_spots.id AND permits.status = 'active'
+  )
+ORDER BY permit_spots.created_at
+LIMIT 1
 `
 
-type SetPermitTypeWaitlistOpenParams struct {
-	ID           uuid.UUID `json:"id"`
-	WaitlistOpen bool      `json:"waitlist_open"`
-}
-
-// Open/close a permit type's waitlist directly (HM toggle, B3). When open, new applications
-// for the type auto-waitlist on submit; closing it routes new applications normally.
-func (q *Queries) SetPermitTypeWaitlistOpen(ctx context.Context, arg SetPermitTypeWaitlistOpenParams) error {
-	_, err := q.db.Exec(ctx, setPermitTypeWaitlistOpen, arg.ID, arg.WaitlistOpen)
-	return err
+// The oldest spot of a type with no active permit — used to auto-assign a spot when
+// granting a waitlisted spots-application that has no chosen spot. pgx.ErrNoRows → none free.
+func (q *Queries) NextAvailableSpot(ctx context.Context, permitTypeID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, nextAvailableSpot, permitTypeID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updatePermitType = `-- name: UpdatePermitType :exec
@@ -316,22 +336,30 @@ UPDATE permit_types SET
   billing_period = COALESCE($7, billing_period),
   spatial_mode   = COALESCE($8, spatial_mode),
   waitlist_fee_cents = COALESCE($9, waitlist_fee_cents),
-  area_geom      = CASE WHEN $10::text IS NULL THEN area_geom
-                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($10::text), 4326) END
+  waitlist_mode  = COALESCE($10, waitlist_mode),
+  capacity_mode  = COALESCE($11, capacity_mode),
+  capacity       = COALESCE($12, capacity),
+  waitlist_auto_offer = COALESCE($13, waitlist_auto_offer),
+  area_geom      = CASE WHEN $14::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($14::text), 4326) END
 WHERE id = $1
 `
 
 type UpdatePermitTypeParams struct {
-	ID               uuid.UUID `json:"id"`
-	Name             *string   `json:"name"`
-	Description      *string   `json:"description"`
-	PriceCents       *int32    `json:"price_cents"`
-	GlCode           *string   `json:"gl_code"`
-	Active           *bool     `json:"active"`
-	BillingPeriod    *string   `json:"billing_period"`
-	SpatialMode      *string   `json:"spatial_mode"`
-	WaitlistFeeCents *int32    `json:"waitlist_fee_cents"`
-	AreaGeom         *string   `json:"area_geom"`
+	ID                uuid.UUID `json:"id"`
+	Name              *string   `json:"name"`
+	Description       *string   `json:"description"`
+	PriceCents        *int32    `json:"price_cents"`
+	GlCode            *string   `json:"gl_code"`
+	Active            *bool     `json:"active"`
+	BillingPeriod     *string   `json:"billing_period"`
+	SpatialMode       *string   `json:"spatial_mode"`
+	WaitlistFeeCents  *int32    `json:"waitlist_fee_cents"`
+	WaitlistMode      *string   `json:"waitlist_mode"`
+	CapacityMode      *string   `json:"capacity_mode"`
+	Capacity          *int32    `json:"capacity"`
+	WaitlistAutoOffer *bool     `json:"waitlist_auto_offer"`
+	AreaGeom          *string   `json:"area_geom"`
 }
 
 func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypeParams) error {
@@ -345,6 +373,10 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.BillingPeriod,
 		arg.SpatialMode,
 		arg.WaitlistFeeCents,
+		arg.WaitlistMode,
+		arg.CapacityMode,
+		arg.Capacity,
+		arg.WaitlistAutoOffer,
 		arg.AreaGeom,
 	)
 	return err

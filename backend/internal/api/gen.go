@@ -18,6 +18,69 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ApplyPermitTypeCapacityMode.
+const (
+	ApplyPermitTypeCapacityModeFixed     ApplyPermitTypeCapacityMode = "fixed"
+	ApplyPermitTypeCapacityModeInventory ApplyPermitTypeCapacityMode = "inventory"
+	ApplyPermitTypeCapacityModeUnlimited ApplyPermitTypeCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeCapacityMode enum.
+func (e ApplyPermitTypeCapacityMode) Valid() bool {
+	switch e {
+	case ApplyPermitTypeCapacityModeFixed:
+		return true
+	case ApplyPermitTypeCapacityModeInventory:
+		return true
+	case ApplyPermitTypeCapacityModeUnlimited:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplyPermitTypeState.
+const (
+	Closed   ApplyPermitTypeState = "closed"
+	Open     ApplyPermitTypeState = "open"
+	Waitlist ApplyPermitTypeState = "waitlist"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeState enum.
+func (e ApplyPermitTypeState) Valid() bool {
+	switch e {
+	case Closed:
+		return true
+	case Open:
+		return true
+	case Waitlist:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplyPermitTypeWaitlistMode.
+const (
+	ApplyPermitTypeWaitlistModeAlways   ApplyPermitTypeWaitlistMode = "always"
+	ApplyPermitTypeWaitlistModeNone     ApplyPermitTypeWaitlistMode = "none"
+	ApplyPermitTypeWaitlistModeWhenFull ApplyPermitTypeWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeWaitlistMode enum.
+func (e ApplyPermitTypeWaitlistMode) Valid() bool {
+	switch e {
+	case ApplyPermitTypeWaitlistModeAlways:
+		return true
+	case ApplyPermitTypeWaitlistModeNone:
+		return true
+	case ApplyPermitTypeWaitlistModeWhenFull:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitFieldType.
 const (
 	Boolean PermitFieldType = "boolean"
@@ -75,6 +138,27 @@ func (e PermitTypeBillingPeriod) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypeCapacityMode.
+const (
+	PermitTypeCapacityModeFixed     PermitTypeCapacityMode = "fixed"
+	PermitTypeCapacityModeInventory PermitTypeCapacityMode = "inventory"
+	PermitTypeCapacityModeUnlimited PermitTypeCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeCapacityMode enum.
+func (e PermitTypeCapacityMode) Valid() bool {
+	switch e {
+	case PermitTypeCapacityModeFixed:
+		return true
+	case PermitTypeCapacityModeInventory:
+		return true
+	case PermitTypeCapacityModeUnlimited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeSpatialMode.
 const (
 	PermitTypeSpatialModeArea  PermitTypeSpatialMode = "area"
@@ -90,6 +174,27 @@ func (e PermitTypeSpatialMode) Valid() bool {
 	case PermitTypeSpatialModeNone:
 		return true
 	case PermitTypeSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeWaitlistMode.
+const (
+	PermitTypeWaitlistModeAlways   PermitTypeWaitlistMode = "always"
+	PermitTypeWaitlistModeNone     PermitTypeWaitlistMode = "none"
+	PermitTypeWaitlistModeWhenFull PermitTypeWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeWaitlistMode enum.
+func (e PermitTypeWaitlistMode) Valid() bool {
+	switch e {
+	case PermitTypeWaitlistModeAlways:
+		return true
+	case PermitTypeWaitlistModeNone:
+		return true
+	case PermitTypeWaitlistModeWhenFull:
 		return true
 	default:
 		return false
@@ -126,6 +231,27 @@ func (e PermitTypeInputBillingPeriod) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypeInputCapacityMode.
+const (
+	Fixed     PermitTypeInputCapacityMode = "fixed"
+	Inventory PermitTypeInputCapacityMode = "inventory"
+	Unlimited PermitTypeInputCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputCapacityMode enum.
+func (e PermitTypeInputCapacityMode) Valid() bool {
+	switch e {
+	case Fixed:
+		return true
+	case Inventory:
+		return true
+	case Unlimited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeInputSpatialMode.
 const (
 	PermitTypeInputSpatialModeArea  PermitTypeInputSpatialMode = "area"
@@ -141,6 +267,27 @@ func (e PermitTypeInputSpatialMode) Valid() bool {
 	case PermitTypeInputSpatialModeNone:
 		return true
 	case PermitTypeInputSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputWaitlistMode.
+const (
+	Always   PermitTypeInputWaitlistMode = "always"
+	None     PermitTypeInputWaitlistMode = "none"
+	WhenFull PermitTypeInputWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputWaitlistMode enum.
+func (e PermitTypeInputWaitlistMode) Valid() bool {
+	switch e {
+	case Always:
+		return true
+	case None:
+		return true
+	case WhenFull:
 		return true
 	default:
 		return false
@@ -189,22 +336,45 @@ type Application struct {
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
 
-// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots.
+// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
 type ApplyPermitType struct {
-	BillingPeriod string             `json:"billingPeriod"`
-	Description   *string            `json:"description,omitempty"`
-	Fields        []PermitField      `json:"fields"`
-	Id            openapi_types.UUID `json:"id"`
-	Name          string             `json:"name"`
-	PriceCents    int                `json:"priceCents"`
-	SpatialMode   string             `json:"spatialMode"`
+	// Available remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)
+	Available     *int   `json:"available,omitempty"`
+	BillingPeriod string `json:"billingPeriod"`
+
+	// CapacityMode this type's capacity model (passthrough)
+	CapacityMode ApplyPermitTypeCapacityMode `json:"capacityMode"`
+	Description  *string                     `json:"description,omitempty"`
+	Fields       []PermitField               `json:"fields"`
+	Id           openapi_types.UUID          `json:"id"`
+	Name         string                      `json:"name"`
+	PriceCents   int                         `json:"priceCents"`
+
+	// SoldOut true iff at capacity (sold = active permits only)
+	SoldOut     bool   `json:"soldOut"`
+	SpatialMode string `json:"spatialMode"`
 
 	// Spots AVAILABLE spots only (no active permit)
 	Spots []struct {
 		Id    openapi_types.UUID `json:"id"`
 		Label string             `json:"label"`
 	} `json:"spots"`
+
+	// State open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+	State ApplyPermitTypeState `json:"state"`
+
+	// WaitlistMode this type's waitlist policy (passthrough)
+	WaitlistMode ApplyPermitTypeWaitlistMode `json:"waitlistMode"`
 }
+
+// ApplyPermitTypeCapacityMode this type's capacity model (passthrough)
+type ApplyPermitTypeCapacityMode string
+
+// ApplyPermitTypeState open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+type ApplyPermitTypeState string
+
+// ApplyPermitTypeWaitlistMode this type's waitlist policy (passthrough)
+type ApplyPermitTypeWaitlistMode string
 
 // ApplyRequest defines model for ApplyRequest.
 type ApplyRequest struct {
@@ -506,8 +676,17 @@ type PermitType struct {
 	// AreaGeom GeoJSON for spatialMode=area
 	AreaGeom      *map[string]interface{} `json:"areaGeom,omitempty"`
 	BillingPeriod PermitTypeBillingPeriod `json:"billingPeriod"`
-	Description   *string                 `json:"description,omitempty"`
-	Fields        []PermitField           `json:"fields"`
+
+	// Capacity max active permits for capacityMode=fixed (>= 0)
+	Capacity int `json:"capacity"`
+
+	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
+
+	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)
+	CapacityTotal *int          `json:"capacityTotal,omitempty"`
+	Description   *string       `json:"description,omitempty"`
+	Fields        []PermitField `json:"fields"`
 
 	// GlCode GL accounting code
 	GlCode string             `json:"glCode"`
@@ -515,45 +694,78 @@ type PermitType struct {
 	Name   string             `json:"name"`
 
 	// PriceCents price in cents, USD, per billing period
-	PriceCents  int                   `json:"priceCents"`
+	PriceCents int `json:"priceCents"`
+
+	// Sold active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)
+	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
 	Spots       []PermitSpot          `json:"spots"`
+
+	// WaitlistAutoOffer when a spot opens, automatically offer it to the next in line
+	WaitlistAutoOffer bool `json:"waitlistAutoOffer"`
+
+	// WaitlistCount applications for this type currently in line (waitlisted or offered)
+	WaitlistCount int `json:"waitlistCount"`
 
 	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
 	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
 
-	// WaitlistOpen when true, new applications for this type auto-waitlist on submit
-	WaitlistOpen bool `json:"waitlistOpen"`
+	// WaitlistMode waitlist policy: never, always queue, or only when capacity is full
+	WaitlistMode PermitTypeWaitlistMode `json:"waitlistMode"`
 }
 
 // PermitTypeBillingPeriod defines model for PermitType.BillingPeriod.
 type PermitTypeBillingPeriod string
 
+// PermitTypeCapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+type PermitTypeCapacityMode string
+
 // PermitTypeSpatialMode defines model for PermitType.SpatialMode.
 type PermitTypeSpatialMode string
+
+// PermitTypeWaitlistMode waitlist policy: never, always queue, or only when capacity is full
+type PermitTypeWaitlistMode string
 
 // PermitTypeInput defines model for PermitTypeInput.
 type PermitTypeInput struct {
 	Active        *bool                        `json:"active,omitempty"`
 	AreaGeom      *map[string]interface{}      `json:"areaGeom,omitempty"`
 	BillingPeriod PermitTypeInputBillingPeriod `json:"billingPeriod"`
-	Description   *string                      `json:"description,omitempty"`
-	Fields        *[]PermitField               `json:"fields,omitempty"`
-	GlCode        string                       `json:"glCode"`
-	Name          string                       `json:"name"`
-	PriceCents    int                          `json:"priceCents"`
-	SpatialMode   PermitTypeInputSpatialMode   `json:"spatialMode"`
-	Spots         *[]PermitSpot                `json:"spots,omitempty"`
+
+	// Capacity max active permits for capacityMode=fixed (>= 0; default 0)
+	Capacity *int `json:"capacity,omitempty"`
+
+	// CapacityMode capacity model (default unlimited)
+	CapacityMode *PermitTypeInputCapacityMode `json:"capacityMode,omitempty"`
+	Description  *string                      `json:"description,omitempty"`
+	Fields       *[]PermitField               `json:"fields,omitempty"`
+	GlCode       string                       `json:"glCode"`
+	Name         string                       `json:"name"`
+	PriceCents   int                          `json:"priceCents"`
+	SpatialMode  PermitTypeInputSpatialMode   `json:"spatialMode"`
+	Spots        *[]PermitSpot                `json:"spots,omitempty"`
+
+	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
+	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
 
 	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
 	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
+
+	// WaitlistMode waitlist policy (default none)
+	WaitlistMode *PermitTypeInputWaitlistMode `json:"waitlistMode,omitempty"`
 }
 
 // PermitTypeInputBillingPeriod defines model for PermitTypeInput.BillingPeriod.
 type PermitTypeInputBillingPeriod string
 
+// PermitTypeInputCapacityMode capacity model (default unlimited)
+type PermitTypeInputCapacityMode string
+
 // PermitTypeInputSpatialMode defines model for PermitTypeInput.SpatialMode.
 type PermitTypeInputSpatialMode string
+
+// PermitTypeInputWaitlistMode waitlist policy (default none)
+type PermitTypeInputWaitlistMode string
 
 // PickerUser defines model for PickerUser.
 type PickerUser struct {
@@ -690,12 +902,6 @@ type WaitlistEntry struct {
 	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
 }
 
-// WaitlistOpenInput defines model for WaitlistOpenInput.
-type WaitlistOpenInput struct {
-	// Open true opens the permit type's waitlist (new applications auto-waitlist); false closes it
-	Open bool `json:"open"`
-}
-
 // ListChargesParams defines parameters for ListCharges.
 type ListChargesParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
@@ -765,9 +971,6 @@ type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
-
-// SetPermitTypeWaitlistOpenJSONRequestBody defines body for SetPermitTypeWaitlistOpen for application/json ContentType.
-type SetPermitTypeWaitlistOpenJSONRequestBody = WaitlistOpenInput
 
 // CreateRestrictedAreaJSONRequestBody defines body for CreateRestrictedArea for application/json ContentType.
 type CreateRestrictedAreaJSONRequestBody = AreaInput
@@ -915,12 +1118,12 @@ type ServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-	// (POST /admin/permit-types/{id}/waitlist-open)
-	SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request)
+	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+	// (POST /admin/permits/{id}/revoke)
+	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(w http.ResponseWriter, r *http.Request)
@@ -1224,15 +1427,15 @@ func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-// (POST /admin/permit-types/{id}/waitlist-open)
-func (_ Unimplemented) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // All granted permits for the tenant (admin)
 // (GET /admin/permits)
 func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+// (POST /admin/permits/{id}/revoke)
+func (_ Unimplemented) RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2171,8 +2374,22 @@ func (siw *ServerInterfaceWrapper) OfferNextWaitlisted(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
-// SetPermitTypeWaitlistOpen operation middleware
-func (siw *ServerInterfaceWrapper) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request) {
+// ListPermits operation middleware
+func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPermits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokePermit operation middleware
+func (siw *ServerInterfaceWrapper) RevokePermit(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -2187,21 +2404,7 @@ func (siw *ServerInterfaceWrapper) SetPermitTypeWaitlistOpen(w http.ResponseWrit
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetPermitTypeWaitlistOpen(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListPermits operation middleware
-func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPermits(w, r)
+		siw.Handler.RevokePermit(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3217,10 +3420,10 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/permit-types/{id}/offer-next", wrapper.OfferNextWaitlisted)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/permit-types/{id}/waitlist-open", wrapper.SetPermitTypeWaitlistOpen)
+		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
+		r.Post(options.BaseURL+"/admin/permits/{id}/revoke", wrapper.RevokePermit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/restricted-areas", wrapper.ListRestrictedAreas)
@@ -4392,47 +4595,6 @@ func (response OfferNextWaitlisted403Response) VisitOfferNextWaitlistedResponse(
 	return nil
 }
 
-type SetPermitTypeWaitlistOpenRequestObject struct {
-	Id   openapi_types.UUID `json:"id"`
-	Body *SetPermitTypeWaitlistOpenJSONRequestBody
-}
-
-type SetPermitTypeWaitlistOpenResponseObject interface {
-	VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error
-}
-
-type SetPermitTypeWaitlistOpen204Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen204Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen400Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen400Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(400)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen401Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen401Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen403Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen403Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
 type ListPermitsRequestObject struct {
 }
 
@@ -4467,6 +4629,54 @@ type ListPermits403Response struct {
 
 func (response ListPermits403Response) VisitListPermitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type RevokePermitRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RevokePermitResponseObject interface {
+	VisitRevokePermitResponse(w http.ResponseWriter) error
+}
+
+type RevokePermit204Response struct {
+}
+
+func (response RevokePermit204Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokePermit401Response struct {
+}
+
+func (response RevokePermit401Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RevokePermit403Response struct {
+}
+
+func (response RevokePermit403Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RevokePermit404Response struct {
+}
+
+func (response RevokePermit404Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RevokePermit409Response struct {
+}
+
+func (response RevokePermit409Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -5969,12 +6179,12 @@ type StrictServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(ctx context.Context, request OfferNextWaitlistedRequestObject) (OfferNextWaitlistedResponseObject, error)
-	// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-	// (POST /admin/permit-types/{id}/waitlist-open)
-	SetPermitTypeWaitlistOpen(ctx context.Context, request SetPermitTypeWaitlistOpenRequestObject) (SetPermitTypeWaitlistOpenResponseObject, error)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
+	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+	// (POST /admin/permits/{id}/revoke)
+	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(ctx context.Context, request ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error)
@@ -7061,39 +7271,6 @@ func (sh *strictHandler) OfferNextWaitlisted(w http.ResponseWriter, r *http.Requ
 	}
 }
 
-// SetPermitTypeWaitlistOpen operation middleware
-func (sh *strictHandler) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request SetPermitTypeWaitlistOpenRequestObject
-
-	request.Id = id
-
-	var body SetPermitTypeWaitlistOpenJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetPermitTypeWaitlistOpen(ctx, request.(SetPermitTypeWaitlistOpenRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetPermitTypeWaitlistOpen")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetPermitTypeWaitlistOpenResponseObject); ok {
-		if err := validResponse.VisitSetPermitTypeWaitlistOpenResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ListPermits operation middleware
 func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
 	var request ListPermitsRequestObject
@@ -7111,6 +7288,32 @@ func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPermitsResponseObject); ok {
 		if err := validResponse.VisitListPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokePermit operation middleware
+func (sh *strictHandler) RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RevokePermitRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokePermit(ctx, request.(RevokePermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokePermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokePermitResponseObject); ok {
+		if err := validResponse.VisitRevokePermitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

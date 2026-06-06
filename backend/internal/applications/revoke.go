@@ -1,0 +1,82 @@
+package applications
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+// eventPermitRevoked is the audit action recorded on a permit's source application when the
+// HM revokes the granted permit. It is a permit-level audit entry (not an application status
+// transition), so it is written with from_status NULL.
+const eventPermitRevoked = "permit_revoked"
+
+// RevokePermit (HM) revokes an active permit, freeing its slot/spot for reuse. When the
+// permit's type has waitlist_auto_offer set, the freed spot is immediately offered to the
+// top waitlisted applicant (system-driven, in the SAME tx); otherwise nothing further
+// happens (the HM offers manually via "Offer to next"). Revoking an unknown permit →
+// ErrNotFound (404); a non-active permit → ErrIllegalTransition (409). The destructive
+// revoke is audited (convention #11): an event is written on the permit's source application
+// recording the admin actor (skipped for backfilled permits that have no source application).
+func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uuid.UUID) error {
+	var nextEmail, nextType string
+	var nextOffered bool
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		p, e := q.GetPermitForRevoke(ctx, permitID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		if p.Status != "active" {
+			return ErrIllegalTransition
+		}
+		if e := q.RevokePermit(ctx, permitID); e != nil {
+			return e
+		}
+
+		// Audit the revoke on the source application (convention #11). application_id is null
+		// for backfilled permits (migration 0025) — those have no application to attach to.
+		if p.ApplicationID.Valid {
+			if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+				TenantID:      tenantID,
+				ApplicationID: uuid.UUID(p.ApplicationID.Bytes),
+				FromStatus:    nil,
+				ToStatus:      eventPermitRevoked,
+				ActorUserID:   pgUUID(&admin),
+				ActorKind:     "admin",
+				Note:          "permit revoked",
+			}); e != nil {
+				return e
+			}
+		}
+
+		// Auto-offer the freed slot to the next waitlisted applicant, if the type opts in.
+		auto, e := q.GetPermitTypeWaitlistAutoOffer(ctx, p.PermitTypeID)
+		if e != nil {
+			return e
+		}
+		if !auto {
+			return nil
+		}
+		// System-driven offer (actor nil, kind 'system'), atomic with the revoke; no-op when
+		// the waitlist is empty.
+		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")
+		if e != nil {
+			return e
+		}
+		nextEmail, nextType, nextOffered = em, tn, ok
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if nextOffered {
+		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType)
+	}
+	return nil
+}

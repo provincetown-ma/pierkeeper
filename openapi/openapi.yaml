@@ -438,7 +438,7 @@ paths:
             schema: { $ref: "#/components/schemas/ApplyRequest" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyResult" } } } }
-        "409": { description: mooring not available }
+        "409": { description: spot/mooring not available, or the permit type is sold out (capacity full, no waitlist) }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: bad request }
         "404": { description: platform context }
@@ -464,6 +464,17 @@ paths:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/permits/{id}/revoke:
+    post:
+      operationId: revokePermit
+      summary: HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: revoked }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: permit not found }
+        "409": { description: permit not active }
   /charges/mine:
     get:
       operationId: getMyCharges
@@ -600,13 +611,6 @@ paths:
       summary: HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: ok (offered the next, or no-op if empty) }, "403": { description: forbidden } }
-  /admin/permit-types/{id}/waitlist-open:
-    post:
-      operationId: setPermitTypeWaitlistOpen
-      summary: HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WaitlistOpenInput" } } } }
-      responses: { "204": { description: ok }, "400": { description: bad request }, "401": { description: unauth }, "403": { description: forbidden } }
   /admin/applications:
     get:
       operationId: listApplicationQueue
@@ -896,7 +900,7 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistOpen, fields, spots]
+      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -907,14 +911,20 @@ components:
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots] }
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
-        waitlistOpen: { type: boolean, description: "when true, new applications for this type auto-waitlist on submit" }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy: never, always queue, or only when capacity is full" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
+        capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
+        waitlistAutoOffer: { type: boolean, description: "when a spot opens, automatically offer it to the next in line" }
+        sold: { type: integer, description: "active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)" }
+        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)" }
+        waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyPermitType:
       type: object
-      description: A permit type as the boater Apply page sees it — fields + only the available spots.
-      required: [id, name, spatialMode, billingPeriod, priceCents, fields, spots]
+      description: A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
+      required: [id, name, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -922,6 +932,11 @@ components:
         priceCents: { type: integer }
         billingPeriod: { type: string }
         spatialMode: { type: string }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "this type's waitlist policy (passthrough)" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "this type's capacity model (passthrough)" }
+        available: { type: integer, nullable: true, description: "remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)" }
+        soldOut: { type: boolean, description: "true iff at capacity (sold = active permits only)" }
+        state: { type: string, enum: [open, waitlist, closed], description: "open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots:
           type: array
@@ -945,6 +960,10 @@ components:
         spatialMode: { type: string, enum: [none, area, spots] }
         areaGeom: { type: object, additionalProperties: true, nullable: true }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy (default none)" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "capacity model (default unlimited)" }
+        capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0; default 0)" }
+        waitlistAutoOffer: { type: boolean, description: "auto-offer an opened spot to the next in line (default false)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyRequest:
@@ -1050,11 +1069,6 @@ components:
       required: [stay]
       properties:
         stay: { type: boolean, description: "true → keep the place on the waitlist (position preserved); false → leave (withdrawn)" }
-    WaitlistOpenInput:
-      type: object
-      required: [open]
-      properties:
-        open: { type: boolean, description: "true opens the permit type's waitlist (new applications auto-waitlist); false closes it" }
     TransitionRequest:
       type: object
       properties:

@@ -39,19 +39,29 @@ type Spot struct {
 
 // PermitType is the full aggregate: core row + its fields + its spots.
 type PermitType struct {
-	ID               uuid.UUID `json:"id"`
-	Name             string    `json:"name"`
-	Description      string    `json:"description"`
-	PriceCents       int       `json:"priceCents"`
-	GLCode           string    `json:"glCode"`
-	Active           bool      `json:"active"`
-	BillingPeriod    string    `json:"billingPeriod"`
-	SpatialMode      string    `json:"spatialMode"`
-	AreaGeomJSON     string    `json:"areaGeom"` // "" = none
-	WaitlistOpen     bool      `json:"waitlistOpen"`
-	WaitlistFeeCents int       `json:"waitlistFeeCents"`
-	Fields           []Field   `json:"fields"`
-	Spots            []Spot    `json:"spots"`
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	PriceCents        int       `json:"priceCents"`
+	GLCode            string    `json:"glCode"`
+	Active            bool      `json:"active"`
+	BillingPeriod     string    `json:"billingPeriod"`
+	SpatialMode       string    `json:"spatialMode"`
+	AreaGeomJSON      string    `json:"areaGeom"` // "" = none
+	WaitlistFeeCents  int       `json:"waitlistFeeCents"`
+	WaitlistMode      string    `json:"waitlistMode"` // none | always | when_full
+	CapacityMode      string    `json:"capacityMode"` // unlimited | fixed | inventory
+	Capacity          int       `json:"capacity"`     // >= 0
+	WaitlistAutoOffer bool      `json:"waitlistAutoOffer"`
+	// Sold/CapacityTotal/WaitlistCount are computed (read-only) for the HM catalog view.
+	// Sold = active permits (fixed/unlimited) or taken spots (inventory). CapacityTotal is
+	// the effective "of N" denominator — capacity (fixed) / total spots (inventory) / nil
+	// (unlimited). WaitlistCount = applications in line (waitlisted or offered).
+	Sold          int     `json:"sold"`
+	CapacityTotal *int    `json:"capacityTotal"`
+	WaitlistCount int     `json:"waitlistCount"`
+	Fields        []Field `json:"fields"`
+	Spots         []Spot  `json:"spots"`
 }
 
 type FieldInput struct {
@@ -72,6 +82,9 @@ type CreateInput struct {
 	WaitlistFeeCents           int
 	Active                     bool
 	BillingPeriod, SpatialMode string
+	WaitlistMode, CapacityMode string
+	Capacity                   int
+	WaitlistAutoOffer          bool
 	AreaGeomJSON               *string // nil = none
 	Fields                     []FieldInput
 	Spots                      []SpotInput
@@ -83,6 +96,9 @@ type UpdateInput struct {
 	WaitlistFeeCents           *int
 	Active                     *bool
 	BillingPeriod, SpatialMode *string
+	WaitlistMode, CapacityMode *string
+	Capacity                   *int
+	WaitlistAutoOffer          *bool
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
 	Spots                      *[]SpotInput  // non-nil = replace the whole set
@@ -116,11 +132,23 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], Spot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
 		}
 		for _, r := range rows {
+			// Computed counts for the HM catalog view (N small count queries per type).
+			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			if e != nil {
+				return e
+			}
+			waiting, e := q.CountWaitlistedForType(ctx, r.ID)
+			if e != nil {
+				return e
+			}
 			pt := PermitType{
 				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
-				WaitlistOpen: r.WaitlistOpen, WaitlistFeeCents: int(r.WaitlistFeeCents),
+				WaitlistFeeCents: int(r.WaitlistFeeCents),
+				WaitlistMode:     r.WaitlistMode, CapacityMode: r.CapacityMode,
+				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
+				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
 				Fields: byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
@@ -145,14 +173,22 @@ type ApplySpot struct {
 // ApplyPermitType is a permit type as the public Apply page sees it: the core facts + its
 // custom fields + only the spots that are still available.
 type ApplyPermitType struct {
-	ID            uuid.UUID   `json:"id"`
-	Name          string      `json:"name"`
-	Description   string      `json:"description"`
-	PriceCents    int         `json:"priceCents"`
-	BillingPeriod string      `json:"billingPeriod"`
-	SpatialMode   string      `json:"spatialMode"`
-	Fields        []Field     `json:"fields"`
-	Spots         []ApplySpot `json:"spots"`
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Description   string    `json:"description"`
+	PriceCents    int       `json:"priceCents"`
+	BillingPeriod string    `json:"billingPeriod"`
+	SpatialMode   string    `json:"spatialMode"`
+	// Live availability (computed). WaitlistMode/CapacityMode are passthrough; Available is
+	// the remaining count (nil = unbounded/unlimited); SoldOut is true at capacity; State is
+	// the boater-facing action: open | waitlist | closed (see availabilityState).
+	WaitlistMode string      `json:"waitlistMode"`
+	CapacityMode string      `json:"capacityMode"`
+	Available    *int        `json:"available"`
+	SoldOut      bool        `json:"soldOut"`
+	State        string      `json:"state"`
+	Fields       []Field     `json:"fields"`
+	Spots        []ApplySpot `json:"spots"`
 }
 
 // ListApplyPermitTypes returns every ACTIVE permit type with its fields and, for
@@ -196,9 +232,17 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 			if !r.Active {
 				continue
 			}
+			// Live availability for the boater (N small count queries per active type).
+			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			if e != nil {
+				return e
+			}
 			pt := ApplyPermitType{
 				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
 				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
+				Available: snap.Available, SoldOut: snap.Full,
+				State:  availabilityState(r.WaitlistMode, snap.Full),
 				Fields: byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
@@ -231,7 +275,8 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 		_, err = q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
 			TenantID: tid, Name: "Mooring permit", Description: "", PriceCents: 0,
 			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
-			SpatialMode: "mooring", AreaGeom: nil,
+			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
+			AreaGeom: nil,
 		})
 		return err
 	})
@@ -245,6 +290,9 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			TenantID: tid, Name: in.Name, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
+			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
+			CapacityMode: defaultStr(in.CapacityMode, "unlimited"),
+			Capacity:     int32(in.Capacity), WaitlistAutoOffer: in.WaitlistAutoOffer,
 			AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
 		})
 		if e != nil {
@@ -272,6 +320,11 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		v := int32(*in.WaitlistFeeCents)
 		waitlistFee = &v
 	}
+	var capacity *int32
+	if in.Capacity != nil {
+		v := int32(*in.Capacity)
+		capacity = &v
+	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mode := ""
 		if in.SpatialMode != nil {
@@ -280,7 +333,9 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
 			ID: id, Name: in.Name, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
-			WaitlistFeeCents: waitlistFee, AreaGeom: areaArg(mode, in.AreaGeomJSON),
+			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
+			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
+			AreaGeom: areaArg(mode, in.AreaGeomJSON),
 		}); e != nil {
 			return e
 		}
@@ -320,15 +375,105 @@ func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 	})
 }
 
-// SetWaitlistOpen opens/closes a permit type's waitlist directly (HM toggle, B3). When open,
-// new applications for the type auto-waitlist on submit; closing it routes them normally.
-func (s *Service) SetWaitlistOpen(ctx context.Context, tid, permitTypeID uuid.UUID, open bool) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.SetPermitTypeWaitlistOpen(ctx, gen.SetPermitTypeWaitlistOpenParams{ID: permitTypeID, WaitlistOpen: open})
-	})
+// --- availability (computed, read-only) ---
+
+// Capacity / waitlist mode constants (mirror permit_types.capacity_mode / waitlist_mode).
+const (
+	capacityUnlimited = "unlimited"
+	capacityFixed     = "fixed"
+	capacityInventory = "inventory"
+
+	waitlistNone     = "none"
+	waitlistAlways   = "always"
+	waitlistWhenFull = "when_full"
+)
+
+// capacitySnapshot is the computed state of a permit type's capacity. "Sold" = active permits
+// only (matches the Submit-path permitTypeFull semantics in internal/applications). Total is
+// the effective denominator (nil = unbounded for unlimited). Available is max(0, total-sold)
+// (nil for unlimited). Full is sold >= total.
+type capacitySnapshot struct {
+	Sold      int
+	Total     *int
+	Available *int
+	Full      bool
+}
+
+// computeCapacity runs the small count queries (under the caller's tenant tx, RLS-scoped) and
+// derives the snapshot for a permit type. unlimited → never full, unbounded available; fixed →
+// active permits vs capacity; inventory → taken spots vs total spots. N small count queries per
+// type is acceptable for catalog sizes (one pass over the active types in the list path).
+func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capacityMode string, capacity int) (capacitySnapshot, error) {
+	switch capacityMode {
+	case capacityFixed:
+		sold, e := q.CountActivePermitsForType(ctx, typeID)
+		if e != nil {
+			return capacitySnapshot{}, e
+		}
+		total := capacity
+		avail := total - int(sold)
+		if avail < 0 {
+			avail = 0
+		}
+		return capacitySnapshot{Sold: int(sold), Total: &total, Available: &avail, Full: int(sold) >= total}, nil
+	case capacityInventory:
+		total, e := q.CountSpotsForType(ctx, typeID)
+		if e != nil {
+			return capacitySnapshot{}, e
+		}
+		taken, e := q.CountTakenSpotsForType(ctx, typeID)
+		if e != nil {
+			return capacitySnapshot{}, e
+		}
+		t := int(total)
+		avail := t - int(taken)
+		if avail < 0 {
+			avail = 0
+		}
+		return capacitySnapshot{Sold: int(taken), Total: &t, Available: &avail, Full: int(taken) >= t}, nil
+	default: // unlimited (and any unknown) → never full, unbounded available, informational sold
+		sold, e := q.CountActivePermitsForType(ctx, typeID)
+		if e != nil {
+			return capacitySnapshot{}, e
+		}
+		return capacitySnapshot{Sold: int(sold), Total: nil, Available: nil, Full: false}, nil
+	}
+}
+
+// availabilityState maps the waitlist policy + fullness to the boater-facing action:
+//
+//	always    → waitlist (everyone joins the list, regardless of fullness — matches Submit)
+//	when_full → full ? waitlist : open
+//	none      → full ? closed : open
+//
+// soldOut/available come from the capacity snapshot independent of policy.
+func availabilityState(waitlistMode string, full bool) string {
+	switch waitlistMode {
+	case waitlistAlways:
+		return "waitlist"
+	case waitlistWhenFull:
+		if full {
+			return "waitlist"
+		}
+		return "open"
+	default: // waitlistNone (and any unknown)
+		if full {
+			return "closed"
+		}
+		return "open"
+	}
 }
 
 // --- helpers ---
+
+// defaultStr returns def when v is empty, so a zero-value create input still satisfies
+// the NOT NULL + CHECK constraints on the catalog enum columns.
+func defaultStr(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
 
 // areaArg returns the GeoJSON to store only when the mode is 'area'; otherwise nil so
 // the query leaves/clears the column.

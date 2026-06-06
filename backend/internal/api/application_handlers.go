@@ -80,7 +80,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	switch {
 	case errors.As(err, &inv):
 		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable):
+	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrSoldOut):
 		return Apply409Response{}, nil
 	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400Response{}, nil
@@ -272,6 +272,26 @@ func (s *Server) ListPermits(ctx context.Context, _ ListPermitsRequestObject) (L
 		out = append(out, permitToAPI(p))
 	}
 	return ListPermits200JSONResponse(out), nil
+}
+
+// RevokePermit revokes an active permit, freeing its slot (and auto-offering the next
+// waitlisted applicant when the type opts in). The tenant comes from context (convention #4).
+func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject) (RevokePermitResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	err := s.apps.RevokePermit(ctx, t.ID, req.Id, id.SubjectID)
+	switch {
+	case errors.Is(err, applications.ErrNotFound):
+		return RevokePermit404Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return RevokePermit409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return RevokePermit204Response{}, nil
 }
 
 func (s *Server) GetOpenApplicationCount(ctx context.Context, _ GetOpenApplicationCountRequestObject) (GetOpenApplicationCountResponseObject, error) {

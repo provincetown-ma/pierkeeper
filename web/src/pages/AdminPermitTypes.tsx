@@ -9,6 +9,8 @@ type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean";
 type Field = { id?: string; label: string; type: FieldType; required: boolean; options: string[] };
 type SpatialMode = "none" | "area" | "spots";
+type WaitlistMode = "none" | "always" | "when_full";
+type CapacityMode = "unlimited" | "fixed" | "inventory";
 
 type PermitType = {
   id: string;
@@ -21,7 +23,13 @@ type PermitType = {
   billingPeriod: string;
   spatialMode: SpatialMode;
   areaGeom?: Geom | null;
-  waitlistOpen: boolean;
+  waitlistMode: WaitlistMode;
+  capacityMode: CapacityMode;
+  capacity: number;
+  waitlistAutoOffer: boolean;
+  sold: number;
+  capacityTotal?: number | null;
+  waitlistCount: number;
   fields: Field[];
   spots: { id?: string; label: string; geom: Geom }[];
 };
@@ -37,6 +45,11 @@ type Draft = {
   billingPeriod: string;
   spatialMode: SpatialMode;
   areaGeom: Geom | null;
+  capacityMode: CapacityMode;
+  capacity: string;
+  waitlistEnabled: boolean;
+  waitlistMode: WaitlistMode;
+  waitlistAutoOffer: boolean;
   fields: Field[];
   spots: EditorSpot[];
 };
@@ -52,11 +65,15 @@ const PERIODS: [string, string][] = [
 const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
 const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 const periodLabel = (p: string) => PERIODS.find(([v]) => v === p)?.[1] ?? p;
+const waitlistLabel = (m: WaitlistMode) =>
+  m === "always" ? "waitlist: always" : m === "when_full" ? "waitlist: when full" : "no waitlist";
 
 function blankDraft(): Draft {
   return {
     id: null, name: "", description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
-    billingPeriod: "one_time", spatialMode: "none", areaGeom: null, fields: [], spots: [],
+    billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
+    capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
+    fields: [], spots: [],
   };
 }
 
@@ -66,6 +83,11 @@ function toDraft(p: PermitType): Draft {
     waitlistFeeDollars: (p.waitlistFeeCents / 100).toString(),
     glCode: p.glCode, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
+    capacityMode: p.capacityMode,
+    capacity: (p.capacity > 0 ? p.capacity : 1).toString(),
+    waitlistEnabled: p.waitlistMode !== "none",
+    waitlistMode: p.waitlistMode === "none" ? "always" : p.waitlistMode,
+    waitlistAutoOffer: p.waitlistAutoOffer,
     fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [] })),
     spots: p.spots.map((s) => ({ label: s.label, geom: s.geom })),
   };
@@ -136,6 +158,18 @@ export default function AdminPermitTypes() {
       setMsg("Each field needs a label; dropdowns need at least one option.");
       return;
     }
+    // capacity & waitlist validation (mirror the server)
+    const capacityMode: CapacityMode = draft.capacityMode === "inventory" && draft.spatialMode !== "spots" ? "unlimited" : draft.capacityMode;
+    const capacityNum = Math.round(Number(draft.capacity));
+    if (capacityMode === "fixed" && (Number.isNaN(capacityNum) || capacityNum < 1)) {
+      setMsg("Fixed capacity needs a number of 1 or more.");
+      return;
+    }
+    const waitlistMode: WaitlistMode = draft.waitlistEnabled ? draft.waitlistMode : "none";
+    if (waitlistMode === "when_full" && capacityMode === "unlimited") {
+      setMsg("Choose a capacity (fixed number or spots) to use 'only when full'.");
+      return;
+    }
     const body = {
       name: draft.name.trim(),
       description: draft.description.trim(),
@@ -146,6 +180,10 @@ export default function AdminPermitTypes() {
       billingPeriod: draft.billingPeriod,
       spatialMode: draft.spatialMode,
       areaGeom: draft.spatialMode === "area" ? draft.areaGeom : undefined,
+      capacityMode,
+      capacity: capacityMode === "fixed" ? capacityNum : 0,
+      waitlistMode,
+      waitlistAutoOffer: waitlistMode !== "none" ? draft.waitlistAutoOffer : false,
       fields: draft.fields.map((f) => ({
         label: f.label.trim(),
         type: f.type,
@@ -168,11 +206,6 @@ export default function AdminPermitTypes() {
   async function del(id: string) {
     await api.DELETE("/admin/permit-types/{id}", { params: { path: { id } } });
     if (draft?.id === id) setDraft(null);
-    await load();
-  }
-
-  async function setWaitlistOpen(id: string, open: boolean) {
-    await api.POST("/admin/permit-types/{id}/waitlist-open", { params: { path: { id } }, body: { open } });
     await load();
   }
 
@@ -202,11 +235,13 @@ export default function AdminPermitTypes() {
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
                       {p.spatialMode === "spots" ? ` · ${p.spots.length} spot${p.spots.length === 1 ? "" : "s"}` : p.spatialMode === "area" ? " · mapped area" : ""}
                     </div>
-                    <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-                      <input type="checkbox" checked={p.waitlistOpen} onChange={(e) => void setWaitlistOpen(p.id, e.target.checked)} />
-                      Open waitlist
-                      <span className="text-slate-400">— when open, new applications join the waitlist.</span>
-                    </label>
+                    <div className="mt-1 text-xs text-slate-500">
+                      <span className="font-medium text-slate-600">
+                        {p.capacityTotal == null ? `${p.sold} sold` : `${p.sold} of ${p.capacityTotal} sold`}
+                      </span>
+                      {p.waitlistCount > 0 && <span className="font-medium text-slate-600"> · {p.waitlistCount} waiting</span>}
+                      <span className="text-slate-400"> · {waitlistLabel(p.waitlistMode)}</span>
+                    </div>
                   </div>
                   <div className="flex gap-3 text-sm">
                     <button onClick={() => setDraft(toDraft(p))} className="hover:underline" style={{ color: brand }}>edit</button>
@@ -242,11 +277,6 @@ export default function AdminPermitTypes() {
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">GL code</span>
                 <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.glCode} onChange={(e) => up({ glCode: e.target.value })} placeholder="4200-KAYAK" />
-              </label>
-              <label className="block col-span-2">
-                <span className="block text-sm text-slate-600 mb-1">Waitlist fee (USD)</span>
-                <input type="number" min="0" step="0.01" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.waitlistFeeDollars} onChange={(e) => up({ waitlistFeeDollars: e.target.value })} placeholder="0.00" />
-                <span className="block text-xs text-slate-400 mt-1">Charged when someone joins this type's waitlist (0 = none).</span>
               </label>
               <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
                 <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
@@ -291,7 +321,7 @@ export default function AdminPermitTypes() {
               <div className="flex gap-4 text-sm mb-3">
                 {(["none", "area", "spots"] as SpatialMode[]).map((m) => (
                   <label key={m} className="flex items-center gap-1">
-                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, spots: [] })} />
+                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, spots: [], capacityMode: m !== "spots" && draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
                     {m === "none" ? "Anywhere in town" : m === "area" ? "One designated area" : "Individual spots"}
                   </label>
                 ))}
@@ -307,6 +337,78 @@ export default function AdminPermitTypes() {
                   onAreaChange={(geom) => up({ areaGeom: geom })}
                   onSpotsChange={(spots) => up({ spots })}
                 />
+              )}
+            </div>
+
+            {/* capacity & waitlist */}
+            <div className="border-t pt-4">
+              <span className="font-medium text-slate-700 block mb-2">Capacity &amp; waitlist</span>
+
+              <span className="block text-sm text-slate-600 mb-1">Capacity</span>
+              <div className="flex flex-col gap-1.5 text-sm mb-2">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="capacityMode" checked={draft.capacityMode === "unlimited"} onChange={() => up({ capacityMode: "unlimited" })} />
+                  Unlimited
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="capacityMode" checked={draft.capacityMode === "fixed"} onChange={() => up({ capacityMode: "fixed" })} />
+                  Fixed number
+                  {draft.capacityMode === "fixed" && (
+                    <input type="number" min="1" step="1" className="w-24 rounded-lg border border-slate-300 px-2 py-1" value={draft.capacity} onChange={(e) => up({ capacity: e.target.value })} />
+                  )}
+                </label>
+                {draft.spatialMode === "spots" && (
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="capacityMode" checked={draft.capacityMode === "inventory"} onChange={() => up({ capacityMode: "inventory" })} />
+                    Limited to spots created
+                  </label>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 text-sm text-slate-600 mb-2">
+                <input type="checkbox" checked={draft.waitlistEnabled} onChange={(e) => up({ waitlistEnabled: e.target.checked })} />
+                Allow a waitlist for this permit type
+              </label>
+
+              {draft.waitlistEnabled && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+                  <div>
+                    <span className="block text-sm text-slate-600 mb-1">Start the waitlist</span>
+                    <div className="flex gap-4 text-sm">
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" name="waitlistMode" checked={draft.waitlistMode === "always"} onChange={() => up({ waitlistMode: "always" })} />
+                        Immediately
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" name="waitlistMode" checked={draft.waitlistMode === "when_full"} onChange={() => up({ waitlistMode: "when_full" })} />
+                        Only when full
+                      </label>
+                    </div>
+                    {draft.waitlistMode === "when_full" && draft.capacityMode === "unlimited" && (
+                      <span className="block text-xs text-amber-700 mt-1">Choose a capacity (fixed number or spots) to use "only when full".</span>
+                    )}
+                  </div>
+
+                  <label className="block">
+                    <span className="block text-sm text-slate-600 mb-1">Waitlist fee (USD)</span>
+                    <input type="number" min="0" step="0.01" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.waitlistFeeDollars} onChange={(e) => up({ waitlistFeeDollars: e.target.value })} placeholder="0.00" />
+                    <span className="block text-xs text-slate-400 mt-1">Charged when someone joins this type's waitlist (0 = none).</span>
+                  </label>
+
+                  <div>
+                    <span className="block text-sm text-slate-600 mb-1">When a spot frees up</span>
+                    <div className="flex gap-4 text-sm">
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" name="waitlistAutoOffer" checked={!draft.waitlistAutoOffer} onChange={() => up({ waitlistAutoOffer: false })} />
+                        I'll offer it manually
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" name="waitlistAutoOffer" checked={draft.waitlistAutoOffer} onChange={() => up({ waitlistAutoOffer: true })} />
+                        Offer automatically
+                      </label>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
 

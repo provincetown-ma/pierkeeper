@@ -12,6 +12,59 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActivePermitsForType = `-- name: CountActivePermitsForType :one
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active'
+`
+
+// "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
+// matching SpotHasActivePermit semantics.)
+func (q *Queries) CountActivePermitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePermitsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSpotsForType = `-- name: CountSpotsForType :one
+SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1
+`
+
+// Total inventory for capacity_mode='inventory': number of defined spots for the type.
+func (q *Queries) CountSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSpotsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countTakenSpotsForType = `-- name: CountTakenSpotsForType :one
+SELECT COUNT(*) FROM permit_spots ps
+WHERE ps.permit_type_id = $1
+  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active')
+`
+
+// "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
+func (q *Queries) CountTakenSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countTakenSpotsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countWaitlistedForType = `-- name: CountWaitlistedForType :one
+SELECT COUNT(*) FROM permit_applications
+WHERE permit_type_id = $1 AND status IN ('waitlisted','offered')
+`
+
+// Number of applications for a permit type currently "in line" (waitlisted OR offered) —
+// the HM admin "waiting" count for the permit-types catalog read.
+func (q *Queries) CountWaitlistedForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitlistedForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
@@ -60,6 +113,47 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getPermitForRevoke = `-- name: GetPermitForRevoke :one
+SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE id = $1
+`
+
+type GetPermitForRevokeRow struct {
+	ID            uuid.UUID   `json:"id"`
+	TenantID      uuid.UUID   `json:"tenant_id"`
+	PermitTypeID  uuid.UUID   `json:"permit_type_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+	Status        string      `json:"status"`
+}
+
+// Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist
+// auto-offer routing), tenant, current status (only an 'active' permit is revocable),
+// and the source application (for the revoke audit event; null for backfilled permits).
+func (q *Queries) GetPermitForRevoke(ctx context.Context, id uuid.UUID) (GetPermitForRevokeRow, error) {
+	row := q.db.QueryRow(ctx, getPermitForRevoke, id)
+	var i GetPermitForRevokeRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PermitTypeID,
+		&i.ApplicationID,
+		&i.Status,
+	)
+	return i, err
+}
+
+const getPermitTypeWaitlistAutoOffer = `-- name: GetPermitTypeWaitlistAutoOffer :one
+SELECT waitlist_auto_offer FROM permit_types WHERE id = $1
+`
+
+// Whether a permit type auto-offers the freed slot to the next waitlisted applicant
+// (used by the revoke flow). False → the HM offers manually.
+func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeWaitlistAutoOffer, id)
+	var waitlist_auto_offer bool
+	err := row.Scan(&waitlist_auto_offer)
+	return waitlist_auto_offer, err
 }
 
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
@@ -193,6 +287,17 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTen
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokePermit = `-- name: RevokePermit :exec
+UPDATE permits SET status = 'revoked' WHERE id = $1 AND status = 'active'
+`
+
+// Flip an ACTIVE permit to 'revoked', freeing its slot/spot. Guarded to status='active'
+// so re-revoking a revoked/expired permit is a no-op (0 rows affected).
+func (q *Queries) RevokePermit(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokePermit, id)
+	return err
 }
 
 const spotHasActivePermit = `-- name: SpotHasActivePermit :one

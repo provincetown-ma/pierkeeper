@@ -142,19 +142,22 @@ type PermitSpot struct {
 }
 
 type PermitType struct {
-	ID               uuid.UUID          `json:"id"`
-	TenantID         uuid.UUID          `json:"tenant_id"`
-	Name             string             `json:"name"`
-	Description      string             `json:"description"`
-	PriceCents       int32              `json:"price_cents"`
-	GlCode           string             `json:"gl_code"`
-	Active           bool               `json:"active"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	BillingPeriod    string             `json:"billing_period"`
-	SpatialMode      string             `json:"spatial_mode"`
-	AreaGeom         interface{}        `json:"area_geom"`
-	WaitlistOpen     bool               `json:"waitlist_open"`
-	WaitlistFeeCents int32              `json:"waitlist_fee_cents"`
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	Name              string             `json:"name"`
+	Description       string             `json:"description"`
+	PriceCents        int32              `json:"price_cents"`
+	GlCode            string             `json:"gl_code"`
+	Active            bool               `json:"active"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	BillingPeriod     string             `json:"billing_period"`
+	SpatialMode       string             `json:"spatial_mode"`
+	AreaGeom          interface{}        `json:"area_geom"`
+	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
+	WaitlistMode      string             `json:"waitlist_mode"`
+	CapacityMode      string             `json:"capacity_mode"`
+	Capacity          int32              `json:"capacity"`
+	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
 }
 
 type PermitTypeField struct {

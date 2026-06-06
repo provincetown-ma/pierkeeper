@@ -15,6 +15,9 @@ type PermitType = {
   priceCents: number;
   billingPeriod: string;
   spatialMode: string; // none | area | spots | mooring
+  state: "open" | "waitlist" | "closed";
+  available?: number | null;
+  soldOut: boolean;
   fields: Field[];
   spots: Spot[];
 };
@@ -74,21 +77,41 @@ export default function Apply() {
                       </span>
                     </div>
                     {t.description && <p className="text-sm text-slate-500 mt-1">{t.description}</p>}
+                    {t.state === "open" && typeof t.available === "number" && (
+                      <p className="text-xs text-slate-400 mt-1">{t.available} available</p>
+                    )}
+                    {t.state === "waitlist" && (
+                      <p className="text-xs text-amber-700 mt-1">
+                        Full — you can join the waitlist and we'll notify you when a spot opens.
+                      </p>
+                    )}
                   </div>
-                  <button
-                    onClick={() =>
-                      t.spatialMode === "mooring"
-                        ? navigate("/", { state: { apply: true } })
-                        : setOpenId(openId === t.id ? null : t.id)
-                    }
-                    className="shrink-0 rounded-lg px-4 py-2 text-white text-sm font-medium"
-                    style={{ background: brand }}
-                  >
-                    {t.spatialMode === "mooring" ? "Apply on map" : openId === t.id ? "Close" : "Apply"}
-                  </button>
+                  {t.state === "closed" ? (
+                    <span className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium bg-slate-100 text-slate-400">
+                      Sold out
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() =>
+                        t.spatialMode === "mooring"
+                          ? navigate("/", { state: { apply: true } })
+                          : setOpenId(openId === t.id ? null : t.id)
+                      }
+                      className="shrink-0 rounded-lg px-4 py-2 text-white text-sm font-medium"
+                      style={{ background: brand }}
+                    >
+                      {t.spatialMode === "mooring"
+                        ? "Apply on map"
+                        : openId === t.id
+                          ? "Close"
+                          : t.state === "waitlist"
+                            ? "Join the waitlist"
+                            : "Apply"}
+                    </button>
+                  )}
                 </div>
-                {openId === t.id && t.spatialMode !== "mooring" && (
-                  <ApplyForm type={t} brand={brand} loggedIn={!!me} />
+                {openId === t.id && t.state !== "closed" && t.spatialMode !== "mooring" && (
+                  <ApplyForm type={t} brand={brand} loggedIn={!!me} waitlist={t.state === "waitlist"} />
                 )}
               </li>
             ))}
@@ -99,7 +122,17 @@ export default function Apply() {
   );
 }
 
-function ApplyForm({ type, brand, loggedIn }: { type: PermitType; brand: string; loggedIn: boolean }) {
+function ApplyForm({
+  type,
+  brand,
+  loggedIn,
+  waitlist,
+}: {
+  type: PermitType;
+  brand: string;
+  loggedIn: boolean;
+  waitlist: boolean;
+}) {
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [spotId, setSpotId] = useState("");
   const [email, setEmail] = useState("");
@@ -150,7 +183,9 @@ function ApplyForm({ type, brand, loggedIn }: { type: PermitType; brand: string;
   if (done) {
     return (
       <div className="border-t px-5 py-4 text-sm text-green-700">
-        Application submitted — we'll email you as it's reviewed.
+        {waitlist
+          ? "You're on the waitlist — we'll email you when a spot opens up."
+          : "Application submitted — we'll email you as it's reviewed."}
         {!loggedIn && " Check your inbox for a confirmation link to claim your account."}
       </div>
     );
@@ -247,7 +282,7 @@ function ApplyForm({ type, brand, loggedIn }: { type: PermitType; brand: string;
         className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-50"
         style={{ background: brand }}
       >
-        {busy ? "Submitting…" : "Submit application"}
+        {busy ? "Submitting…" : waitlist ? "Join the waitlist" : "Submit application"}
       </button>
     </form>
   );

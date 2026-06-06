@@ -18,11 +18,17 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 	out := PermitType{
 		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
-		SpatialMode:      PermitTypeSpatialMode(p.SpatialMode),
-		WaitlistOpen:     p.WaitlistOpen,
-		WaitlistFeeCents: &p.WaitlistFeeCents,
-		Fields:           make([]PermitField, 0, len(p.Fields)),
-		Spots:            make([]PermitSpot, 0, len(p.Spots)),
+		SpatialMode:       PermitTypeSpatialMode(p.SpatialMode),
+		WaitlistFeeCents:  &p.WaitlistFeeCents,
+		WaitlistMode:      PermitTypeWaitlistMode(p.WaitlistMode),
+		CapacityMode:      PermitTypeCapacityMode(p.CapacityMode),
+		Capacity:          p.Capacity,
+		WaitlistAutoOffer: p.WaitlistAutoOffer,
+		Sold:              p.Sold,
+		CapacityTotal:     p.CapacityTotal,
+		WaitlistCount:     p.WaitlistCount,
+		Fields:            make([]PermitField, 0, len(p.Fields)),
+		Spots:             make([]PermitSpot, 0, len(p.Spots)),
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -55,6 +61,43 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		waitlistFee = *b.WaitlistFeeCents
 	}
 	if !b.BillingPeriod.Valid() || !b.SpatialMode.Valid() {
+		return permits.CreateInput{}, false
+	}
+
+	// Resolve the capacity/waitlist policy (server defaults), validate the enums, then
+	// enforce the cross-field rules.
+	waitlistMode := "none"
+	if b.WaitlistMode != nil {
+		if !b.WaitlistMode.Valid() {
+			return permits.CreateInput{}, false
+		}
+		waitlistMode = string(*b.WaitlistMode)
+	}
+	capacityMode := "unlimited"
+	if b.CapacityMode != nil {
+		if !b.CapacityMode.Valid() {
+			return permits.CreateInput{}, false
+		}
+		capacityMode = string(*b.CapacityMode)
+	}
+	capacity := 0
+	if b.Capacity != nil {
+		if *b.Capacity < 0 {
+			return permits.CreateInput{}, false
+		}
+		capacity = *b.Capacity
+	}
+	autoOffer := b.WaitlistAutoOffer != nil && *b.WaitlistAutoOffer
+
+	// Cross-field rules: when_full needs a real capacity; inventory needs spots; fixed
+	// needs a positive capacity.
+	if waitlistMode == "when_full" && capacityMode != "fixed" && capacityMode != "inventory" {
+		return permits.CreateInput{}, false
+	}
+	if capacityMode == "inventory" && string(b.SpatialMode) != "spots" {
+		return permits.CreateInput{}, false
+	}
+	if capacityMode == "fixed" && capacity < 1 {
 		return permits.CreateInput{}, false
 	}
 
@@ -97,6 +140,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		Name: b.Name, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
+		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
 	}, true
 }
@@ -140,7 +184,12 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	out := ApplyPermitType{
 		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents,
 		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
-		Fields: make([]PermitField, 0, len(p.Fields)),
+		WaitlistMode: ApplyPermitTypeWaitlistMode(p.WaitlistMode),
+		CapacityMode: ApplyPermitTypeCapacityMode(p.CapacityMode),
+		Available:    p.Available,
+		SoldOut:      p.SoldOut,
+		State:        ApplyPermitTypeState(p.State),
+		Fields:       make([]PermitField, 0, len(p.Fields)),
 	}
 	for _, f := range p.Fields {
 		id, req, opts := f.ID, f.Required, f.Options
@@ -207,10 +256,12 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	name, desc, gl, price := in.Name, in.Description, in.GLCode, in.PriceCents
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
 	waitlistFee := in.WaitlistFeeCents
+	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
 	fields, spots := in.Fields, in.Spots
 	if err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
 		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
+		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		Fields: &fields, Spots: &spots,
 	}); err != nil {
 		return nil, err
@@ -227,17 +278,4 @@ func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeReque
 		return nil, err
 	}
 	return DeletePermitType204Response{}, nil
-}
-
-// SetPermitTypeWaitlistOpen opens/closes a permit type's waitlist directly (B3). When open,
-// new applications for the type auto-waitlist on submit.
-func (s *Server) SetPermitTypeWaitlistOpen(ctx context.Context, req SetPermitTypeWaitlistOpenRequestObject) (SetPermitTypeWaitlistOpenResponseObject, error) {
-	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
-		return SetPermitTypeWaitlistOpen400Response{}, nil
-	}
-	if err := s.permits.SetWaitlistOpen(ctx, tid, req.Id, req.Body.Open); err != nil {
-		return nil, err
-	}
-	return SetPermitTypeWaitlistOpen204Response{}, nil
 }

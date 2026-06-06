@@ -663,6 +663,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permits/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in) */
+        post: operations["revokePermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/charges/mine": {
         parameters: {
             query?: never;
@@ -877,23 +894,6 @@ export interface paths {
         put?: never;
         /** HM offers the open spot to the top waitlisted application for a permit type (no-op if empty) */
         post: operations["offerNextWaitlisted"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/permit-types/{id}/waitlist-open": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** HM opens/closes a permit type's waitlist (new applications auto-waitlist when open) */
-        post: operations["setPermitTypeWaitlistOpen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1278,14 +1278,32 @@ export interface components {
             areaGeom?: {
                 [key: string]: unknown;
             } | null;
-            /** @description when true, new applications for this type auto-waitlist on submit */
-            waitlistOpen: boolean;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /**
+             * @description waitlist policy: never, always queue, or only when capacity is full
+             * @enum {string}
+             */
+            waitlistMode: "none" | "always" | "when_full";
+            /**
+             * @description unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+             * @enum {string}
+             */
+            capacityMode: "unlimited" | "fixed" | "inventory";
+            /** @description max active permits for capacityMode=fixed (>= 0) */
+            capacity: number;
+            /** @description when a spot opens, automatically offer it to the next in line */
+            waitlistAutoOffer: boolean;
+            /** @description active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited) */
+            sold: number;
+            /** @description the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited) */
+            capacityTotal?: number | null;
+            /** @description applications for this type currently in line (waitlisted or offered) */
+            waitlistCount: number;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
         };
-        /** @description A permit type as the boater Apply page sees it — fields + only the available spots. */
+        /** @description A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability. */
         ApplyPermitType: {
             /** Format: uuid */
             id: string;
@@ -1294,6 +1312,25 @@ export interface components {
             priceCents: number;
             billingPeriod: string;
             spatialMode: string;
+            /**
+             * @description this type's waitlist policy (passthrough)
+             * @enum {string}
+             */
+            waitlistMode: "none" | "always" | "when_full";
+            /**
+             * @description this type's capacity model (passthrough)
+             * @enum {string}
+             */
+            capacityMode: "unlimited" | "fixed" | "inventory";
+            /** @description remaining capacity (>= 0); null when capacityMode=unlimited (unbounded) */
+            available?: number | null;
+            /** @description true iff at capacity (sold = active permits only) */
+            soldOut: boolean;
+            /**
+             * @description open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+             * @enum {string}
+             */
+            state: "open" | "waitlist" | "closed";
             fields: components["schemas"]["PermitField"][];
             /** @description AVAILABLE spots only (no active permit) */
             spots: {
@@ -1317,6 +1354,20 @@ export interface components {
             } | null;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /**
+             * @description waitlist policy (default none)
+             * @enum {string}
+             */
+            waitlistMode?: "none" | "always" | "when_full";
+            /**
+             * @description capacity model (default unlimited)
+             * @enum {string}
+             */
+            capacityMode?: "unlimited" | "fixed" | "inventory";
+            /** @description max active permits for capacityMode=fixed (>= 0; default 0) */
+            capacity?: number;
+            /** @description auto-offer an opened spot to the next in line (default false) */
+            waitlistAutoOffer?: boolean;
             fields?: components["schemas"]["PermitField"][];
             spots?: components["schemas"]["PermitSpot"][];
         };
@@ -1460,10 +1511,6 @@ export interface components {
         DeclineOfferRequest: {
             /** @description true → keep the place on the waitlist (position preserved); false → leave (withdrawn) */
             stay: boolean;
-        };
-        WaitlistOpenInput: {
-            /** @description true opens the permit type's waitlist (new applications auto-waitlist); false closes it */
-            open: boolean;
         };
         TransitionRequest: {
             note?: string;
@@ -3129,7 +3176,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description mooring not available */
+            /** @description spot/mooring not available */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3228,6 +3275,54 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revokePermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description permit not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description permit not active */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3747,51 +3842,6 @@ export interface operations {
         responses: {
             /** @description ok (offered the next */
             204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    setPermitTypeWaitlistOpen: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WaitlistOpenInput"];
-            };
-        };
-        responses: {
-            /** @description ok */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description bad request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description unauth */
-            401: {
                 headers: {
                     [name: string]: unknown;
                 };
