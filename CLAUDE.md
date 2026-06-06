@@ -348,6 +348,13 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `permits.SetWaitlistOpen` (`SetPermitTypeWaitlistOpen` query, `WithTenantTx`). The `PermitType`
   DTO + `GET /admin/permit-types` now expose `waitlistOpen` (added to `ListPermitTypes` SELECT).
   When open, new applications for the type auto-waitlist (B1); closing routes them normally.
+- **Configurable waitlist fee (payments Slice 3, B3 — built; `internal/permits`):** the catalog
+  carries `waitlistFeeCents` on the `PermitType` DTO + `PermitTypeInput` (threaded through
+  `Create`/`Update` exactly like `priceCents` — Create takes an int, Update a `*int` COALESCE
+  partial-update; `ListPermitTypes`/`CreatePermitType`/`UpdatePermitType` all carry it). Create/
+  update validate `waitlistFeeCents >= 0` (negative → 400). This is the HM-facing way to set
+  `permit_types.waitlist_fee_cents` (migration 0027) that the B1 auto-waitlist `waitlist_fee`
+  charge reads via `GetPermitTypeWaitlistFee` — the builder field drives the charge.
 - **Status emails (Slice 2):** `sendStatus` (`internal/applications/email.go`) emails the applicant
   on `waitlisted` (HM waitlist action) and `offered` (offer/auto-advance) — best-effort, branded
   per-municipality, like the other status arms. *(Forward note: the recurring **waitlist-maintenance

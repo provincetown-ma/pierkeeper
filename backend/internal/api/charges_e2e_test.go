@@ -120,9 +120,20 @@ func TestChargesE2E(t *testing.T) {
 	}
 
 	// --- 3. waitlist-fee on auto-join, then void on withdraw ---
-	wl := mkType("Waitlist permit", "7202-WAIT", 0)
-	if _, err := e.superPool.Exec(ctx, `UPDATE permit_types SET waitlist_fee_cents=5000, waitlist_open=true WHERE id=$1`, wl.ID); err != nil {
-		t.Fatalf("open waitlist + set fee: %v", err)
+	// Create with a configured waitlistFeeCents (B3 — the builder field drives the B1 charge);
+	// the catalog round-trip is asserted in TestPermitTypeWaitlistFeeE2E. Open the waitlist via
+	// the admin toggle, leaving the fee set through the catalog API only (no raw UPDATE).
+	var wl permitType
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Waitlist permit", "priceCents", 0, "glCode", "7202-WAIT", "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 5000,
+		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+	)), &wl)
+	if wl.ID == "" || len(wl.Fields) != 1 {
+		t.Fatalf("create waitlist type: %+v", wl)
+	}
+	if r := admin.post("/api/v1/admin/permit-types/"+wl.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
+		t.Fatalf("open waitlist: %d", r.StatusCode)
 	}
 	wlUser := mkUser("waitlist@x.test")
 	wlApp := apply(wlUser, wl) // auto-waitlists
@@ -167,9 +178,17 @@ func TestChargesE2E(t *testing.T) {
 	}
 
 	// --- 4. decline-to-stay does NOT raise a second waitlist fee ---
-	wl2 := mkType("Waitlist permit 2", "7203-WAIT2", 0)
-	if _, err := e.superPool.Exec(ctx, `UPDATE permit_types SET waitlist_fee_cents=4000, waitlist_open=true WHERE id=$1`, wl2.ID); err != nil {
-		t.Fatalf("open waitlist2 + set fee: %v", err)
+	var wl2 permitType
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Waitlist permit 2", "priceCents", 0, "glCode", "7203-WAIT2", "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 4000,
+		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+	)), &wl2)
+	if wl2.ID == "" || len(wl2.Fields) != 1 {
+		t.Fatalf("create waitlist type 2: %+v", wl2)
+	}
+	if r := admin.post("/api/v1/admin/permit-types/"+wl2.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
+		t.Fatalf("open waitlist2: %d", r.StatusCode)
 	}
 	stayUser := mkUser("stay@x.test")
 	stayApp := apply(stayUser, wl2) // auto-waitlists (1 charge)

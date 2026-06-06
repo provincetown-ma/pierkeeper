@@ -49,6 +49,7 @@ type PermitType struct {
 	SpatialMode   string    `json:"spatialMode"`
 	AreaGeomJSON  string    `json:"areaGeom"` // "" = none
 	WaitlistOpen  bool      `json:"waitlistOpen"`
+	WaitlistFeeCents int    `json:"waitlistFeeCents"`
 	Fields        []Field   `json:"fields"`
 	Spots         []Spot    `json:"spots"`
 }
@@ -68,6 +69,7 @@ type SpotInput struct {
 type CreateInput struct {
 	Name, Description, GLCode  string
 	PriceCents                 int
+	WaitlistFeeCents           int
 	Active                     bool
 	BillingPeriod, SpatialMode string
 	AreaGeomJSON               *string // nil = none
@@ -78,6 +80,7 @@ type CreateInput struct {
 type UpdateInput struct {
 	Name, Description, GLCode  *string
 	PriceCents                 *int
+	WaitlistFeeCents           *int
 	Active                     *bool
 	BillingPeriod, SpatialMode *string
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
@@ -117,7 +120,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
-				WaitlistOpen: r.WaitlistOpen,
+				WaitlistOpen: r.WaitlistOpen, WaitlistFeeCents: int(r.WaitlistFeeCents),
 				Fields:       byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
@@ -241,7 +244,8 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
 			TenantID: tid, Name: in.Name, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
-			SpatialMode: in.SpatialMode, AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
+			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
+			AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
 		})
 		if e != nil {
 			return e
@@ -263,6 +267,11 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		v := int32(*in.PriceCents)
 		price = &v
 	}
+	var waitlistFee *int32
+	if in.WaitlistFeeCents != nil {
+		v := int32(*in.WaitlistFeeCents)
+		waitlistFee = &v
+	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mode := ""
 		if in.SpatialMode != nil {
@@ -271,7 +280,7 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
 			ID: id, Name: in.Name, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
-			AreaGeom: areaArg(mode, in.AreaGeomJSON),
+			WaitlistFeeCents: waitlistFee, AreaGeom: areaArg(mode, in.AreaGeomJSON),
 		}); e != nil {
 			return e
 		}

@@ -1280,6 +1280,8 @@ export interface components {
             } | null;
             /** @description when true, new applications for this type auto-waitlist on submit */
             waitlistOpen: boolean;
+            /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
+            waitlistFeeCents?: number;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
         };
@@ -1313,6 +1315,8 @@ export interface components {
             areaGeom?: {
                 [key: string]: unknown;
             } | null;
+            /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
+            waitlistFeeCents?: number;
             fields?: components["schemas"]["PermitField"][];
             spots?: components["schemas"]["PermitSpot"][];
         };

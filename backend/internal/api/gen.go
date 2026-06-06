@@ -519,6 +519,9 @@ type PermitType struct {
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
 	Spots       []PermitSpot          `json:"spots"`
 
+	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
+	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
+
 	// WaitlistOpen when true, new applications for this type auto-waitlist on submit
 	WaitlistOpen bool `json:"waitlistOpen"`
 }
@@ -541,6 +544,9 @@ type PermitTypeInput struct {
 	PriceCents    int                          `json:"priceCents"`
 	SpatialMode   PermitTypeInputSpatialMode   `json:"spatialMode"`
 	Spots         *[]PermitSpot                `json:"spots,omitempty"`
+
+	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
+	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
 }
 
 // PermitTypeInputBillingPeriod defines model for PermitTypeInput.BillingPeriod.

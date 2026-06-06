@@ -35,23 +35,24 @@ func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
 
 const createPermitType = `-- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
-                          billing_period, spatial_mode, area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        CASE WHEN $9::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($9::text), 4326) END)
+                          billing_period, spatial_mode, waitlist_fee_cents, area_geom)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        CASE WHEN $10::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($10::text), 4326) END)
 RETURNING id
 `
 
 type CreatePermitTypeParams struct {
-	TenantID      uuid.UUID `json:"tenant_id"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	PriceCents    int32     `json:"price_cents"`
-	GlCode        string    `json:"gl_code"`
-	Active        bool      `json:"active"`
-	BillingPeriod string    `json:"billing_period"`
-	SpatialMode   string    `json:"spatial_mode"`
-	AreaGeom      *string   `json:"area_geom"`
+	TenantID         uuid.UUID `json:"tenant_id"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	PriceCents       int32     `json:"price_cents"`
+	GlCode           string    `json:"gl_code"`
+	Active           bool      `json:"active"`
+	BillingPeriod    string    `json:"billing_period"`
+	SpatialMode      string    `json:"spatial_mode"`
+	WaitlistFeeCents int32     `json:"waitlist_fee_cents"`
+	AreaGeom         *string   `json:"area_geom"`
 }
 
 func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypeParams) (uuid.UUID, error) {
@@ -64,6 +65,7 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 		arg.Active,
 		arg.BillingPeriod,
 		arg.SpatialMode,
+		arg.WaitlistFeeCents,
 		arg.AreaGeom,
 	)
 	var id uuid.UUID
@@ -231,22 +233,24 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 const listPermitTypes = `-- name: ListPermitTypes :many
 
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open, created_at
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open,
+       waitlist_fee_cents, created_at
 FROM permit_types ORDER BY created_at
 `
 
 type ListPermitTypesRow struct {
-	ID            uuid.UUID          `json:"id"`
-	Name          string             `json:"name"`
-	Description   string             `json:"description"`
-	PriceCents    int32              `json:"price_cents"`
-	GlCode        string             `json:"gl_code"`
-	Active        bool               `json:"active"`
-	BillingPeriod string             `json:"billing_period"`
-	SpatialMode   string             `json:"spatial_mode"`
-	AreaGeomJson  interface{}        `json:"area_geom_json"`
-	WaitlistOpen  bool               `json:"waitlist_open"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID               uuid.UUID          `json:"id"`
+	Name             string             `json:"name"`
+	Description      string             `json:"description"`
+	PriceCents       int32              `json:"price_cents"`
+	GlCode           string             `json:"gl_code"`
+	Active           bool               `json:"active"`
+	BillingPeriod    string             `json:"billing_period"`
+	SpatialMode      string             `json:"spatial_mode"`
+	AreaGeomJson     interface{}        `json:"area_geom_json"`
+	WaitlistOpen     bool               `json:"waitlist_open"`
+	WaitlistFeeCents int32              `json:"waitlist_fee_cents"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 // Permit-type catalog (tenant-scoped; run inside WithTenantTx so RLS applies).
@@ -273,6 +277,7 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.SpatialMode,
 			&i.AreaGeomJson,
 			&i.WaitlistOpen,
+			&i.WaitlistFeeCents,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -310,21 +315,23 @@ UPDATE permit_types SET
   active         = COALESCE($6, active),
   billing_period = COALESCE($7, billing_period),
   spatial_mode   = COALESCE($8, spatial_mode),
-  area_geom      = CASE WHEN $9::text IS NULL THEN area_geom
-                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($9::text), 4326) END
+  waitlist_fee_cents = COALESCE($9, waitlist_fee_cents),
+  area_geom      = CASE WHEN $10::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($10::text), 4326) END
 WHERE id = $1
 `
 
 type UpdatePermitTypeParams struct {
-	ID            uuid.UUID `json:"id"`
-	Name          *string   `json:"name"`
-	Description   *string   `json:"description"`
-	PriceCents    *int32    `json:"price_cents"`
-	GlCode        *string   `json:"gl_code"`
-	Active        *bool     `json:"active"`
-	BillingPeriod *string   `json:"billing_period"`
-	SpatialMode   *string   `json:"spatial_mode"`
-	AreaGeom      *string   `json:"area_geom"`
+	ID               uuid.UUID `json:"id"`
+	Name             *string   `json:"name"`
+	Description      *string   `json:"description"`
+	PriceCents       *int32    `json:"price_cents"`
+	GlCode           *string   `json:"gl_code"`
+	Active           *bool     `json:"active"`
+	BillingPeriod    *string   `json:"billing_period"`
+	SpatialMode      *string   `json:"spatial_mode"`
+	WaitlistFeeCents *int32    `json:"waitlist_fee_cents"`
+	AreaGeom         *string   `json:"area_geom"`
 }
 
 func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypeParams) error {
@@ -337,6 +344,7 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.Active,
 		arg.BillingPeriod,
 		arg.SpatialMode,
+		arg.WaitlistFeeCents,
 		arg.AreaGeom,
 	)
 	return err

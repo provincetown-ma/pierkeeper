@@ -18,9 +18,10 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 	out := PermitType{
 		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
-		SpatialMode:  PermitTypeSpatialMode(p.SpatialMode),
-		WaitlistOpen: p.WaitlistOpen,
-		Fields:       make([]PermitField, 0, len(p.Fields)),
+		SpatialMode:      PermitTypeSpatialMode(p.SpatialMode),
+		WaitlistOpen:     p.WaitlistOpen,
+		WaitlistFeeCents: &p.WaitlistFeeCents,
+		Fields:           make([]PermitField, 0, len(p.Fields)),
 		Spots:        make([]PermitSpot, 0, len(p.Spots)),
 	}
 	if p.AreaGeomJSON != "" {
@@ -45,6 +46,13 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	if b.Name == "" || b.GlCode == "" || b.PriceCents < 0 {
 		return permits.CreateInput{}, false
+	}
+	waitlistFee := 0
+	if b.WaitlistFeeCents != nil {
+		if *b.WaitlistFeeCents < 0 {
+			return permits.CreateInput{}, false
+		}
+		waitlistFee = *b.WaitlistFeeCents
 	}
 	if !b.BillingPeriod.Valid() || !b.SpatialMode.Valid() {
 		return permits.CreateInput{}, false
@@ -87,6 +95,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	active := b.Active == nil || *b.Active
 	return permits.CreateInput{
 		Name: b.Name, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
+		WaitlistFeeCents: waitlistFee,
 		Active: active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
 	}, true
@@ -197,10 +206,11 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	// the field/spot sets (core columns still go through COALESCE in the query).
 	name, desc, gl, price := in.Name, in.Description, in.GLCode, in.PriceCents
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
+	waitlistFee := in.WaitlistFeeCents
 	fields, spots := in.Fields, in.Spots
 	if err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
-		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, Active: &active,
-		BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
+		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
+		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		Fields: &fields, Spots: &spots,
 	}); err != nil {
 		return nil, err
