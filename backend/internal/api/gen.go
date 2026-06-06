@@ -382,12 +382,11 @@ type ApplyRequest struct {
 		DisplayName *string              `json:"displayName,omitempty"`
 		Email       *openapi_types.Email `json:"email,omitempty"`
 	} `json:"applicant,omitempty"`
-	ClaimBoxId *openapi_types.UUID `json:"claimBoxId,omitempty"`
 
 	// FieldValues values for the permit type's custom fields, keyed by field id
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
 
-	// Kind point | claim_existing | claim_box (mooring permit type only)
+	// Kind point | claim_existing (mooring permit type only)
 	Kind      *string             `json:"kind,omitempty"`
 	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
 	Note      *string             `json:"note,omitempty"`
@@ -399,7 +398,7 @@ type ApplyRequest struct {
 	PermitTypeId *openapi_types.UUID `json:"permitTypeId,omitempty"`
 	Phone        *string             `json:"phone,omitempty"`
 
-	// Point GeoJSON Point (point/claim_box)
+	// Point GeoJSON Point (point)
 	Point  *map[string]interface{} `json:"point,omitempty"`
 	Vessel *Vessel                 `json:"vessel,omitempty"`
 }
@@ -537,10 +536,10 @@ type LoginRequest struct {
 // MapData defines model for MapData.
 type MapData struct {
 	ApprovedWaters *map[string]interface{} `json:"approvedWaters,omitempty"`
-	ClaimBoxes     map[string]interface{}  `json:"claimBoxes"`
 
 	// Harbors FeatureCollection of named harbor boundary polygons
 	Harbors         *map[string]interface{} `json:"harbors,omitempty"`
+	MooringFields   map[string]interface{}  `json:"mooringFields"`
 	Moorings        map[string]interface{}  `json:"moorings"`
 	RestrictedAreas map[string]interface{}  `json:"restrictedAreas"`
 	Settings        MapSettings             `json:"settings"`
@@ -876,6 +875,7 @@ type ValidateRequest struct {
 
 // ValidationResult defines model for ValidationResult.
 type ValidationResult struct {
+	// Reasons Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`.
 	Reasons []string `json:"reasons"`
 	Valid   bool     `json:"valid"`
 }
@@ -945,12 +945,6 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
-// CreateClaimBoxJSONRequestBody defines body for CreateClaimBox for application/json ContentType.
-type CreateClaimBoxJSONRequestBody = AreaInput
-
-// UpdateClaimBoxJSONRequestBody defines body for UpdateClaimBox for application/json ContentType.
-type UpdateClaimBoxJSONRequestBody = AreaUpdate
-
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
 
@@ -959,6 +953,12 @@ type CreateHarborJSONRequestBody = HarborInput
 
 // UpdateHarborJSONRequestBody defines body for UpdateHarbor for application/json ContentType.
 type UpdateHarborJSONRequestBody = HarborUpdate
+
+// CreateMooringFieldJSONRequestBody defines body for CreateMooringField for application/json ContentType.
+type CreateMooringFieldJSONRequestBody = AreaInput
+
+// UpdateMooringFieldJSONRequestBody defines body for UpdateMooringField for application/json ContentType.
+type UpdateMooringFieldJSONRequestBody = AreaUpdate
 
 // CreateMooringJSONRequestBody defines body for CreateMooring for application/json ContentType.
 type CreateMooringJSONRequestBody = MooringInput
@@ -1062,18 +1062,6 @@ type ServerInterface interface {
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
-	// (GET /admin/claim-boxes)
-	ListClaimBoxes(w http.ResponseWriter, r *http.Request)
-
-	// (POST /admin/claim-boxes)
-	CreateClaimBox(w http.ResponseWriter, r *http.Request)
-
-	// (DELETE /admin/claim-boxes/{id})
-	DeleteClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-
-	// (PUT /admin/claim-boxes/{id})
-	UpdateClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(w http.ResponseWriter, r *http.Request)
 	// Tenant users for the owner picker (admin)
@@ -1091,6 +1079,18 @@ type ServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (GET /admin/mooring-fields)
+	ListMooringFields(w http.ResponseWriter, r *http.Request)
+
+	// (POST /admin/mooring-fields)
+	CreateMooringField(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /admin/mooring-fields/{id})
+	DeleteMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (PUT /admin/mooring-fields/{id})
+	UpdateMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/moorings)
 	ListMoorings(w http.ResponseWriter, r *http.Request)
@@ -1325,26 +1325,6 @@ func (_ Unimplemented) VoidCharge(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// (GET /admin/claim-boxes)
-func (_ Unimplemented) ListClaimBoxes(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// (POST /admin/claim-boxes)
-func (_ Unimplemented) CreateClaimBox(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// (DELETE /admin/claim-boxes/{id})
-func (_ Unimplemented) DeleteClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// (PUT /admin/claim-boxes/{id})
-func (_ Unimplemented) UpdateClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // (PUT /admin/harbor/settings)
 func (_ Unimplemented) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -1376,6 +1356,26 @@ func (_ Unimplemented) DeleteHarbor(w http.ResponseWriter, r *http.Request, id o
 // Rename a harbor and/or replace its boundary (admin)
 // (PUT /admin/harbors/{id})
 func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /admin/mooring-fields)
+func (_ Unimplemented) ListMooringFields(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/mooring-fields)
+func (_ Unimplemented) CreateMooringField(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (DELETE /admin/mooring-fields/{id})
+func (_ Unimplemented) DeleteMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (PUT /admin/mooring-fields/{id})
+func (_ Unimplemented) UpdateMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2000,86 +2000,6 @@ func (siw *ServerInterfaceWrapper) VoidCharge(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// ListClaimBoxes operation middleware
-func (siw *ServerInterfaceWrapper) ListClaimBoxes(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListClaimBoxes(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateClaimBox operation middleware
-func (siw *ServerInterfaceWrapper) CreateClaimBox(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateClaimBox(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteClaimBox operation middleware
-func (siw *ServerInterfaceWrapper) DeleteClaimBox(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteClaimBox(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateClaimBox operation middleware
-func (siw *ServerInterfaceWrapper) UpdateClaimBox(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateClaimBox(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // PutHarborSettings operation middleware
 func (siw *ServerInterfaceWrapper) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -2179,6 +2099,86 @@ func (siw *ServerInterfaceWrapper) UpdateHarbor(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateHarbor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMooringFields operation middleware
+func (siw *ServerInterfaceWrapper) ListMooringFields(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMooringFields(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMooringField operation middleware
+func (siw *ServerInterfaceWrapper) CreateMooringField(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMooringField(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteMooringField operation middleware
+func (siw *ServerInterfaceWrapper) DeleteMooringField(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteMooringField(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateMooringField operation middleware
+func (siw *ServerInterfaceWrapper) UpdateMooringField(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateMooringField(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3363,18 +3363,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/charges/{id}/void", wrapper.VoidCharge)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/admin/claim-boxes", wrapper.ListClaimBoxes)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/claim-boxes", wrapper.CreateClaimBox)
-	})
-	r.Group(func(r chi.Router) {
-		r.Delete(options.BaseURL+"/admin/claim-boxes/{id}", wrapper.DeleteClaimBox)
-	})
-	r.Group(func(r chi.Router) {
-		r.Put(options.BaseURL+"/admin/claim-boxes/{id}", wrapper.UpdateClaimBox)
-	})
-	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -3391,6 +3379,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbors/{id}", wrapper.UpdateHarbor)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/mooring-fields", wrapper.ListMooringFields)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/mooring-fields", wrapper.CreateMooringField)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/mooring-fields/{id}", wrapper.DeleteMooringField)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/mooring-fields/{id}", wrapper.UpdateMooringField)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/moorings", wrapper.ListMoorings)
@@ -4046,82 +4046,6 @@ func (response VoidCharge403Response) VisitVoidChargeResponse(w http.ResponseWri
 	return nil
 }
 
-type ListClaimBoxesRequestObject struct {
-}
-
-type ListClaimBoxesResponseObject interface {
-	VisitListClaimBoxesResponse(w http.ResponseWriter) error
-}
-
-type ListClaimBoxes200JSONResponse []Area
-
-func (response ListClaimBoxes200JSONResponse) VisitListClaimBoxesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateClaimBoxRequestObject struct {
-	Body *CreateClaimBoxJSONRequestBody
-}
-
-type CreateClaimBoxResponseObject interface {
-	VisitCreateClaimBoxResponse(w http.ResponseWriter) error
-}
-
-type CreateClaimBox200JSONResponse Area
-
-func (response CreateClaimBox200JSONResponse) VisitCreateClaimBoxResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteClaimBoxRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
-}
-
-type DeleteClaimBoxResponseObject interface {
-	VisitDeleteClaimBoxResponse(w http.ResponseWriter) error
-}
-
-type DeleteClaimBox204Response struct {
-}
-
-func (response DeleteClaimBox204Response) VisitDeleteClaimBoxResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type UpdateClaimBoxRequestObject struct {
-	Id   openapi_types.UUID `json:"id"`
-	Body *UpdateClaimBoxJSONRequestBody
-}
-
-type UpdateClaimBoxResponseObject interface {
-	VisitUpdateClaimBoxResponse(w http.ResponseWriter) error
-}
-
-type UpdateClaimBox204Response struct {
-}
-
-func (response UpdateClaimBox204Response) VisitUpdateClaimBoxResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
 type PutHarborSettingsRequestObject struct {
 	Body *PutHarborSettingsJSONRequestBody
 }
@@ -4336,6 +4260,82 @@ type UpdateHarbor403Response struct {
 
 func (response UpdateHarbor403Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type ListMooringFieldsRequestObject struct {
+}
+
+type ListMooringFieldsResponseObject interface {
+	VisitListMooringFieldsResponse(w http.ResponseWriter) error
+}
+
+type ListMooringFields200JSONResponse []Area
+
+func (response ListMooringFields200JSONResponse) VisitListMooringFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMooringFieldRequestObject struct {
+	Body *CreateMooringFieldJSONRequestBody
+}
+
+type CreateMooringFieldResponseObject interface {
+	VisitCreateMooringFieldResponse(w http.ResponseWriter) error
+}
+
+type CreateMooringField200JSONResponse Area
+
+func (response CreateMooringField200JSONResponse) VisitCreateMooringFieldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMooringFieldRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteMooringFieldResponseObject interface {
+	VisitDeleteMooringFieldResponse(w http.ResponseWriter) error
+}
+
+type DeleteMooringField204Response struct {
+}
+
+func (response DeleteMooringField204Response) VisitDeleteMooringFieldResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateMooringFieldRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateMooringFieldJSONRequestBody
+}
+
+type UpdateMooringFieldResponseObject interface {
+	VisitUpdateMooringFieldResponse(w http.ResponseWriter) error
+}
+
+type UpdateMooringField204Response struct {
+}
+
+func (response UpdateMooringField204Response) VisitUpdateMooringFieldResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
 	return nil
 }
 
@@ -6123,18 +6123,6 @@ type StrictServerInterface interface {
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(ctx context.Context, request VoidChargeRequestObject) (VoidChargeResponseObject, error)
 
-	// (GET /admin/claim-boxes)
-	ListClaimBoxes(ctx context.Context, request ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error)
-
-	// (POST /admin/claim-boxes)
-	CreateClaimBox(ctx context.Context, request CreateClaimBoxRequestObject) (CreateClaimBoxResponseObject, error)
-
-	// (DELETE /admin/claim-boxes/{id})
-	DeleteClaimBox(ctx context.Context, request DeleteClaimBoxRequestObject) (DeleteClaimBoxResponseObject, error)
-
-	// (PUT /admin/claim-boxes/{id})
-	UpdateClaimBox(ctx context.Context, request UpdateClaimBoxRequestObject) (UpdateClaimBoxResponseObject, error)
-
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(ctx context.Context, request PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error)
 	// Tenant users for the owner picker (admin)
@@ -6152,6 +6140,18 @@ type StrictServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
+
+	// (GET /admin/mooring-fields)
+	ListMooringFields(ctx context.Context, request ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error)
+
+	// (POST /admin/mooring-fields)
+	CreateMooringField(ctx context.Context, request CreateMooringFieldRequestObject) (CreateMooringFieldResponseObject, error)
+
+	// (DELETE /admin/mooring-fields/{id})
+	DeleteMooringField(ctx context.Context, request DeleteMooringFieldRequestObject) (DeleteMooringFieldResponseObject, error)
+
+	// (PUT /admin/mooring-fields/{id})
+	UpdateMooringField(ctx context.Context, request UpdateMooringFieldRequestObject) (UpdateMooringFieldResponseObject, error)
 
 	// (GET /admin/moorings)
 	ListMoorings(ctx context.Context, request ListMooringsRequestObject) (ListMooringsResponseObject, error)
@@ -6734,120 +6734,6 @@ func (sh *strictHandler) VoidCharge(w http.ResponseWriter, r *http.Request, id o
 	}
 }
 
-// ListClaimBoxes operation middleware
-func (sh *strictHandler) ListClaimBoxes(w http.ResponseWriter, r *http.Request) {
-	var request ListClaimBoxesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListClaimBoxes(ctx, request.(ListClaimBoxesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListClaimBoxes")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListClaimBoxesResponseObject); ok {
-		if err := validResponse.VisitListClaimBoxesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateClaimBox operation middleware
-func (sh *strictHandler) CreateClaimBox(w http.ResponseWriter, r *http.Request) {
-	var request CreateClaimBoxRequestObject
-
-	var body CreateClaimBoxJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateClaimBox(ctx, request.(CreateClaimBoxRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateClaimBox")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateClaimBoxResponseObject); ok {
-		if err := validResponse.VisitCreateClaimBoxResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteClaimBox operation middleware
-func (sh *strictHandler) DeleteClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request DeleteClaimBoxRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteClaimBox(ctx, request.(DeleteClaimBoxRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteClaimBox")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteClaimBoxResponseObject); ok {
-		if err := validResponse.VisitDeleteClaimBoxResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateClaimBox operation middleware
-func (sh *strictHandler) UpdateClaimBox(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request UpdateClaimBoxRequestObject
-
-	request.Id = id
-
-	var body UpdateClaimBoxJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.UpdateClaimBox(ctx, request.(UpdateClaimBoxRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateClaimBox")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateClaimBoxResponseObject); ok {
-		if err := validResponse.VisitUpdateClaimBoxResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // PutHarborSettings operation middleware
 func (sh *strictHandler) PutHarborSettings(w http.ResponseWriter, r *http.Request) {
 	var request PutHarborSettingsRequestObject
@@ -7010,6 +6896,120 @@ func (sh *strictHandler) UpdateHarbor(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateHarborResponseObject); ok {
 		if err := validResponse.VisitUpdateHarborResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMooringFields operation middleware
+func (sh *strictHandler) ListMooringFields(w http.ResponseWriter, r *http.Request) {
+	var request ListMooringFieldsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMooringFields(ctx, request.(ListMooringFieldsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMooringFields")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMooringFieldsResponseObject); ok {
+		if err := validResponse.VisitListMooringFieldsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMooringField operation middleware
+func (sh *strictHandler) CreateMooringField(w http.ResponseWriter, r *http.Request) {
+	var request CreateMooringFieldRequestObject
+
+	var body CreateMooringFieldJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateMooringField(ctx, request.(CreateMooringFieldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMooringField")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMooringFieldResponseObject); ok {
+		if err := validResponse.VisitCreateMooringFieldResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteMooringField operation middleware
+func (sh *strictHandler) DeleteMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteMooringFieldRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteMooringField(ctx, request.(DeleteMooringFieldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteMooringField")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteMooringFieldResponseObject); ok {
+		if err := validResponse.VisitDeleteMooringFieldResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateMooringField operation middleware
+func (sh *strictHandler) UpdateMooringField(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateMooringFieldRequestObject
+
+	request.Id = id
+
+	var body UpdateMooringFieldJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateMooringField(ctx, request.(UpdateMooringFieldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateMooringField")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateMooringFieldResponseObject); ok {
+		if err := validResponse.VisitUpdateMooringFieldResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

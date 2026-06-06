@@ -135,6 +135,11 @@ func TestHarborMapE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
 		t.Fatalf("create harbor: %d", r.StatusCode)
 	}
+	// A mooring field is now the placement gate: enclose the "valid" coords (-70.178,42.046
+	// and the mooring at -70.180,42.050) inside it.
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
 	if r := admin.post("/api/v1/admin/moorings", obj("geom", point(-70.180, 42.050), "status", "assigned", "ownerUserId", e.ownerID.String(), "label", "A1")); r.StatusCode != 200 {
 		t.Fatalf("create mooring: %d", r.StatusCode)
 	}
@@ -187,8 +192,18 @@ func TestHarborMapE2E(t *testing.T) {
 		t.Fatalf("expected valid point, got %+v", vIn)
 	}
 	decode(t, anon.post("/api/v1/moorings/validate", obj("point", point(-70.300, 42.050))), &vOut)
-	if vOut.Valid || !contains(vOut.Reasons, "outside_harbor") {
-		t.Fatalf("expected outside_harbor, got %+v", vOut)
+	if vOut.Valid || !contains(vOut.Reasons, "outside_mooring_field") {
+		t.Fatalf("expected outside_mooring_field, got %+v", vOut)
+	}
+	// open water INSIDE the harbor boundary but OUTSIDE every mooring field -> still invalid
+	// (the field, not the harbor, is the placement gate).
+	var vOpenWater struct {
+		Valid   bool     `json:"valid"`
+		Reasons []string `json:"reasons"`
+	}
+	decode(t, anon.post("/api/v1/moorings/validate", obj("point", point(-70.188, 42.050))), &vOpenWater)
+	if vOpenWater.Valid || !contains(vOpenWater.Reasons, "outside_mooring_field") {
+		t.Fatalf("expected outside_mooring_field for in-harbor open water, got %+v", vOpenWater)
 	}
 
 	// --- apex /map -> 404 (platform context) ---
@@ -196,6 +211,13 @@ func TestHarborMapE2E(t *testing.T) {
 		t.Fatalf("apex /map should 404, got %d", r.StatusCode)
 	}
 }
+
+// fieldPoly is the mooring-field gate used across the spatial e2e tests: a sub-rectangle
+// inside the standard harbor poly that encloses the canonical "valid" coords
+// (-70.178,42.046, the seeded mooring at -70.180,42.050, and the claim-existing target at
+// -70.182,42.050) but EXCLUDES open-water coords used for the invalid-placement cases
+// (e.g. -70.30,42.05 and -70.18,42.060).
+var fieldPoly = map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.186, 42.044}, {-70.174, 42.044}, {-70.174, 42.056}, {-70.186, 42.056}, {-70.186, 42.044}}}}
 
 func contains(xs []string, s string) bool {
 	for _, x := range xs {

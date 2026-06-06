@@ -80,7 +80,7 @@ const ACTIONS: Record<string, { label: string; verb: string }[]> = {
   approved: [{ label: "Reject", verb: "reject" }],
 };
 
-// A mooring application has a non-empty kind (point/claim_existing/claim_box);
+// A mooring application has a non-empty kind (point/claim_existing);
 // non-mooring applications have an empty/absent kind.
 const isMooring = (a: QueueApp) => !!a.kind;
 

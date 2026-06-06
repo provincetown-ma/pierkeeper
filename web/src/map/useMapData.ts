@@ -16,7 +16,7 @@ export type MapData = {
   approvedWaters?: unknown;
   restrictedAreas: unknown;
   moorings: unknown;
-  claimBoxes: unknown;
+  mooringFields: unknown;
 };
 
 export function useMapData() {

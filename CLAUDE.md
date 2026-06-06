@@ -203,20 +203,28 @@ PostGIS spatial domain + interactive maps.
   (per-tenant: default reserved radius, `ownership_visibility`, map center/zoom),
   **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
   migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
-  `moorings` (Point + reserved radius + status + optional `owner_user_id`), `claim_boxes`
-  (Polygon). Restricted/moorings/claim are tenant-wide (not per-harbor).
+  `moorings` (Point + reserved radius + status + optional `owner_user_id`), `mooring_fields`
+  (Polygon — renamed from `claim_boxes` in migration 0030). Restricted/moorings/fields are
+  tenant-wide (not per-harbor).
 - **Geometry never crosses the sqlc boundary as a Go type** — reads use
   `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
   geometry column).
 - **Authoritative validation** (`internal/spatial`, `ValidateMooringPoint`): a point is
-  placeable iff inside **any** harbor boundary, outside every restricted area, and not within
-  any existing mooring's reserved radius (meters, via `geography`). Reason codes:
-  `outside_harbor`, `in_restricted_area`, `too_close_to_mooring`. Server is the source
-  of truth; the client only previews (`POST /api/v1/moorings/validate`).
+  placeable iff inside **any** mooring field, outside every restricted area, and not within
+  any existing mooring's reserved radius (meters, via `geography`). **The mooring field is the
+  placement gate** — it replaced the harbor boundary (the boundary now only drives the rendered
+  approved-waters layer). Reason codes: `outside_mooring_field`, `in_restricted_area`,
+  `too_close_to_mooring`. The server also resolves which field contains the point (oldest wins
+  on overlap, via the `FieldContainingPoint` query — sqlc mis-infers an inline subquery as
+  NOT NULL, so it's a separate `:one` returning `pgx.ErrNoRows` when outside) and stores it on
+  the application (`permit_applications.mooring_field_id`) at submit/grant. Server is the source
+  of truth; the client only previews (`POST /api/v1/moorings/validate`). **Admin mooring CRUD
+  (`spatial.CreateMooring`/`UpdateMooring`, the `/admin/moorings` path) is EXEMPT** — the HM may
+  place a mooring anywhere; the field gate governs only the applicant/HM apply→grant flow.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
-  restricted + moorings + claim boxes) as GeoJSON.
+  restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON.
   **Mooring visibility (server-side):** for **assigned** moorings, the vessel
   (name/type/LOA), **permit-holder name, and permit number are public** to everyone
   (Slice 3 — clicking a mooring shows them; this overrides the `ownership_visibility`
@@ -225,10 +233,10 @@ PostGIS spatial domain + interactive maps.
   Public (tenant-required, no auth) so visitors can explore.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
-  `/admin/{restricted-areas,claim-boxes,moorings}`, `GET /admin/harbor/users` (owner picker).
-- **Everything is named.** `restricted_areas.name`, `claim_boxes.name`, `moorings.label`
+  `/admin/{restricted-areas,mooring-fields,moorings}`, `GET /admin/harbor/users` (owner picker).
+- **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
-  prefills the next sequential default — "Restricted area N" / "Claim box N" / "Mooring N" —
+  prefills the next sequential default — "Restricted area N" / "Mooring field N" / "Mooring N" —
   editable), and **assign-created moorings are auto-labeled** server-side (`CountMoorings`
   → "Mooring N") so nothing is ever blank. The **PUT update endpoints are partial**
   (`AreaUpdate`/`MooringUpdate` schemas → `COALESCE(sqlc.narg(x), x)`): omitted fields are
@@ -239,8 +247,8 @@ PostGIS spatial domain + interactive maps.
   (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
-  (add/rename/delete + draw each boundary) and draws restricted/claim/moorings via **Terra
-  Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
+  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings via
+  **Terra Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
   **select mode**. Gestures for mapping complex shapes: drag a **white vertex** to move it,
   drag an **orange edge-midpoint handle** out to add+position a node in one motion
   (`midpoints:{draggable:true}` — "pull and morph"), **right-click a vertex** to delete it,
@@ -250,7 +258,7 @@ PostGIS spatial domain + interactive maps.
   **lat/long textarea** (one `lat, lng` per line; `draw.on("change")`) so "Apply lat/long"
   never reverts a dragged shape. Save via the dragged shape or "Apply lat/long". The editor's
   draw panel collects a **name/number** for the next feature (prefilled, editable), and each
-  Moorings / Restricted areas / Claim boxes list row is an **inline-editable name** (blur →
+  Moorings / Restricted areas / Mooring fields list row is an **inline-editable name** (blur →
   name-only PUT) for renaming existing items.
 
 ## Applications / lifecycle (built)
@@ -258,8 +266,9 @@ PostGIS spatial domain + interactive maps.
 Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
 
 - **Tables** (tenant-scoped, RLS forced): `permit_applications` (was `mooring_applications`,
-  renamed in migration 0025; kind `point`/`claim_existing`/`claim_box` — now nullable,
-  status, requested_point, claim_box_id, mooring_id, note, **+ intake fields:
+  renamed in migration 0025; kind `point`/`claim_existing` (nullable; migration 0030 collapsed
+  the old `claim_box` kind into `point`),
+  status, requested_point, mooring_field_id (renamed from `claim_box_id` in 0030), mooring_id, note, **+ intake fields:
   applicant_phone, vessel_name, vessel_type, vessel_loa_ft** — migration 0019) +
   `permit_application_events` (was `mooring_application_events`; status history + audit).
 - **Unification (in progress, migration 0025):** mooring applications are generalizing into
@@ -407,7 +416,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   field's UUID) + `permitSpotId`. **Back-compat:** no `permitTypeId` → the tenant's built-in
   Mooring type (the existing map "Get a mooring" flow is unchanged and sends none). The
   resolved type's `spatial_mode` drives spatial handling: `mooring` → the existing
-  point/claim_existing/claim_box `kind` switch (+ the mooring-only phone/vessel intake
+  point/claim_existing `kind` switch (+ the mooring-only phone/vessel intake
   requirement, gated on this mode); `spots` → a required `permitSpotId` that must belong to
   the type and have no active permit (`SpotHasActivePermit`) else `ErrSpotUnavailable` (409);
   `none`/`area` → no spatial selection stored. **Field values** are validated by the pure
@@ -463,7 +472,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `/reset` to claim. Authenticated tenant users skip the email step.
 - **Mooring-status interplay:** `claim_existing` submit reserves the target
   (`applied_for`); reject/withdraw releases it; **grant** creates a new mooring for
-  `point`/`claim_box` or assigns the target for `claim_existing` (owner = applicant).
+  `point` or assigns the target for `claim_existing` (owner = applicant).
 - **Approval workspace (Slice 2):** **grant** accepts an optional moved `point` (the HM's
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
@@ -509,8 +518,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `POST /admin/permit-types/{id}/offer-next` (B2) (grant body:
   `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
   a permit instance").
-- **Web:** the map's **"Get a mooring"** activates apply mode (click open water →
-  validated point, a mooring → claim it, a green zone → claim box); `/applications`
+- **Web:** the map's **"Get a mooring"** activates apply mode — click inside a **green mooring
+  field** to place a new mooring at a validated `point`, or click an existing mooring to
+  `claim_existing` it (the old `claim_box` kind was collapsed into `point` in migration 0030;
+  the contract no longer carries `claimBoxId`). `/applications`
   (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
   two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
   (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
@@ -735,7 +746,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
 - ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
   see "Applications / lifecycle". The "Get a mooring" CTA is live (point /
-  claim-existing / claim-box).
+  claim-existing; the old claim-box kind was collapsed into point in migration 0030).
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
 - Application lifecycle state machine (`submitted → under_review → approved →
   granted`, with `rejected`/`withdrawn`) + admin review queue.

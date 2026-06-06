@@ -30,14 +30,14 @@ func (m *capMailer) Send(_ context.Context, e auth.Email) error {
 }
 
 type fixture struct {
-	store      *db.Store
-	svc        *applications.Service
-	mailer     *capMailer
-	tenant     uuid.UUID
-	mooringID  uuid.UUID // an available mooring
-	claimBox   uuid.UUID
-	adminID    uuid.UUID // a real admin user (event-actor FK)
-	superPool  *pgxpool.Pool
+	store        *db.Store
+	svc          *applications.Service
+	mailer       *capMailer
+	tenant       uuid.UUID
+	mooringID    uuid.UUID // an available mooring
+	mooringField uuid.UUID
+	adminID      uuid.UUID // a real admin user (event-actor FK)
+	superPool    *pgxpool.Pool
 }
 
 func setup(t *testing.T) *fixture {
@@ -72,7 +72,7 @@ func setup(t *testing.T) *fixture {
 	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO restricted_areas (tenant_id, geom) VALUES ('%s', ST_GeomFromText('POLYGON((-70.186 42.052,-70.184 42.052,-70.184 42.054,-70.186 42.054,-70.186 42.052))',4326))`, tid))
 	must(e)
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'available') RETURNING id`, tid)).Scan(&mid))
-	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO claim_boxes (tenant_id, name, geom) VALUES ('%s','Box', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
+	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO mooring_fields (tenant_id, name, geom) VALUES ('%s','Field', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
 	var adminID uuid.UUID
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO users (tenant_id,email,role,status) VALUES ('%s','admin@app.test','admin','active') RETURNING id`, tid)).Scan(&adminID))
 
@@ -82,10 +82,12 @@ func setup(t *testing.T) *fixture {
 	store := db.NewStore(appPool)
 	mailer := &capMailer{}
 	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" })
-	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, claimBox: cb, adminID: adminID, superPool: pool}
+	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, mooringField: cb, adminID: adminID, superPool: pool}
 }
 
-func pt(lng, lat float64) string { return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat) }
+func pt(lng, lat float64) string {
+	return fmt.Sprintf(`{"type":"Point","coordinates":[%f,%f]}`, lng, lat)
+}
 
 // withIntake fills the required applicant/vessel intake fields (Slice 1) with test
 // defaults so existing lifecycle tests don't all have to spell them out.
@@ -152,17 +154,18 @@ func TestSubmitClaimExistingThenDoubleClaim(t *testing.T) {
 	}
 }
 
-func TestSubmitClaimBox(t *testing.T) {
+// A point inside a mooring field is just a valid 'point' submission now (the dedicated
+// in-zone apply kind was collapsed into 'point' in migration 0030; field-based placement is A2).
+func TestSubmitPointInField(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	inBox := pt(-70.1775, 42.0455) // inside the claim box + boundary
-	cb := f.claimBox
-	if _, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimBox, Point: &inBox, ClaimBoxID: &cb, ApplicantEmail: "a@x.test"})); err != nil {
-		t.Fatalf("claim_box in box: %v", err)
+	inField := pt(-70.1775, 42.0455) // inside the (old box) field + harbor boundary
+	if _, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &inField, ApplicantEmail: "a@x.test"})); err != nil {
+		t.Fatalf("point in field: %v", err)
 	}
-	outBox := pt(-70.178, 42.057) // valid water but outside the box
-	_, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimBox, Point: &outBox, ClaimBoxID: &cb, ApplicantEmail: "b@x.test"}))
+	outside := pt(-70.200, 42.030) // outside the harbor boundary
+	_, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &outside, ApplicantEmail: "b@x.test"}))
 	if err == nil {
-		t.Fatal("expected rejection for point outside the claim box")
+		t.Fatal("expected rejection for point outside the harbor boundary")
 	}
 }

@@ -351,22 +351,22 @@ paths:
       operationId: deleteRestrictedArea
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
-  /admin/claim-boxes:
+  /admin/mooring-fields:
     get:
-      operationId: listClaimBoxes
-      responses: { "200": { description: boxes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
+      operationId: listMooringFields
+      responses: { "200": { description: fields, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Area" } } } } } }
     post:
-      operationId: createClaimBox
+      operationId: createMooringField
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaInput" } } } }
       responses: { "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Area" } } } } }
-  /admin/claim-boxes/{id}:
+  /admin/mooring-fields/{id}:
     put:
-      operationId: updateClaimBox
+      operationId: updateMooringField
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AreaUpdate" } } } }
       responses: { "204": { description: saved } }
     delete:
-      operationId: deleteClaimBox
+      operationId: deleteMooringField
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
   /admin/moorings:
@@ -771,14 +771,14 @@ components:
         ownershipVisibility: { type: string }
     MapData:
       type: object
-      required: [settings, restrictedAreas, moorings, claimBoxes]
+      required: [settings, restrictedAreas, moorings, mooringFields]
       properties:
         settings: { $ref: "#/components/schemas/MapSettings" }
         harbors: { type: object, additionalProperties: true, description: "FeatureCollection of named harbor boundary polygons" }
         approvedWaters: { type: object, nullable: true, additionalProperties: true }
         restrictedAreas: { type: object, additionalProperties: true }
         moorings: { type: object, additionalProperties: true }
-        claimBoxes: { type: object, additionalProperties: true }
+        mooringFields: { type: object, additionalProperties: true }
     ValidateRequest:
       type: object
       required: [point]
@@ -789,7 +789,13 @@ components:
       required: [valid, reasons]
       properties:
         valid: { type: boolean }
-        reasons: { type: array, items: { type: string } }
+        reasons:
+          type: array
+          description: >
+            Placement-failure reason codes (empty when valid): `outside_mooring_field`
+            (the point is not inside any mooring field — the field is the placement gate),
+            `in_restricted_area`, `too_close_to_mooring`.
+          items: { type: string }
     GeomInput:
       type: object
       required: [geom]
@@ -969,12 +975,11 @@ components:
     ApplyRequest:
       type: object
       properties:
-        kind: { type: string, description: "point | claim_existing | claim_box (mooring permit type only)" }
+        kind: { type: string, description: "point | claim_existing (mooring permit type only)" }
         permitTypeId: { type: string, format: uuid, description: "the permit type to apply for; omit for the built-in Mooring type (back-compat)" }
         fieldValues: { type: object, additionalProperties: true, description: "values for the permit type's custom fields, keyed by field id" }
         permitSpotId: { type: string, format: uuid, nullable: true, description: "selected spot for a spatial_mode=spots permit type" }
-        point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point/claim_box)" }
-        claimBoxId: { type: string, format: uuid, nullable: true }
+        point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point)" }
         mooringId: { type: string, format: uuid, nullable: true }
         note: { type: string }
         phone: { type: string }

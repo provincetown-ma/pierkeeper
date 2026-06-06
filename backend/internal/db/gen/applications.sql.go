@@ -66,7 +66,7 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 }
 
 const createApplication = `-- name: CreateApplication :one
-INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
+INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
                                   field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
@@ -88,7 +88,7 @@ type CreateApplicationParams struct {
 	VesselName     string             `json:"vessel_name"`
 	VesselType     string             `json:"vessel_type"`
 	Point          *string            `json:"point"`
-	ClaimBoxID     pgtype.UUID        `json:"claim_box_id"`
+	MooringFieldID pgtype.UUID        `json:"mooring_field_id"`
 	MooringID      pgtype.UUID        `json:"mooring_id"`
 	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
 	FieldValues    []byte             `json:"field_values"`
@@ -113,7 +113,7 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.VesselName,
 		arg.VesselType,
 		arg.Point,
-		arg.ClaimBoxID,
+		arg.MooringFieldID,
 		arg.MooringID,
 		arg.VesselLoaFt,
 		arg.FieldValues,
@@ -197,19 +197,19 @@ func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetAct
 }
 
 const getApplication = `-- name: GetApplication :one
-SELECT id, user_id, kind, status, mooring_id, claim_box_id,
+SELECT id, user_id, kind, status, mooring_id, mooring_field_id,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
 FROM permit_applications WHERE id = $1
 `
 
 type GetApplicationRow struct {
-	ID         uuid.UUID   `json:"id"`
-	UserID     uuid.UUID   `json:"user_id"`
-	Kind       *string     `json:"kind"`
-	Status     string      `json:"status"`
-	MooringID  pgtype.UUID `json:"mooring_id"`
-	ClaimBoxID pgtype.UUID `json:"claim_box_id"`
-	PointJson  string      `json:"point_json"`
+	ID             uuid.UUID   `json:"id"`
+	UserID         uuid.UUID   `json:"user_id"`
+	Kind           *string     `json:"kind"`
+	Status         string      `json:"status"`
+	MooringID      pgtype.UUID `json:"mooring_id"`
+	MooringFieldID pgtype.UUID `json:"mooring_field_id"`
+	PointJson      string      `json:"point_json"`
 }
 
 func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicationRow, error) {
@@ -221,14 +221,14 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 		&i.Kind,
 		&i.Status,
 		&i.MooringID,
-		&i.ClaimBoxID,
+		&i.MooringFieldID,
 		&i.PointJson,
 	)
 	return i, err
 }
 
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
-SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
@@ -247,7 +247,7 @@ type GetApplicationForAdminRow struct {
 	Kind                 *string     `json:"kind"`
 	Status               string      `json:"status"`
 	MooringID            pgtype.UUID `json:"mooring_id"`
-	ClaimBoxID           pgtype.UUID `json:"claim_box_id"`
+	MooringFieldID       pgtype.UUID `json:"mooring_field_id"`
 	Note                 string      `json:"note"`
 	PermitTypeID         uuid.UUID   `json:"permit_type_id"`
 	FieldValues          []byte      `json:"field_values"`
@@ -273,7 +273,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.Kind,
 		&i.Status,
 		&i.MooringID,
-		&i.ClaimBoxID,
+		&i.MooringFieldID,
 		&i.Note,
 		&i.PermitTypeID,
 		&i.FieldValues,
@@ -551,23 +551,6 @@ func (q *Queries) ListMyApplications(ctx context.Context, userID uuid.UUID) ([]L
 		return nil, err
 	}
 	return items, nil
-}
-
-const pointInClaimBox = `-- name: PointInClaimBox :one
-SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326))::boolean
-FROM claim_boxes WHERE id = $1
-`
-
-type PointInClaimBoxParams struct {
-	ID    uuid.UUID   `json:"id"`
-	Point interface{} `json:"point"`
-}
-
-func (q *Queries) PointInClaimBox(ctx context.Context, arg PointInClaimBoxParams) (bool, error) {
-	row := q.db.QueryRow(ctx, pointInClaimBox, arg.ID, arg.Point)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const releaseMooring = `-- name: ReleaseMooring :exec

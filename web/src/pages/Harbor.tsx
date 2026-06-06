@@ -35,7 +35,7 @@ export default function Harbor() {
       setPick(p);
       return;
     }
-    // point / claim_box: preview validity against the server
+    // point: preview validity against the server (placeable iff inside a mooring field)
     setPick({ ...p });
     const { data: res } = await api.POST("/moorings/validate", {
       body: { point: { type: "Point", coordinates: [p.lng, p.lat] } } as never,
@@ -50,7 +50,7 @@ export default function Harbor() {
       {applyMode && pick && <ApplyPanel pick={pick} brand={brand} onClose={() => { setPick(null); setApplyMode(false); }} />}
       {applyMode && !pick && (
         <div className="absolute top-4 right-4 z-20 rounded-xl bg-white/95 shadow px-4 py-3 text-sm text-slate-600">
-          Click the map: open water for a new spot, a mooring to claim it, or a green zone.
+          Click inside a green mooring field for a new spot, or a mooring to claim it.
           <button onClick={() => setApplyMode(false)} className="ml-3 text-slate-400 hover:text-slate-600">cancel</button>
         </div>
       )}

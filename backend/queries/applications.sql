@@ -30,19 +30,19 @@ WHERE permit_type_id = $1 ORDER BY position;
 SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
 
 -- name: CreateApplication :one
-INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, claim_box_id, mooring_id, note,
+INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
                                   field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
-        sqlc.narg(claim_box_id), sqlc.narg(mooring_id), $5,
+        sqlc.narg(mooring_field_id), sqlc.narg(mooring_id), $5,
         $6, $7, $8, sqlc.narg(vessel_loa_ft),
         sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at))
 RETURNING id, status;
 
 -- name: GetApplication :one
-SELECT id, user_id, kind, status, mooring_id, claim_box_id,
+SELECT id, user_id, kind, status, mooring_id, mooring_field_id,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
 FROM permit_applications WHERE id = $1;
 
@@ -86,7 +86,7 @@ UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available
 UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for';
 
 -- name: GetApplicationForAdmin :one
-SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.claim_box_id, a.note,
+SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
@@ -116,7 +116,3 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
        vessel_loa_ft = sqlc.narg(vessel_loa_ft)
 WHERE id = $1;
-
--- name: PointInClaimBox :one
-SELECT ST_Contains(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))::boolean
-FROM claim_boxes WHERE id = $1;

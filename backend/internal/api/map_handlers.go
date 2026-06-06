@@ -65,7 +65,7 @@ func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapRespo
 func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequestObject) (ValidateMooringResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok || req.Body == nil {
-		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_harbor"}}, nil
+		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
 	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON))

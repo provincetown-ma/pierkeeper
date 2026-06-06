@@ -45,7 +45,6 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		s := string(raw)
 		in.Point = &s
 	}
-	in.ClaimBoxID = (*uuid.UUID)(b.ClaimBoxId)
 	in.MooringID = (*uuid.UUID)(b.MooringId)
 	if b.Phone != nil {
 		in.Phone = *b.Phone

@@ -197,14 +197,14 @@ func (s *Server) DeleteRestrictedArea(ctx context.Context, req DeleteRestrictedA
 	return DeleteRestrictedArea204Response{}, nil
 }
 
-// ---- claim boxes ----
+// ---- mooring fields ----
 
-func (s *Server) ListClaimBoxes(ctx context.Context, _ ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error) {
+func (s *Server) ListMooringFields(ctx context.Context, _ ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.spatial.ListClaimBoxes(ctx, tid)
+	rows, err := s.spatial.ListMooringFields(ctx, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -212,41 +212,41 @@ func (s *Server) ListClaimBoxes(ctx context.Context, _ ListClaimBoxesRequestObje
 	for _, a := range rows {
 		out = append(out, areaToAPI(a))
 	}
-	return ListClaimBoxes200JSONResponse(out), nil
+	return ListMooringFields200JSONResponse(out), nil
 }
 
-func (s *Server) CreateClaimBox(ctx context.Context, req CreateClaimBoxRequestObject) (CreateClaimBoxResponseObject, error) {
+func (s *Server) CreateMooringField(ctx context.Context, req CreateMooringFieldRequestObject) (CreateMooringFieldResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	a, err := s.spatial.CreateClaimBox(ctx, tid, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom))
+	a, err := s.spatial.CreateMooringField(ctx, tid, strOrEmpty(req.Body.Name), marshalGeom(req.Body.Geom))
 	if err != nil {
 		return nil, err
 	}
-	return CreateClaimBox200JSONResponse(areaToAPI(a)), nil
+	return CreateMooringField200JSONResponse(areaToAPI(a)), nil
 }
 
-func (s *Server) UpdateClaimBox(ctx context.Context, req UpdateClaimBoxRequestObject) (UpdateClaimBoxResponseObject, error) {
+func (s *Server) UpdateMooringField(ctx context.Context, req UpdateMooringFieldRequestObject) (UpdateMooringFieldResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.UpdateClaimBox(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
+	if err := s.spatial.UpdateMooringField(ctx, tid, req.Id, req.Body.Name, marshalGeomPtr(req.Body.Geom)); err != nil {
 		return nil, err
 	}
-	return UpdateClaimBox204Response{}, nil
+	return UpdateMooringField204Response{}, nil
 }
 
-func (s *Server) DeleteClaimBox(ctx context.Context, req DeleteClaimBoxRequestObject) (DeleteClaimBoxResponseObject, error) {
+func (s *Server) DeleteMooringField(ctx context.Context, req DeleteMooringFieldRequestObject) (DeleteMooringFieldResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.spatial.DeleteClaimBox(ctx, tid, req.Id); err != nil {
+	if err := s.spatial.DeleteMooringField(ctx, tid, req.Id); err != nil {
 		return nil, err
 	}
-	return DeleteClaimBox204Response{}, nil
+	return DeleteMooringField204Response{}, nil
 }
 
 // ---- moorings ----

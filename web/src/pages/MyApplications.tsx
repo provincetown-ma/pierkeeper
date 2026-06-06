@@ -49,9 +49,8 @@ function money(cents: number): string {
 }
 
 const KIND_LABEL: Record<string, string> = {
-  point: "New location",
+  point: "New mooring",
   claim_existing: "Existing mooring",
-  claim_box: "Pre-approved zone",
 };
 
 function coords(geojson?: string): string {

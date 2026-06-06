@@ -38,14 +38,6 @@ type Charge struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
-type ClaimBox struct {
-	ID        uuid.UUID          `json:"id"`
-	TenantID  uuid.UUID          `json:"tenant_id"`
-	Name      string             `json:"name"`
-	Geom      interface{}        `json:"geom"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-}
-
 type Harbor struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
@@ -80,6 +72,14 @@ type Mooring struct {
 	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
 }
 
+type MooringField struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	Name      string             `json:"name"`
+	Geom      interface{}        `json:"geom"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Permit struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`
@@ -103,7 +103,7 @@ type PermitApplication struct {
 	Kind                 *string            `json:"kind"`
 	Status               string             `json:"status"`
 	RequestedPoint       interface{}        `json:"requested_point"`
-	ClaimBoxID           pgtype.UUID        `json:"claim_box_id"`
+	MooringFieldID       pgtype.UUID        `json:"mooring_field_id"`
 	MooringID            pgtype.UUID        `json:"mooring_id"`
 	Note                 string             `json:"note"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
