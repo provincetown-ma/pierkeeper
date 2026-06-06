@@ -15,6 +15,7 @@ type PermitType = {
   name: string;
   description?: string;
   priceCents: number;
+  waitlistFeeCents: number;
   glCode: string;
   active: boolean;
   billingPeriod: string;
@@ -30,6 +31,7 @@ type Draft = {
   name: string;
   description: string;
   priceDollars: string;
+  waitlistFeeDollars: string;
   glCode: string;
   active: boolean;
   billingPeriod: string;
@@ -53,7 +55,7 @@ const periodLabel = (p: string) => PERIODS.find(([v]) => v === p)?.[1] ?? p;
 
 function blankDraft(): Draft {
   return {
-    id: null, name: "", description: "", priceDollars: "", glCode: "", active: true,
+    id: null, name: "", description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null, fields: [], spots: [],
   };
 }
@@ -61,6 +63,7 @@ function blankDraft(): Draft {
 function toDraft(p: PermitType): Draft {
   return {
     id: p.id, name: p.name, description: p.description ?? "", priceDollars: (p.priceCents / 100).toString(),
+    waitlistFeeDollars: (p.waitlistFeeCents / 100).toString(),
     glCode: p.glCode, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
     fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [] })),
@@ -120,6 +123,11 @@ export default function AdminPermitTypes() {
       setMsg("Name, GL code, and a valid price are required.");
       return;
     }
+    const waitlistFeeCents = Math.round(Number(draft.waitlistFeeDollars || "0") * 100);
+    if (Number.isNaN(waitlistFeeCents) || waitlistFeeCents < 0) {
+      setMsg("Waitlist fee must be a valid amount (0 or more).");
+      return;
+    }
     if (draft.spatialMode === "area" && !draft.areaGeom) {
       setMsg("Area mode needs a marker or zone on the map.");
       return;
@@ -132,6 +140,7 @@ export default function AdminPermitTypes() {
       name: draft.name.trim(),
       description: draft.description.trim(),
       priceCents,
+      waitlistFeeCents,
       glCode: draft.glCode.trim(),
       active: draft.active,
       billingPeriod: draft.billingPeriod,
@@ -233,6 +242,11 @@ export default function AdminPermitTypes() {
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">GL code</span>
                 <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.glCode} onChange={(e) => up({ glCode: e.target.value })} placeholder="4200-KAYAK" />
+              </label>
+              <label className="block col-span-2">
+                <span className="block text-sm text-slate-600 mb-1">Waitlist fee (USD)</span>
+                <input type="number" min="0" step="0.01" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.waitlistFeeDollars} onChange={(e) => up({ waitlistFeeDollars: e.target.value })} placeholder="0.00" />
+                <span className="block text-xs text-slate-400 mt-1">Charged when someone joins this type's waitlist (0 = none).</span>
               </label>
               <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
                 <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active

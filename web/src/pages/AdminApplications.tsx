@@ -3,7 +3,7 @@ import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { StatusBadge, PermitStatusBadge } from "./MyApplications";
+import { StatusBadge, PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 
 type QueueApp = {
   id: string;
@@ -41,6 +41,22 @@ type Permit = {
   periodEnd?: string | null;
   spotLabel?: string | null;
 };
+
+type Charge = {
+  id: string;
+  kind: "permit_fee" | "waitlist_fee";
+  description: string;
+  amountCents: number;
+  glCode: string;
+  status: "owed" | "paid" | "void";
+  method?: string;
+  reference?: string;
+  paidAt?: string;
+  createdAt?: string;
+};
+
+const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+const kindLabel = (k: string) => (k === "waitlist_fee" ? "Waitlist fee" : "Permit fee");
 
 // allowed admin actions per current status (simple transitions; grant is handled
 // inline for non-mooring apps and in the map workspace for mooring apps)
@@ -139,6 +155,8 @@ export default function AdminApplications() {
         <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
 
         <GrantedPermits permits={permits} brand={brand} />
+
+        <ChargesView brand={brand} />
       </div>
     </main>
   );
@@ -331,6 +349,137 @@ function InlineGrant({ id, brand, onGranted }: { id: string; brand: string; onGr
       </button>
       {msg && <span className="text-sm text-red-600">{msg}</span>}
     </div>
+  );
+}
+
+function ChargesView({ brand }: { brand: string }) {
+  const [filter, setFilter] = useState<"" | "owed" | "paid" | "void">("");
+  const [charges, setCharges] = useState<Charge[]>([]);
+
+  const load = useCallback(async () => {
+    const { data } = await api.GET("/admin/charges", {
+      params: { query: filter ? { status: filter } : {} } as never,
+    });
+    setCharges((data as Charge[]) ?? []);
+  }, [filter]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <section id="payments" className="mt-10 scroll-mt-6">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-lg font-bold" style={{ color: brand }}>Payments</h2>
+        <select
+          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value as "" | "owed" | "paid" | "void")}
+        >
+          <option value="">All</option>
+          <option value="owed">Owed</option>
+          <option value="paid">Paid</option>
+          <option value="void">Void</option>
+        </select>
+      </div>
+      <ul className="space-y-2">
+        {charges.map((c) => (
+          <ChargeRow key={c.id} charge={c} brand={brand} onChange={load} />
+        ))}
+        {charges.length === 0 && <li className="text-slate-400 text-sm">No charges.</li>}
+      </ul>
+    </section>
+  );
+}
+
+function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string; onChange: () => Promise<void> }) {
+  const [method, setMethod] = useState<"cash" | "check" | "other">("cash");
+  const [reference, setReference] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  async function record() {
+    setBusy(true);
+    setMsg("");
+    const { response } = await api.POST("/admin/charges/{id}/record-payment", {
+      params: { path: { id: charge.id } },
+      body: { method, reference: reference || undefined } as never,
+    });
+    setBusy(false);
+    if (response.status === 204) await onChange();
+    else setMsg("Could not record payment.");
+  }
+
+  async function voidCharge() {
+    setBusy(true);
+    setMsg("");
+    const { response } = await api.POST("/admin/charges/{id}/void", { params: { path: { id: charge.id } } });
+    setBusy(false);
+    if (response.status === 204) await onChange();
+    else setMsg("Could not void charge.");
+  }
+
+  return (
+    <li className="rounded-xl border bg-white px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="font-medium text-slate-800">
+            {charge.description} <span className="text-slate-500">· {money(charge.amountCents)}</span>
+          </div>
+          <div className="text-xs text-slate-400">
+            {kindLabel(charge.kind)} · GL {charge.glCode}
+          </div>
+          {charge.status === "paid" && (
+            <div className="text-xs text-slate-500 mt-0.5">
+              Paid by {charge.method}{charge.reference ? ` · ${charge.reference}` : ""}
+              {charge.paidAt ? ` · ${new Date(charge.paidAt).toLocaleDateString()}` : ""}
+            </div>
+          )}
+        </div>
+        <ChargeStatusBadge status={charge.status} />
+      </div>
+
+      {charge.status === "owed" && (
+        <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
+          <label className="block">
+            <span className="block text-xs text-slate-500 mb-1">Method</span>
+            <select
+              className="rounded border border-slate-300 px-2 py-1 text-sm"
+              value={method}
+              onChange={(e) => setMethod(e.target.value as "cash" | "check" | "other")}
+            >
+              <option value="cash">Cash</option>
+              <option value="check">Check</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="block text-xs text-slate-500 mb-1">Reference (optional)</span>
+            <input
+              className="rounded border border-slate-300 px-2 py-1 text-sm"
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="check #, receipt…"
+            />
+          </label>
+          <button
+            onClick={() => void record()}
+            disabled={busy}
+            className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-50"
+            style={{ background: brand }}
+          >
+            Record
+          </button>
+          <button
+            onClick={() => void voidCharge()}
+            disabled={busy}
+            className="rounded border px-3 py-1.5 text-sm text-red-600 border-red-300 hover:bg-red-50 disabled:opacity-50"
+          >
+            Void
+          </button>
+          {msg && <span className="text-sm text-red-600">{msg}</span>}
+        </div>
+      )}
+    </li>
   );
 }
 

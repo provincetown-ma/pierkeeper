@@ -354,7 +354,9 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   partial-update; `ListPermitTypes`/`CreatePermitType`/`UpdatePermitType` all carry it). Create/
   update validate `waitlistFeeCents >= 0` (negative → 400). This is the HM-facing way to set
   `permit_types.waitlist_fee_cents` (migration 0027) that the B1 auto-waitlist `waitlist_fee`
-  charge reads via `GetPermitTypeWaitlistFee` — the builder field drives the charge.
+  charge reads via `GetPermitTypeWaitlistFee` — the builder field drives the charge. **Web (C2):**
+  the permit-type builder (`pages/AdminPermitTypes.tsx`) has a **Waitlist fee (USD)** input
+  (dollars↔cents, mirrors Price) that round-trips via create/update.
 - **Status emails (Slice 2):** `sendStatus` (`internal/applications/email.go`) emails the applicant
   on `waitlisted` (HM waitlist action) and `offered` (offer/auto-advance) — best-effort, branded
   per-municipality, like the other status arms. *(Forward note: the recurring **waitlist-maintenance
@@ -608,7 +610,14 @@ the boater sees their charges + outstanding balance.
   (owed=amber, paid=green, void=slate/strikethrough). `owed` rows show "Pay your harbormaster
   directly (check or cash); they'll mark it paid." (no online pay button — online is a future
   slice); `paid` rows show method/date; empty → "No charges." Cents→dollars via local `money()`.
-- **Web (C2 — pending):** an HM charges page (list/record-payment/void) consumes the admin endpoints.
+- **Web (C2 — built):** a **Payments** section on the HM review page (`pages/AdminApplications.tsx`,
+  `ChargesView`/`ChargeRow`) consumes the admin endpoints: a status filter (All/Owed/Paid/Void →
+  `?status=`), each row showing `description` · `$amount` · `ChargeStatusBadge` (reused from
+  `MyApplications`) · kind; `paid` rows show method/reference/date. Each **owed** charge has an
+  inline **Record payment** control (method select cash/check/other + optional reference →
+  `record-payment`) and a **Void** button, both refreshing on 204; empty → "No charges." Reachable
+  from the harbor admin overlay (`Harbor.tsx`) via a **Payments** link (`/admin/applications#payments`).
+  Also adds the **Waitlist fee** field to the permit-type builder (see B3 above).
 
 ## Deployment (Railway)
 
@@ -684,7 +693,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
     routing key.
   - ~~**Offline charges ledger** (Slice 3): grant/waitlist raise `owed` charges; HM records
     cash/check/other payments or voids; boater sees charges + balance.~~ **Done** — see
-    "Billing — charges ledger / offline payments" above. (Web pages C1/C2 pending.)
+    "Billing — charges ledger / offline payments" above. (Web pages C1/C2 built.)
   - **Lifecycle integration** — assigning a mooring raises the permit invoice.
 - Admin console: municipality CRUD + branding + domains + first-admin invite is
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows

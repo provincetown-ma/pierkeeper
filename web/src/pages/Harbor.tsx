@@ -94,6 +94,11 @@ export default function Harbor() {
                 Permit types
               </Link>
             )}
+            {isAdmin && (
+              <Link to="/admin/applications#payments" className="block hover:underline" style={{ color: brand }}>
+                Payments
+              </Link>
+            )}
             <button onClick={() => void logout()} className="text-slate-500 hover:underline">
               Sign out
             </button>
