@@ -77,6 +77,12 @@ Load the type's `waitlist_mode/capacity_mode/capacity/spatial_mode`, compute `fu
 - `when_full` → `full ? waitlist : normal`.
 - `none` → `full ?` **reject with `ErrSoldOut` (409, "sold out — applications closed")** `: normal`.
 - otherwise normal (the existing submit path).
+
+`ErrSoldOut` is a **new** sentinel (the current set has no equivalent); add it, map it to **409**
+in the apply handler, and add the 409 response to `POST /applications` in the OpenAPI. The
+Slice-2 **manual HM "Waitlist" action** (`Waitlist` → `OpenWaitlistForApplication`, which set
+`waitlist_open=true`) now sets the type's **`waitlist_mode='always'`** (matching the §4 backfill)
+instead — update that query so no `waitlist_open` reader is left dangling after the drop.
 Waitlist fee (Slice 3) is charged only when the app actually waitlists (and fee > 0). The
 field/spatial validation is unchanged, **except**: for an `inventory`/`when_full` type that is
 full, a waitlisted spots-application carries **no chosen spot** (none are available) — that's
@@ -92,9 +98,11 @@ revoke — refunds are out of scope. Date-based auto-expiry is future: no schedu
 
 ### 6.3 Grant of a waitlisted inventory/spots application
 When granting a `spots`-type application that has **no `permit_spot_id`** (it waitlisted while
-full), **auto-assign the first available spot** (a spot with no active permit) at grant; if
-none is available, the grant fails (422 — shouldn't happen once a slot has freed). Apps that
-chose a spot at submit keep their existing behavior.
+full), **auto-assign the first available spot** (a spot with no active permit) at grant via a
+**new `NextAvailableSpot(permit_type_id)` query**; if none is available, the grant fails (422 —
+shouldn't happen once a slot has freed). Apps that chose a spot at submit keep their existing
+behavior. (This relaxes the current `spatialSpots` branch in `transition`, which hard-rejects a
+missing `permit_spot_id`.)
 
 ### 6.4 Apply availability (boater)
 `GET /apply/permit-types` gains, per type: `waitlistMode`, `capacityMode`, and computed
@@ -110,7 +118,8 @@ chose a spot at submit keep their existing behavior.
   `fixed` capacity ≥ 1 (else 400). Drop the old `waitlistOpen` field/endpoint.
 - New: `POST /admin/permits/{id}/revoke` (RequireAdmin) → 204.
 - `GET /admin/permit-types` (HM) gains per-type `sold` + `capacity` + `waitlistCount` so the
-  builder/list can show "X of N sold · Y waiting" (computed; capacity null = unlimited).
+  builder/list can show "X of N sold · Y waiting" (these are **new computed fields** — extra
+  count queries per type / aggregate joins, not free; capacity null = unlimited).
 - `GET /apply/permit-types` gains the availability fields (§6.4).
 - Submit (`POST /applications`) may now return **409 sold-out** (`ErrSoldOut`).
 
