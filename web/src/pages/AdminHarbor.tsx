@@ -11,6 +11,8 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
+// Human-friendly label for a draw target (matches the draw-button mapping).
+const targetLabel = (t: Target): string => (t === "mooring-field" ? "mooring field" : t);
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -127,11 +129,11 @@ export default function AdminHarbor() {
           } as never,
         });
       }
-      setMsg(`Saved ${t}.`);
+      setMsg(`Saved ${targetLabel(t)}.`);
       setDrawNameOverride(null); // revert to the (now incremented) suggested default
       await refetch();
     } catch (e) {
-      setMsg(`Failed to save ${t}.`);
+      setMsg(`Failed to save ${targetLabel(t)}.`);
     }
   }, [refetch]);
 

@@ -41,7 +41,12 @@ export function ApplyPanel({
     e.preventDefault();
     setBusy(true);
     setError("");
-    const body: Record<string, unknown> = { kind: pick.kind, note: note || undefined };
+    // The backend application kinds are "point" and "claim_existing"; a "mooring" pick
+    // means claiming a placed mooring, which the server expects as "claim_existing".
+    const body: Record<string, unknown> = {
+      kind: pick.kind === "mooring" ? "claim_existing" : pick.kind,
+      note: note || undefined,
+    };
     if (pick.kind === "mooring") body.mooringId = pick.mooringId;
     if (pick.kind === "point") body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
     body.phone = phone;
