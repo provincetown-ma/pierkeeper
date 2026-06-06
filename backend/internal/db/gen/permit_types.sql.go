@@ -242,7 +242,7 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 const listPermitTypes = `-- name: ListPermitTypes :many
 
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
        waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
        created_at
 FROM permit_types ORDER BY created_at
@@ -258,7 +258,6 @@ type ListPermitTypesRow struct {
 	BillingPeriod     string             `json:"billing_period"`
 	SpatialMode       string             `json:"spatial_mode"`
 	AreaGeomJson      interface{}        `json:"area_geom_json"`
-	WaitlistOpen      bool               `json:"waitlist_open"`
 	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
 	WaitlistMode      string             `json:"waitlist_mode"`
 	CapacityMode      string             `json:"capacity_mode"`
@@ -290,7 +289,6 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.BillingPeriod,
 			&i.SpatialMode,
 			&i.AreaGeomJson,
-			&i.WaitlistOpen,
 			&i.WaitlistFeeCents,
 			&i.WaitlistMode,
 			&i.CapacityMode,
@@ -326,22 +324,6 @@ func (q *Queries) NextAvailableSpot(ctx context.Context, permitTypeID uuid.UUID)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const setPermitTypeWaitlistOpen = `-- name: SetPermitTypeWaitlistOpen :exec
-UPDATE permit_types SET waitlist_open = $2 WHERE id = $1
-`
-
-type SetPermitTypeWaitlistOpenParams struct {
-	ID           uuid.UUID `json:"id"`
-	WaitlistOpen bool      `json:"waitlist_open"`
-}
-
-// Open/close a permit type's waitlist directly (HM toggle, B3). When open, new applications
-// for the type auto-waitlist on submit; closing it routes new applications normally.
-func (q *Queries) SetPermitTypeWaitlistOpen(ctx context.Context, arg SetPermitTypeWaitlistOpenParams) error {
-	_, err := q.db.Exec(ctx, setPermitTypeWaitlistOpen, arg.ID, arg.WaitlistOpen)
-	return err
 }
 
 const updatePermitType = `-- name: UpdatePermitType :exec

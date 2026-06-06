@@ -47,7 +47,6 @@ WHERE id = $1;
 
 -- name: OpenWaitlistForApplication :exec
 -- Set the permit type an application belongs to to waitlist_mode='always', so subsequent new
--- applications for that type auto-waitlist (capacity-driven submit). 'always' is the
--- capacity-driven equivalent of the old waitlist_open=true "open" semantics.
+-- applications for that type auto-waitlist (capacity-driven submit).
 UPDATE permit_types SET waitlist_mode = 'always'
 WHERE permit_types.id = (SELECT pa.permit_type_id FROM permit_applications pa WHERE pa.id = $1);

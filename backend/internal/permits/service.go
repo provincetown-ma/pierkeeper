@@ -48,7 +48,6 @@ type PermitType struct {
 	BillingPeriod     string    `json:"billingPeriod"`
 	SpatialMode       string    `json:"spatialMode"`
 	AreaGeomJSON      string    `json:"areaGeom"` // "" = none
-	WaitlistOpen      bool      `json:"waitlistOpen"`
 	WaitlistFeeCents  int       `json:"waitlistFeeCents"`
 	WaitlistMode      string    `json:"waitlistMode"` // none | always | when_full
 	CapacityMode      string    `json:"capacityMode"` // unlimited | fixed | inventory
@@ -146,8 +145,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
-				WaitlistOpen: r.WaitlistOpen, WaitlistFeeCents: int(r.WaitlistFeeCents),
-				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
+				WaitlistFeeCents: int(r.WaitlistFeeCents),
+				WaitlistMode:     r.WaitlistMode, CapacityMode: r.CapacityMode,
 				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
 				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
 				Fields: byField[r.ID], Spots: bySpot[r.ID],
@@ -373,14 +372,6 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.DeletePermitType(ctx, id) // fields + spots cascade
-	})
-}
-
-// SetWaitlistOpen opens/closes a permit type's waitlist directly (HM toggle, B3). When open,
-// new applications for the type auto-waitlist on submit; closing it routes them normally.
-func (s *Service) SetWaitlistOpen(ctx context.Context, tid, permitTypeID uuid.UUID, open bool) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.SetPermitTypeWaitlistOpen(ctx, gen.SetPermitTypeWaitlistOpenParams{ID: permitTypeID, WaitlistOpen: open})
 	})
 }
 

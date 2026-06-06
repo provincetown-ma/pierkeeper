@@ -82,8 +82,7 @@ WHERE permit_types.id = (SELECT pa.permit_type_id FROM permit_applications pa WH
 `
 
 // Set the permit type an application belongs to to waitlist_mode='always', so subsequent new
-// applications for that type auto-waitlist (capacity-driven submit). 'always' is the
-// capacity-driven equivalent of the old waitlist_open=true "open" semantics.
+// applications for that type auto-waitlist (capacity-driven submit).
 func (q *Queries) OpenWaitlistForApplication(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, openWaitlistForApplication, id)
 	return err

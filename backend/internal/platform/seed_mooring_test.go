@@ -373,6 +373,78 @@ func TestMigration0028DownIsReversible(t *testing.T) {
 	}
 }
 
+// TestMigration0029DownIsReversible proves migration 0029 (drop permit_types.waitlist_open)
+// round-trips. 0029's up only DROPs a column; its down re-adds waitlist_open and backfills it
+// from waitlist_mode ('always' → true). We migrate up to 0029, seed a waitlist_mode='always'
+// type, step 0029 DOWN, assert the down re-added + backfilled waitlist_open=true for that type,
+// then re-apply 0029.
+func TestMigration0029DownIsReversible(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Up to 0029 (waitlist_open is dropped; waitlist_mode is the source of truth).
+	if err := m.Migrate(29); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 29: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Seed (as superuser, bypassing RLS) a tenant + a waitlist_mode='always' permit type. After
+	// the down step its re-added waitlist_open must be backfilled to true.
+	var tid, ptid uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('wlopen-down','Waitlist Open Down') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode,waitlist_mode)
+		 VALUES ($1,'Kayak rack',0,'4100-KAYAK','spots','always') RETURNING id`, tid).Scan(&ptid); err != nil {
+		t.Fatalf("seed permit type: %v", err)
+	}
+
+	// Roll back exactly 0029 — re-adds waitlist_open and backfills it from waitlist_mode.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0029: %v", err)
+	}
+
+	// The down backfill: a waitlist_mode='always' type must have waitlist_open=true.
+	var open bool
+	if err := superPool.QueryRow(ctx,
+		`SELECT waitlist_open FROM permit_types WHERE id=$1`, ptid).Scan(&open); err != nil {
+		t.Fatalf("read backfilled waitlist_open: %v", err)
+	}
+	if !open {
+		t.Fatalf("after down, waitlist_open = false for a waitlist_mode='always' type, want true")
+	}
+
+	// Re-apply 0029 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0029: %v", err)
+	}
+}
+
 // TestMigrationBackfillsGrantedPermits proves migration 0025's step 8 backfill:
 // for every granted (status='assigned'), owned mooring present before 0025 runs, exactly
 // one permits row is created (holder = owner, mooring_id = the mooring); an unowned

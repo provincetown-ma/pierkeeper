@@ -153,7 +153,6 @@ type PermitType struct {
 	BillingPeriod     string             `json:"billing_period"`
 	SpatialMode       string             `json:"spatial_mode"`
 	AreaGeom          interface{}        `json:"area_geom"`
-	WaitlistOpen      bool               `json:"waitlist_open"`
 	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
 	WaitlistMode      string             `json:"waitlist_mode"`
 	CapacityMode      string             `json:"capacity_mode"`

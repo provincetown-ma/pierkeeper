@@ -712,9 +712,6 @@ type PermitType struct {
 
 	// WaitlistMode waitlist policy: never, always queue, or only when capacity is full
 	WaitlistMode PermitTypeWaitlistMode `json:"waitlistMode"`
-
-	// WaitlistOpen DEPRECATED (kept until readers migrate to waitlistMode); when true, new applications for this type auto-waitlist on submit
-	WaitlistOpen bool `json:"waitlistOpen"`
 }
 
 // PermitTypeBillingPeriod defines model for PermitType.BillingPeriod.
@@ -905,12 +902,6 @@ type WaitlistEntry struct {
 	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
 }
 
-// WaitlistOpenInput defines model for WaitlistOpenInput.
-type WaitlistOpenInput struct {
-	// Open true opens the permit type's waitlist (new applications auto-waitlist); false closes it
-	Open bool `json:"open"`
-}
-
 // ListChargesParams defines parameters for ListCharges.
 type ListChargesParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
@@ -980,9 +971,6 @@ type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
-
-// SetPermitTypeWaitlistOpenJSONRequestBody defines body for SetPermitTypeWaitlistOpen for application/json ContentType.
-type SetPermitTypeWaitlistOpenJSONRequestBody = WaitlistOpenInput
 
 // CreateRestrictedAreaJSONRequestBody defines body for CreateRestrictedArea for application/json ContentType.
 type CreateRestrictedAreaJSONRequestBody = AreaInput
@@ -1130,9 +1118,6 @@ type ServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-	// (POST /admin/permit-types/{id}/waitlist-open)
-	SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request)
@@ -1439,12 +1424,6 @@ func (_ Unimplemented) UpdatePermitType(w http.ResponseWriter, r *http.Request, 
 // HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 // (POST /admin/permit-types/{id}/offer-next)
 func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-// (POST /admin/permit-types/{id}/waitlist-open)
-func (_ Unimplemented) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2386,32 +2365,6 @@ func (siw *ServerInterfaceWrapper) OfferNextWaitlisted(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.OfferNextWaitlisted(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetPermitTypeWaitlistOpen operation middleware
-func (siw *ServerInterfaceWrapper) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetPermitTypeWaitlistOpen(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3465,9 +3418,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/permit-types/{id}/offer-next", wrapper.OfferNextWaitlisted)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/permit-types/{id}/waitlist-open", wrapper.SetPermitTypeWaitlistOpen)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
@@ -4641,47 +4591,6 @@ type OfferNextWaitlisted403Response struct {
 }
 
 func (response OfferNextWaitlisted403Response) VisitOfferNextWaitlistedResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpenRequestObject struct {
-	Id   openapi_types.UUID `json:"id"`
-	Body *SetPermitTypeWaitlistOpenJSONRequestBody
-}
-
-type SetPermitTypeWaitlistOpenResponseObject interface {
-	VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error
-}
-
-type SetPermitTypeWaitlistOpen204Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen204Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen400Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen400Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(400)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen401Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen401Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetPermitTypeWaitlistOpen403Response struct {
-}
-
-func (response SetPermitTypeWaitlistOpen403Response) VisitSetPermitTypeWaitlistOpenResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -6270,9 +6179,6 @@ type StrictServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(ctx context.Context, request OfferNextWaitlistedRequestObject) (OfferNextWaitlistedResponseObject, error)
-	// HM opens/closes a permit type's waitlist (new applications auto-waitlist when open)
-	// (POST /admin/permit-types/{id}/waitlist-open)
-	SetPermitTypeWaitlistOpen(ctx context.Context, request SetPermitTypeWaitlistOpenRequestObject) (SetPermitTypeWaitlistOpenResponseObject, error)
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
@@ -7358,39 +7264,6 @@ func (sh *strictHandler) OfferNextWaitlisted(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OfferNextWaitlistedResponseObject); ok {
 		if err := validResponse.VisitOfferNextWaitlistedResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetPermitTypeWaitlistOpen operation middleware
-func (sh *strictHandler) SetPermitTypeWaitlistOpen(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request SetPermitTypeWaitlistOpenRequestObject
-
-	request.Id = id
-
-	var body SetPermitTypeWaitlistOpenJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetPermitTypeWaitlistOpen(ctx, request.(SetPermitTypeWaitlistOpenRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetPermitTypeWaitlistOpen")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetPermitTypeWaitlistOpenResponseObject); ok {
-		if err := validResponse.VisitSetPermitTypeWaitlistOpenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -32,6 +32,7 @@ sql:
       - "migrations/0026_waitlists.up.sql"
       - "migrations/0027_charges.up.sql"
       - "migrations/0028_capacity_waitlists.up.sql"
+      - "migrations/0029_drop_waitlist_open.up.sql"
     queries: "queries"
     gen:
       go:
