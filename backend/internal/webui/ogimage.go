@@ -73,11 +73,7 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 	dc.SetFillStyle(tileGrad)
 	dc.DrawRoundedRectangle(tx, ty, ts, ts, 48)
 	dc.Fill()
-	drawPin(dc, tx+ts/2, ty+58, 54)
-	dc.SetRGBA255(255, 255, 255, 240)
-	dc.SetLineWidth(9)
-	wavePath(dc, tx+40, tx+ts-40, ty+168, 11, 33)
-	dc.Stroke()
+	drawMark(dc, tx, ty)
 
 	// municipality name (navy for contrast; shrink to fit the right column)
 	const textX = 400.0
@@ -103,20 +99,34 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 	return buf.Bytes(), nil
 }
 
-// drawPin draws a white map-pin (teardrop + sky-colored hole, matching the tile gradient's
-// bottom) centered horizontally at cx with its head at cy.
-func drawPin(dc *gg.Context, cx, cy, r float64) {
+// drawMark renders the harbor mark — a white smooth-teardrop map-pin (with a sky hole) +
+// a white wave — onto the tile whose top-left is (ox, oy). Coordinates are ported verbatim
+// from the original favicon/og-image SVG (220px tile), so it matches the icon exactly.
+func drawMark(dc *gg.Context, ox, oy float64) {
+	// teardrop pin
 	dc.SetRGB255(255, 255, 255)
-	dc.DrawCircle(cx, cy, r)
-	dc.NewSubPath()
-	dc.MoveTo(cx-r*0.72, cy+r*0.30)
-	dc.LineTo(cx+r*0.72, cy+r*0.30)
-	dc.LineTo(cx, cy+r*1.95)
+	dc.MoveTo(ox+110, oy+40)
+	dc.CubicTo(ox+88, oy+40, ox+70.5, oy+57.5, ox+70.5, oy+79.5)
+	dc.CubicTo(ox+70.5, oy+107, ox+104.2, oy+137.3, ox+108, oy+140.7)
+	dc.QuadraticTo(ox+110, oy+144.7, ox+112, oy+140.7)
+	dc.CubicTo(ox+115.8, oy+137.3, ox+149.5, oy+107, ox+149.5, oy+79.5)
+	dc.CubicTo(ox+149.5, oy+57.5, ox+132, oy+40, ox+110, oy+40)
 	dc.ClosePath()
 	dc.Fill()
-	dc.SetRGB255(0x02, 0x84, 0xc7) // hole = sky (tile gradient bottom)
-	dc.DrawCircle(cx, cy, r*0.40)
+	// hole = sky (the tile gradient's lower tone)
+	dc.SetRGB255(0x02, 0x84, 0xc7)
+	dc.DrawCircle(ox+110, oy+79.5, 15)
 	dc.Fill()
+	// white wave below the pin
+	dc.SetRGBA255(255, 255, 255, 245)
+	dc.SetLineWidth(9.5)
+	dc.SetLineCap(gg.LineCapRound)
+	dc.MoveTo(ox+44, oy+168)
+	dc.CubicTo(ox+55, oy+159.4, ox+66, oy+159.4, ox+77, oy+168)
+	dc.CubicTo(ox+88, oy+176.6, ox+99, oy+176.6, ox+110, oy+168)
+	dc.CubicTo(ox+121, oy+159.4, ox+132, oy+159.4, ox+143, oy+168)
+	dc.CubicTo(ox+154, oy+176.6, ox+165, oy+176.6, ox+176, oy+168)
+	dc.Stroke()
 }
 
 // rgb is a small helper for opaque gradient color stops.
