@@ -24,11 +24,20 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
 		t.Fatalf("create harbor: %d", r.StatusCode)
 	}
+	// The mooring field is the placement gate: enclose the apply/claim coords.
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
 	var created struct {
 		Id string `json:"id"`
 	}
 	decode(t, admin.post("/api/v1/admin/moorings", obj("geom", point(-70.182, 42.050), "status", "available", "label", "M-AVAIL")), &created)
 	availMooring := created.Id
+	// Admin mooring CRUD is exempt from field validation: placing a mooring OUTSIDE every
+	// field still succeeds (the field gate only governs the applicant/HM apply→grant flow).
+	if r := admin.post("/api/v1/admin/moorings", obj("geom", point(-70.188, 42.050), "status", "available", "label", "M-OUTSIDE")); r.StatusCode != 200 {
+		t.Fatalf("admin mooring outside field expected 200 (exempt), got %d", r.StatusCode)
+	}
 
 	// --- anonymous point apply ---
 	anon := e.client(t, ptown)
@@ -91,13 +100,18 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 		t.Fatalf("assign: %d", r.StatusCode)
 	}
 	var permit, vesselName, label string
+	var fieldID *string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT m.permit_number, m.vessel_name, m.label FROM moorings m
-		 JOIN permit_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName, &label); err != nil {
+		`SELECT m.permit_number, m.vessel_name, m.label, a.mooring_field_id::text FROM moorings m
+		 JOIN permit_applications a ON a.mooring_id = m.id WHERE a.id=$1`, res.Id).Scan(&permit, &vesselName, &label, &fieldID); err != nil {
 		t.Fatalf("mooring lookup: %v", err)
 	}
 	if permit != "PT-2025-001" || vesselName != "Sea Breeze" {
 		t.Fatalf("mooring snapshot wrong: permit=%q vessel=%q", permit, vesselName)
+	}
+	// A `point` application records the mooring field its point landed in (the gate).
+	if fieldID == nil || *fieldID == "" {
+		t.Fatalf("granted point application should record mooring_field_id, got nil")
 	}
 	// assign-created moorings are auto-named so nothing is unnamed (no more blank labels)
 	if label == "" {
@@ -156,7 +170,9 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 func TestCounterProposalE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	pt := func(lng, lat float64) map[string]any { return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}} }
+	pt := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
 	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
 	vessel := map[string]any{"name": "Sea Breeze", "type": "sailboat", "loaFt": 30.0}
 
@@ -167,6 +183,10 @@ func TestCounterProposalE2E(t *testing.T) {
 	}
 	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main", "geom", poly)); r.StatusCode != 200 {
 		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	// The mooring field is the placement gate for the apply/propose coords.
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
 	}
 
 	submit := func(email string) (*client, string) {
@@ -211,6 +231,14 @@ func TestCounterProposalE2E(t *testing.T) {
 		_ = e.superPool.QueryRow(context.Background(), `SELECT status FROM permit_applications WHERE id=$1`, id).Scan(&status)
 		if status != "under_review" {
 			t.Fatalf("expected under_review after decline, got %q", status)
+		}
+	})
+
+	t.Run("propose_outside_mooring_field_rejected", func(t *testing.T) {
+		_, id := submit("offfield@x.test")
+		// -70.188 is inside the harbor poly but OUTSIDE every mooring field -> 422.
+		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.188, 42.050))); r.StatusCode != 422 {
+			t.Fatalf("propose outside mooring field expected 422, got %d", r.StatusCode)
 		}
 	})
 

@@ -103,13 +103,26 @@ DELETE FROM moorings WHERE id = $1;
 SELECT COUNT(*) FROM moorings;
 
 -- name: ValidateMooringPoint :one
+-- Authoritative placement check. The MOORING FIELD is the placement gate (replacing the
+-- old harbor-boundary test): a point is placeable iff inside some mooring field, outside
+-- every restricted area, and not within an existing mooring's reserved radius. Also
+-- resolves the containing field id (oldest field wins on overlap) so the caller can store
+-- it on the application without a second round-trip. RLS scopes all tables to the tenant.
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbors b, p), false)::boolean AS inside_boundary,
+  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom))      FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
   COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close;
+
+-- name: FieldContainingPoint :one
+-- The mooring field that contains the point (oldest wins on overlap), or no row when the
+-- point is outside every field. Run together with ValidateMooringPoint so Submit/grant can
+-- store the resolved field id on the application. RLS scopes mooring_fields to the tenant.
+SELECT id FROM mooring_fields
+WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))
+ORDER BY created_at LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
 SELECT id, email, display_name FROM users WHERE status = 'active' ORDER BY email;

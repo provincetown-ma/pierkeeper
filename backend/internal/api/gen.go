@@ -875,6 +875,7 @@ type ValidateRequest struct {
 
 // ValidationResult defines model for ValidationResult.
 type ValidationResult struct {
+	// Reasons Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`.
 	Reasons []string `json:"reasons"`
 	Valid   bool     `json:"valid"`
 }

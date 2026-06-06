@@ -1137,6 +1137,7 @@ export interface components {
         };
         ValidationResult: {
             valid: boolean;
+            /** @description Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`. */
             reasons: string[];
         };
         GeomInput: {

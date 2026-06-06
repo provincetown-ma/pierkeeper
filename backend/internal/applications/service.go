@@ -256,10 +256,16 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if e != nil {
 					return e
 				}
-				if reasons := spatial.ReasonsFor(row.InsideBoundary, row.InRestricted, row.TooClose); len(reasons) > 0 {
+				if reasons := spatial.ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose); len(reasons) > 0 {
 					return ErrInvalidPlacement{Reasons: reasons}
 				}
 				params.Point = in.Point
+				// Record which mooring field the point lands in (the placement gate).
+				fid, fe := q.FieldContainingPoint(ctx, *in.Point)
+				if fe != nil {
+					return fe
+				}
+				params.MooringFieldID = pgUUID(&fid)
 			case KindClaimExisting:
 				if in.MooringID == nil {
 					return ErrBadRequest
@@ -517,7 +523,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		if e != nil {
 			return e
 		}
-		if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+		if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
 			return ErrInvalidPlacement{Reasons: reasons}
 		}
 		if e := q.SetApplicationProposal(ctx, gen.SetApplicationProposalParams{ID: appID, Point: point, ProposedPermitNumber: permitNumber}); e != nil {
@@ -658,7 +664,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					if e != nil {
 						return e
 					}
-					if reasons := spatial.ReasonsFor(vr.InsideBoundary, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+					if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
 						return ErrInvalidPlacement{Reasons: reasons}
 					}
 					// Give the new mooring a default name so nothing is ever unnamed; the

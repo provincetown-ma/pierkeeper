@@ -22,9 +22,13 @@ func TestPermitApplyE2E(t *testing.T) {
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
-	// A harbor so the back-compat mooring apply at the end has somewhere valid to place.
+	// A harbor + a mooring field (the placement gate) so the back-compat mooring apply at
+	// the end has somewhere valid to place.
 	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main", "geom", poly)); r.StatusCode != 200 {
 		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
 	}
 
 	type field struct {

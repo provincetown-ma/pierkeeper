@@ -211,10 +211,17 @@ PostGIS spatial domain + interactive maps.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
   geometry column).
 - **Authoritative validation** (`internal/spatial`, `ValidateMooringPoint`): a point is
-  placeable iff inside **any** harbor boundary, outside every restricted area, and not within
-  any existing mooring's reserved radius (meters, via `geography`). Reason codes:
-  `outside_harbor`, `in_restricted_area`, `too_close_to_mooring`. Server is the source
-  of truth; the client only previews (`POST /api/v1/moorings/validate`).
+  placeable iff inside **any** mooring field, outside every restricted area, and not within
+  any existing mooring's reserved radius (meters, via `geography`). **The mooring field is the
+  placement gate** — it replaced the harbor boundary (the boundary now only drives the rendered
+  approved-waters layer). Reason codes: `outside_mooring_field`, `in_restricted_area`,
+  `too_close_to_mooring`. The server also resolves which field contains the point (oldest wins
+  on overlap, via the `FieldContainingPoint` query — sqlc mis-infers an inline subquery as
+  NOT NULL, so it's a separate `:one` returning `pgx.ErrNoRows` when outside) and stores it on
+  the application (`permit_applications.mooring_field_id`) at submit/grant. Server is the source
+  of truth; the client only previews (`POST /api/v1/moorings/validate`). **Admin mooring CRUD
+  (`spatial.CreateMooring`/`UpdateMooring`, the `/admin/moorings` path) is EXEMPT** — the HM may
+  place a mooring anywhere; the field gate governs only the applicant/HM apply→grant flow.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON.

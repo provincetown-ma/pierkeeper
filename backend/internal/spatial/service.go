@@ -27,11 +27,16 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 type ValidationResult struct {
 	Valid   bool     `json:"valid"`
 	Reasons []string `json:"reasons"`
+	// MooringFieldID is the field that contains the point (resolved server-side), or nil
+	// when the point is outside every field. Carried so the apply flow can store it on the
+	// application without a second round-trip.
+	MooringFieldID *uuid.UUID `json:"-"`
 }
 
 // Validate runs the authoritative server-side placement check for the tenant: a point
-// is valid iff inside the harbor boundary, outside every restricted area, and not
-// within any existing mooring's reserved radius (meters). Runs under RLS.
+// is valid iff inside some mooring field, outside every restricted area, and not within
+// any existing mooring's reserved radius (meters). The mooring field is the placement
+// gate (it replaced the harbor boundary). Runs under RLS.
 func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
@@ -39,19 +44,30 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		if e != nil {
 			return e
 		}
-		res.Reasons = ReasonsFor(row.InsideBoundary, row.InRestricted, row.TooClose)
+		res.Reasons = ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose)
 		res.Valid = len(res.Reasons) == 0
+		// Resolve the containing field (oldest wins). Only needed when inside a field.
+		if row.InMooringField {
+			fid, fe := q.FieldContainingPoint(ctx, pointGeoJSON)
+			if errors.Is(fe, pgx.ErrNoRows) {
+				return nil
+			} else if fe != nil {
+				return fe
+			}
+			res.MooringFieldID = &fid
+		}
 		return nil
 	})
 	return res, err
 }
 
 // ReasonsFor maps the placement-validation booleans to reason codes. Shared by the
-// validate endpoint and the apply flow so the codes live in exactly one place.
-func ReasonsFor(insideBoundary, inRestricted, tooClose bool) []string {
+// validate endpoint and the apply flow so the codes live in exactly one place. The first
+// boolean is now "inside a mooring field" — the field is the placement gate.
+func ReasonsFor(inMooringField, inRestricted, tooClose bool) []string {
 	reasons := []string{}
-	if !insideBoundary {
-		reasons = append(reasons, "outside_harbor")
+	if !inMooringField {
+		reasons = append(reasons, "outside_mooring_field")
 	}
 	if inRestricted {
 		reasons = append(reasons, "in_restricted_area")

@@ -179,6 +179,22 @@ func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error 
 	return err
 }
 
+const fieldContainingPoint = `-- name: FieldContainingPoint :one
+SELECT id FROM mooring_fields
+WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
+ORDER BY created_at LIMIT 1
+`
+
+// The mooring field that contains the point (oldest wins on overlap), or no row when the
+// point is outside every field. Run together with ValidateMooringPoint so Submit/grant can
+// store the resolved field id on the application. RLS scopes mooring_fields to the tenant.
+func (q *Queries) FieldContainingPoint(ctx context.Context, point interface{}) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, fieldContainingPoint, point)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getApprovedWatersGeoJSON = `-- name: GetApprovedWatersGeoJSON :one
 SELECT COALESCE(ST_AsGeoJSON(
   CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
@@ -524,21 +540,26 @@ const validateMooringPoint = `-- name: ValidateMooringPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(b.geom, p.geom))      FROM harbors b, p), false)::boolean AS inside_boundary,
+  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom))      FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
   COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close
 `
 
 type ValidateMooringPointRow struct {
-	InsideBoundary bool `json:"inside_boundary"`
+	InMooringField bool `json:"in_mooring_field"`
 	InRestricted   bool `json:"in_restricted"`
 	TooClose       bool `json:"too_close"`
 }
 
+// Authoritative placement check. The MOORING FIELD is the placement gate (replacing the
+// old harbor-boundary test): a point is placeable iff inside some mooring field, outside
+// every restricted area, and not within an existing mooring's reserved radius. Also
+// resolves the containing field id (oldest field wins on overlap) so the caller can store
+// it on the application without a second round-trip. RLS scopes all tables to the tenant.
 func (q *Queries) ValidateMooringPoint(ctx context.Context, point interface{}) (ValidateMooringPointRow, error) {
 	row := q.db.QueryRow(ctx, validateMooringPoint, point)
 	var i ValidateMooringPointRow
-	err := row.Scan(&i.InsideBoundary, &i.InRestricted, &i.TooClose)
+	err := row.Scan(&i.InMooringField, &i.InRestricted, &i.TooClose)
 	return i, err
 }
