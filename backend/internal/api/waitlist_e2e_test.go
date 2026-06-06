@@ -5,11 +5,12 @@ import (
 	"testing"
 )
 
-// TestWaitlistAutoRouteE2E exercises Tasks B1 + B3: the HM toggles a permit type's waitlist
-// open via POST /admin/permit-types/{id}/waitlist-open, and a NEW application for it lands on
-// the waitlist (status='waitlisted') instead of 'submitted'. A second type left closed routes
-// normally; toggling A closed again routes its next application normally too. GET
-// /admin/permit-types reflects the waitlistOpen flag; non-admins are 403 on the toggle.
+// TestWaitlistAutoRouteE2E exercises the capacity-driven submit routing on the NEW model: a
+// permit type with waitlist_mode='always' (capacity unlimited) waitlists every NEW application
+// (status='waitlisted') instead of 'submitted'; a type left at the default waitlist_mode='none'
+// routes normally. Setting a type back to 'none' (via PUT, or the HM Waitlist action's inverse)
+// routes its next application normally too. GET /admin/permit-types reflects waitlistMode;
+// non-admins are 403 on the catalog write.
 func TestWaitlistAutoRouteE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
@@ -27,12 +28,14 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"fields"`
 	}
-	// Two simple none-mode types, each with one required text field.
-	mkType := func(name, gl string) permitType {
+	// mkType builds a none-mode type with one required text field and the given waitlist mode
+	// (capacity unlimited so 'always' waitlists every application regardless of count).
+	mkType := func(name, gl, waitlistMode string) permitType {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
 			"name", name, "priceCents", 5000, "glCode", gl, "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
+			"waitlistMode", waitlistMode, "capacityMode", "unlimited",
 			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
 		)), &pt)
 		if pt.ID == "" || len(pt.Fields) != 1 {
@@ -40,34 +43,29 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 		}
 		return pt
 	}
-	typeA := mkType("Waitlisted permit", "7000-WAIT")
-	typeB := mkType("Open permit", "7001-OPEN")
+	// Type A waitlists always; type B routes normally (default 'none').
+	typeA := mkType("Waitlisted permit", "7000-WAIT", "always")
+	typeB := mkType("Open permit", "7001-OPEN", "none")
 
-	// Types are created with the waitlist closed by default — GET reflects waitlistOpen=false.
-	waitlistOpenOf := func(id string) bool {
+	waitlistModeOf := func(id string) string {
 		var types []struct {
 			ID           string `json:"id"`
-			WaitlistOpen bool   `json:"waitlistOpen"`
+			WaitlistMode string `json:"waitlistMode"`
 		}
 		decode(t, admin.get("/api/v1/admin/permit-types"), &types)
 		for _, tp := range types {
 			if tp.ID == id {
-				return tp.WaitlistOpen
+				return tp.WaitlistMode
 			}
 		}
 		t.Fatalf("permit type %s not in GET /admin/permit-types", id)
-		return false
+		return ""
 	}
-	if waitlistOpenOf(typeA.ID) || waitlistOpenOf(typeB.ID) {
-		t.Fatalf("new types should default to waitlistOpen=false")
+	if waitlistModeOf(typeA.ID) != "always" {
+		t.Fatalf("type A should have waitlistMode=always, got %q", waitlistModeOf(typeA.ID))
 	}
-
-	// HM opens type A's waitlist via the B3 toggle endpoint.
-	if r := admin.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
-		t.Fatalf("open waitlist: %d", r.StatusCode)
-	}
-	if !waitlistOpenOf(typeA.ID) {
-		t.Fatalf("GET should reflect type A waitlistOpen=true after toggle")
+	if waitlistModeOf(typeB.ID) != "none" {
+		t.Fatalf("type B should have waitlistMode=none, got %q", waitlistModeOf(typeB.ID))
 	}
 
 	// A registered tenant user applies to each type.
@@ -107,18 +105,36 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 		return ""
 	}
 	if got := statusOf(idA); got != "waitlisted" {
-		t.Fatalf("type A (waitlist open) expected status 'waitlisted', got %q", got)
+		t.Fatalf("type A (waitlist always) expected status 'waitlisted', got %q", got)
 	}
 	if got := statusOf(idB); got != "submitted" {
-		t.Fatalf("type B (waitlist closed) expected status 'submitted', got %q", got)
+		t.Fatalf("type B (waitlist none) expected status 'submitted', got %q", got)
 	}
 
-	// HM closes type A's waitlist → a NEW application for it now routes normally ('submitted').
-	if r := admin.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", false)); r.StatusCode != 204 {
-		t.Fatalf("close waitlist: %d", r.StatusCode)
+	// HM sets type A back to waitlistMode='none' (full-type PUT) → a NEW application for it
+	// now routes normally ('submitted').
+	if r := admin.put("/api/v1/admin/permit-types/"+typeA.ID, obj(
+		"name", "Waitlisted permit", "priceCents", 5000, "glCode", "7000-WAIT", "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"waitlistMode", "none", "capacityMode", "unlimited",
+		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+	)); r.StatusCode != 204 {
+		t.Fatalf("close waitlist (PUT): %d", r.StatusCode)
 	}
-	if waitlistOpenOf(typeA.ID) {
-		t.Fatalf("GET should reflect type A waitlistOpen=false after close")
+	if waitlistModeOf(typeA.ID) != "none" {
+		t.Fatalf("GET should reflect type A waitlistMode=none after PUT")
+	}
+	// The PUT replaced the field set, so re-read type A's (new) field id for the next apply.
+	var typesAfter []permitType
+	decode(t, admin.get("/api/v1/admin/permit-types"), &typesAfter)
+	var typeAFieldID string
+	for _, tp := range typesAfter {
+		if tp.ID == typeA.ID && len(tp.Fields) == 1 {
+			typeAFieldID = tp.Fields[0].ID
+		}
+	}
+	if typeAFieldID == "" {
+		t.Fatalf("could not re-read type A field id after PUT")
 	}
 	user2 := e.client(t, ptown)
 	user2.ensureCSRF()
@@ -127,15 +143,26 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	}
 	var afterClose struct{ Id, Status string }
 	decode(t, user2.post("/api/v1/applications", obj(
-		"permitTypeId", typeA.ID, "fieldValues", obj(typeA.Fields[0].ID, "later"),
+		"permitTypeId", typeA.ID, "fieldValues", obj(typeAFieldID, "later"),
 	)), &afterClose)
-	if afterClose.Status != "submitted" {
-		t.Fatalf("after closing A's waitlist, new app should be 'submitted', got %q", afterClose.Status)
+	if afterClose.Id == "" {
+		t.Fatalf("after setting A's waitlistMode=none, apply should succeed: %+v", afterClose)
+	}
+	// The apply HTTP response always reports 'submitted'; assert the REAL persisted status.
+	var afterCloseStatus string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permit_applications WHERE id=$1`, afterClose.Id).Scan(&afterCloseStatus); err != nil {
+		t.Fatalf("query afterClose status: %v", err)
+	}
+	if afterCloseStatus != "submitted" {
+		t.Fatalf("after setting A's waitlistMode=none, new app should be 'submitted', got %q", afterCloseStatus)
 	}
 
-	// Non-admin (the boater) cannot toggle the waitlist → 403.
-	if r := user.post("/api/v1/admin/permit-types/"+typeA.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 403 {
-		t.Fatalf("non-admin toggle want 403, got %d", r.StatusCode)
+	// Non-admin (the boater) cannot write the catalog → 403.
+	if r := user.put("/api/v1/admin/permit-types/"+typeA.ID, obj(
+		"name", "x", "priceCents", 0, "glCode", "x", "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistMode", "always",
+	)); r.StatusCode != 403 {
+		t.Fatalf("non-admin catalog write want 403, got %d", r.StatusCode)
 	}
 
 	// The waitlisted application carries waitlisted_at; the closed one does not, and the
@@ -168,6 +195,8 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 
 // TestWaitlistOfferCycleE2E exercises Task B2: FIFO position, HM offer-next, applicant
 // accept/decline, decline-stay position preservation, and auto-advance to the next in line.
+// The type uses the NEW capacity-driven model (waitlist_mode='always', capacity unlimited)
+// so both applications auto-waitlist.
 func TestWaitlistOfferCycleE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
@@ -179,7 +208,8 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 
-	// A none-mode type with one required text field; open its waitlist via the superuser pool.
+	// A none-mode type with one required text field; waitlist always (capacity unlimited) so
+	// every application auto-waitlists.
 	var pt struct {
 		ID     string `json:"id"`
 		Fields []struct {
@@ -189,13 +219,11 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "priceCents", 5000, "glCode", "7100-RACK", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
+		"waitlistMode", "always", "capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)
-	}
-	if r := admin.post("/api/v1/admin/permit-types/"+pt.ID+"/waitlist-open", obj("open", true)); r.StatusCode != 204 {
-		t.Fatalf("open waitlist: %d", r.StatusCode)
 	}
 
 	// Register two tenant users and apply (both auto-waitlist).

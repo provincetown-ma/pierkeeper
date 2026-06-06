@@ -39,3 +39,18 @@ ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one
 SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean;
+
+-- name: CountActivePermitsForType :one
+-- "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
+-- matching SpotHasActivePermit semantics.)
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active';
+
+-- name: CountSpotsForType :one
+-- Total inventory for capacity_mode='inventory': number of defined spots for the type.
+SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1;
+
+-- name: CountTakenSpotsForType :one
+-- "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
+SELECT COUNT(*) FROM permit_spots ps
+WHERE ps.permit_type_id = $1
+  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active');

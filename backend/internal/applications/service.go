@@ -24,6 +24,7 @@ var (
 	ErrSpotUnavailable    = errors.New("spot is not available")
 	ErrNotOwner           = errors.New("not the applicant")
 	ErrIllegalTransition  = errors.New("illegal status transition")
+	ErrSoldOut            = errors.New("sold out — applications closed")
 )
 
 // Spatial modes a permit type can declare (mirrors permit_types.spatial_mode).
@@ -33,6 +34,47 @@ const (
 	spatialSpots   = "spots"
 	spatialMooring = "mooring"
 )
+
+// Waitlist policy a permit type can declare (mirrors permit_types.waitlist_mode).
+const (
+	waitlistNone     = "none"
+	waitlistAlways   = "always"
+	waitlistWhenFull = "when_full"
+)
+
+// Capacity models a permit type can declare (mirrors permit_types.capacity_mode).
+const (
+	capacityUnlimited = "unlimited"
+	capacityFixed     = "fixed"
+	capacityInventory = "inventory"
+)
+
+// permitTypeFull reports whether a permit type is at capacity ("sold" = active permits only),
+// computed inside the caller's tx (q is tx-scoped). unlimited → never full; fixed → active
+// permits ≥ capacity; inventory → spots-with-active-permit ≥ total spots. A burst-apply race
+// beyond capacity is an accepted, documented limitation (no reservation locking).
+func permitTypeFull(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capacityMode string, capacity int) (bool, error) {
+	switch capacityMode {
+	case capacityFixed:
+		sold, e := q.CountActivePermitsForType(ctx, typeID)
+		if e != nil {
+			return false, e
+		}
+		return sold >= int64(capacity), nil
+	case capacityInventory:
+		total, e := q.CountSpotsForType(ctx, typeID)
+		if e != nil {
+			return false, e
+		}
+		taken, e := q.CountTakenSpotsForType(ctx, typeID)
+		if e != nil {
+			return false, e
+		}
+		return taken >= total, nil
+	default: // capacityUnlimited (and any unknown) → never full
+		return false, nil
+	}
+}
 
 // ErrInvalidPlacement carries the placement reason codes (→ 422).
 type ErrInvalidPlacement struct{ Reasons []string }
@@ -119,7 +161,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// existing map "Get a mooring" flow, which sends no permitTypeId).
 		var permitTypeID uuid.UUID
 		spatialMode := spatialMooring
-		var waitlistOpen bool
+		var waitlistMode, capacityMode string
+		var capacity int
 		if in.PermitTypeID != nil {
 			pt, e := q.GetActivePermitType(ctx, *in.PermitTypeID)
 			if errors.Is(e, pgx.ErrNoRows) {
@@ -130,18 +173,36 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			if !pt.Active {
 				return ErrInvalidPermitType
 			}
-			permitTypeID, spatialMode, permitTypeName, waitlistOpen = pt.ID, pt.SpatialMode, pt.Name, pt.WaitlistOpen
+			permitTypeID, spatialMode, permitTypeName = pt.ID, pt.SpatialMode, pt.Name
+			waitlistMode, capacityMode, capacity = pt.WaitlistMode, pt.CapacityMode, int(pt.Capacity)
 		} else {
 			mt, e := q.GetMooringPermitTypeID(ctx)
 			if e != nil {
 				return e
 			}
 			permitTypeID, permitTypeName = mt.ID, mt.Name
-			wo, e := q.GetPermitTypeWaitlistOpen(ctx, permitTypeID)
-			if e != nil {
-				return e
+			waitlistMode, capacityMode, capacity = mt.WaitlistMode, mt.CapacityMode, int(mt.Capacity)
+		}
+
+		// Capacity-driven decision: is the type full (sold = active permits), and given its
+		// waitlist policy, does this NEW application sell, waitlist, or get rejected sold-out?
+		//   always    → always waitlist
+		//   when_full → waitlist iff full
+		//   none      → reject (ErrSoldOut) if full, else sell normally
+		full, e := permitTypeFull(ctx, q, permitTypeID, capacityMode, capacity)
+		if e != nil {
+			return e
+		}
+		var waitlistApp bool
+		switch waitlistMode {
+		case waitlistAlways:
+			waitlistApp = true
+		case waitlistWhenFull:
+			waitlistApp = full
+		default: // waitlistNone (and any unknown) → no waitlist; sold out if full
+			if full {
+				return ErrSoldOut
 			}
-			waitlistOpen = wo
 		}
 
 		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
@@ -164,14 +225,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return ErrBadRequest
 		}
 
-		// When the resolved type's waitlist is open, NEW applications go straight onto the
-		// waitlist (status='waitlisted' + waitlisted_at) instead of 'submitted'. Field/spatial
-		// validation below still runs (a waitlisted mooring app still validates its point), but
-		// a waitlisted claim does NOT reserve the target mooring — placement/reservation happens
-		// when the spot is offered/granted (B2).
+		// When this application waitlists (per the capacity-driven decision above), it goes
+		// straight onto the waitlist (status='waitlisted' + waitlisted_at) instead of 'submitted'.
+		// Field/spatial validation below still runs (a waitlisted mooring app still validates its
+		// point), but a waitlisted claim does NOT reserve the target mooring — placement/reservation
+		// happens when the spot is offered/granted (B2).
 		initialStatus := StatusSubmitted
 		var waitlistedAt pgtype.Timestamptz
-		if waitlistOpen {
+		if waitlistApp {
 			initialStatus = StatusWaitlisted
 			waitlistedAt = pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		}
@@ -218,7 +279,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				}
 				// A waitlisted claim records the target but does NOT lock it — multiple boaters
 				// may waitlist the same mooring; reservation happens when a spot is offered (B2).
-				if waitlistOpen {
+				if waitlistApp {
 					params.MooringID = pgUUID(in.MooringID)
 				} else {
 					if _, e := q.ClaimMooringIfAvailable(ctx, *in.MooringID); errors.Is(e, pgx.ErrNoRows) {
@@ -232,23 +293,29 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return ErrBadRequest
 			}
 		case spatialSpots:
+			// A waitlisted spots-application has no available spot to choose (the type is full),
+			// so a nil permitSpotId is allowed here — the spot is assigned at grant. A non-waitlist
+			// application must still pick a valid, available spot.
 			if in.PermitSpotID == nil {
-				return ErrBadRequest
+				if !waitlistApp {
+					return ErrBadRequest
+				}
+			} else {
+				spot, e := q.GetPermitSpot(ctx, *in.PermitSpotID)
+				if errors.Is(e, pgx.ErrNoRows) || (e == nil && spot.PermitTypeID != permitTypeID) {
+					return ErrBadRequest
+				} else if e != nil {
+					return e
+				}
+				taken, e := q.SpotHasActivePermit(ctx, pgUUID(in.PermitSpotID))
+				if e != nil {
+					return e
+				}
+				if taken {
+					return ErrSpotUnavailable
+				}
+				params.PermitSpotID = pgUUID(in.PermitSpotID)
 			}
-			spot, e := q.GetPermitSpot(ctx, *in.PermitSpotID)
-			if errors.Is(e, pgx.ErrNoRows) || (e == nil && spot.PermitTypeID != permitTypeID) {
-				return ErrBadRequest
-			} else if e != nil {
-				return e
-			}
-			taken, e := q.SpotHasActivePermit(ctx, pgUUID(in.PermitSpotID))
-			if e != nil {
-				return e
-			}
-			if taken {
-				return ErrSpotUnavailable
-			}
-			params.PermitSpotID = pgUUID(in.PermitSpotID)
 		case spatialNone, spatialArea:
 			// No spatial selection is stored; ignore any point/spot supplied.
 		default:
@@ -261,9 +328,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		appID = app.ID
-		waitlisted = waitlistOpen
-		// A new application auto-joining the waitlist raises the type's waitlist fee (if any).
-		if waitlistOpen {
+		waitlisted = waitlistApp
+		// A new application joining the waitlist raises the type's waitlist fee (if any).
+		if waitlistApp {
 			if e := s.raiseWaitlistFee(ctx, q, tenantID, appID, permitTypeID, userID); e != nil {
 				return e
 			}

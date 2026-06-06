@@ -3157,7 +3157,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description mooring not available */
+            /** @description spot/mooring not available */
             409: {
                 headers: {
                     [name: string]: unknown;

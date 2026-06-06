@@ -311,9 +311,9 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   does **NOT** reserve the target mooring (`ClaimMooringIfAvailable` is skipped) — multiple
   boaters may waitlist the same spot; placement/reservation happens when a spot is offered (B2).
   The applicant gets a waitlist-confirmation email (`sendWaitlisted`) instead of the submitted
-  one, and admins are NOT notified (no review action yet). `Submit` resolves the flag via
-  `GetActivePermitType` (now selects `waitlist_open`) or `GetPermitTypeWaitlistOpen` (built-in/
-  fallback path). The admin toggle UI (B3) is still to come.
+  one, and admins are NOT notified (no review action yet). **(Superseded by A2 below: Submit now
+  routes on the capacity-driven `waitlist_mode`/capacity, not the legacy `waitlist_open` flag —
+  `waitlist_mode='always'` is the equivalent of the old "open" behavior described here.)**
 - **Offer cycle (Slice 2, B2 — built; `internal/applications/waitlist.go`, `queries/waitlist.sql`):**
   FIFO position + the HM offer → applicant accept/decline → auto-advance loop. All methods run in
   one `WithTenantTx`, each transition writes an event.
@@ -322,8 +322,9 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
     `waitlistPosition`/`waitlistSize`, populated (via `waitlistInfo`) only for in-line statuses, null
     otherwise (wired into `ListMine`/`Queue`/`Get`).
   - **HM actions** (`auth.RequireAdmin`): `POST /admin/applications/{id}/waitlist` (`Waitlist`:
-    submitted|under_review → waitlisted, restamps `waitlisted_at=now()`, opens the type's
-    `waitlist_open`; NO retroactive sweep), `POST /admin/applications/{id}/offer` (`Offer`:
+    submitted|under_review → waitlisted, restamps `waitlisted_at=now()`, sets the type's
+    `waitlist_mode='always'` (A2; was `waitlist_open`); NO retroactive sweep),
+    `POST /admin/applications/{id}/offer` (`Offer`:
     waitlisted → offered, emails the applicant), `POST /admin/permit-types/{id}/offer-next`
     (`OfferNext`: offers the top **waitlisted** app via `NextWaitlisted` …`FOR UPDATE SKIP LOCKED`;
     no-op if empty), `GET /admin/waitlist?permitTypeId=…` (`ListWaitlist` → ordered `WaitlistEntry`s).
@@ -347,7 +348,9 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   /admin/permit-types/{id}/waitlist-open {open}` (`auth.RequireAdmin`, 204; non-admin 403) →
   `permits.SetWaitlistOpen` (`SetPermitTypeWaitlistOpen` query, `WithTenantTx`). The `PermitType`
   DTO + `GET /admin/permit-types` now expose `waitlistOpen` (added to `ListPermitTypes` SELECT).
-  When open, new applications for the type auto-waitlist (B1); closing routes them normally.
+  **(As of A2, Submit ignores `waitlist_open`; this endpoint no longer affects routing — use
+  `waitlist_mode` (catalog builder / the HM Waitlist action) to open a waitlist. The endpoint
+  remains until a later cleanup task.)**
 - **Capacity-driven waitlists (migration 0028, A1 — built; additive, `internal/permits`):** the
   catalog gains a richer per-type policy — `waitlist_mode` (`none|always|when_full`),
   `capacity_mode` (`unlimited|fixed|inventory`), `capacity` (int ≥ 0), `waitlist_auto_offer`
@@ -362,6 +365,25 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `capacity_mode ∈ {fixed,inventory}`; `inventory` requires `spatial_mode='spots'`; `fixed`
   requires `capacity ≥ 1`. (Consuming these — capacity gating + auto-offer in Submit — is later
   work; A1 only lands the columns + catalog plumbing.)
+- **Capacity-driven submit (A2 — built; `internal/applications`):** `Submit` now routes on the
+  resolved type's `waitlist_mode`/`capacity_mode`/`capacity` (read via `GetActivePermitType` /
+  `GetMooringPermitTypeID`, both now select the policy columns) — **the legacy `waitlist_open` flag
+  is no longer read by Submit or the HM Waitlist action** (the column stays for `ListPermitTypes`/
+  the `/waitlist-open` endpoint until a later cleanup task drops it). The decision: compute
+  `full := permitTypeFull(...)` — `unlimited`→never; `fixed`→ active permits (`CountActivePermitsForType`)
+  ≥ `capacity`; `inventory`→ taken spots (`CountTakenSpotsForType`) ≥ total spots
+  (`CountSpotsForType`) — where **"sold" = active permits only** (matches `SpotHasActivePermit`).
+  Then by `waitlist_mode`: `always`→ waitlist; `when_full`→ waitlist iff `full`; `none`→ if `full`
+  return the new **`ErrSoldOut`** sentinel (→ **409**, same arm as the spot/mooring-unavailable
+  paths in the apply handler), else sell normally. Field/spatial validation is unchanged; a
+  **waitlisted spots-application is allowed a nil `permitSpotId`** (the type is full, no spot to
+  pick — the spot is assigned at grant in a later task). The waitlist fee + the
+  `NULL→waitlisted` initial event + the no-reserve-on-claim behavior from B1 all still apply,
+  now gated on this capacity-driven decision instead of `waitlist_open`. The HM **Waitlist** action
+  (`OpenWaitlistForApplication`) sets the type's `waitlist_mode='always'` (was `waitlist_open=true`).
+  A burst-apply race beyond capacity is an accepted, documented limitation (no reservation locking).
+  Covered by `capacity_e2e_test.go` (none/fixed sold-out 409; when_full waitlists after grant;
+  always always waitlists; unlimited/none never full; inventory spots waitlist/sold-out).
 - **Configurable waitlist fee (payments Slice 3, B3 — built; `internal/permits`):** the catalog
   carries `waitlistFeeCents` on the `PermitType` DTO + `PermitTypeInput` (threaded through
   `Create`/`Update` exactly like `priceCents` — Create takes an int, Update a `*int` COALESCE

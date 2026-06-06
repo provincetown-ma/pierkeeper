@@ -438,7 +438,7 @@ paths:
             schema: { $ref: "#/components/schemas/ApplyRequest" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyResult" } } } }
-        "409": { description: mooring not available }
+        "409": { description: spot/mooring not available, or the permit type is sold out (capacity full, no waitlist) }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
         "400": { description: bad request }
         "404": { description: platform context }

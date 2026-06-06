@@ -164,7 +164,8 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 }
 
 const getActivePermitType = `-- name: GetActivePermitType :one
-SELECT id, name, spatial_mode, active, waitlist_open FROM permit_types WHERE id = $1
+SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity
+FROM permit_types WHERE id = $1
 `
 
 type GetActivePermitTypeRow struct {
@@ -172,10 +173,14 @@ type GetActivePermitTypeRow struct {
 	Name         string    `json:"name"`
 	SpatialMode  string    `json:"spatial_mode"`
 	Active       bool      `json:"active"`
-	WaitlistOpen bool      `json:"waitlist_open"`
+	WaitlistMode string    `json:"waitlist_mode"`
+	CapacityMode string    `json:"capacity_mode"`
+	Capacity     int32     `json:"capacity"`
 }
 
 // An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
+// Carries the capacity-driven waitlist policy (waitlist_mode/capacity_mode/capacity)
+// that Submit reads to decide sell vs waitlist vs sold-out.
 func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetActivePermitTypeRow, error) {
 	row := q.db.QueryRow(ctx, getActivePermitType, id)
 	var i GetActivePermitTypeRow
@@ -184,7 +189,9 @@ func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetAct
 		&i.Name,
 		&i.SpatialMode,
 		&i.Active,
-		&i.WaitlistOpen,
+		&i.WaitlistMode,
+		&i.CapacityMode,
+		&i.Capacity,
 	)
 	return i, err
 }
@@ -287,12 +294,16 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 
 const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
 
-SELECT id, name FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
+SELECT id, name, waitlist_mode, capacity_mode, capacity
+FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
 `
 
 type GetMooringPermitTypeIDRow struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	WaitlistMode string    `json:"waitlist_mode"`
+	CapacityMode string    `json:"capacity_mode"`
+	Capacity     int32     `json:"capacity"`
 }
 
 // Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
@@ -301,10 +312,18 @@ type GetMooringPermitTypeIDRow struct {
 // in ONE transaction for atomicity.
 // The tenant's built-in Mooring permit type (RLS-scoped). Mooring applications reference it
 // so permit_applications.permit_type_id (NOT NULL since migration 0025) is always populated.
+// Carries the capacity-driven waitlist policy so the fallback (back-compat) path can decide
+// sell vs waitlist vs sold-out without a second lookup.
 func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitTypeIDRow, error) {
 	row := q.db.QueryRow(ctx, getMooringPermitTypeID)
 	var i GetMooringPermitTypeIDRow
-	err := row.Scan(&i.ID, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.WaitlistMode,
+		&i.CapacityMode,
+		&i.Capacity,
+	)
 	return i, err
 }
 
@@ -348,19 +367,6 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 		&i.Name,
 	)
 	return i, err
-}
-
-const getPermitTypeWaitlistOpen = `-- name: GetPermitTypeWaitlistOpen :one
-SELECT waitlist_open FROM permit_types WHERE id = $1
-`
-
-// Whether the given permit type's waitlist is open (RLS-scoped). Used by the
-// built-in Mooring/fallback path, where GetMooringPermitTypeID returns only id+name.
-func (q *Queries) GetPermitTypeWaitlistOpen(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, getPermitTypeWaitlistOpen, id)
-	var waitlist_open bool
-	err := row.Scan(&waitlist_open)
-	return waitlist_open, err
 }
 
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec

@@ -77,12 +77,13 @@ func (q *Queries) NextWaitlisted(ctx context.Context, permitTypeID uuid.UUID) (u
 }
 
 const openWaitlistForApplication = `-- name: OpenWaitlistForApplication :exec
-UPDATE permit_types SET waitlist_open = true
+UPDATE permit_types SET waitlist_mode = 'always'
 WHERE permit_types.id = (SELECT pa.permit_type_id FROM permit_applications pa WHERE pa.id = $1)
 `
 
-// Open the waitlist flag on the permit type an application belongs to, so subsequent new
-// applications for that type auto-waitlist (B1 behavior).
+// Set the permit type an application belongs to to waitlist_mode='always', so subsequent new
+// applications for that type auto-waitlist (capacity-driven submit). 'always' is the
+// capacity-driven equivalent of the old waitlist_open=true "open" semantics.
 func (q *Queries) OpenWaitlistForApplication(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, openWaitlistForApplication, id)
 	return err

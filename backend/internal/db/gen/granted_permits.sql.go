@@ -12,6 +12,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActivePermitsForType = `-- name: CountActivePermitsForType :one
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active'
+`
+
+// "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
+// matching SpotHasActivePermit semantics.)
+func (q *Queries) CountActivePermitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePermitsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSpotsForType = `-- name: CountSpotsForType :one
+SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1
+`
+
+// Total inventory for capacity_mode='inventory': number of defined spots for the type.
+func (q *Queries) CountSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSpotsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countTakenSpotsForType = `-- name: CountTakenSpotsForType :one
+SELECT COUNT(*) FROM permit_spots ps
+WHERE ps.permit_type_id = $1
+  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active')
+`
+
+// "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
+func (q *Queries) CountTakenSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countTakenSpotsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,

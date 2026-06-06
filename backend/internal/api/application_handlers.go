@@ -80,7 +80,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	switch {
 	case errors.As(err, &inv):
 		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable):
+	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrSoldOut):
 		return Apply409Response{}, nil
 	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400Response{}, nil
