@@ -6,7 +6,8 @@
 -- name: ListPermitTypes :many
 SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json, waitlist_open,
-       waitlist_fee_cents, created_at
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
 FROM permit_types ORDER BY created_at;
 
 -- name: CountMooringTypes :one
@@ -15,8 +16,9 @@ SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
 
 -- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
-                          billing_period, spatial_mode, waitlist_fee_cents, area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                          billing_period, spatial_mode, waitlist_fee_cents,
+                          waitlist_mode, capacity_mode, capacity, waitlist_auto_offer, area_geom)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
         CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END)
 RETURNING id;
@@ -31,6 +33,10 @@ UPDATE permit_types SET
   billing_period = COALESCE(sqlc.narg(billing_period), billing_period),
   spatial_mode   = COALESCE(sqlc.narg(spatial_mode), spatial_mode),
   waitlist_fee_cents = COALESCE(sqlc.narg(waitlist_fee_cents), waitlist_fee_cents),
+  waitlist_mode  = COALESCE(sqlc.narg(waitlist_mode), waitlist_mode),
+  capacity_mode  = COALESCE(sqlc.narg(capacity_mode), capacity_mode),
+  capacity       = COALESCE(sqlc.narg(capacity), capacity),
+  waitlist_auto_offer = COALESCE(sqlc.narg(waitlist_auto_offer), waitlist_auto_offer),
   area_geom      = CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN area_geom
                         ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END
 WHERE id = $1;

@@ -333,6 +333,46 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 	}
 }
 
+// TestMigration0028DownIsReversible proves migration 0028 (the four capacity/waitlist-policy
+// columns on permit_types) round-trips. 0028 only ADDS columns — no rows to collapse — so we
+// migrate up to 0028, step it DOWN (dropping the columns) asserting no error, then re-apply.
+func TestMigration0028DownIsReversible(t *testing.T) {
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Up to 0028 (adds waitlist_mode/capacity_mode/capacity/waitlist_auto_offer).
+	if err := m.Migrate(28); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 28: %v", err)
+	}
+
+	// Roll back exactly 0028 (drops the four columns).
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0028: %v", err)
+	}
+
+	// Re-apply 0028 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0028: %v", err)
+	}
+}
+
 // TestMigrationBackfillsGrantedPermits proves migration 0025's step 8 backfill:
 // for every granted (status='assigned'), owned mooring present before 0025 runs, exactly
 // one permits row is created (holder = owner, mooring_id = the mooring); an unowned

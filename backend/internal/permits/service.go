@@ -39,19 +39,23 @@ type Spot struct {
 
 // PermitType is the full aggregate: core row + its fields + its spots.
 type PermitType struct {
-	ID               uuid.UUID `json:"id"`
-	Name             string    `json:"name"`
-	Description      string    `json:"description"`
-	PriceCents       int       `json:"priceCents"`
-	GLCode           string    `json:"glCode"`
-	Active           bool      `json:"active"`
-	BillingPeriod    string    `json:"billingPeriod"`
-	SpatialMode      string    `json:"spatialMode"`
-	AreaGeomJSON     string    `json:"areaGeom"` // "" = none
-	WaitlistOpen     bool      `json:"waitlistOpen"`
-	WaitlistFeeCents int       `json:"waitlistFeeCents"`
-	Fields           []Field   `json:"fields"`
-	Spots            []Spot    `json:"spots"`
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	PriceCents        int       `json:"priceCents"`
+	GLCode            string    `json:"glCode"`
+	Active            bool      `json:"active"`
+	BillingPeriod     string    `json:"billingPeriod"`
+	SpatialMode       string    `json:"spatialMode"`
+	AreaGeomJSON      string    `json:"areaGeom"` // "" = none
+	WaitlistOpen      bool      `json:"waitlistOpen"`
+	WaitlistFeeCents  int       `json:"waitlistFeeCents"`
+	WaitlistMode      string    `json:"waitlistMode"` // none | always | when_full
+	CapacityMode      string    `json:"capacityMode"` // unlimited | fixed | inventory
+	Capacity          int       `json:"capacity"`     // >= 0
+	WaitlistAutoOffer bool      `json:"waitlistAutoOffer"`
+	Fields            []Field   `json:"fields"`
+	Spots             []Spot    `json:"spots"`
 }
 
 type FieldInput struct {
@@ -72,6 +76,9 @@ type CreateInput struct {
 	WaitlistFeeCents           int
 	Active                     bool
 	BillingPeriod, SpatialMode string
+	WaitlistMode, CapacityMode string
+	Capacity                   int
+	WaitlistAutoOffer          bool
 	AreaGeomJSON               *string // nil = none
 	Fields                     []FieldInput
 	Spots                      []SpotInput
@@ -83,6 +90,9 @@ type UpdateInput struct {
 	WaitlistFeeCents           *int
 	Active                     *bool
 	BillingPeriod, SpatialMode *string
+	WaitlistMode, CapacityMode *string
+	Capacity                   *int
+	WaitlistAutoOffer          *bool
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
 	Spots                      *[]SpotInput  // non-nil = replace the whole set
@@ -121,6 +131,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
 				WaitlistOpen: r.WaitlistOpen, WaitlistFeeCents: int(r.WaitlistFeeCents),
+				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
+				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
 				Fields: byField[r.ID], Spots: bySpot[r.ID],
 			}
 			if pt.Fields == nil {
@@ -231,7 +243,8 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 		_, err = q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
 			TenantID: tid, Name: "Mooring permit", Description: "", PriceCents: 0,
 			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
-			SpatialMode: "mooring", AreaGeom: nil,
+			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
+			AreaGeom: nil,
 		})
 		return err
 	})
@@ -245,6 +258,9 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			TenantID: tid, Name: in.Name, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
+			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
+			CapacityMode: defaultStr(in.CapacityMode, "unlimited"),
+			Capacity:     int32(in.Capacity), WaitlistAutoOffer: in.WaitlistAutoOffer,
 			AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
 		})
 		if e != nil {
@@ -272,6 +288,11 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		v := int32(*in.WaitlistFeeCents)
 		waitlistFee = &v
 	}
+	var capacity *int32
+	if in.Capacity != nil {
+		v := int32(*in.Capacity)
+		capacity = &v
+	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mode := ""
 		if in.SpatialMode != nil {
@@ -280,7 +301,9 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
 			ID: id, Name: in.Name, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
-			WaitlistFeeCents: waitlistFee, AreaGeom: areaArg(mode, in.AreaGeomJSON),
+			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
+			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
+			AreaGeom: areaArg(mode, in.AreaGeomJSON),
 		}); e != nil {
 			return e
 		}
@@ -329,6 +352,15 @@ func (s *Service) SetWaitlistOpen(ctx context.Context, tid, permitTypeID uuid.UU
 }
 
 // --- helpers ---
+
+// defaultStr returns def when v is empty, so a zero-value create input still satisfies
+// the NOT NULL + CHECK constraints on the catalog enum columns.
+func defaultStr(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
 
 // areaArg returns the GeoJSON to store only when the mode is 'area'; otherwise nil so
 // the query leaves/clears the column.

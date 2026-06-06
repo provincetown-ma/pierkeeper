@@ -23,6 +23,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	body := obj(
 		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots", "waitlistFeeCents", 5000,
+		"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 10, "waitlistAutoOffer", true,
 		"fields", []any{
 			obj("label", "Vessel color", "type", "text", "required", true),
 			obj("label", "Size", "type", "select", "required", false, "options", []string{"S", "M", "L"}),
@@ -33,11 +34,15 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		},
 	)
 	var created struct {
-		Id               string `json:"id"`
-		BillingPeriod    string `json:"billingPeriod"`
-		SpatialMode      string `json:"spatialMode"`
-		WaitlistFeeCents int    `json:"waitlistFeeCents"`
-		Fields           []struct {
+		Id                string `json:"id"`
+		BillingPeriod     string `json:"billingPeriod"`
+		SpatialMode       string `json:"spatialMode"`
+		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
+		WaitlistMode      string `json:"waitlistMode"`
+		CapacityMode      string `json:"capacityMode"`
+		Capacity          int    `json:"capacity"`
+		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
+		Fields            []struct {
 			Label    string   `json:"label"`
 			Type     string   `json:"type"`
 			Required bool     `json:"required"`
@@ -54,6 +59,9 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if created.WaitlistFeeCents != 5000 {
 		t.Fatalf("create waitlistFeeCents: want 5000, got %d", created.WaitlistFeeCents)
 	}
+	if created.WaitlistMode != "when_full" || created.CapacityMode != "fixed" || created.Capacity != 10 || !created.WaitlistAutoOffer {
+		t.Fatalf("create capacity/waitlist policy not echoed: %+v", created)
+	}
 	if len(created.Fields) != 2 || created.Fields[0].Label != "Vessel color" || !created.Fields[0].Required {
 		t.Fatalf("fields not returned: %+v", created.Fields)
 	}
@@ -68,6 +76,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	upd := obj(
 		"name", "Kayak rack", "priceCents", 15000, "glCode", "4200-KAYAK", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 7500,
+		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0, "waitlistAutoOffer", false,
 		"fields", []any{obj("label", "Notes", "type", "text")},
 		"spots", []any{},
 	)
@@ -75,24 +84,32 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		t.Fatalf("update permit type: %d", r.StatusCode)
 	}
 	var list []struct {
-		Id               string `json:"id"`
-		PriceCents       int    `json:"priceCents"`
-		BillingPeriod    string `json:"billingPeriod"`
-		SpatialMode      string `json:"spatialMode"`
-		WaitlistFeeCents int    `json:"waitlistFeeCents"`
-		Fields           []any  `json:"fields"`
-		Spots            []any  `json:"spots"`
+		Id                string `json:"id"`
+		PriceCents        int    `json:"priceCents"`
+		BillingPeriod     string `json:"billingPeriod"`
+		SpatialMode       string `json:"spatialMode"`
+		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
+		WaitlistMode      string `json:"waitlistMode"`
+		CapacityMode      string `json:"capacityMode"`
+		Capacity          int    `json:"capacity"`
+		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
+		Fields            []any  `json:"fields"`
+		Spots             []any  `json:"spots"`
 	}
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
 	// Besides the built-in Mooring type (spatial_mode='mooring'), only the Kayak rack we built.
 	var built []struct {
-		Id               string `json:"id"`
-		PriceCents       int    `json:"priceCents"`
-		BillingPeriod    string `json:"billingPeriod"`
-		SpatialMode      string `json:"spatialMode"`
-		WaitlistFeeCents int    `json:"waitlistFeeCents"`
-		Fields           []any  `json:"fields"`
-		Spots            []any  `json:"spots"`
+		Id                string `json:"id"`
+		PriceCents        int    `json:"priceCents"`
+		BillingPeriod     string `json:"billingPeriod"`
+		SpatialMode       string `json:"spatialMode"`
+		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
+		WaitlistMode      string `json:"waitlistMode"`
+		CapacityMode      string `json:"capacityMode"`
+		Capacity          int    `json:"capacity"`
+		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
+		Fields            []any  `json:"fields"`
+		Spots             []any  `json:"spots"`
 	}
 	for _, p := range list {
 		if p.SpatialMode != "mooring" {
@@ -108,6 +125,9 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	}
 	if pt.WaitlistFeeCents != 7500 {
 		t.Fatalf("update waitlistFeeCents: want 7500, got %d", pt.WaitlistFeeCents)
+	}
+	if pt.WaitlistMode != "none" || pt.CapacityMode != "unlimited" || pt.Capacity != 0 || pt.WaitlistAutoOffer {
+		t.Fatalf("update capacity/waitlist policy not applied: %+v", pt)
 	}
 	if len(pt.Fields) != 1 || len(pt.Spots) != 0 {
 		t.Fatalf("field/spot replace wrong: fields=%d spots=%d", len(pt.Fields), len(pt.Spots))
@@ -128,6 +148,21 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
 		"waitlistFeeCents", -1)); c != 400 {
 		t.Fatalf("negative waitlistFeeCents expected 400, got %d", c)
+	}
+	// when_full requires a real capacity (fixed/inventory), not unlimited.
+	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+		"waitlistMode", "when_full", "capacityMode", "unlimited")); c != 400 {
+		t.Fatalf("when_full+unlimited expected 400, got %d", c)
+	}
+	// inventory capacity only makes sense for a spots type.
+	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+		"capacityMode", "inventory")); c != 400 {
+		t.Fatalf("inventory on non-spots type expected 400, got %d", c)
+	}
+	// fixed capacity must be >= 1.
+	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+		"capacityMode", "fixed", "capacity", 0)); c != 400 {
+		t.Fatalf("fixed+capacity:0 expected 400, got %d", c)
 	}
 
 	// --- non-admin -> 403 ---

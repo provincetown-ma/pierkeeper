@@ -1278,10 +1278,24 @@ export interface components {
             areaGeom?: {
                 [key: string]: unknown;
             } | null;
-            /** @description when true, new applications for this type auto-waitlist on submit */
+            /** @description DEPRECATED (kept until readers migrate to waitlistMode); when true, new applications for this type auto-waitlist on submit */
             waitlistOpen: boolean;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /**
+             * @description waitlist policy: never, always queue, or only when capacity is full
+             * @enum {string}
+             */
+            waitlistMode: "none" | "always" | "when_full";
+            /**
+             * @description unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+             * @enum {string}
+             */
+            capacityMode: "unlimited" | "fixed" | "inventory";
+            /** @description max active permits for capacityMode=fixed (>= 0) */
+            capacity: number;
+            /** @description when a spot opens, automatically offer it to the next in line */
+            waitlistAutoOffer: boolean;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
         };
@@ -1317,6 +1331,20 @@ export interface components {
             } | null;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /**
+             * @description waitlist policy (default none)
+             * @enum {string}
+             */
+            waitlistMode?: "none" | "always" | "when_full";
+            /**
+             * @description capacity model (default unlimited)
+             * @enum {string}
+             */
+            capacityMode?: "unlimited" | "fixed" | "inventory";
+            /** @description max active permits for capacityMode=fixed (>= 0; default 0) */
+            capacity?: number;
+            /** @description auto-offer an opened spot to the next in line (default false) */
+            waitlistAutoOffer?: boolean;
             fields?: components["schemas"]["PermitField"][];
             spots?: components["schemas"]["PermitSpot"][];
         };

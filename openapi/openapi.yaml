@@ -896,7 +896,7 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistOpen, fields, spots]
+      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistOpen, waitlistMode, capacityMode, capacity, waitlistAutoOffer, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -907,8 +907,12 @@ components:
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots] }
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
-        waitlistOpen: { type: boolean, description: "when true, new applications for this type auto-waitlist on submit" }
+        waitlistOpen: { type: boolean, description: "DEPRECATED (kept until readers migrate to waitlistMode); when true, new applications for this type auto-waitlist on submit" }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy: never, always queue, or only when capacity is full" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
+        capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
+        waitlistAutoOffer: { type: boolean, description: "when a spot opens, automatically offer it to the next in line" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyPermitType:
@@ -945,6 +949,10 @@ components:
         spatialMode: { type: string, enum: [none, area, spots] }
         areaGeom: { type: object, additionalProperties: true, nullable: true }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy (default none)" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "capacity model (default unlimited)" }
+        capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0; default 0)" }
+        waitlistAutoOffer: { type: boolean, description: "auto-offer an opened spot to the next in line (default false)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyRequest:

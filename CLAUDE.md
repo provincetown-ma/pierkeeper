@@ -348,6 +348,20 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   `permits.SetWaitlistOpen` (`SetPermitTypeWaitlistOpen` query, `WithTenantTx`). The `PermitType`
   DTO + `GET /admin/permit-types` now expose `waitlistOpen` (added to `ListPermitTypes` SELECT).
   When open, new applications for the type auto-waitlist (B1); closing routes them normally.
+- **Capacity-driven waitlists (migration 0028, A1 — built; additive, `internal/permits`):** the
+  catalog gains a richer per-type policy — `waitlist_mode` (`none|always|when_full`),
+  `capacity_mode` (`unlimited|fixed|inventory`), `capacity` (int ≥ 0), `waitlist_auto_offer`
+  (bool) — all `NOT NULL` with defaults (`none`/`unlimited`/`0`/`false`); 0028 backfills
+  `waitlist_mode='always'` where the legacy `waitlist_open=true`. **`waitlist_open` is kept
+  (deprecated)** until all readers migrate to `waitlist_mode` (a later task drops it), so this
+  slice is purely additive — **Submit behavior is unchanged**. All four are threaded through
+  `ListPermitTypes`/`CreatePermitType`/`UpdatePermitType` (Create uses plain values, Update uses
+  `sqlc.narg` COALESCE partials), the `PermitType` DTO + `CreateInput`/`UpdateInput`, and the
+  `PermitType` + `PermitTypeInput` OpenAPI schemas (output always-present; input optional with
+  server defaults). Create/update **validation** (400): `when_full` requires
+  `capacity_mode ∈ {fixed,inventory}`; `inventory` requires `spatial_mode='spots'`; `fixed`
+  requires `capacity ≥ 1`. (Consuming these — capacity gating + auto-offer in Submit — is later
+  work; A1 only lands the columns + catalog plumbing.)
 - **Configurable waitlist fee (payments Slice 3, B3 — built; `internal/permits`):** the catalog
   carries `waitlistFeeCents` on the `PermitType` DTO + `PermitTypeInput` (threaded through
   `Create`/`Update` exactly like `priceCents` — Create takes an int, Update a `*int` COALESCE

@@ -75,6 +75,27 @@ func (e PermitTypeBillingPeriod) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypeCapacityMode.
+const (
+	PermitTypeCapacityModeFixed     PermitTypeCapacityMode = "fixed"
+	PermitTypeCapacityModeInventory PermitTypeCapacityMode = "inventory"
+	PermitTypeCapacityModeUnlimited PermitTypeCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeCapacityMode enum.
+func (e PermitTypeCapacityMode) Valid() bool {
+	switch e {
+	case PermitTypeCapacityModeFixed:
+		return true
+	case PermitTypeCapacityModeInventory:
+		return true
+	case PermitTypeCapacityModeUnlimited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeSpatialMode.
 const (
 	PermitTypeSpatialModeArea  PermitTypeSpatialMode = "area"
@@ -90,6 +111,27 @@ func (e PermitTypeSpatialMode) Valid() bool {
 	case PermitTypeSpatialModeNone:
 		return true
 	case PermitTypeSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeWaitlistMode.
+const (
+	PermitTypeWaitlistModeAlways   PermitTypeWaitlistMode = "always"
+	PermitTypeWaitlistModeNone     PermitTypeWaitlistMode = "none"
+	PermitTypeWaitlistModeWhenFull PermitTypeWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeWaitlistMode enum.
+func (e PermitTypeWaitlistMode) Valid() bool {
+	switch e {
+	case PermitTypeWaitlistModeAlways:
+		return true
+	case PermitTypeWaitlistModeNone:
+		return true
+	case PermitTypeWaitlistModeWhenFull:
 		return true
 	default:
 		return false
@@ -126,6 +168,27 @@ func (e PermitTypeInputBillingPeriod) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypeInputCapacityMode.
+const (
+	PermitTypeInputCapacityModeFixed     PermitTypeInputCapacityMode = "fixed"
+	PermitTypeInputCapacityModeInventory PermitTypeInputCapacityMode = "inventory"
+	PermitTypeInputCapacityModeUnlimited PermitTypeInputCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputCapacityMode enum.
+func (e PermitTypeInputCapacityMode) Valid() bool {
+	switch e {
+	case PermitTypeInputCapacityModeFixed:
+		return true
+	case PermitTypeInputCapacityModeInventory:
+		return true
+	case PermitTypeInputCapacityModeUnlimited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeInputSpatialMode.
 const (
 	PermitTypeInputSpatialModeArea  PermitTypeInputSpatialMode = "area"
@@ -141,6 +204,27 @@ func (e PermitTypeInputSpatialMode) Valid() bool {
 	case PermitTypeInputSpatialModeNone:
 		return true
 	case PermitTypeInputSpatialModeSpots:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputWaitlistMode.
+const (
+	PermitTypeInputWaitlistModeAlways   PermitTypeInputWaitlistMode = "always"
+	PermitTypeInputWaitlistModeNone     PermitTypeInputWaitlistMode = "none"
+	PermitTypeInputWaitlistModeWhenFull PermitTypeInputWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputWaitlistMode enum.
+func (e PermitTypeInputWaitlistMode) Valid() bool {
+	switch e {
+	case PermitTypeInputWaitlistModeAlways:
+		return true
+	case PermitTypeInputWaitlistModeNone:
+		return true
+	case PermitTypeInputWaitlistModeWhenFull:
 		return true
 	default:
 		return false
@@ -506,8 +590,14 @@ type PermitType struct {
 	// AreaGeom GeoJSON for spatialMode=area
 	AreaGeom      *map[string]interface{} `json:"areaGeom,omitempty"`
 	BillingPeriod PermitTypeBillingPeriod `json:"billingPeriod"`
-	Description   *string                 `json:"description,omitempty"`
-	Fields        []PermitField           `json:"fields"`
+
+	// Capacity max active permits for capacityMode=fixed (>= 0)
+	Capacity int `json:"capacity"`
+
+	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
+	Description  *string                `json:"description,omitempty"`
+	Fields       []PermitField          `json:"fields"`
 
 	// GlCode GL accounting code
 	GlCode string             `json:"glCode"`
@@ -519,41 +609,71 @@ type PermitType struct {
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
 	Spots       []PermitSpot          `json:"spots"`
 
+	// WaitlistAutoOffer when a spot opens, automatically offer it to the next in line
+	WaitlistAutoOffer bool `json:"waitlistAutoOffer"`
+
 	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
 	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
 
-	// WaitlistOpen when true, new applications for this type auto-waitlist on submit
+	// WaitlistMode waitlist policy: never, always queue, or only when capacity is full
+	WaitlistMode PermitTypeWaitlistMode `json:"waitlistMode"`
+
+	// WaitlistOpen DEPRECATED (kept until readers migrate to waitlistMode); when true, new applications for this type auto-waitlist on submit
 	WaitlistOpen bool `json:"waitlistOpen"`
 }
 
 // PermitTypeBillingPeriod defines model for PermitType.BillingPeriod.
 type PermitTypeBillingPeriod string
 
+// PermitTypeCapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+type PermitTypeCapacityMode string
+
 // PermitTypeSpatialMode defines model for PermitType.SpatialMode.
 type PermitTypeSpatialMode string
+
+// PermitTypeWaitlistMode waitlist policy: never, always queue, or only when capacity is full
+type PermitTypeWaitlistMode string
 
 // PermitTypeInput defines model for PermitTypeInput.
 type PermitTypeInput struct {
 	Active        *bool                        `json:"active,omitempty"`
 	AreaGeom      *map[string]interface{}      `json:"areaGeom,omitempty"`
 	BillingPeriod PermitTypeInputBillingPeriod `json:"billingPeriod"`
-	Description   *string                      `json:"description,omitempty"`
-	Fields        *[]PermitField               `json:"fields,omitempty"`
-	GlCode        string                       `json:"glCode"`
-	Name          string                       `json:"name"`
-	PriceCents    int                          `json:"priceCents"`
-	SpatialMode   PermitTypeInputSpatialMode   `json:"spatialMode"`
-	Spots         *[]PermitSpot                `json:"spots,omitempty"`
+
+	// Capacity max active permits for capacityMode=fixed (>= 0; default 0)
+	Capacity *int `json:"capacity,omitempty"`
+
+	// CapacityMode capacity model (default unlimited)
+	CapacityMode *PermitTypeInputCapacityMode `json:"capacityMode,omitempty"`
+	Description  *string                      `json:"description,omitempty"`
+	Fields       *[]PermitField               `json:"fields,omitempty"`
+	GlCode       string                       `json:"glCode"`
+	Name         string                       `json:"name"`
+	PriceCents   int                          `json:"priceCents"`
+	SpatialMode  PermitTypeInputSpatialMode   `json:"spatialMode"`
+	Spots        *[]PermitSpot                `json:"spots,omitempty"`
+
+	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
+	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
 
 	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
 	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`
+
+	// WaitlistMode waitlist policy (default none)
+	WaitlistMode *PermitTypeInputWaitlistMode `json:"waitlistMode,omitempty"`
 }
 
 // PermitTypeInputBillingPeriod defines model for PermitTypeInput.BillingPeriod.
 type PermitTypeInputBillingPeriod string
 
+// PermitTypeInputCapacityMode capacity model (default unlimited)
+type PermitTypeInputCapacityMode string
+
 // PermitTypeInputSpatialMode defines model for PermitTypeInput.SpatialMode.
 type PermitTypeInputSpatialMode string
+
+// PermitTypeInputWaitlistMode waitlist policy (default none)
+type PermitTypeInputWaitlistMode string
 
 // PickerUser defines model for PickerUser.
 type PickerUser struct {
