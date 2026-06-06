@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"image/color"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,29 +50,36 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 		}
 	}()
 
-	br, bg, bb := parseHexRGB(brandHex, 0x0e, 0xa5, 0xe9) // default sky-500
+	br, bg, bb := parseHexRGB(brandHex, 0x0e, 0xa5, 0xe9) // brand accent (default sky-500)
 	dc := gg.NewContext(ogW, ogH)
 
-	// light background
-	dc.SetRGB255(0xf0, 0xf9, 0xff)
-	dc.Clear()
+	// soft sky gradient background (the original look)
+	bgGrad := gg.NewLinearGradient(0, 0, 0, ogH)
+	bgGrad.AddColorStop(0, rgb(0xe0, 0xf2, 0xfe))
+	bgGrad.AddColorStop(1, rgb(0xba, 0xe6, 0xfd))
+	dc.SetFillStyle(bgGrad)
+	dc.DrawRectangle(0, 0, ogW, ogH)
+	dc.Fill()
 
-	// brand-color water along the bottom
-	drawWave(dc, ogH-82, br, bg, bb, 0.30)
-	drawWave(dc, ogH-42, br, bg, bb, 0.20)
+	// decorative light-sky water along the bottom
+	drawWave(dc, ogH-82, 0x7d, 0xd3, 0xfc, 0.70)
+	drawWave(dc, ogH-42, 0x7d, 0xd3, 0xfc, 0.45)
 
-	// brand tile with white harbor pin + wave
+	// harbor mark: sky-gradient rounded tile + white pin + wave (the original icon)
 	const tx, ty, ts = 110.0, 175.0, 220.0
-	dc.SetRGB255(br, bg, bb)
+	tileGrad := gg.NewLinearGradient(tx, ty, tx, ty+ts)
+	tileGrad.AddColorStop(0, rgb(0x38, 0xbd, 0xf8))
+	tileGrad.AddColorStop(1, rgb(0x02, 0x84, 0xc7))
+	dc.SetFillStyle(tileGrad)
 	dc.DrawRoundedRectangle(tx, ty, ts, ts, 48)
 	dc.Fill()
-	drawPin(dc, tx+ts/2, ty+58, 54, br, bg, bb)
+	drawPin(dc, tx+ts/2, ty+58, 54)
 	dc.SetRGBA255(255, 255, 255, 240)
 	dc.SetLineWidth(9)
 	wavePath(dc, tx+40, tx+ts-40, ty+168, 11, 33)
 	dc.Stroke()
 
-	// municipality name (shrink to fit the right column)
+	// municipality name (navy for contrast; shrink to fit the right column)
 	const textX = 400.0
 	maxW := float64(ogW) - textX - 70
 	dc.SetRGB255(0x0c, 0x4a, 0x6e)
@@ -79,6 +87,7 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 	dc.SetFontFace(face(gobold.TTF, size))
 	dc.DrawString(name, textX, 268)
 
+	// tagline keeps the municipality's brand color as a subtle accent
 	dc.SetRGB255(br, bg, bb)
 	dc.SetFontFace(face(goregular.TTF, 42))
 	dc.DrawString("Moorings & permits", textX+3, 332)
@@ -94,9 +103,9 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 	return buf.Bytes(), nil
 }
 
-// drawPin draws a white map-pin (teardrop + brand-colored hole) centered horizontally
-// at cx with its head at cy.
-func drawPin(dc *gg.Context, cx, cy, r float64, br, bg, bb int) {
+// drawPin draws a white map-pin (teardrop + sky-colored hole, matching the tile gradient's
+// bottom) centered horizontally at cx with its head at cy.
+func drawPin(dc *gg.Context, cx, cy, r float64) {
 	dc.SetRGB255(255, 255, 255)
 	dc.DrawCircle(cx, cy, r)
 	dc.NewSubPath()
@@ -105,10 +114,13 @@ func drawPin(dc *gg.Context, cx, cy, r float64, br, bg, bb int) {
 	dc.LineTo(cx, cy+r*1.95)
 	dc.ClosePath()
 	dc.Fill()
-	dc.SetRGB255(br, bg, bb)
+	dc.SetRGB255(0x02, 0x84, 0xc7) // hole = sky (tile gradient bottom)
 	dc.DrawCircle(cx, cy, r*0.40)
 	dc.Fill()
 }
+
+// rgb is a small helper for opaque gradient color stops.
+func rgb(r, g, b int) color.RGBA { return color.RGBA{uint8(r), uint8(g), uint8(b), 255} }
 
 // wavePath appends a sine-like stroke (alternating quadratic humps) to the current path.
 func wavePath(dc *gg.Context, x0, x1, y, amp, step float64) {
