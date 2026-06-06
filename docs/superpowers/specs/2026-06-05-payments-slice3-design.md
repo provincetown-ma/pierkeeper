@@ -98,16 +98,22 @@ they simply have no charge rows — acceptable).
   `price_cents > 0`, `CreateCharge(kind='permit_fee', permit_id, holder=app.user, description
   "{TypeName} permit", amount=price_cents, gl_code)`. (Extend `GetPermitTypeGrantInfo` to also
   return `price_cents, gl_code, name`.)
-- **Waitlist join**: when an application first becomes `waitlisted` (the auto-join path in
+- **Waitlist join**: when an application **first** becomes `waitlisted` (the auto-join path in
   `Submit` AND the HM `Waitlist` action), if `waitlist_fee_cents > 0`, `CreateCharge(
   kind='waitlist_fee', application_id, holder=app.user, description "{TypeName} waitlist fee",
-  amount=waitlist_fee_cents, gl_code)`. (Extend the relevant type lookups to return
-  `waitlist_fee_cents` + `gl_code` + `name`.)
+  amount=waitlist_fee_cents, gl_code)`. **Use one shared query** `GetPermitTypeWaitlistFee :one`
+  (`SELECT waitlist_fee_cents, gl_code, name FROM permit_types WHERE id=$1`) on **both** entry
+  paths — the `Submit` auto-join path (which resolves the type via `GetActivePermitType` /
+  `GetMooringPermitTypeID`) and the HM `Waitlist` action (which today does **no** price/fee
+  lookup — it must add this call). Only first-entry charges: re-entry via decline-stay
+  (`offered → waitlisted`, via `SetApplicationStatus`, never `SetWaitlisted`) does NOT charge.
 - **Leaving the waitlist**: when an application transitions to `withdrawn` or `rejected`, call
   `VoidOwedWaitlistChargesForApplication(appID)` in the same tx. (Decline-stay does NOT void;
-  mooring accept → approved does NOT void.)
+  mooring accept → `approved` does NOT void.) **Deliberate decision:** `waitlisted →
+  under_review` (HM pulls an app off the waitlist back into normal review) does **not** void
+  the owed waitlist charge — the applicant is still in process and the fee stands.
 
-### 5.3 Charges service (`internal/billing/service.go` — re-introduced package)
+### 5.3 Charges service (`internal/billing/service.go` — NEW package; the name freed up when the catalog moved to `internal/permits`)
 `internal/billing` owns the standalone charge operations (separate from the lifecycle): a
 `Charge` DTO + `List(tid, statusFilter)`, `ListMine(tid, holder)`, `RecordPayment(tid, id,
 method, reference, adminID)`, `Void(tid, id)`. All via `store.WithTenantTx` (RLS). The
@@ -165,7 +171,11 @@ honest to YAGNI while leaving a clean seam (the `charges` row is the unit a prov
   (raise/void charges in-tx); `internal/permits/service.go` (waitlist_fee_cents).
 - `openapi/openapi.yaml` + regen; `internal/api/*` handlers + router; `cmd/server/main.go` (wire billing).
 - `web/src/pages/{MyApplications,AdminApplications,AdminPermitTypes}.tsx` (+ maybe a small Charges admin view).
-- `CLAUDE.md` (new "Billing / charges" section; roadmap update).
+- `CLAUDE.md` (new "Billing / charges" section; roadmap update). **Reconcile** the existing
+  "Permit types — built" / roadmap wording that describes GL snapshotting onto *invoice line
+  items* and a `PaymentProvider` interface "next" — Slice 3 snapshots onto **flat `charges`**
+  (no invoice header) and **defers** `PaymentProvider` to the Stripe slice; update so the doc
+  doesn't contradict itself (convention #12).
 
 ## 10. Definition of done
 Granting a priced permit and joining a waitlist (with a fee) create owed charges with
