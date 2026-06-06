@@ -18,6 +18,69 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ApplyPermitTypeCapacityMode.
+const (
+	ApplyPermitTypeCapacityModeFixed     ApplyPermitTypeCapacityMode = "fixed"
+	ApplyPermitTypeCapacityModeInventory ApplyPermitTypeCapacityMode = "inventory"
+	ApplyPermitTypeCapacityModeUnlimited ApplyPermitTypeCapacityMode = "unlimited"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeCapacityMode enum.
+func (e ApplyPermitTypeCapacityMode) Valid() bool {
+	switch e {
+	case ApplyPermitTypeCapacityModeFixed:
+		return true
+	case ApplyPermitTypeCapacityModeInventory:
+		return true
+	case ApplyPermitTypeCapacityModeUnlimited:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplyPermitTypeState.
+const (
+	Closed   ApplyPermitTypeState = "closed"
+	Open     ApplyPermitTypeState = "open"
+	Waitlist ApplyPermitTypeState = "waitlist"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeState enum.
+func (e ApplyPermitTypeState) Valid() bool {
+	switch e {
+	case Closed:
+		return true
+	case Open:
+		return true
+	case Waitlist:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplyPermitTypeWaitlistMode.
+const (
+	ApplyPermitTypeWaitlistModeAlways   ApplyPermitTypeWaitlistMode = "always"
+	ApplyPermitTypeWaitlistModeNone     ApplyPermitTypeWaitlistMode = "none"
+	ApplyPermitTypeWaitlistModeWhenFull ApplyPermitTypeWaitlistMode = "when_full"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypeWaitlistMode enum.
+func (e ApplyPermitTypeWaitlistMode) Valid() bool {
+	switch e {
+	case ApplyPermitTypeWaitlistModeAlways:
+		return true
+	case ApplyPermitTypeWaitlistModeNone:
+		return true
+	case ApplyPermitTypeWaitlistModeWhenFull:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitFieldType.
 const (
 	Boolean PermitFieldType = "boolean"
@@ -170,19 +233,19 @@ func (e PermitTypeInputBillingPeriod) Valid() bool {
 
 // Defines values for PermitTypeInputCapacityMode.
 const (
-	PermitTypeInputCapacityModeFixed     PermitTypeInputCapacityMode = "fixed"
-	PermitTypeInputCapacityModeInventory PermitTypeInputCapacityMode = "inventory"
-	PermitTypeInputCapacityModeUnlimited PermitTypeInputCapacityMode = "unlimited"
+	Fixed     PermitTypeInputCapacityMode = "fixed"
+	Inventory PermitTypeInputCapacityMode = "inventory"
+	Unlimited PermitTypeInputCapacityMode = "unlimited"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputCapacityMode enum.
 func (e PermitTypeInputCapacityMode) Valid() bool {
 	switch e {
-	case PermitTypeInputCapacityModeFixed:
+	case Fixed:
 		return true
-	case PermitTypeInputCapacityModeInventory:
+	case Inventory:
 		return true
-	case PermitTypeInputCapacityModeUnlimited:
+	case Unlimited:
 		return true
 	default:
 		return false
@@ -212,19 +275,19 @@ func (e PermitTypeInputSpatialMode) Valid() bool {
 
 // Defines values for PermitTypeInputWaitlistMode.
 const (
-	PermitTypeInputWaitlistModeAlways   PermitTypeInputWaitlistMode = "always"
-	PermitTypeInputWaitlistModeNone     PermitTypeInputWaitlistMode = "none"
-	PermitTypeInputWaitlistModeWhenFull PermitTypeInputWaitlistMode = "when_full"
+	Always   PermitTypeInputWaitlistMode = "always"
+	None     PermitTypeInputWaitlistMode = "none"
+	WhenFull PermitTypeInputWaitlistMode = "when_full"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputWaitlistMode enum.
 func (e PermitTypeInputWaitlistMode) Valid() bool {
 	switch e {
-	case PermitTypeInputWaitlistModeAlways:
+	case Always:
 		return true
-	case PermitTypeInputWaitlistModeNone:
+	case None:
 		return true
-	case PermitTypeInputWaitlistModeWhenFull:
+	case WhenFull:
 		return true
 	default:
 		return false
@@ -273,22 +336,45 @@ type Application struct {
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
 
-// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots.
+// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
 type ApplyPermitType struct {
-	BillingPeriod string             `json:"billingPeriod"`
-	Description   *string            `json:"description,omitempty"`
-	Fields        []PermitField      `json:"fields"`
-	Id            openapi_types.UUID `json:"id"`
-	Name          string             `json:"name"`
-	PriceCents    int                `json:"priceCents"`
-	SpatialMode   string             `json:"spatialMode"`
+	// Available remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)
+	Available     *int   `json:"available,omitempty"`
+	BillingPeriod string `json:"billingPeriod"`
+
+	// CapacityMode this type's capacity model (passthrough)
+	CapacityMode ApplyPermitTypeCapacityMode `json:"capacityMode"`
+	Description  *string                     `json:"description,omitempty"`
+	Fields       []PermitField               `json:"fields"`
+	Id           openapi_types.UUID          `json:"id"`
+	Name         string                      `json:"name"`
+	PriceCents   int                         `json:"priceCents"`
+
+	// SoldOut true iff at capacity (sold = active permits only)
+	SoldOut     bool   `json:"soldOut"`
+	SpatialMode string `json:"spatialMode"`
 
 	// Spots AVAILABLE spots only (no active permit)
 	Spots []struct {
 		Id    openapi_types.UUID `json:"id"`
 		Label string             `json:"label"`
 	} `json:"spots"`
+
+	// State open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+	State ApplyPermitTypeState `json:"state"`
+
+	// WaitlistMode this type's waitlist policy (passthrough)
+	WaitlistMode ApplyPermitTypeWaitlistMode `json:"waitlistMode"`
 }
+
+// ApplyPermitTypeCapacityMode this type's capacity model (passthrough)
+type ApplyPermitTypeCapacityMode string
+
+// ApplyPermitTypeState open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+type ApplyPermitTypeState string
+
+// ApplyPermitTypeWaitlistMode this type's waitlist policy (passthrough)
+type ApplyPermitTypeWaitlistMode string
 
 // ApplyRequest defines model for ApplyRequest.
 type ApplyRequest struct {
@@ -596,8 +682,11 @@ type PermitType struct {
 
 	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
 	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
-	Description  *string                `json:"description,omitempty"`
-	Fields       []PermitField          `json:"fields"`
+
+	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)
+	CapacityTotal *int          `json:"capacityTotal,omitempty"`
+	Description   *string       `json:"description,omitempty"`
+	Fields        []PermitField `json:"fields"`
 
 	// GlCode GL accounting code
 	GlCode string             `json:"glCode"`
@@ -605,12 +694,18 @@ type PermitType struct {
 	Name   string             `json:"name"`
 
 	// PriceCents price in cents, USD, per billing period
-	PriceCents  int                   `json:"priceCents"`
+	PriceCents int `json:"priceCents"`
+
+	// Sold active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)
+	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
 	Spots       []PermitSpot          `json:"spots"`
 
 	// WaitlistAutoOffer when a spot opens, automatically offer it to the next in line
 	WaitlistAutoOffer bool `json:"waitlistAutoOffer"`
+
+	// WaitlistCount applications for this type currently in line (waitlisted or offered)
+	WaitlistCount int `json:"waitlistCount"`
 
 	// WaitlistFeeCents fee in cents charged when an application auto-joins this type's waitlist (0 = none)
 	WaitlistFeeCents *int `json:"waitlistFeeCents,omitempty"`

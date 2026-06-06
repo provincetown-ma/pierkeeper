@@ -70,3 +70,9 @@ SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1;
 SELECT COUNT(*) FROM permit_spots ps
 WHERE ps.permit_type_id = $1
   AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active');
+
+-- name: CountWaitlistedForType :one
+-- Number of applications for a permit type currently "in line" (waitlisted OR offered) —
+-- the HM admin "waiting" count for the permit-types catalog read.
+SELECT COUNT(*) FROM permit_applications
+WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');

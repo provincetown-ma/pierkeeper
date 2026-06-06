@@ -25,6 +25,9 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		CapacityMode:      PermitTypeCapacityMode(p.CapacityMode),
 		Capacity:          p.Capacity,
 		WaitlistAutoOffer: p.WaitlistAutoOffer,
+		Sold:              p.Sold,
+		CapacityTotal:     p.CapacityTotal,
+		WaitlistCount:     p.WaitlistCount,
 		Fields:            make([]PermitField, 0, len(p.Fields)),
 		Spots:             make([]PermitSpot, 0, len(p.Spots)),
 	}
@@ -182,7 +185,12 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	out := ApplyPermitType{
 		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents,
 		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
-		Fields: make([]PermitField, 0, len(p.Fields)),
+		WaitlistMode: ApplyPermitTypeWaitlistMode(p.WaitlistMode),
+		CapacityMode: ApplyPermitTypeCapacityMode(p.CapacityMode),
+		Available:    p.Available,
+		SoldOut:      p.SoldOut,
+		State:        ApplyPermitTypeState(p.State),
+		Fields:       make([]PermitField, 0, len(p.Fields)),
 	}
 	for _, f := range p.Fields {
 		id, req, opts := f.ID, f.Required, f.Options

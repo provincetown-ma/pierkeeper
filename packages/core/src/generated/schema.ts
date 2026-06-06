@@ -1313,10 +1313,16 @@ export interface components {
             capacity: number;
             /** @description when a spot opens, automatically offer it to the next in line */
             waitlistAutoOffer: boolean;
+            /** @description active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited) */
+            sold: number;
+            /** @description the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited) */
+            capacityTotal?: number | null;
+            /** @description applications for this type currently in line (waitlisted or offered) */
+            waitlistCount: number;
             fields: components["schemas"]["PermitField"][];
             spots: components["schemas"]["PermitSpot"][];
         };
-        /** @description A permit type as the boater Apply page sees it — fields + only the available spots. */
+        /** @description A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability. */
         ApplyPermitType: {
             /** Format: uuid */
             id: string;
@@ -1325,6 +1331,25 @@ export interface components {
             priceCents: number;
             billingPeriod: string;
             spatialMode: string;
+            /**
+             * @description this type's waitlist policy (passthrough)
+             * @enum {string}
+             */
+            waitlistMode: "none" | "always" | "when_full";
+            /**
+             * @description this type's capacity model (passthrough)
+             * @enum {string}
+             */
+            capacityMode: "unlimited" | "fixed" | "inventory";
+            /** @description remaining capacity (>= 0); null when capacityMode=unlimited (unbounded) */
+            available?: number | null;
+            /** @description true iff at capacity (sold = active permits only) */
+            soldOut: boolean;
+            /**
+             * @description open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
+             * @enum {string}
+             */
+            state: "open" | "waitlist" | "closed";
             fields: components["schemas"]["PermitField"][];
             /** @description AVAILABLE spots only (no active permit) */
             spots: {

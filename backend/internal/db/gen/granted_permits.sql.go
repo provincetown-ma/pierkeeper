@@ -51,6 +51,20 @@ func (q *Queries) CountTakenSpotsForType(ctx context.Context, permitTypeID uuid.
 	return count, err
 }
 
+const countWaitlistedForType = `-- name: CountWaitlistedForType :one
+SELECT COUNT(*) FROM permit_applications
+WHERE permit_type_id = $1 AND status IN ('waitlisted','offered')
+`
+
+// Number of applications for a permit type currently "in line" (waitlisted OR offered) —
+// the HM admin "waiting" count for the permit-types catalog read.
+func (q *Queries) CountWaitlistedForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitlistedForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,

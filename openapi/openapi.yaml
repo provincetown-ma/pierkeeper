@@ -907,7 +907,7 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistOpen, waitlistMode, capacityMode, capacity, waitlistAutoOffer, fields, spots]
+      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistOpen, waitlistMode, capacityMode, capacity, waitlistAutoOffer, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -924,12 +924,15 @@ components:
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
         waitlistAutoOffer: { type: boolean, description: "when a spot opens, automatically offer it to the next in line" }
+        sold: { type: integer, description: "active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)" }
+        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)" }
+        waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyPermitType:
       type: object
-      description: A permit type as the boater Apply page sees it — fields + only the available spots.
-      required: [id, name, spatialMode, billingPeriod, priceCents, fields, spots]
+      description: A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
+      required: [id, name, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -937,6 +940,11 @@ components:
         priceCents: { type: integer }
         billingPeriod: { type: string }
         spatialMode: { type: string }
+        waitlistMode: { type: string, enum: [none, always, when_full], description: "this type's waitlist policy (passthrough)" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "this type's capacity model (passthrough)" }
+        available: { type: integer, nullable: true, description: "remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)" }
+        soldOut: { type: boolean, description: "true iff at capacity (sold = active permits only)" }
+        state: { type: string, enum: [open, waitlist, closed], description: "open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots:
           type: array

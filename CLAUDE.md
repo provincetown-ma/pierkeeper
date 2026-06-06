@@ -486,6 +486,21 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   custom `fields` and, for `spatial_mode='spots'` types, **only currently-available spots**
   (no active permit, via `SpotHasActivePermit`). Served by `permits.ListApplyPermitTypes`
   (one `WithTenantTx`). Schema: `ApplyPermitType` (reuses `PermitField`).
+- **Availability on the Apply read (B2, capacity-waitlists):** each `ApplyPermitType` also
+  carries **live availability** (read-only, computed under the same tenant tx): `waitlistMode`/
+  `capacityMode` (passthrough), `available` (remaining count ≥ 0; **null = unlimited/unbounded**),
+  `soldOut` (true iff at capacity — sold = active permits only), and `state` (`open | waitlist |
+  closed`). `state` maps the waitlist policy to the boater action: `always` → always `waitlist`
+  (everyone queues, matching capacity-aware Submit); `when_full` → `waitlist` when full else
+  `open`; `none` → `closed` when full else `open` (`soldOut`/`available` are set from the
+  capacity snapshot independent of policy). The admin catalog read (`GET /admin/permit-types` →
+  `PermitType`) gains the matching HM-facing counts: `sold` (active permits for fixed/unlimited,
+  taken spots for inventory), `capacityTotal` (the "X of N" denominator — `capacity` for fixed,
+  total spots for inventory, **null for unlimited**), and `waitlistCount` (applications in line —
+  `waitlisted` or `offered`). Both reads use a shared `computeCapacity`/`availabilityState`
+  helper in `internal/permits` (sold = active-permit semantics matching Submit's `permitTypeFull`)
+  over the existing `Count{ActivePermits,Spots,TakenSpots}ForType` + a new `CountWaitlistedForType`
+  count query (N small counts per type, acceptable for catalog sizes). No behavior change.
 - **HM notifications (Slice 4b):** every new submission also emails the municipality's
   active admins (branded, links to the review queue); `GET /admin/applications/open-count`
   returns the count of open applications (submitted/under_review/proposed) for the in-app
