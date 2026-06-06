@@ -21,7 +21,12 @@ type QueueApp = {
 };
 
 type PermitField = { id?: string; label: string; type: string };
-type PermitType = { id: string; name: string; fields: PermitField[]; waitlistOpen?: boolean };
+type PermitType = {
+  id: string;
+  name: string;
+  fields: PermitField[];
+  waitlistMode?: "none" | "always" | "when_full";
+};
 
 type WaitlistEntry = {
   id: string;
@@ -113,8 +118,8 @@ export default function AdminApplications() {
     setFieldLabels(m);
     setPermits((permitsData as Permit[]) ?? []);
 
-    // Fetch the ordered waitlist for each type whose waitlist is open.
-    const open = types.filter((pt) => pt.waitlistOpen);
+    // Fetch the ordered waitlist for each type that has a waitlist.
+    const open = types.filter((pt) => pt.waitlistMode && pt.waitlistMode !== "none");
     setOpenTypes(open);
     const wl = new Map<string, WaitlistEntry[]>();
     await Promise.all(
@@ -140,6 +145,12 @@ export default function AdminApplications() {
     await load();
   }
 
+  async function revoke(permitId: string) {
+    if (!window.confirm("Revoke this permit? This frees the slot.")) return;
+    await api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } });
+    await load();
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-3xl mx-auto">
@@ -154,7 +165,7 @@ export default function AdminApplications() {
 
         <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
 
-        <GrantedPermits permits={permits} brand={brand} />
+        <GrantedPermits permits={permits} brand={brand} onRevoke={revoke} />
 
         <ChargesView brand={brand} />
       </div>
@@ -483,7 +494,15 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
   );
 }
 
-function GrantedPermits({ permits, brand }: { permits: Permit[]; brand: string }) {
+function GrantedPermits({
+  permits,
+  brand,
+  onRevoke,
+}: {
+  permits: Permit[];
+  brand: string;
+  onRevoke: (permitId: string) => Promise<void>;
+}) {
   const period = (p: Permit) =>
     p.periodStart || p.periodEnd ? `${p.periodStart ?? "…"} → ${p.periodEnd ?? "…"}` : "";
   return (
@@ -503,7 +522,17 @@ function GrantedPermits({ permits, brand }: { permits: Permit[]; brand: string }
                 {period(p)}
               </div>
             </div>
-            <PermitStatusBadge status={p.status} />
+            <div className="flex items-center gap-3">
+              {p.status === "active" && (
+                <button
+                  onClick={() => void onRevoke(p.id)}
+                  className="rounded border px-2 py-1 text-sm text-red-600 border-red-300 hover:bg-red-50"
+                >
+                  Revoke
+                </button>
+              )}
+              <PermitStatusBadge status={p.status} />
+            </div>
           </li>
         ))}
         {permits.length === 0 && <li className="text-slate-400 text-sm">No granted permits yet.</li>}
