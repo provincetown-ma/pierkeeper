@@ -25,7 +25,7 @@
 | File | Responsibility |
 |---|---|
 | `backend/migrations/0030_mooring_fields.{up,down}.sql`, `backend/sqlc.yaml` | rename table + FK column + collapse kind |
-| `backend/queries/{spatial,applications}.sql` | rename CRUD + map union; A2 rewrites `ValidateMooringPoint`; remove `PointInClaimBox` |
+| `backend/queries/{spatial,applications}.sql` | rename CRUD + map union; A2 rewrites `ValidateMooringPoint` (in `spatial.sql`); remove `PointInClaimBox` (in `applications.sql`) |
 | `backend/internal/spatial/service.go` | rename `ClaimBox*`→`MooringField*` + `ReasonsFor` + the field-resolving validate |
 | `backend/internal/applications/{service,statemachine}.go` | drop `claim_box` arm/`KindClaimBox`; A2 stores `mooring_field_id`; propose/grant re-validate |
 | `backend/internal/api/{*_handlers,router}.go`, `openapi/openapi.yaml` | endpoints, `MapData`, `ApplyRequest`, `outside_harbor` fallback |
@@ -60,7 +60,7 @@ ALTER TABLE permit_applications DROP CONSTRAINT mooring_applications_kind_check;
 ALTER TABLE permit_applications ADD CONSTRAINT permit_applications_kind_check
   CHECK (kind IS NULL OR kind IN ('point','claim_existing'));
 ```
-(Verify the exact RLS policy name on the table; if it embeds "claim_boxes" you may `ALTER POLICY` rename for cleanliness — optional, functional either way. If the index names differ from the spec's assumption, use the real ones from Step 1.)
+(The RLS policy is `tenant_isolation` — table-scoped, no "claim_boxes" in its name — so there is nothing to rename; do NOT `ALTER POLICY` here, or the down would need a matching rename. If the index names differ from Step 1's findings, use the real ones.)
 
 - [ ] **Step 3 — migration down** `0030_mooring_fields.down.sql` (exact round-trip):
 ```sql
@@ -76,13 +76,16 @@ ALTER TABLE mooring_fields RENAME TO claim_boxes;
 
 - [ ] **Step 4 — queries** (`queries/spatial.sql`): rename `ListClaimBoxes`/`CreateClaimBox`/`UpdateClaimBox`/`DeleteClaimBox` → `*MooringField*` and their table refs `claim_boxes`→`mooring_fields`; rename the `MapData` claim-box union query and its `claim_boxes` ref. (`queries/applications.sql`): rename `claim_box_id`→`mooring_field_id` in `CreateApplication` (`sqlc.narg`), `GetApplication`, `GetApplicationForAdmin`; **delete `PointInClaimBox`** (the collapsed `point` arm no longer needs it; A2 resolves the field in `ValidateMooringPoint`). Leave `ValidateMooringPoint` (harbor-based) UNCHANGED here. `cd backend && sqlc generate`.
 
-- [ ] **Step 5 — Go rename.** `internal/spatial/service.go`: `ListClaimBoxes`/`CreateClaimBox`/`UpdateClaimBox`/`DeleteClaimBox` → `*MooringField*`; the `MapData` DTO `ClaimBoxes` field + `json:"claimBoxes"` → `MooringFields`/`json:"mooringFields"`, its `newFC()` init, and the assembly loop. `internal/applications/statemachine.go`: delete `KindClaimBox = "claim_box"`. `internal/applications/service.go`: remove the `case KindClaimBox` arm in the submit spatial switch (and its `PointInClaimBox` call); rename any `claim_box_id`/`ClaimBoxID` references to `MooringFieldID`; keep the `point` arm calling `ValidateMooringPoint` as today (no field logic yet). `internal/api/*_handlers.go` + `router.go`: rename the `ClaimBox` handlers → `MooringField` and the routes.
+- [ ] **Step 5 — Go rename.** `internal/spatial/service.go`: `ListClaimBoxes`/`CreateClaimBox`/`UpdateClaimBox`/`DeleteClaimBox` → `*MooringField*`; the `MapData` DTO `ClaimBoxes` field + `json:"claimBoxes"` → `MooringFields`/`json:"mooringFields"`, its `newFC()` init, and the assembly loop. `internal/applications/statemachine.go`: delete `KindClaimBox = "claim_box"`. `internal/applications/service.go`: remove the `case KindClaimBox` arm in the submit spatial switch (and its `PointInClaimBox` call); remove the now-dead `SubmitInput.ClaimBoxID` field; rename any remaining `claim_box_id`/`ClaimBoxID` references to `MooringFieldID`; keep the `point` arm calling `ValidateMooringPoint` as today (no field logic yet). `internal/api/application_handlers.go`: **delete the `in.ClaimBoxID = (*uuid.UUID)(b.ClaimBoxId)` line** (~line 48) — `b.ClaimBoxId` is gone once Step 6 regenerates `gen.go`, so this won't compile otherwise. `internal/api/*_handlers.go` + `router.go`: rename the `ClaimBox` handlers → `MooringField` and the routes.
 
 - [ ] **Step 6 — OpenAPI** (`openapi/openapi.yaml`): rename the four `/admin/claim-boxes`(+`/{id}`) operations → `/admin/mooring-fields`; rename `MapData.claimBoxes`→`mooringFields` **including the `required:` array entry**; in `ApplyRequest` drop `claimBoxId` and remove `claim_box` from the `kind` + `point` field descriptions. `make generate`; reconcile handlers against the regenerated `gen.go`. (Frontend TS will now be out of sync — that's fixed in C1.)
 
 - [ ] **Step 7 — seeds** (`backend/seed/seed.sql`, `prod_ptown.sql`): the demo claim-box INSERTs target `mooring_fields` (names can stay, e.g. "Seasonal transient zone").
 
-- [ ] **Step 8 — tests.** Update/rename anything referencing the old names: rewrite/remove `TestSubmitClaimBox` (`internal/applications/service_test.go`) as a `point` case (no `KindClaimBox`/`PointInClaimBox`); update any test calling the renamed spatial methods or the `/admin/claim-boxes` routes or asserting `claimBoxes` in the map response. Do NOT change `outside_harbor` assertions yet (validation is still harbor-based until A2).
+- [ ] **Step 8 — tests.** Update/rename anything referencing the old names:
+  - **`internal/applications/service_test.go`:** the shared `setup()` fixture does a raw `INSERT INTO claim_boxes (...)` (~line 75) — rename it to `mooring_fields` (a **runtime SQL string**, not a compile error, so it won't surface until tests run; the whole `service_test.go`/`transition_test.go` suite fails at setup otherwise). Rename the `fixture.claimBox` field + its consumers to a mooring-field name. **This fixture polygon must survive** (it encloses the coords A2's grant tests use) — rename it, don't delete it. Rewrite/remove `TestSubmitClaimBox` as a `point` case (no `KindClaimBox`/`PointInClaimBox`).
+  - Update any test calling the renamed spatial methods, the `/admin/claim-boxes` routes, or asserting `claimBoxes` in the map response.
+  - Do NOT change `outside_harbor` assertions yet (validation is still harbor-based until A2).
 
 - [ ] **Step 9 — gate.** Full backend suite green; `gofmt -w`; re-run `make generate` and confirm `git diff` clean on generated files. `grep -rni "claim_box\|claimbox\|ClaimBox" backend openapi | grep -v migrations | grep -v claim_existing | grep -v ClaimMooringIfAvailable` → only intended/zero. Commit: `refactor: rename claim box → mooring field + collapse apply kinds (migration 0030)`.
 
@@ -102,7 +105,11 @@ ALTER TABLE mooring_fields RENAME TO claim_boxes;
 
 - [ ] **Step 5 — Submit/propose/grant** (`internal/applications/service.go`): the `point` arm now validates via the field-based `ValidateMooringPoint` and **stores the resolved `mooring_field_id`** on the application. `propose` and grant's optional moved-point re-validate against the same rule (→ 422 `outside_mooring_field` if outside). The admin `/admin/moorings` CRUD path (`spatial.Service.CreateMooring`/`UpdateMooring`) is untouched (exempt — confirm it doesn't call `ValidateMooringPoint`).
 
-- [ ] **Step 6 (TDD) — apply e2e** (`internal/api/` — extend the mooring apply e2e): `point` inside a field → submits + grants (mooring created, `mooring_field_id` recorded); `point` on open water → 422 `outside_mooring_field`; `claim_existing` unaffected; admin `/admin/moorings` create outside any field → still 2xx (exempt); HM grant/propose with a moved point outside a field → 422.
+- [ ] **Step 6 (TDD) — fix the existing e2e setups, then add cases.** Field-only validation breaks **three** existing api e2e tests that seed only a harbor (no field) and apply/validate at `point(-70.178, 42.046)` expecting success — each now returns `outside_mooring_field`. In the setup of **all three**, add a `POST /api/v1/admin/mooring-fields` call creating a polygon that **encloses `-70.178,42.046`** (within the existing `-70.19..-70.17, 42.04..42.06` harbor poly):
+  - `internal/api/map_e2e_test.go` — the `POST /moorings/validate` `Valid:true` assertion (~line 186); also flip the `outside_harbor` assertion (~line 190) → `outside_mooring_field`.
+  - `internal/api/application_e2e_test.go` (`TestApplicationLifecycleE2E`) — the anonymous `kind=point` apply + approve + grant flow.
+  - `internal/api/permit_apply_e2e_test.go` — the back-compat mooring apply expecting 200.
+  Then add the new cases (extend whichever file fits): `point` on open water (outside every field) → 422 `outside_mooring_field`; the granted mooring records `mooring_field_id`; `claim_existing` unaffected; admin `/admin/moorings` create outside any field → still 2xx (exempt); HM grant/propose with a moved point outside a field → 422.
 
 - [ ] **Step 7 — gate.** Full suite green (the isolation test included); `gofmt -w`; `make generate` diff clean. Commit: `feat(spatial): require a new mooring to be inside a mooring field (outside_mooring_field)`.
 
@@ -117,7 +124,9 @@ ALTER TABLE mooring_fields RENAME TO claim_boxes;
 
 ### Task C1: Field-only apply UX + rename
 
-**Files:** `web/src/map/{MapView,ApplyPanel}.tsx`, `web/src/pages/{AdminHarbor,MyApplications,AdminApplications}.tsx`.
+**Files:** `web/src/map/{MapView,ApplyPanel,useMapData}.ts(x)`, `web/src/pages/{Harbor,AdminHarbor,MyApplications,AdminApplications}.tsx`.
+
+> Also touch: **`web/src/map/useMapData.ts`** (`claimBoxes: unknown` → `mooringFields`, to match the regenerated TS schema — else `pnpm build` fails) and **`web/src/pages/Harbor.tsx`** (the `claim_box` apply-mode pick comment/copy; it consumes the `MapPick` union being collapsed in `MapView.tsx`, so update both together).
 
 - [ ] **Step 1 — `map/MapView.tsx`:** rename the `claim` source/layer → `mooring-field` (keep the green-zone styling); **remove the dedicated `claim_box` `MapPick` variant** — in apply mode every click on water is a candidate `point` (validated live via the preview), a click on a placed mooring stays `claim_existing`. Validity (incl. `outside_mooring_field`) comes from the preview response.
 - [ ] **Step 2 — `map/ApplyPanel.tsx`:** one "Apply for a mooring here" affordance using the validity/reason text; **remove the `claimBoxId` body field** and the "Apply within this pre-approved zone" copy. Map `outside_mooring_field` to a friendly message (e.g. "Pick a spot inside a mooring field").
