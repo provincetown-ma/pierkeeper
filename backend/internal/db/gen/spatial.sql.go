@@ -23,31 +23,6 @@ func (q *Queries) CountMoorings(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const createClaimBox = `-- name: CreateClaimBox :one
-INSERT INTO claim_boxes (tenant_id, name, geom)
-VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326))
-RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
-`
-
-type CreateClaimBoxParams struct {
-	TenantID uuid.UUID   `json:"tenant_id"`
-	Name     string      `json:"name"`
-	Geom     interface{} `json:"geom"`
-}
-
-type CreateClaimBoxRow struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	GeomJson string    `json:"geom_json"`
-}
-
-func (q *Queries) CreateClaimBox(ctx context.Context, arg CreateClaimBoxParams) (CreateClaimBoxRow, error) {
-	row := q.db.QueryRow(ctx, createClaimBox, arg.TenantID, arg.Name, arg.Geom)
-	var i CreateClaimBoxRow
-	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
-	return i, err
-}
-
 const createHarbor = `-- name: CreateHarbor :one
 INSERT INTO harbors (tenant_id, name, geom)
 VALUES ($1, $2, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)))
@@ -118,6 +93,31 @@ func (q *Queries) CreateMooring(ctx context.Context, arg CreateMooringParams) (C
 	return i, err
 }
 
+const createMooringField = `-- name: CreateMooringField :one
+INSERT INTO mooring_fields (tenant_id, name, geom)
+VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326))
+RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json
+`
+
+type CreateMooringFieldParams struct {
+	TenantID uuid.UUID   `json:"tenant_id"`
+	Name     string      `json:"name"`
+	Geom     interface{} `json:"geom"`
+}
+
+type CreateMooringFieldRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) CreateMooringField(ctx context.Context, arg CreateMooringFieldParams) (CreateMooringFieldRow, error) {
+	row := q.db.QueryRow(ctx, createMooringField, arg.TenantID, arg.Name, arg.Geom)
+	var i CreateMooringFieldRow
+	err := row.Scan(&i.ID, &i.Name, &i.GeomJson)
+	return i, err
+}
+
 const createRestrictedArea = `-- name: CreateRestrictedArea :one
 INSERT INTO restricted_areas (tenant_id, name, geom)
 VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326))
@@ -143,15 +143,6 @@ func (q *Queries) CreateRestrictedArea(ctx context.Context, arg CreateRestricted
 	return i, err
 }
 
-const deleteClaimBox = `-- name: DeleteClaimBox :exec
-DELETE FROM claim_boxes WHERE id = $1
-`
-
-func (q *Queries) DeleteClaimBox(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteClaimBox, id)
-	return err
-}
-
 const deleteHarbor = `-- name: DeleteHarbor :exec
 DELETE FROM harbors WHERE id = $1
 `
@@ -167,6 +158,15 @@ DELETE FROM moorings WHERE id = $1
 
 func (q *Queries) DeleteMooring(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteMooring, id)
+	return err
+}
+
+const deleteMooringField = `-- name: DeleteMooringField :exec
+DELETE FROM mooring_fields WHERE id = $1
+`
+
+func (q *Queries) DeleteMooringField(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMooringField, id)
 	return err
 }
 
@@ -224,36 +224,6 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 	return i, err
 }
 
-const listClaimBoxes = `-- name: ListClaimBoxes :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM claim_boxes ORDER BY created_at
-`
-
-type ListClaimBoxesRow struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	GeomJson string    `json:"geom_json"`
-}
-
-func (q *Queries) ListClaimBoxes(ctx context.Context) ([]ListClaimBoxesRow, error) {
-	rows, err := q.db.Query(ctx, listClaimBoxes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListClaimBoxesRow
-	for rows.Next() {
-		var i ListClaimBoxesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listHarbors = `-- name: ListHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at
 `
@@ -273,6 +243,36 @@ func (q *Queries) ListHarbors(ctx context.Context) ([]ListHarborsRow, error) {
 	var items []ListHarborsRow
 	for rows.Next() {
 		var i ListHarborsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMooringFields = `-- name: ListMooringFields :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields ORDER BY created_at
+`
+
+type ListMooringFieldsRow struct {
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	GeomJson string    `json:"geom_json"`
+}
+
+func (q *Queries) ListMooringFields(ctx context.Context) ([]ListMooringFieldsRow, error) {
+	rows, err := q.db.Query(ctx, listMooringFields)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMooringFieldsRow
+	for rows.Next() {
+		var i ListMooringFieldsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
 			return nil, err
 		}
@@ -403,24 +403,6 @@ func (q *Queries) ListTenantUsersForPicker(ctx context.Context) ([]ListTenantUse
 	return items, nil
 }
 
-const updateClaimBox = `-- name: UpdateClaimBox :exec
-UPDATE claim_boxes SET
-  name = COALESCE($2, name),
-  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
-WHERE id = $1
-`
-
-type UpdateClaimBoxParams struct {
-	ID   uuid.UUID `json:"id"`
-	Name *string   `json:"name"`
-	Geom *string   `json:"geom"`
-}
-
-func (q *Queries) UpdateClaimBox(ctx context.Context, arg UpdateClaimBoxParams) error {
-	_, err := q.db.Exec(ctx, updateClaimBox, arg.ID, arg.Name, arg.Geom)
-	return err
-}
-
 const updateHarbor = `-- name: UpdateHarbor :exec
 UPDATE harbors SET
   name = COALESCE($2, name),
@@ -468,6 +450,24 @@ func (q *Queries) UpdateMooring(ctx context.Context, arg UpdateMooringParams) er
 		arg.OwnerUserID,
 		arg.Label,
 	)
+	return err
+}
+
+const updateMooringField = `-- name: UpdateMooringField :exec
+UPDATE mooring_fields SET
+  name = COALESCE($2, name),
+  geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON($3::text), 4326), geom)
+WHERE id = $1
+`
+
+type UpdateMooringFieldParams struct {
+	ID   uuid.UUID `json:"id"`
+	Name *string   `json:"name"`
+	Geom *string   `json:"geom"`
+}
+
+func (q *Queries) UpdateMooringField(ctx context.Context, arg UpdateMooringFieldParams) error {
+	_, err := q.db.Exec(ctx, updateMooringField, arg.ID, arg.Name, arg.Geom)
 	return err
 }
 

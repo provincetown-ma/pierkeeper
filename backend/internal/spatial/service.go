@@ -78,14 +78,14 @@ type MapData struct {
 	ApprovedWaters  json.RawMessage   `json:"approvedWaters"` // GeoJSON geometry or null (union − restricted)
 	RestrictedAreas FeatureCollection `json:"restrictedAreas"`
 	Moorings        FeatureCollection `json:"moorings"`
-	ClaimBoxes      FeatureCollection `json:"claimBoxes"`
+	MooringFields   FeatureCollection `json:"mooringFields"`
 }
 
 // GetMap assembles the full harbor render payload for the tenant. asAdmin controls
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), ClaimBoxes: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only"}
@@ -114,7 +114,7 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			return e
 		}
 
-		// restricted areas + claim boxes
+		// restricted areas + mooring fields
 		ras, e := q.ListRestrictedAreas(ctx)
 		if e != nil {
 			return e
@@ -123,12 +123,12 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			out.RestrictedAreas.Features = append(out.RestrictedAreas.Features,
 				feat(r.GeomJson, map[string]any{"id": r.ID.String(), "name": r.Name}))
 		}
-		cbs, e := q.ListClaimBoxes(ctx)
+		cbs, e := q.ListMooringFields(ctx)
 		if e != nil {
 			return e
 		}
 		for _, c := range cbs {
-			out.ClaimBoxes.Features = append(out.ClaimBoxes.Features,
+			out.MooringFields.Features = append(out.MooringFields.Features,
 				feat(c.GeomJson, map[string]any{"id": c.ID.String(), "name": c.Name}))
 		}
 
@@ -290,10 +290,10 @@ func (s *Service) DeleteRestrictedArea(ctx context.Context, tid, id uuid.UUID) e
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteRestrictedArea(ctx, id) })
 }
 
-func (s *Service) ListClaimBoxes(ctx context.Context, tid uuid.UUID) ([]Area, error) {
+func (s *Service) ListMooringFields(ctx context.Context, tid uuid.UUID) ([]Area, error) {
 	var out []Area
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListClaimBoxes(ctx)
+		rows, e := q.ListMooringFields(ctx)
 		for _, r := range rows {
 			out = append(out, Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson})
 		}
@@ -302,10 +302,10 @@ func (s *Service) ListClaimBoxes(ctx context.Context, tid uuid.UUID) ([]Area, er
 	return out, err
 }
 
-func (s *Service) CreateClaimBox(ctx context.Context, tid uuid.UUID, name, geomJSON string) (Area, error) {
+func (s *Service) CreateMooringField(ctx context.Context, tid uuid.UUID, name, geomJSON string) (Area, error) {
 	var a Area
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		r, e := q.CreateClaimBox(ctx, gen.CreateClaimBoxParams{TenantID: tid, Name: name, Geom: geomJSON})
+		r, e := q.CreateMooringField(ctx, gen.CreateMooringFieldParams{TenantID: tid, Name: name, Geom: geomJSON})
 		if e == nil {
 			a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
 		}
@@ -314,15 +314,15 @@ func (s *Service) CreateClaimBox(ctx context.Context, tid uuid.UUID, name, geomJ
 	return a, err
 }
 
-// UpdateClaimBox is a partial update: nil fields are left unchanged (COALESCE).
-func (s *Service) UpdateClaimBox(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
+// UpdateMooringField is a partial update: nil fields are left unchanged (COALESCE).
+func (s *Service) UpdateMooringField(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateClaimBox(ctx, gen.UpdateClaimBoxParams{ID: id, Name: name, Geom: geomJSON})
+		return q.UpdateMooringField(ctx, gen.UpdateMooringFieldParams{ID: id, Name: name, Geom: geomJSON})
 	})
 }
 
-func (s *Service) DeleteClaimBox(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteClaimBox(ctx, id) })
+func (s *Service) DeleteMooringField(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteMooringField(ctx, id) })
 }
 
 func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {

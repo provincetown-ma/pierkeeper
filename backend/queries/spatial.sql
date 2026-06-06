@@ -57,22 +57,22 @@ WHERE id = $1;
 -- name: DeleteRestrictedArea :exec
 DELETE FROM restricted_areas WHERE id = $1;
 
--- name: ListClaimBoxes :many
-SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM claim_boxes ORDER BY created_at;
+-- name: ListMooringFields :many
+SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM mooring_fields ORDER BY created_at;
 
--- name: CreateClaimBox :one
-INSERT INTO claim_boxes (tenant_id, name, geom)
+-- name: CreateMooringField :one
+INSERT INTO mooring_fields (tenant_id, name, geom)
 VALUES ($1, $2, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326))
 RETURNING id, name, ST_AsGeoJSON(geom)::text AS geom_json;
 
--- name: UpdateClaimBox :exec
-UPDATE claim_boxes SET
+-- name: UpdateMooringField :exec
+UPDATE mooring_fields SET
   name = COALESCE(sqlc.narg(name), name),
   geom = COALESCE(ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326), geom)
 WHERE id = $1;
 
--- name: DeleteClaimBox :exec
-DELETE FROM claim_boxes WHERE id = $1;
+-- name: DeleteMooringField :exec
+DELETE FROM mooring_fields WHERE id = $1;
 
 -- name: ListMoorings :many
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,

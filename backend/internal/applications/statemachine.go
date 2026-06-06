@@ -19,7 +19,6 @@ const (
 const (
 	KindPoint         = "point"
 	KindClaimExisting = "claim_existing"
-	KindClaimBox      = "claim_box"
 )
 
 // allowed[from][to] is the single source of truth for legal transitions.

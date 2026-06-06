@@ -40,10 +40,10 @@ SELECT t.id, 'Navigation channel', ST_GeomFromText('POLYGON((-70.186 42.050,-70.
 FROM tenants t WHERE t.slug='ptown'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
-INSERT INTO claim_boxes (tenant_id, name, geom)
+INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Seasonal transient zone', ST_GeomFromText('POLYGON((-70.179 42.052,-70.176 42.052,-70.176 42.055,-70.179 42.055,-70.179 42.052))',4326)
 FROM tenants t WHERE t.slug='ptown'
-  AND NOT EXISTS (SELECT 1 FROM claim_boxes c WHERE c.tenant_id=t.id);
+  AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1805 42.0485)',4326), 'assigned',
@@ -74,10 +74,10 @@ SELECT t.id, 'Ferry approach', ST_GeomFromText('POLYGON((-70.670 42.606,-70.667 
 FROM tenants t WHERE t.slug='gloucester'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
-INSERT INTO claim_boxes (tenant_id, name, geom)
+INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Inner harbor transient', ST_GeomFromText('POLYGON((-70.664 42.608,-70.661 42.608,-70.661 42.611,-70.664 42.611,-70.664 42.608))',4326)
 FROM tenants t WHERE t.slug='gloucester'
-  AND NOT EXISTS (SELECT 1 FROM claim_boxes c WHERE c.tenant_id=t.id);
+  AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.6650 42.6050)',4326), 'assigned',

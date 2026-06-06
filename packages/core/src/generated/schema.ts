@@ -477,23 +477,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/claim-boxes": {
+    "/admin/mooring-fields": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listClaimBoxes"];
+        get: operations["listMooringFields"];
         put?: never;
-        post: operations["createClaimBox"];
+        post: operations["createMooringField"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/claim-boxes/{id}": {
+    "/admin/mooring-fields/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -501,9 +501,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["updateClaimBox"];
+        put: operations["updateMooringField"];
         post?: never;
-        delete: operations["deleteClaimBox"];
+        delete: operations["deleteMooringField"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1125,7 +1125,7 @@ export interface components {
             moorings: {
                 [key: string]: unknown;
             };
-            claimBoxes: {
+            mooringFields: {
                 [key: string]: unknown;
             };
         };
@@ -1372,7 +1372,7 @@ export interface components {
             spots?: components["schemas"]["PermitSpot"][];
         };
         ApplyRequest: {
-            /** @description point | claim_existing | claim_box (mooring permit type only) */
+            /** @description point | claim_existing (mooring permit type only) */
             kind?: string;
             /**
              * Format: uuid
@@ -1388,12 +1388,10 @@ export interface components {
              * @description selected spot for a spatial_mode=spots permit type
              */
             permitSpotId?: string | null;
-            /** @description GeoJSON Point (point/claim_box) */
+            /** @description GeoJSON Point (point) */
             point?: {
                 [key: string]: unknown;
             } | null;
-            /** Format: uuid */
-            claimBoxId?: string | null;
             /** Format: uuid */
             mooringId?: string | null;
             note?: string;
@@ -2779,7 +2777,7 @@ export interface operations {
             };
         };
     };
-    listClaimBoxes: {
+    listMooringFields: {
         parameters: {
             query?: never;
             header?: never;
@@ -2788,7 +2786,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description boxes */
+            /** @description fields */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2799,7 +2797,7 @@ export interface operations {
             };
         };
     };
-    createClaimBox: {
+    createMooringField: {
         parameters: {
             query?: never;
             header?: never;
@@ -2823,7 +2821,7 @@ export interface operations {
             };
         };
     };
-    updateClaimBox: {
+    updateMooringField: {
         parameters: {
             query?: never;
             header?: never;
@@ -2847,7 +2845,7 @@ export interface operations {
             };
         };
     };
-    deleteClaimBox: {
+    deleteMooringField: {
         parameters: {
             query?: never;
             header?: never;

@@ -36,10 +36,10 @@ SELECT t.id, 'Navigation channel', ST_GeomFromText('POLYGON((-70.186 42.050,-70.
 FROM tenants t WHERE t.slug='ptown'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
-INSERT INTO claim_boxes (tenant_id, name, geom)
+INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Seasonal transient zone', ST_GeomFromText('POLYGON((-70.179 42.052,-70.176 42.052,-70.176 42.055,-70.179 42.055,-70.179 42.052))',4326)
 FROM tenants t WHERE t.slug='ptown'
-  AND NOT EXISTS (SELECT 1 FROM claim_boxes c WHERE c.tenant_id=t.id);
+  AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1782 42.0500)',4326), 'available', 'PT-2'
