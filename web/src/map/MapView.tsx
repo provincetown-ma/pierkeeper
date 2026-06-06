@@ -13,12 +13,13 @@ function asFC(v: unknown) {
 // MapPick is what the apply flow gets when the user clicks the map.
 export type MapPick =
   | { kind: "mooring"; mooringId: string; status: string }
-  | { kind: "claim_box"; claimBoxId: string; lng: number; lat: number }
   | { kind: "point"; lng: number; lat: number };
 
 // MapView renders the harbor (read-only) on a MapLibre map. Layers are driven by the
 // /map payload; sources are updated in place when data changes. When onPick is set
-// the map is "apply mode": clicks resolve to a mooring, a claim box, or open water.
+// the map is "apply mode": clicking a placed mooring claims it (claim_existing); any
+// other water click is a candidate point (the server decides validity = inside a
+// mooring field).
 export function MapView({ data, brand, onPick }: { data: MapData; brand: string; onPick?: (p: MapPick) => void }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -44,7 +45,7 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
       applyData(map, data, brand);
     });
     map.on("click", (ev) => {
-      const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt", "claim-fill"]) });
+      const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt"]) });
       const mooring = hits.find((h) => h.layer.id === "moorings-pt");
       const pick = onPickRef.current;
       if (!pick) {
@@ -60,11 +61,6 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
       if (mooring) {
         const p = mooring.properties ?? {};
         pick({ kind: "mooring", mooringId: String(p.id), status: String(p.status ?? "") });
-        return;
-      }
-      const box = hits.find((h) => h.layer.id === "claim-fill");
-      if (box) {
-        pick({ kind: "claim_box", claimBoxId: String(box.properties?.id), lng: ev.lngLat.lng, lat: ev.lngLat.lat });
         return;
       }
       pick({ kind: "point", lng: ev.lngLat.lng, lat: ev.lngLat.lat });
@@ -137,12 +133,12 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
     map.addLayer({ id: "restricted-fill", type: "fill", source: "restricted", paint: { "fill-color": "#dc2626", "fill-opacity": 0.3 } });
   if (!map.getLayer("restricted-line"))
     map.addLayer({ id: "restricted-line", type: "line", source: "restricted", paint: { "line-color": "#dc2626", "line-width": 1 } });
-  // Claim boxes (dashed green)
-  upsertSource(map, "claim", asFC(data.claimBoxes));
-  if (!map.getLayer("claim-fill"))
-    map.addLayer({ id: "claim-fill", type: "fill", source: "claim", paint: { "fill-color": "#16a34a", "fill-opacity": 0.08 } });
-  if (!map.getLayer("claim-line"))
-    map.addLayer({ id: "claim-line", type: "line", source: "claim", paint: { "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 2] } });
+  // Mooring fields (dashed green)
+  upsertSource(map, "mooring-field", asFC(data.mooringFields));
+  if (!map.getLayer("mooring-field-fill"))
+    map.addLayer({ id: "mooring-field-fill", type: "fill", source: "mooring-field", paint: { "fill-color": "#16a34a", "fill-opacity": 0.08 } });
+  if (!map.getLayer("mooring-field-line"))
+    map.addLayer({ id: "mooring-field-line", type: "line", source: "mooring-field", paint: { "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 2] } });
   // Moorings (occupied = brand, available = white)
   upsertSource(map, "moorings", asFC(data.moorings));
   if (!map.getLayer("moorings-pt"))

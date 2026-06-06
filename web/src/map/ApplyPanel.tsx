@@ -3,8 +3,9 @@ import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import type { MapPick } from "./MapView";
 
-// ApplyPanel turns a map pick into a submitted application. Point/claim-box picks are
-// previewed against the server validator; the server is the source of truth on submit.
+// ApplyPanel turns a map pick into a submitted application. Point picks are previewed
+// against the server validator (a point is placeable iff inside a mooring field); the
+// server is the source of truth on submit.
 export function ApplyPanel({
   pick,
   brand,
@@ -26,7 +27,15 @@ export function ApplyPanel({
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
 
-  const blocked = (pick.kind === "point" || pick.kind === "claim_box") && pick.valid === false;
+  const blocked = pick.kind === "point" && pick.valid === false;
+
+  // Friendly copy for the server's placement-failure reason codes.
+  const reasonText = (r: string): string =>
+    ({
+      outside_mooring_field: "Pick a spot inside a mooring field",
+      in_restricted_area: "That spot is in a restricted area",
+      too_close_to_mooring: "That spot is too close to an existing mooring",
+    }[r] ?? r);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -34,10 +43,6 @@ export function ApplyPanel({
     setError("");
     const body: Record<string, unknown> = { kind: pick.kind, note: note || undefined };
     if (pick.kind === "mooring") body.mooringId = pick.mooringId;
-    if (pick.kind === "claim_box") {
-      body.claimBoxId = pick.claimBoxId;
-      body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
-    }
     if (pick.kind === "point") body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
     body.phone = phone;
     body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
@@ -66,12 +71,11 @@ export function ApplyPanel({
         <form onSubmit={submit} className="mt-3 space-y-3">
           <p className="text-slate-600">
             {pick.kind === "mooring" && "Claim this existing mooring."}
-            {pick.kind === "claim_box" && "Apply within this pre-approved zone."}
-            {pick.kind === "point" && "Apply for a new mooring at this spot."}
+            {pick.kind === "point" && "Apply for a new mooring here."}
           </p>
           {blocked && (
             <div className="rounded bg-red-50 text-red-700 px-2 py-1">
-              This location isn't allowed{pick.reasons?.length ? `: ${pick.reasons.join(", ")}` : ""}.
+              {pick.reasons?.length ? pick.reasons.map(reasonText).join(". ") : "This location isn't allowed"}.
             </div>
           )}
           {pick.kind === "mooring" && pick.status !== "available" && (

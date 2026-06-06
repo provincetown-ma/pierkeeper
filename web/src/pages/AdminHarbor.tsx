@@ -10,7 +10,7 @@ import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 
-type Target = "harbor" | "restricted" | "claim" | "mooring";
+type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -113,8 +113,8 @@ export default function AdminHarbor() {
         setNewHarborName("");
       } else if (t === "restricted") {
         await api.POST("/admin/restricted-areas", { body: { geom, name: effectiveDrawNameRef.current } as never });
-      } else if (t === "claim") {
-        await api.POST("/admin/claim-boxes", { body: { geom, name: effectiveDrawNameRef.current } as never });
+      } else if (t === "mooring-field") {
+        await api.POST("/admin/mooring-fields", { body: { geom, name: effectiveDrawNameRef.current } as never });
       } else {
         const o = mooringOptsRef.current;
         await api.POST("/admin/moorings", {
@@ -247,7 +247,7 @@ export default function AdminHarbor() {
     drawRef.current?.setMode(t === "mooring" ? "point" : "polygon");
   }
 
-  async function renameArea(kind: "restricted-areas" | "claim-boxes", id: string, name: string) {
+  async function renameArea(kind: "restricted-areas" | "mooring-fields", id: string, name: string) {
     await api.PUT(`/admin/${kind}/{id}` as never, { params: { path: { id } }, body: { name } } as never);
     await refetch();
   }
@@ -268,7 +268,7 @@ export default function AdminHarbor() {
     setLatLng({ lat: "", lng: "" });
   }
 
-  async function del(kind: "restricted-areas" | "claim-boxes" | "moorings", id: string) {
+  async function del(kind: "restricted-areas" | "mooring-fields" | "moorings", id: string) {
     await api.DELETE(`/admin/${kind}/{id}` as never, { params: { path: { id } } } as never);
     await refetch();
   }
@@ -370,13 +370,13 @@ export default function AdminHarbor() {
 
   const moorings = featuresOf(data?.moorings);
   const restricted = featuresOf(data?.restrictedAreas);
-  const claims = featuresOf(data?.claimBoxes);
+  const mooringFields = featuresOf(data?.mooringFields);
 
   // Suggested default name for the next drawn feature (next sequential number). The
   // input shows the admin's override if they typed one, else this live default.
   const suggestedName = (t: Target): string => {
     if (t === "restricted") return `Restricted area ${restricted.length + 1}`;
-    if (t === "claim") return `Claim box ${claims.length + 1}`;
+    if (t === "mooring-field") return `Mooring field ${mooringFields.length + 1}`;
     if (t === "mooring") return `Mooring ${moorings.length + 1}`;
     return "";
   };
@@ -441,11 +441,11 @@ export default function AdminHarbor() {
         <div className="border-t pt-3">
           <div className="font-medium text-slate-700 mb-1">Draw on the map</div>
           <div className="grid grid-cols-3 gap-2">
-            {(["restricted", "claim", "mooring"] as Target[]).map((t) => (
+            {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
               <button key={t} onClick={() => chooseTarget(t)}
                 className="rounded border px-2 py-1 capitalize"
                 style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
-                {t}
+                {t === "mooring-field" ? "Mooring field" : t}
               </button>
             ))}
           </div>
@@ -500,8 +500,8 @@ export default function AdminHarbor() {
           onRename={(id, name) => void renameMooring(id, name)} onDelete={(id) => void del("moorings", id)} />
         <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" noun="restricted area"
           onRename={(id, name) => void renameArea("restricted-areas", id, name)} onDelete={(id) => void del("restricted-areas", id)} />
-        <FeatureList title={`Claim boxes (${claims.length})`} items={claims} nameKey="name" noun="claim box"
-          onRename={(id, name) => void renameArea("claim-boxes", id, name)} onDelete={(id) => void del("claim-boxes", id)} />
+        <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" noun="mooring field"
+          onRename={(id, name) => void renameArea("mooring-fields", id, name)} onDelete={(id) => void del("mooring-fields", id)} />
       </aside>
     </div>
   );
