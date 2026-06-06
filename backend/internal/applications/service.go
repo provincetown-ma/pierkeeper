@@ -262,6 +262,12 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		}
 		appID = app.ID
 		waitlisted = waitlistOpen
+		// A new application auto-joining the waitlist raises the type's waitlist fee (if any).
+		if waitlistOpen {
+			if e := s.raiseWaitlistFee(ctx, q, tenantID, appID, permitTypeID, userID); e != nil {
+				return e
+			}
+		}
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: nil, ToStatus: initialStatus,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant", Note: "",
@@ -349,6 +355,10 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 			}
 		}
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusWithdrawn}); e != nil {
+			return e
+		}
+		// Withdrawing voids any still-owed waitlist fee for this application.
+		if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
 			return e
 		}
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
@@ -538,6 +548,13 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		toEmail = app.ApplicantEmail
 		typeName = app.PermitTypeName
 
+		// Leaving toward rejected voids any still-owed waitlist fee for this application.
+		if to == StatusRejected {
+			if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+				return e
+			}
+		}
+
 		switch {
 		case to == StatusRejected && reservedMooring(app.Status, derefStr(app.Kind)) && app.MooringID.Valid:
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
@@ -639,8 +656,26 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				// No spatial target; just the permit instance below.
 			}
 
-			if _, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID); e != nil {
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID)
+			if e != nil {
 				return e
+			}
+
+			// Raise the permit-fee charge (offline; status 'owed') for this grant. Skip
+			// entirely when the type is free ($0). The charge references the new permit;
+			// application_id is left null.
+			if gi.PriceCents > 0 {
+				if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+					TenantID:     tenantID,
+					HolderUserID: app.UserID,
+					Kind:         "permit_fee",
+					PermitID:     pgUUID(&permitID),
+					Description:  gi.Name + " permit",
+					AmountCents:  gi.PriceCents,
+					GlCode:       gi.GlCode,
+				}); e != nil {
+					return e
+				}
 			}
 		}
 

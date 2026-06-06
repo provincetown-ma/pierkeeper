@@ -10,6 +10,30 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
+// raiseWaitlistFee creates the offline waitlist-fee charge (status 'owed') for an application
+// joining a permit type's waitlist, if the type charges one (waitlist_fee_cents > 0). It runs
+// inside the caller's tx (q is tx-scoped) so the charge is atomic with the waitlist flip. The
+// charge references the application; permit_id is left null. No-op when the fee is 0.
+func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, appID, permitTypeID, holderID uuid.UUID) error {
+	fee, e := q.GetPermitTypeWaitlistFee(ctx, permitTypeID)
+	if e != nil {
+		return e
+	}
+	if fee.WaitlistFeeCents <= 0 {
+		return nil
+	}
+	_, e = q.CreateCharge(ctx, gen.CreateChargeParams{
+		TenantID:      tid,
+		HolderUserID:  holderID,
+		Kind:          "waitlist_fee",
+		ApplicationID: pgUUID(&appID),
+		Description:   fee.Name + " waitlist fee",
+		AmountCents:   fee.WaitlistFeeCents,
+		GlCode:        fee.GlCode,
+	})
+	return e
+}
+
 // Waitlist (HM) moves a submitted/under_review application onto the permit type's waitlist
 // and opens the type's waitlist flag (so subsequent NEW applications auto-waitlist — B1).
 // waitlisted_at is (re)stamped now() so the app joins the back of the line. There is NO
@@ -32,6 +56,10 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 			return e
 		}
 		if e := q.OpenWaitlistForApplication(ctx, appID); e != nil {
+			return e
+		}
+		// First entry onto the waitlist raises the type's waitlist fee (if any).
+		if e := s.raiseWaitlistFee(ctx, q, tenantID, appID, app.PermitTypeID, app.UserID); e != nil {
 			return e
 		}
 		from := app.Status
@@ -195,6 +223,13 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		// unlike SetWaitlisted which would restamp it to now().
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: to}); e != nil {
 			return e
+		}
+		// Declining to leave (stay=false → withdrawn) voids any still-owed waitlist fee;
+		// declining-to-stay keeps the application waitlisted, so its fee stays owed.
+		if !stay {
+			if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+				return e
+			}
 		}
 		from := app.Status
 		if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
