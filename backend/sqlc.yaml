@@ -30,6 +30,7 @@ sql:
       - "migrations/0024_permit_types.up.sql"
       - "migrations/0025_unified_permit_applications.up.sql"
       - "migrations/0026_waitlists.up.sql"
+      - "migrations/0027_charges.up.sql"
     queries: "queries"
     gen:
       go:

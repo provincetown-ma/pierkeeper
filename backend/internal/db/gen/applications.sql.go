@@ -325,19 +325,28 @@ func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpo
 }
 
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
-SELECT spatial_mode, billing_period FROM permit_types WHERE id = $1
+SELECT spatial_mode, billing_period, price_cents, gl_code, name FROM permit_types WHERE id = $1
 `
 
 type GetPermitTypeGrantInfoRow struct {
 	SpatialMode   string `json:"spatial_mode"`
 	BillingPeriod string `json:"billing_period"`
+	PriceCents    int32  `json:"price_cents"`
+	GlCode        string `json:"gl_code"`
+	Name          string `json:"name"`
 }
 
 // The spatial/billing facts needed when granting an application of this type (RLS-scoped).
 func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (GetPermitTypeGrantInfoRow, error) {
 	row := q.db.QueryRow(ctx, getPermitTypeGrantInfo, id)
 	var i GetPermitTypeGrantInfoRow
-	err := row.Scan(&i.SpatialMode, &i.BillingPeriod)
+	err := row.Scan(
+		&i.SpatialMode,
+		&i.BillingPeriod,
+		&i.PriceCents,
+		&i.GlCode,
+		&i.Name,
+	)
 	return i, err
 }
 

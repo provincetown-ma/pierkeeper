@@ -20,6 +20,24 @@ type AuthToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Charge struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	Kind          string             `json:"kind"`
+	PermitID      pgtype.UUID        `json:"permit_id"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
+	Description   string             `json:"description"`
+	AmountCents   int32              `json:"amount_cents"`
+	GlCode        string             `json:"gl_code"`
+	Status        string             `json:"status"`
+	Method        string             `json:"method"`
+	Reference     string             `json:"reference"`
+	PaidAt        pgtype.Timestamptz `json:"paid_at"`
+	RecordedBy    pgtype.UUID        `json:"recorded_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type ClaimBox struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
@@ -124,18 +142,19 @@ type PermitSpot struct {
 }
 
 type PermitType struct {
-	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	Name          string             `json:"name"`
-	Description   string             `json:"description"`
-	PriceCents    int32              `json:"price_cents"`
-	GlCode        string             `json:"gl_code"`
-	Active        bool               `json:"active"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	BillingPeriod string             `json:"billing_period"`
-	SpatialMode   string             `json:"spatial_mode"`
-	AreaGeom      interface{}        `json:"area_geom"`
-	WaitlistOpen  bool               `json:"waitlist_open"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	Name             string             `json:"name"`
+	Description      string             `json:"description"`
+	PriceCents       int32              `json:"price_cents"`
+	GlCode           string             `json:"gl_code"`
+	Active           bool               `json:"active"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	BillingPeriod    string             `json:"billing_period"`
+	SpatialMode      string             `json:"spatial_mode"`
+	AreaGeom         interface{}        `json:"area_geom"`
+	WaitlistOpen     bool               `json:"waitlist_open"`
+	WaitlistFeeCents int32              `json:"waitlist_fee_cents"`
 }
 
 type PermitTypeField struct {

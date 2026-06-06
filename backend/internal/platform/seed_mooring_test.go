@@ -186,9 +186,11 @@ func TestMigration0026DownIsReversible(t *testing.T) {
 		t.Fatalf("migrate init: %v", err)
 	}
 
-	// Up to latest (0026 widens the application status CHECK to include waitlisted/offered).
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Fatalf("migrate up: %v", err)
+	// Migrate to exactly 0026 (which widens the application status CHECK to include
+	// waitlisted/offered) so the Steps(-1) below deterministically rolls back 0026 — not
+	// whatever the latest migration happens to be (e.g. 0027).
+	if err := m.Migrate(26); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 26: %v", err)
 	}
 
 	superPool, err := pgxpool.New(ctx, superDSN)
@@ -252,6 +254,82 @@ func TestMigration0026DownIsReversible(t *testing.T) {
 	// Re-apply 0026 to confirm the round-trip is clean.
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("re-apply 0026: %v", err)
+	}
+}
+
+// TestMigration0027DownIsReversible proves migration 0027 (charges table +
+// waitlist_fee_cents) round-trips. After applying all migrations we seed, via the
+// superuser pool (bypassing RLS), the FK chain a charges row needs — a tenant, a user, a
+// permit type, and a permits row — then a charges row referencing them. We step 0027 DOWN
+// (dropping the table + column) asserting no error, then re-apply 0027.
+func TestMigration0027DownIsReversible(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Up to latest (0027 creates charges + adds permit_types.waitlist_fee_cents).
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate up: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Seed (as superuser, bypassing RLS) the FK chain a charges row depends on: a tenant,
+	// a user, a permit type, a permits row, then a charges row.
+	var tid, uid, ptid, permitID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('charge-down','Charge Down') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role) VALUES ($1,'charge@example.com','user') RETURNING id`, tid).Scan(&uid); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode)
+		 VALUES ($1,'Mooring permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
+		t.Fatalf("seed permit type: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permits (tenant_id,permit_type_id,holder_user_id,status)
+		 VALUES ($1,$2,$3,'active') RETURNING id`, tid, ptid, uid).Scan(&permitID); err != nil {
+		t.Fatalf("seed permit: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO charges (tenant_id,holder_user_id,kind,permit_id,description,amount_cents,gl_code)
+		 VALUES ($1,$2,'permit_fee',$3,'Mooring permit fee',15000,'4000-MOORING')`, tid, uid, permitID); err != nil {
+		t.Fatalf("seed charge: %v", err)
+	}
+
+	// Roll back exactly 0027 (drops charges + waitlist_fee_cents).
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0027: %v", err)
+	}
+
+	// Re-apply 0027 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0027: %v", err)
 	}
 }
 
