@@ -315,31 +315,6 @@ export default function AdminPermitTypes() {
               </div>
             </div>
 
-            {/* spatial */}
-            <div>
-              <span className="font-medium text-slate-700 block mb-2">Location on the map</span>
-              <div className="flex gap-4 text-sm mb-3">
-                {(["none", "area", "spots"] as SpatialMode[]).map((m) => (
-                  <label key={m} className="flex items-center gap-1">
-                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, spots: [], capacityMode: m !== "spots" && draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
-                    {m === "none" ? "Anywhere in town" : m === "area" ? "One designated area" : "Individual spots"}
-                  </label>
-                ))}
-              </div>
-              {draft.spatialMode !== "none" && (
-                <PermitMapEditor
-                  key={`${draft.spatialMode}:${draft.id ?? "new"}`}
-                  mode={draft.spatialMode}
-                  center={center}
-                  brand={brand}
-                  initialArea={draft.areaGeom}
-                  initialSpots={draft.spots}
-                  onAreaChange={(geom) => up({ areaGeom: geom })}
-                  onSpotsChange={(spots) => up({ spots })}
-                />
-              )}
-            </div>
-
             {/* capacity & waitlist */}
             <div className="border-t pt-4">
               <span className="font-medium text-slate-700 block mb-2">Capacity &amp; waitlist</span>
@@ -409,6 +384,31 @@ export default function AdminPermitTypes() {
                     </div>
                   </div>
                 </div>
+              )}
+            </div>
+
+            {/* spatial */}
+            <div className="border-t pt-4">
+              <span className="font-medium text-slate-700 block mb-2">Location on the map</span>
+              <div className="flex gap-4 text-sm mb-3">
+                {(["none", "area", "spots"] as SpatialMode[]).map((m) => (
+                  <label key={m} className="flex items-center gap-1">
+                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, spots: [], capacityMode: m !== "spots" && draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
+                    {m === "none" ? "Anywhere in town" : m === "area" ? "One designated area" : "Individual spots"}
+                  </label>
+                ))}
+              </div>
+              {draft.spatialMode !== "none" && (
+                <PermitMapEditor
+                  key={`${draft.spatialMode}:${draft.id ?? "new"}`}
+                  mode={draft.spatialMode}
+                  center={center}
+                  brand={brand}
+                  initialArea={draft.areaGeom}
+                  initialSpots={draft.spots}
+                  onAreaChange={(geom) => up({ areaGeom: geom })}
+                  onSpotsChange={(spots) => up({ spots })}
+                />
               )}
             </div>
 
