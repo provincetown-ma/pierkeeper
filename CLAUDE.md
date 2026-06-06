@@ -566,6 +566,37 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `area` draws one marker or zone; `spots` clicks to place + label points). One atomic Save.
   Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`).
 
+## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
+
+The money ledger: a per-tenant list of what each boater **owes/paid**. Offline-only (no
+Stripe yet) — the HM lists charges and records a cash/check/other payment or voids a charge;
+the boater sees their charges + outstanding balance.
+
+- **Table** (tenant-scoped, RLS forced — migration 0027): `charges` (`id, tenant_id,
+  holder_user_id, kind` [`permit_fee`/`waitlist_fee`], `permit_id?, application_id?,
+  description, amount_cents int, gl_code, status` [`owed`/`paid`/`void`], `method, reference,
+  paid_at?, recorded_by?, created_at`). Money is integer cents end-to-end. The same migration
+  added `permit_types.waitlist_fee_cents`.
+- **Lifecycle raising (B1, `internal/applications`):** granting a **priced** permit type
+  raises one `owed` `permit_fee` (snapshotting the type's price + GL code; $0 type → none);
+  auto-joining a waitlist with a `waitlist_fee_cents` raises one `owed` `waitlist_fee`; an
+  application leaving the waitlist (withdraw/reject) **voids** its owed waitlist fee. All in
+  the same `WithTenantTx` as the transition.
+- **Service (B2, `internal/billing/service.go`):** `Service{store}` + `NewService(store)`; a
+  `Charge` DTO. All methods run inside `store.WithTenantTx` (RLS): `List(tid, status*)`
+  (`ListChargesForTenant`, nullable status filter), `ListMine(tid, holder)`
+  (`ListChargesByHolder`), `RecordPayment(tid, id, method, reference, adminID)` — validates
+  `method ∈ {cash,check,other}` (else `ErrInvalidMethod`→400), `RecordChargePayment` is guarded
+  to `status='owed'` (re-recording a paid/void charge is a safe no-op) and stamps `recorded_by`;
+  `Void(tid, id)` (`VoidCharge`, also `owed`-guarded).
+- **Endpoints (B2):** admin (`auth.RequireAdmin`): `GET /admin/charges?status=…`,
+  `POST /admin/charges/{id}/record-payment {method, reference?}` (204/400),
+  `POST /admin/charges/{id}/void` (204). Boater (`RequireTenant`+`RequireAuth`):
+  `GET /charges/mine` → `{ charges: [Charge], balanceCents }` (balance = Σ amountCents over
+  `owed`), holder-scoped to the current user. Non-admin → 403 (gate: `charges_e2e_test.go`).
+- **Web (C1/C2 — pending):** an HM charges page (list/record-payment/void) + a boater
+  "my charges + balance" view consume these.
+
 ## Deployment (Railway)
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
@@ -638,6 +669,9 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a
     routing key.
+  - ~~**Offline charges ledger** (Slice 3): grant/waitlist raise `owed` charges; HM records
+    cash/check/other payments or voids; boater sees charges + balance.~~ **Done** — see
+    "Billing — charges ledger / offline payments" above. (Web pages C1/C2 pending.)
   - **Lifecycle integration** — assigning a mooring raises the permit invoice.
 - Admin console: municipality CRUD + branding + domains + first-admin invite is
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows

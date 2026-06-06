@@ -268,6 +268,24 @@ type AssignRequest struct {
 	Point *map[string]interface{} `json:"point,omitempty"`
 }
 
+// Charge defines model for Charge.
+type Charge struct {
+	AmountCents   int                 `json:"amountCents"`
+	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
+	CreatedAt     time.Time           `json:"createdAt"`
+	Description   string              `json:"description"`
+	GlCode        string              `json:"glCode"`
+	Id            openapi_types.UUID  `json:"id"`
+	Kind          string              `json:"kind"`
+	Method        *string             `json:"method,omitempty"`
+	PaidAt        *time.Time          `json:"paidAt,omitempty"`
+	PermitId      *openapi_types.UUID `json:"permitId,omitempty"`
+	Reference     *string             `json:"reference,omitempty"`
+
+	// Status owed | paid | void
+	Status string `json:"status"`
+}
+
 // CreateAdminRequest defines model for CreateAdminRequest.
 type CreateAdminRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -672,6 +690,18 @@ type WaitlistOpenInput struct {
 	Open bool `json:"open"`
 }
 
+// ListChargesParams defines parameters for ListCharges.
+type ListChargesParams struct {
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// RecordChargePaymentJSONBody defines parameters for RecordChargePayment.
+type RecordChargePaymentJSONBody struct {
+	// Method one of cash, check, other
+	Method    string  `json:"method"`
+	Reference *string `json:"reference,omitempty"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -699,6 +729,9 @@ type StartReviewApplicationJSONRequestBody = TransitionRequest
 
 // WaitlistApplicationJSONRequestBody defines body for WaitlistApplication for application/json ContentType.
 type WaitlistApplicationJSONRequestBody = TransitionRequest
+
+// RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
+type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
 // CreateClaimBoxJSONRequestBody defines body for CreateClaimBox for application/json ContentType.
 type CreateClaimBoxJSONRequestBody = AreaInput
@@ -810,6 +843,15 @@ type ServerInterface interface {
 	// HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// All charges for the tenant (admin), optionally filtered by status
+	// (GET /admin/charges)
+	ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams)
+	// Record an offline payment against an owed charge (admin)
+	// (POST /admin/charges/{id}/record-payment)
+	RecordChargePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Void an owed charge (admin)
+	// (POST /admin/charges/{id}/void)
+	VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(w http.ResponseWriter, r *http.Request)
@@ -975,6 +1017,9 @@ type ServerInterface interface {
 
 	// (POST /auth/verify-email)
 	VerifyEmail(w http.ResponseWriter, r *http.Request)
+	// The authenticated user's charges + outstanding balance
+	// (GET /charges/mine)
+	GetMyCharges(w http.ResponseWriter, r *http.Request)
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -1050,6 +1095,24 @@ func (_ Unimplemented) StartReviewApplication(w http.ResponseWriter, r *http.Req
 // HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 // (POST /admin/applications/{id}/waitlist)
 func (_ Unimplemented) WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// All charges for the tenant (admin), optionally filtered by status
+// (GET /admin/charges)
+func (_ Unimplemented) ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Record an offline payment against an owed charge (admin)
+// (POST /admin/charges/{id}/record-payment)
+func (_ Unimplemented) RecordChargePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Void an owed charge (admin)
+// (POST /admin/charges/{id}/void)
+func (_ Unimplemented) VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1362,6 +1425,12 @@ func (_ Unimplemented) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The authenticated user's charges + outstanding balance
+// (GET /charges/mine)
+func (_ Unimplemented) GetMyCharges(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Liveness check (no tenant required)
 // (GET /health)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -1628,6 +1697,91 @@ func (siw *ServerInterfaceWrapper) WaitlistApplication(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.WaitlistApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCharges operation middleware
+func (siw *ServerInterfaceWrapper) ListCharges(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListChargesParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCharges(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordChargePayment operation middleware
+func (siw *ServerInterfaceWrapper) RecordChargePayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordChargePayment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VoidCharge operation middleware
+func (siw *ServerInterfaceWrapper) VoidCharge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VoidCharge(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2763,6 +2917,20 @@ func (siw *ServerInterfaceWrapper) VerifyEmail(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyCharges operation middleware
+func (siw *ServerInterfaceWrapper) GetMyCharges(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyCharges(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -2977,6 +3145,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/applications/{id}/waitlist", wrapper.WaitlistApplication)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/charges", wrapper.ListCharges)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/charges/{id}/record-payment", wrapper.RecordChargePayment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/charges/{id}/void", wrapper.VoidCharge)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/claim-boxes", wrapper.ListClaimBoxes)
 	})
 	r.Group(func(r chi.Router) {
@@ -3140,6 +3317,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/verify-email", wrapper.VerifyEmail)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/charges/mine", wrapper.GetMyCharges)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/health", wrapper.GetHealth)
@@ -3543,6 +3723,117 @@ type WaitlistApplication409Response struct {
 
 func (response WaitlistApplication409Response) VisitWaitlistApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
+	return nil
+}
+
+type ListChargesRequestObject struct {
+	Params ListChargesParams
+}
+
+type ListChargesResponseObject interface {
+	VisitListChargesResponse(w http.ResponseWriter) error
+}
+
+type ListCharges200JSONResponse []Charge
+
+func (response ListCharges200JSONResponse) VisitListChargesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCharges401Response struct {
+}
+
+func (response ListCharges401Response) VisitListChargesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListCharges403Response struct {
+}
+
+func (response ListCharges403Response) VisitListChargesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordChargePaymentRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RecordChargePaymentJSONRequestBody
+}
+
+type RecordChargePaymentResponseObject interface {
+	VisitRecordChargePaymentResponse(w http.ResponseWriter) error
+}
+
+type RecordChargePayment204Response struct {
+}
+
+func (response RecordChargePayment204Response) VisitRecordChargePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RecordChargePayment400Response struct {
+}
+
+func (response RecordChargePayment400Response) VisitRecordChargePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type RecordChargePayment401Response struct {
+}
+
+func (response RecordChargePayment401Response) VisitRecordChargePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordChargePayment403Response struct {
+}
+
+func (response RecordChargePayment403Response) VisitRecordChargePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type VoidChargeRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type VoidChargeResponseObject interface {
+	VisitVoidChargeResponse(w http.ResponseWriter) error
+}
+
+type VoidCharge204Response struct {
+}
+
+func (response VoidCharge204Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type VoidCharge401Response struct {
+}
+
+func (response VoidCharge401Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type VoidCharge403Response struct {
+}
+
+func (response VoidCharge403Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -5411,6 +5702,39 @@ func (response VerifyEmail400Response) VisitVerifyEmailResponse(w http.ResponseW
 	return nil
 }
 
+type GetMyChargesRequestObject struct {
+}
+
+type GetMyChargesResponseObject interface {
+	VisitGetMyChargesResponse(w http.ResponseWriter) error
+}
+
+type GetMyCharges200JSONResponse struct {
+	// BalanceCents sum of amountCents across owed charges
+	BalanceCents int      `json:"balanceCents"`
+	Charges      []Charge `json:"charges"`
+}
+
+func (response GetMyCharges200JSONResponse) VisitGetMyChargesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyCharges401Response struct {
+}
+
+func (response GetMyCharges401Response) VisitGetMyChargesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -5573,6 +5897,15 @@ type StrictServerInterface interface {
 	// HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(ctx context.Context, request WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error)
+	// All charges for the tenant (admin), optionally filtered by status
+	// (GET /admin/charges)
+	ListCharges(ctx context.Context, request ListChargesRequestObject) (ListChargesResponseObject, error)
+	// Record an offline payment against an owed charge (admin)
+	// (POST /admin/charges/{id}/record-payment)
+	RecordChargePayment(ctx context.Context, request RecordChargePaymentRequestObject) (RecordChargePaymentResponseObject, error)
+	// Void an owed charge (admin)
+	// (POST /admin/charges/{id}/void)
+	VoidCharge(ctx context.Context, request VoidChargeRequestObject) (VoidChargeResponseObject, error)
 
 	// (GET /admin/claim-boxes)
 	ListClaimBoxes(ctx context.Context, request ListClaimBoxesRequestObject) (ListClaimBoxesResponseObject, error)
@@ -5738,6 +6071,9 @@ type StrictServerInterface interface {
 
 	// (POST /auth/verify-email)
 	VerifyEmail(ctx context.Context, request VerifyEmailRequestObject) (VerifyEmailResponseObject, error)
+	// The authenticated user's charges + outstanding balance
+	// (GET /charges/mine)
+	GetMyCharges(ctx context.Context, request GetMyChargesRequestObject) (GetMyChargesResponseObject, error)
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -6090,6 +6426,91 @@ func (sh *strictHandler) WaitlistApplication(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(WaitlistApplicationResponseObject); ok {
 		if err := validResponse.VisitWaitlistApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCharges operation middleware
+func (sh *strictHandler) ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams) {
+	var request ListChargesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListCharges(ctx, request.(ListChargesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCharges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChargesResponseObject); ok {
+		if err := validResponse.VisitListChargesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordChargePayment operation middleware
+func (sh *strictHandler) RecordChargePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RecordChargePaymentRequestObject
+
+	request.Id = id
+
+	var body RecordChargePaymentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordChargePayment(ctx, request.(RecordChargePaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordChargePayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordChargePaymentResponseObject); ok {
+		if err := validResponse.VisitRecordChargePaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VoidCharge operation middleware
+func (sh *strictHandler) VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request VoidChargeRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VoidCharge(ctx, request.(VoidChargeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VoidCharge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VoidChargeResponseObject); ok {
+		if err := validResponse.VisitVoidChargeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7641,6 +8062,30 @@ func (sh *strictHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VerifyEmailResponseObject); ok {
 		if err := validResponse.VisitVerifyEmailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyCharges operation middleware
+func (sh *strictHandler) GetMyCharges(w http.ResponseWriter, r *http.Request) {
+	var request GetMyChargesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyCharges(ctx, request.(GetMyChargesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyCharges")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyChargesResponseObject); ok {
+		if err := validResponse.VisitGetMyChargesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

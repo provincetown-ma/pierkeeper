@@ -1,0 +1,111 @@
+package api
+
+import (
+	"context"
+	"errors"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// ---- service <-> API mapping ----
+
+func chargeToAPI(c billing.Charge) Charge {
+	method, reference := c.Method, c.Reference
+	out := Charge{
+		Id: c.ID, Kind: c.Kind, Description: c.Description, AmountCents: c.AmountCents,
+		GlCode: c.GLCode, Status: c.Status, Method: &method, Reference: &reference,
+		PaidAt: c.PaidAt, CreatedAt: c.CreatedAt,
+	}
+	if c.PermitID != nil {
+		id := openapi_types.UUID(*c.PermitID)
+		out.PermitId = &id
+	}
+	if c.ApplicationID != nil {
+		id := openapi_types.UUID(*c.ApplicationID)
+		out.ApplicationId = &id
+	}
+	return out
+}
+
+// ---- handlers ----
+
+// ListCharges returns every charge for the tenant (admin), optionally filtered by status.
+func (s *Server) ListCharges(ctx context.Context, req ListChargesRequestObject) (ListChargesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.billing.List(ctx, tid, req.Params.Status)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Charge, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, chargeToAPI(c))
+	}
+	return ListCharges200JSONResponse(out), nil
+}
+
+// RecordChargePayment records an offline payment (cash/check/other) against an owed charge.
+// The recording admin's id is taken from the session (recorded_by). A bad method → 400.
+func (s *Server) RecordChargePayment(ctx context.Context, req RecordChargePaymentRequestObject) (RecordChargePaymentResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return RecordChargePayment400Response{}, nil
+	}
+	id, okI := auth.IdentityFrom(ctx)
+	if !okI {
+		return RecordChargePayment401Response{}, nil
+	}
+	reference := ""
+	if req.Body.Reference != nil {
+		reference = *req.Body.Reference
+	}
+	err := s.billing.RecordPayment(ctx, tid, req.Id, req.Body.Method, reference, id.SubjectID)
+	if errors.Is(err, billing.ErrInvalidMethod) {
+		return RecordChargePayment400Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return RecordChargePayment204Response{}, nil
+}
+
+// VoidCharge cancels an owed charge (admin).
+func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (VoidChargeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if err := s.billing.Void(ctx, tid, req.Id); err != nil {
+		return nil, err
+	}
+	return VoidCharge204Response{}, nil
+}
+
+// GetMyCharges returns the authenticated user's charges + their outstanding balance
+// (sum of amountCents across owed charges). Holder-scoped to the current user.
+func (s *Server) GetMyCharges(ctx context.Context, _ GetMyChargesRequestObject) (GetMyChargesResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return GetMyCharges401Response{}, nil
+	}
+	rows, err := s.billing.ListMine(ctx, t.ID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Charge, 0, len(rows))
+	balance := 0
+	for _, c := range rows {
+		if c.Status == "owed" {
+			balance += c.AmountCents
+		}
+		out = append(out, chargeToAPI(c))
+	}
+	return GetMyCharges200JSONResponse{Charges: out, BalanceCents: balance}, nil
+}

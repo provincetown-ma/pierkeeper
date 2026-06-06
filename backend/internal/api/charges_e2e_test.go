@@ -196,4 +196,126 @@ func TestChargesE2E(t *testing.T) {
 			t.Fatalf("decline-stay waitlist_fee should remain 'owed', got %q", status)
 		}
 	}
+
+	// ===== Task B2: charges ledger service + endpoints =====
+	// The pricedUser holds one owed permit_fee of 35000 (section 1 above).
+
+	type apiCharge struct {
+		ID            string  `json:"id"`
+		Kind          string  `json:"kind"`
+		AmountCents   int     `json:"amountCents"`
+		Status        string  `json:"status"`
+		Method        string  `json:"method"`
+		Reference     string  `json:"reference"`
+		PaidAt        *string `json:"paidAt"`
+		PermitID      *string `json:"permitId"`
+		ApplicationID *string `json:"applicationId"`
+	}
+	type mineResp struct {
+		Charges      []apiCharge `json:"charges"`
+		BalanceCents int         `json:"balanceCents"`
+	}
+
+	// --- B2.1: GET /charges/mine — holder sees their charge + balance ---
+	var mine mineResp
+	decode(t, pricedUser.get("/api/v1/charges/mine"), &mine)
+	if len(mine.Charges) != 1 || mine.Charges[0].Kind != "permit_fee" || mine.Charges[0].Status != "owed" {
+		t.Fatalf("pricedUser /charges/mine: %+v", mine)
+	}
+	if mine.BalanceCents != 35000 {
+		t.Fatalf("pricedUser balance: want 35000, got %d", mine.BalanceCents)
+	}
+	chargeID := mine.Charges[0].ID
+	if chargeID == "" {
+		t.Fatalf("charge id missing: %+v", mine.Charges[0])
+	}
+
+	// A DIFFERENT registered user sees no charges and a zero balance.
+	other := mkUser("other-charges@x.test")
+	var otherMine mineResp
+	decode(t, other.get("/api/v1/charges/mine"), &otherMine)
+	if len(otherMine.Charges) != 0 || otherMine.BalanceCents != 0 {
+		t.Fatalf("other /charges/mine should be empty/0, got %+v", otherMine)
+	}
+
+	// --- B2.2: GET /admin/charges — admin lists tenant charges; status filter; non-admin 403 ---
+	var allCharges []apiCharge
+	decode(t, admin.get("/api/v1/admin/charges"), &allCharges)
+	if len(allCharges) < 1 {
+		t.Fatalf("admin /charges should list charges, got %d", len(allCharges))
+	}
+	var owedCharges []apiCharge
+	decode(t, admin.get("/api/v1/admin/charges?status=owed"), &owedCharges)
+	for _, c := range owedCharges {
+		if c.Status != "owed" {
+			t.Fatalf("?status=owed returned a %q charge", c.Status)
+		}
+	}
+	// The owed filter must include our permit_fee and exclude the voided waitlist fee.
+	foundPriced, foundVoid := false, false
+	for _, c := range owedCharges {
+		if c.ID == chargeID {
+			foundPriced = true
+		}
+		if c.Status == "void" {
+			foundVoid = true
+		}
+	}
+	if !foundPriced || foundVoid {
+		t.Fatalf("?status=owed filter wrong: foundPriced=%v foundVoid=%v", foundPriced, foundVoid)
+	}
+	if r := other.get("/api/v1/admin/charges"); r.StatusCode != 403 {
+		t.Fatalf("non-admin GET /admin/charges: want 403, got %d", r.StatusCode)
+	}
+
+	// --- B2.3: record-payment → 204; charge becomes paid; holder balance drops to 0 ---
+	if r := admin.post("/api/v1/admin/charges/"+chargeID+"/record-payment", obj("method", "check", "reference", "#123")); r.StatusCode != 204 {
+		t.Fatalf("record-payment: %d", r.StatusCode)
+	}
+	decode(t, pricedUser.get("/api/v1/charges/mine"), &mine)
+	if len(mine.Charges) != 1 || mine.Charges[0].Status != "paid" {
+		t.Fatalf("after record-payment, charge should be paid: %+v", mine.Charges)
+	}
+	if mine.Charges[0].Method != "check" || mine.Charges[0].Reference != "#123" || mine.Charges[0].PaidAt == nil {
+		t.Fatalf("paid charge missing method/reference/paidAt: %+v", mine.Charges[0])
+	}
+	if mine.BalanceCents != 0 {
+		t.Fatalf("after payment, balance should be 0, got %d", mine.BalanceCents)
+	}
+	// Re-recording the now-paid charge → 204 but no change (only 'owed' transitions).
+	if r := admin.post("/api/v1/admin/charges/"+chargeID+"/record-payment", obj("method", "cash")); r.StatusCode != 204 {
+		t.Fatalf("re-record-payment: %d", r.StatusCode)
+	}
+	decode(t, pricedUser.get("/api/v1/charges/mine"), &mine)
+	if mine.Charges[0].Method != "check" {
+		t.Fatalf("re-recording a paid charge must not change it, got method=%q", mine.Charges[0].Method)
+	}
+
+	// --- B2.4: void an owed charge → 204 → status void ---
+	// Make a fresh owed charge to void (the priced one is now paid). Use the superuser
+	// pool to insert a standalone owed charge for the tenant.
+	var voidID string
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO charges (tenant_id, holder_user_id, kind, description, amount_cents, gl_code)
+		 VALUES ($1, (SELECT holder_user_id FROM permits WHERE application_id=$2), 'permit_fee', 'to void', 1000, '9000-X')
+		 RETURNING id`, e.tenantID, pricedApp).Scan(&voidID); err != nil {
+		t.Fatalf("insert charge to void: %v", err)
+	}
+	if r := admin.post("/api/v1/admin/charges/"+voidID+"/void", nil); r.StatusCode != 204 {
+		t.Fatalf("void: %d", r.StatusCode)
+	}
+	{
+		var st string
+		if err := e.superPool.QueryRow(ctx, `SELECT status FROM charges WHERE id=$1`, voidID).Scan(&st); err != nil {
+			t.Fatalf("read voided charge: %v", err)
+		}
+		if st != "void" {
+			t.Fatalf("voided charge status: want 'void', got %q", st)
+		}
+	}
+
+	// --- B2.5: record-payment with a bad method → 400 ---
+	if r := admin.post("/api/v1/admin/charges/"+voidID+"/record-payment", obj("method", "bitcoin")); r.StatusCode != 400 {
+		t.Fatalf("record-payment bad method: want 400, got %d", r.StatusCode)
+	}
 }

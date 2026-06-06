@@ -464,6 +464,60 @@ paths:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /charges/mine:
+    get:
+      operationId: getMyCharges
+      summary: The authenticated user's charges + outstanding balance
+      responses:
+        "200":
+          description: charges + balance
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [charges, balanceCents]
+                properties:
+                  charges: { type: array, items: { $ref: "#/components/schemas/Charge" } }
+                  balanceCents: { type: integer, description: "sum of amountCents across owed charges" }
+        "401": { description: not authenticated }
+  /admin/charges:
+    get:
+      operationId: listCharges
+      summary: All charges for the tenant (admin), optionally filtered by status
+      parameters: [{ in: query, name: status, required: false, schema: { type: string } }]
+      responses:
+        "200": { description: charges, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Charge" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/charges/{id}/record-payment:
+    post:
+      operationId: recordChargePayment
+      summary: Record an offline payment against an owed charge (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: { type: string, description: "one of cash, check, other" }
+                reference: { type: string }
+      responses:
+        "204": { description: recorded }
+        "400": { description: invalid payment method }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/charges/{id}/void:
+    post:
+      operationId: voidCharge
+      summary: Void an owed charge (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: voided }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /applications/{id}/withdraw:
     post:
       operationId: withdrawApplication
@@ -930,6 +984,22 @@ components:
         fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
         spotLabel: { type: string, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
+    Charge:
+      type: object
+      required: [id, kind, description, amountCents, glCode, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        description: { type: string }
+        amountCents: { type: integer }
+        glCode: { type: string }
+        status: { type: string, description: "owed | paid | void" }
+        method: { type: string }
+        reference: { type: string }
+        paidAt: { type: string, format: date-time, nullable: true }
+        permitId: { type: string, format: uuid, nullable: true }
+        applicationId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
     Application:
       type: object
       required: [id, kind, status]

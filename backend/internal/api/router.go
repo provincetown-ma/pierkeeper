@@ -72,6 +72,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
 			r.Get("/applications/mine", si.ListMyApplications)
 			r.Get("/permits/mine", si.ListMyPermits)
+			r.Get("/charges/mine", si.GetMyCharges)
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
 			r.Post("/applications/{id}/accept", si.AcceptProposal)
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
@@ -86,6 +87,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)
 			r.Get("/admin/permits", si.ListPermits)
+			// Charges ledger (HM): list, record an offline payment, void.
+			r.Get("/admin/charges", si.ListCharges)
+			r.Post("/admin/charges/{id}/record-payment", si.RecordChargePayment)
+			r.Post("/admin/charges/{id}/void", si.VoidCharge)
 			r.Post("/admin/applications/{id}/start-review", si.StartReviewApplication)
 			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
