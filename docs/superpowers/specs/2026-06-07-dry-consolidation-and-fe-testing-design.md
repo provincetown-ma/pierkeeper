@@ -35,16 +35,27 @@ New dev deps in the `web` workspace: `vitest`, `@testing-library/react`, `@testi
 - **`web/src/test/setup.ts`:** import `@testing-library/jest-dom/vitest`; start the MSW `server`
   (`beforeAll(() => server.listen({onUnhandledRequest:"error"}))`, `afterEach(() => { server.resetHandlers(); cleanup(); })`,
   `afterAll(() => server.close())`).
-- **`web/src/test/server.ts`:** an MSW `setupServer(...defaultHandlers)`. **Default handlers** cover the
-  calls every page makes at mount so a render doesn't explode: `GET /api/v1/tenant` (theme — return a
-  tenant w/ a brand color), the AuthProvider identity call (`GET /api/v1/auth/me` or whatever it is —
-  read `AuthProvider.tsx`), `GET /api/v1/auth/csrf`, `GET /api/v1/map`. A test overrides per-case via
-  `server.use(http.get(...))`.
+- **`web/src/test/server.ts`:** an MSW `setupServer(...defaultHandlers)`. **The genuine mount-time calls
+  are exactly two:** `GET /api/v1/tenant` (`TenantThemeProvider.tsx:25` — return a tenant w/ a brand
+  color; the provider returns `null` until this resolves, so tests must `waitFor`) and `GET /api/v1/auth/me`
+  (`AuthProvider.tsx:49` — the identity call). Also default-register `GET /api/v1/auth/csrf` — it's
+  **lazy** (fired only inside the unsafe-method middleware, `csrf.ts`), so it's not a mount call, but
+  any test that submits a form needs it under `onUnhandledRequest:"error"`. Do NOT default `/map` (only
+  `Harbor`/`AdminHarbor` hit it — add it in those suites only, which aren't in §8). A test overrides
+  per-case via `server.use(http.get(...))`. **Apex context:** the `/tenant` default must support a
+  "no tenant" (apex) response so apex pages (`Municipalities`/`Municipality`, which render with
+  `useTenant()===null`) work — expose that as a `renderWithProviders` option.
 - **`web/src/test/renderWithProviders.tsx`:** the canonical render. Wraps the UI in the **real**
-  `FlashProvider` → `TenantThemeProvider` → `AuthProvider` → `MemoryRouter` (matching `App.tsx`'s order),
-  with a configurable `route` (initial entry) and an optional `path` + a `<Routes><Route path element/></Routes>`
-  so `useParams` works for slug pages. Returns RTL's result + a `userEvent.setup()` instance. Keep it
-  small and the single way tests render pages.
+  `FlashProvider` → `TenantThemeProvider` → `AuthProvider` → `MemoryRouter` (mirroring `App.tsx`'s
+  provider nesting; note prod puts `BrowserRouter` *outermost* in `main.tsx`, but none of these three
+  providers use router hooks, so a `MemoryRouter` inside is functionally equivalent — call this out so
+  no one later "fixes" it as a bug), with a configurable `route` (initial entry), an optional `path` +
+  `<Routes><Route path element/></Routes>` so `useParams` works for slug pages, and an `apex?: boolean`
+  option (drives the `/tenant` default → no-tenant). Returns RTL's result + a `userEvent.setup()`.
+  Keep it small and the single way tests render pages.
+- **Note — `web/src/lib/` already exists** (`slugify.ts`, `formErrors.tsx` from prior work): this
+  effort **extends** `lib/`, doesn't create it. The frontend `lib/slugify.ts` is unrelated to the new
+  backend `internal/slug` — do not conflate.
 - **`package.json` scripts (web):** `"test": "vitest"`, `"test:run": "vitest run"`. The gate uses
   `vitest run`.
 - **One smoke test** to prove the harness (e.g. render a trivial page, wait for its title/heading).
@@ -69,15 +80,24 @@ New `web/src/lib/` helpers + `web/src/ui/` components:
   tuple list + `periodLabel(p)`. One source; delete the 3–4 page copies (incl. the two divergent
   `periodLabel`s). **Unit-tested** (pure).
 - **`lib/geojson.ts`** (#3 geometry): strict TS types `Point`, `Polygon`, `MultiPolygon`, `Geometry`
-  (the union), and `geo<T>(x): … ` — the **single sanctioned seam** that casts a strict geometry to the
-  loose contract type (`{[key:string]:unknown}`) at a request boundary, and a reader that narrows the
-  loose response geometry to `Geometry`. All geometry `as never`/`as unknown as Geom` go through here.
-  Small **unit test** (round-trips a Point/Polygon).
+  (the union), and `geo(x): {[key:string]:unknown}` — a seam that casts a **strict, source-typed**
+  geometry to the loose contract type at a **request-body API boundary**. **Scope (corrected):** use
+  `geo()` only where the geometry is strictly typed at its source — i.e. `ApplyPanel` /
+  `ApplicationWorkspace` building `{type:"Point",coordinates:[…]}` for `/moorings/validate`, `/propose`,
+  `/grant`, `/applications`. It is **NOT** a universal geometry helper: casts that feed **TerraDraw**
+  (`draw.addFeatures([… as never])` in `PermitMapEditor`/`AdminHarbor`) and `AdminHarbor`'s
+  `saveGeom(geom: unknown)` map-draw casts are a *different* (TerraDraw-typing) boundary and are **out
+  of scope** — they remain as-is (consistent with §7 migrating only AdminHarbor's non-map chrome). Small
+  **unit test** (round-trips a Point/Polygon).
 - **`lib/apiCall.ts`** (#5): a typed wrapper, e.g.
-  `apiCall(fn, { flash, success?, errors?, onSuccess? })` that awaits `fn()` (an `api.X()` call),
-  flashes `success` on 2xx (and runs `onSuccess(data)`), else flashes `errors[status] ?? "…"`, and
-  returns `{ data, response }`. Kills the repeated `if (response.status===409) flash.error(...)` chains.
-  Covered via page integration tests (+ a small focused test).
+  `apiCall(fn, { flash, success?, errors?, onSuccess?, onError? })` that awaits `fn()` (an `api.X()`
+  call), flashes `success` on 2xx (and runs `onSuccess(data)`), else flashes `errors[status] ?? "…"`,
+  and returns `{ data, response }`. **Escape hatch:** an optional `onError(status, data) → boolean`
+  that, when it returns true, **suppresses the flash** — for cases that map a status to an inline FIELD
+  error (e.g. the **AdminPermitTypes save 409 → `fe.setFieldError("slug", …)` + scroll**, which must
+  stay inline, never a flash). Pages that map a status to a field error use `onError` (or keep manual
+  `response.status` handling). `apiCall` kills the repeated `if (status===409) flash.error(...)` chains
+  for the common case. Covered via page integration tests (+ a small focused test).
 - **`ui/` primitives** (#2):
   - **`PageShell`** (`{title, subtitle?, backLink?: {to,label}, children}`) — the
     `min-h-screen bg-slate-50 p-6` → `max-w-2xl mx-auto` → back-link → brand `<h1>` → subtitle shell
@@ -95,21 +115,42 @@ New `web/src/lib/` helpers + `web/src/ui/` components:
 
 ## 6. Type migration (#3)
 
-Across all pages: **reads** — delete `data as PermitType[]` / `as X`; rely on openapi-fetch's response
-inference (the local types like `Apply`'s match the generated `ApplyPermitType` exactly). **Simple
-writes** — delete `as never`; the body already matches the generated `*Input` type (import
-`components["schemas"][…]` from `@harbor/core` where a named alias clarifies). **Geometry** — route
-through `geo()`. **Delete the divergent local `PermitType` redefs** (Apply / AdminPermitTypes / the
-queue types) where the generated type is a clean fit; keep a *narrow local type* only where a page
-genuinely needs a projection (document why). **tsc is the safety net** — dropping `as never` surfaces
-any real body/contract mismatch a cast was hiding (the probe found the casts are laziness except at the
-geometry boundary, so expect this to be clean).
+**The `as never` casts fall into THREE categories — only the first two are removable:**
+
+1. **Lazy body casts (removable):** a POST/PUT body object built as `Record<string,unknown>` that
+   already matches the generated `*Input` (e.g. the AdminPermitTypes save body matches `PermitTypeInput`).
+   Drop `as never`; the typed client validates the body. Import `components["schemas"][…]` where a named
+   alias clarifies.
+2. **Geometry boundary (route through `geo()`):** request bodies carrying strict source-typed geometry
+   (ApplyPanel/ApplicationWorkspace `{type:"Point",…}`) — use the `geo()` seam (§5). NOT the TerraDraw /
+   AdminHarbor-map casts (those stay).
+3. **Dynamic path/verb templates (NOT removable — keep or refactor):** casts wrapping a
+   runtime-interpolated path the typed client fundamentally can't check, e.g.
+   `api.POST(\`/admin/applications/{id}/${verb}\` as never, …)` (`AdminApplications.tsx:139`,
+   `MyApplications.tsx:95`, `ApplicationWorkspace.tsx:106`, `AdminHarbor.tsx:257,278`). The path is a
+   string-literal union in `paths`; a template string isn't assignable. **Per call, decide:** refactor
+   to a typed dispatch (a small `verb → typed api.POST(...)` switch/map) where it's clean, OR keep a
+   localized, *commented* cast. Do NOT promise tsc-clean removal here.
+
+**Reads:** delete `data as PermitType[]` and rely on openapi-fetch's response inference — BUT this is
+not "exact match", budget for the *consuming* code: the admin local `PermitType`
+(`AdminPermitTypes.tsx:18`) is **wider/looser** than the generated one (`billingPeriod: string` vs the
+enum; `areaGeom?: Geom`), and it feeds mutable `Draft` state (`toDraft`) that re-narrows
+`spatialMode`/`billingPeriod`. So: drop the *response* cast (generated → wider local is assignable), but
+**keep a narrow local `Draft` type** for the editor state; only replace the *response alias* with the
+generated type where the use sites don't fight it. Apply's local type IS a clean fit (generated
+`ApplyPermitType` is looser: `spatialMode: string`, `billingPeriod: string`) — safe to drop its alias.
+**tsc is the safety net** — dropping a cast surfaces any real mismatch; expect category-1/read to be
+clean and budget time for category-3 + the Draft-narrowing reconciliation.
 
 ## 7. Page migration (#2/#5) + extend field validation
 
-Convert all ~8 admin/boater pages (`AdminPermitTypes`, `AdminUsers`, `Municipalities`, `Municipality`,
-`MyApplications`, `AdminApplications`, `Apply`, `ApplicationWorkspace`; plus `AdminHarbor`'s non-map
-chrome) to **`PageShell` + the `ui` primitives + `format` + `apiCall`**. Auth pages adopt the `ui`
+Convert the standard-layout admin/boater pages (`AdminPermitTypes`, `AdminUsers`, `Municipalities`,
+`Municipality`, `MyApplications`, `AdminApplications`, `Apply`, `ApplicationWorkspace`) to **`PageShell`
++ the `ui` primitives + `format` + `apiCall`**. **Carve-out:** the **full-bleed map pages** — `Harbor`
+(the public map, no standard shell) and `AdminHarbor` (map editor) — do NOT use `PageShell`; they keep
+their map layout. AdminHarbor still adopts `format`/`apiCall`/`ui` primitives for its **non-map chrome**
+(the side panel forms/buttons) only. Auth pages adopt the `ui`
 primitives. **Extend `useFormErrors` field-level validation** to the high-value create forms — Apply's
 apply form, Municipality create, AdminUsers create — so they show *where* the error is (red border +
 message), matching the permit builder. Keep the §5 flash/inline carve-outs from the prior feature intact
@@ -118,8 +159,14 @@ message), matching the permit builder. Keep the §5 flash/inline carve-outs from
 ## 8. Integration tests to write (Workstream — the refactor's proof)
 
 Using the harness, cover the flows the refactor touches (establish the pattern + guard against
-regression). Each test: `renderWithProviders` at the page's route, MSW handlers for that page, `waitFor`
-content, then interact + assert accessible text/roles:
+regression). Each test: `renderWithProviders` at the page's route, MSW handlers for that page,
+**`waitFor` the list *content*** (a row by accessible text — only `Apply` shows an actual spinner;
+the admin pages render the shell immediately and populate an async list, so wait for a row, not a
+spinner), then interact + assert accessible text/roles. **Flash-timing note:** success flashes
+auto-dismiss at **4000ms** (`FlashProvider.tsx`) while RTL `waitFor` defaults to 1000ms — to assert a
+success toast *appears then disappears*, use `vi.useFakeTimers()` or an extended `waitFor` timeout;
+**error flashes persist** (trivial to assert). Prefer asserting the toast *appears* (and the resulting
+state change) over asserting its disappearance.
 
 - **AdminPermitTypes** (the richest): list renders from MSW; open the builder; **submit an invalid form →
   the bad fields show inline errors + a "Please fix the highlighted fields" flash**; fix + submit → MSW
