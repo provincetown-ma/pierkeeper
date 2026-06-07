@@ -5,9 +5,19 @@ import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
+import type { components } from "@harbor/core";
 import { useBrand } from "../auth/ui";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { geo, type Point } from "../lib/geojson";
+import { Button } from "../ui/Button";
+import { Card } from "../ui/Card";
+import { TextField } from "../ui/TextField";
+
+type ValidateRequest = components["schemas"]["ValidateRequest"];
+type ProposeRequest = components["schemas"]["ProposeRequest"];
+type AssignRequest = components["schemas"]["AssignRequest"];
 
 type Detail = {
   id: string;
@@ -22,9 +32,11 @@ type Detail = {
   vessel?: { name?: string; type?: string; loaFt?: number };
 };
 
-// Actions available per status (start-review/approve/reject are simple transitions;
-// assign is handled separately because it carries the moved point + permit number).
-const SIMPLE: Record<string, { label: string; verb: string }[]> = {
+// Simple transitions carry an empty body; assign/propose are handled separately
+// because they carry the moved point + permit number. `verb` is a closed union so
+// the action dispatch hits real, typed endpoints (no blanket path cast).
+type SimpleVerb = "start-review" | "reject";
+const SIMPLE: Record<string, { label: string; verb: SimpleVerb }[]> = {
   submitted: [{ label: "Start review", verb: "start-review" }, { label: "Reject", verb: "reject" }],
   under_review: [{ label: "Reject", verb: "reject" }],
   approved: [{ label: "Reject", verb: "reject" }],
@@ -65,7 +77,9 @@ export default function ApplicationWorkspace() {
   }, [load]);
 
   const validate = useCallback(async (lng: number, lat: number) => {
-    const { data } = await api.POST("/moorings/validate", { body: { point: { type: "Point", coordinates: [lng, lat] } } as never });
+    const point: Point = { type: "Point", coordinates: [lng, lat] };
+    const body: ValidateRequest = { point: geo(point) };
+    const { data } = await api.POST("/moorings/validate", { body });
     if (data) setValidity(data as { valid: boolean; reasons: string[] });
   }, []);
 
@@ -102,24 +116,35 @@ export default function ApplicationWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  async function simpleAction(verb: string) {
-    const { response } = await api.POST(`/admin/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
-    if (response.status === 204) {
-      if (verb === "reject") nav("/admin/applications");
-      else await load();
-    } else if (response.status === 409) {
-      flash.error("That action isn't allowed from the current status.");
-    } else {
-      flash.error("Action failed.");
+  // Typed dispatch for the simple, empty-body transitions — each verb maps to its
+  // own generated endpoint (no blanket path cast).
+  function simpleCall(verb: SimpleVerb) {
+    switch (verb) {
+      case "start-review":
+        return api.POST("/admin/applications/{id}/start-review", { params: { path: { id } }, body: {} });
+      case "reject":
+        return api.POST("/admin/applications/{id}/reject", { params: { path: { id } }, body: {} });
     }
   }
 
+  async function simpleAction(verb: SimpleVerb) {
+    await apiCall(() => simpleCall(verb), {
+      flash,
+      errors: { 409: "That action isn't allowed from the current status." },
+      onSuccess: () => {
+        if (verb === "reject") nav("/admin/applications");
+        else void load();
+      },
+    });
+  }
+
   async function approve() {
-    const { response } = await api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} });
-    if (response.status === 204) flash.success("Approved — you can now assign.");
-    else if (response.status === 409) flash.error("Can't approve from here.");
-    else flash.error("Approve failed.");
-    if (response.status === 204) await load();
+    await apiCall(() => api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} }), {
+      flash,
+      success: "Approved — you can now assign.",
+      errors: { 409: "Can't approve from here." },
+      onSuccess: () => void load(),
+    });
   }
 
   async function propose() {
@@ -127,24 +152,29 @@ export default function ApplicationWorkspace() {
       flash.error("Drag the pin to the spot you want to propose.");
       return;
     }
-    const { response } = await api.POST("/admin/applications/{id}/propose", {
-      params: { path: { id } },
-      body: { point: { type: "Point", coordinates: [proposed.lng, proposed.lat] }, permitNumber: permit || undefined } as never,
+    const point: Point = { type: "Point", coordinates: [proposed.lng, proposed.lat] };
+    const body: ProposeRequest = { point: geo(point), permitNumber: permit || undefined };
+    await apiCall(() => api.POST("/admin/applications/{id}/propose", { params: { path: { id } }, body }), {
+      flash,
+      errors: {
+        422: "That location isn't allowed — move the pin to valid water.",
+        409: "Can't propose from the current status.",
+      },
+      onSuccess: () => nav("/admin/applications"),
     });
-    if (response.status === 204) nav("/admin/applications");
-    else if (response.status === 422) flash.error("That location isn't allowed — move the pin to valid water.");
-    else if (response.status === 409) flash.error("Can't propose from the current status.");
-    else flash.error("Propose failed.");
   }
 
   async function assign() {
-    const body: Record<string, unknown> = { permitNumber: permit || undefined };
-    if (proposed) body.point = { type: "Point", coordinates: [proposed.lng, proposed.lat] };
-    const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: body as never });
-    if (response.status === 204) nav("/admin/applications");
-    else if (response.status === 422) flash.error("That location isn't allowed — move the pin to valid water.");
-    else if (response.status === 409) flash.error("Approve the application first, or the spot is already taken.");
-    else flash.error("Grant failed.");
+    const point: Point | null = proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
+    const body: AssignRequest = { permitNumber: permit || undefined, point: point ? geo(point) : undefined };
+    await apiCall(() => api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body }), {
+      flash,
+      errors: {
+        422: "That location isn't allowed — move the pin to valid water.",
+        409: "Approve the application first, or the spot is already taken.",
+      },
+      onSuccess: () => nav("/admin/applications"),
+    });
   }
 
   if (!detail || !mapData) {
@@ -159,19 +189,20 @@ export default function ApplicationWorkspace() {
         <Link to="/admin/applications" className="text-xs text-slate-400 hover:text-slate-600">← Review queue</Link>
         <h1 className="text-lg font-bold" style={{ color: brand }}>Application</h1>
 
-        <div className="space-y-1">
+        <Card className="p-3 space-y-1">
           <div className="font-medium text-slate-800">{detail.applicantName || detail.applicantEmail}</div>
           <div className="text-slate-500">{detail.applicantEmail}{detail.phone ? ` · ${detail.phone}` : ""}</div>
           {v?.name && <div className="text-slate-600">🛥 {v.name} · {v.type}{v.loaFt ? ` · ${v.loaFt} ft` : ""}</div>}
           <div className="text-xs text-slate-400">{detail.kind} · status: <b>{detail.status}</b></div>
           {detail.note && <div className="text-slate-500">“{detail.note}”</div>}
           {proposed && <div className="text-xs text-slate-500">Proposed: {proposed.lat.toFixed(5)}, {proposed.lng.toFixed(5)}</div>}
+          {/* Persistent placement-validity display stays INLINE (carve-out — not flashed). */}
           {validity && (
             <div className={`text-xs ${validity.valid ? "text-green-600" : "text-red-600"}`}>
               {validity.valid ? "✓ valid location" : `✗ ${validity.reasons.join(", ") || "invalid"}`}
             </div>
           )}
-        </div>
+        </Card>
 
         {detail.point ? (
           <p className="text-xs text-slate-400">Drag the pin to move the mooring before assigning. Placement is re-checked on assign.</p>
@@ -179,23 +210,25 @@ export default function ApplicationWorkspace() {
           <p className="text-xs text-slate-400">This is a claim of an existing mooring; assigning keeps its location.</p>
         )}
 
-        <label className="block">
-          <span className="block text-slate-600 mb-1">Permit number (optional)</span>
-          <input className="w-full border rounded px-2 py-1" value={permit} onChange={(e) => setPermit(e.target.value)} placeholder="e.g. PT-2026-014" />
-        </label>
+        <TextField
+          label="Permit number (optional)"
+          value={permit}
+          onChange={(e) => setPermit(e.target.value)}
+          placeholder="e.g. PT-2026-014"
+        />
 
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {(SIMPLE[detail.status] ?? []).map((a) => (
-            <button key={a.verb} onClick={() => void simpleAction(a.verb)} className="rounded border px-3 py-1.5" style={{ color: brand, borderColor: brand }}>{a.label}</button>
+            <Button key={a.verb} variant="secondary" onClick={() => void simpleAction(a.verb)}>{a.label}</Button>
           ))}
           {(detail.status === "submitted" || detail.status === "under_review") && (
-            <button onClick={() => void approve()} className="rounded px-3 py-1.5 text-white" style={{ background: brand }}>Approve</button>
+            <Button onClick={() => void approve()}>Approve</Button>
           )}
           {detail.status === "approved" && (
-            <button onClick={() => void assign()} className="rounded px-3 py-1.5 text-white" style={{ background: brand }}>Assign here</button>
+            <Button onClick={() => void assign()}>Assign here</Button>
           )}
           {detail.point && ["submitted", "under_review", "approved"].includes(detail.status) && (
-            <button onClick={() => void propose()} className="rounded border px-3 py-1.5" style={{ color: brand, borderColor: brand }}>Propose this spot</button>
+            <Button variant="secondary" onClick={() => void propose()}>Propose this spot</Button>
           )}
           {detail.status === "proposed" && <span className="text-sm text-slate-500 self-center">Proposed — awaiting the applicant's response.</span>}
         </div>

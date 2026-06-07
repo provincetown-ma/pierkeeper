@@ -10,6 +10,10 @@ import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { geo, type Polygon } from "../lib/geojson";
+import { Button } from "../ui/Button";
+import { Card } from "../ui/Card";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 // Human-friendly label for a draw target (matches the draw-button mapping).
@@ -30,7 +34,7 @@ function ringToText(ring: number[][]): string {
   return pts.map(([lng, lat]) => `${lat}, ${lng}`).join("\n");
 }
 // parseRingText: "lat, lng" lines → a closed GeoJSON Polygon, or null if invalid.
-function parseRingText(text: string): { type: "Polygon"; coordinates: number[][][] } | null {
+function parseRingText(text: string): Polygon | null {
   const ring: number[][] = [];
   for (const line of text.split("\n")) {
     const t = line.trim();
@@ -353,10 +357,16 @@ export default function AdminHarbor() {
       flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
       return;
     }
-    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: poly } as never });
-    flash.success("Boundary updated from coordinates.");
-    exitEdit();
-    await refetch();
+    // poly is a STRICT source-typed Polygon → the single geo() seam. (This is NOT the
+    // TerraDraw path; saveDraggedBoundary keeps its map-draw cast as-is.)
+    await apiCall(() => api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(poly) } }), {
+      flash,
+      success: "Boundary updated from coordinates.",
+      onSuccess: () => {
+        exitEdit();
+        void refetch();
+      },
+    });
   }
 
   async function saveSettings() {
@@ -420,7 +430,7 @@ export default function AdminHarbor() {
           </ul>
 
           {editHarborId && (
-            <div className="rounded border border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
+            <Card className="border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
               <div className="text-xs text-slate-600">
                 Drag vertices / midpoints on the map, then <b>Save boundary</b> — or edit the
                 points below (one <code>lat, lng</code> per line) and <b>Apply</b>.
@@ -432,15 +442,15 @@ export default function AdminHarbor() {
                 spellCheck={false}
               />
               <div className="flex gap-2">
-                <button onClick={() => void saveDraggedBoundary()} className="rounded px-2 py-1 text-white text-xs" style={{ background: brand }}>Save boundary</button>
-                <button onClick={() => void applyCoordText()} className="rounded border px-2 py-1 text-xs" style={{ color: brand, borderColor: brand }}>Apply lat/long</button>
-                <button onClick={exitEdit} className="rounded border px-2 py-1 text-xs text-slate-500">Cancel</button>
+                <Button onClick={() => void saveDraggedBoundary()} className="px-2 py-1 text-xs">Save boundary</Button>
+                <Button variant="secondary" onClick={() => void applyCoordText()} className="px-2 py-1 text-xs">Apply lat/long</Button>
+                <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
               </div>
-            </div>
+            </Card>
           )}
           <div className="flex gap-1 items-end">
             <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
-            <button onClick={startNewHarbor} className="rounded px-2 py-1 text-white" style={{ background: brand }}>Draw</button>
+            <Button onClick={startNewHarbor} className="px-2 py-1">Draw</Button>
           </div>
           {active === "harbor" && <p className="text-xs text-slate-500 mt-1">{editHarborId ? "Redrawing a harbor boundary" : "Drawing a new harbor"} — click vertices, double-click to finish.</p>}
         </div>
@@ -493,14 +503,14 @@ export default function AdminHarbor() {
           <div className="mt-2 flex gap-1 items-end">
             <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
             <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
-            <button onClick={() => void addMooringByLatLng()} className="rounded px-2 py-1 text-white" style={{ background: brand }}>Add</button>
+            <Button onClick={() => void addMooringByLatLng()} className="px-2 py-1">Add</Button>
           </div>
         </div>
 
         <div className="border-t pt-3">
-          <button onClick={() => void saveSettings()} className="rounded px-2 py-1 text-white" style={{ background: brand }}>
+          <Button onClick={() => void saveSettings()} className="px-2 py-1">
             Save map start view + settings
-          </button>
+          </Button>
         </div>
 
         <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" noun="mooring"
