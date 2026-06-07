@@ -25,32 +25,42 @@ editable, and **stable across renames** so shared links keep working.
 `permit_types` gains `slug`:
 - `ADD COLUMN slug text NOT NULL DEFAULT ''` (temporary default so the add succeeds on existing
   rows), **backfill**, then `ALTER COLUMN slug DROP DEFAULT` (every future insert must supply one).
-- **Backfill** (per-tenant, slugify + collision suffix) in one statement:
+- **Backfill** (per-tenant, slugify + collision suffix). A single `row_number()` UPDATE is NOT
+  safe — it only disambiguates within one base-partition and can still emit cross-partition
+  duplicates (e.g. a type literally named "Permit" → `permit` colliding with an all-symbols name's
+  `permit` fallback; or an explicit name "Kayak Rack 2" → `kayak-rack-2` colliding with a second
+  "Kayak Rack" suffixed to `kayak-rack-2`), which would fail the `UNIQUE` add. Use a procedural
+  loop that checks each candidate against **all already-assigned** slugs in the tenant (runs once,
+  catalog-sized):
   ```sql
-  WITH s AS (
-    SELECT id,
-      regexp_replace(
-        regexp_replace(lower(trim(name)), '[^a-z0-9]+', '-', 'g'),
-        '(^-+|-+$)', '', 'g') AS base,
-      tenant_id, created_at
-    FROM permit_types
-  ), n AS (
-    SELECT id, tenant_id,
-      NULLIF(base, '') AS base,
-      row_number() OVER (PARTITION BY tenant_id, NULLIF(base,'') ORDER BY created_at, id) AS rn
-    FROM s
-  )
-  UPDATE permit_types p SET slug =
-    COALESCE(n.base, 'permit') || CASE WHEN n.rn > 1 THEN '-' || n.rn::text ELSE '' END
-  FROM n WHERE p.id = n.id;
+  DO $$
+  DECLARE r record; base text; cand text; i int;
+  BEGIN
+    FOR r IN SELECT id, tenant_id, name FROM permit_types ORDER BY tenant_id, created_at, id LOOP
+      base := regexp_replace(regexp_replace(lower(trim(r.name)), '[^a-z0-9]+', '-', 'g'),
+                             '(^-+|-+$)', '', 'g');
+      IF base = '' THEN base := 'permit'; END IF;
+      cand := base; i := 1;
+      WHILE EXISTS (SELECT 1 FROM permit_types p
+                    WHERE p.tenant_id = r.tenant_id AND p.slug = cand AND p.id <> r.id) LOOP
+        i := i + 1; cand := base || '-' || i::text;
+      END LOOP;
+      UPDATE permit_types SET slug = cand WHERE id = r.id;
+    END LOOP;
+  END $$;
   ```
-  (A name that slugifies to empty falls back to `permit`/`permit-2`…; the suffix disambiguates.)
-  *Note:* the `regexp_replace` runs on `lower(...)` so the char class is `[^a-z0-9]`.
+  (Already-processed rows carry their assigned slug; unprocessed rows are `''`, which never matches
+  a non-empty `cand` — so the EXISTS check correctly sees all prior assignments. No cross-partition
+  duplicate is possible.)
 - Then `ADD CONSTRAINT permit_types_tenant_slug_key UNIQUE (tenant_id, slug)`.
 - **Down:** drop the constraint + the column.
 - **Built-in Mooring type:** the backfill slugifies its seeded name "Mooring permit" → `mooring-permit`.
   `permits.SeedMooringType` (new-tenant path) and the dev/prod SQL seeds
   (`backend/seed/*.sql`) must set `slug = 'mooring-permit'` on the inserted row going forward.
+- **Do NOT retro-edit migration 0025** (or any applied migration). 0025's permit_types INSERT/backfill
+  needs no slug — 0031's temporary `DEFAULT ''` + the backfill covers every row that exists when 0031
+  runs. The only INSERT sites to update are the live code paths: the `CreatePermitType` query (+ its
+  two callers `permits.Create` and `permits.SeedMooringType`) and `backend/seed/{seed,prod_ptown}.sql`.
 - Latest migration is 0030, so this is **0031**.
 
 ## 4. Slug rules (server is source of truth)
@@ -58,13 +68,21 @@ editable, and **stable across renames** so shared links keep working.
 - **Format:** reuse the tenant regex `^[a-z0-9]+(?:-[a-z0-9]+)*$`. Add a shared `slugify(name)`
   Go helper (lowercase, non-`[a-z0-9]` runs → `-`, trim leading/trailing `-`; empty → `permit`)
   used by Create's derive path; a small TS mirror powers the builder's live suggestion.
-- **Create** (`permits.Create`): if `slug` is provided, normalize + validate format; if omitted/empty,
-  derive via `slugify(name)`. Either way, ensure per-tenant uniqueness — a duplicate (unique-violation)
-  → **409** (`ErrDuplicateSlug`), a malformed explicit slug → **400** (`ErrInvalidSlug`). (Mirrors
-  platform tenant-slug handling. The derive path may collide too → surface 409 so the HM picks another.)
-- **Update** (`permits.Update`): `slug` is editable. Normalize + validate format + uniqueness
-  **excluding self**. Renaming `name` leaves `slug` untouched (slug only changes when a different
-  slug is explicitly sent). Same 400/409 mapping.
+- **409/400 plumbing is net-new in the permits package** (it currently `return err` raw — the
+  `isUniqueViolation`/`23505` check + `ErrConflict`/`ErrInvalidSlug` sentinels live only in
+  `internal/platform/service.go`). Add to `internal/permits`: `ErrDuplicateSlug` + `ErrInvalidSlug`
+  sentinels and a `23505` unique-violation check (extract a tiny shared helper or copy the pattern),
+  and wire `CreatePermitType`/`UpdatePermitType` handlers to map them to **409**/**400**. Add the
+  **409** response to BOTH the POST and PUT `/admin/permit-types` operations in OpenAPI; regenerate.
+- **Create** (`permits.Create`): if `slug` is provided, normalize + validate format (400 on
+  malformed); if omitted/empty, derive via `slugify(name)`. A per-tenant duplicate → **409** (the
+  DB unique constraint raises 23505; map it). The derive path may also collide → 409 so the HM picks
+  another (the web surfaces it inline on the slug field — see §6).
+- **Update** (`permits.Update`): `slug` is editable. Normalize + validate format. **Rely on the DB
+  `UNIQUE(tenant_id, slug)` constraint** for uniqueness (a row never conflicts with itself, so
+  re-saving an unchanged slug is fine — do NOT hand-roll an "exclude-self" pre-check, which would
+  false-positive). 23505 → 409, malformed → 400. Renaming `name` leaves `slug` untouched (the slug
+  column is only written to whatever the input carries; the builder always sends the current slug).
 - Slug is **never empty** post-migration; the unique constraint is the DB backstop.
 
 ## 5. API
@@ -77,9 +95,17 @@ editable, and **stable across renames** so shared links keep working.
 - **Public apply by-slug:** `GET /apply/permit-types/by-slug/{slug}` (`tenancy.RequireTenant`, auth
   optional → 404 at the apex) → a single `ApplyPermitType` (the same shape `ListApplyPermitTypes`
   returns, incl. availability + only-available spots), **active types only**; 404 if unknown or
-  inactive. New service `permits.GetApplyPermitTypeBySlug` (one `WithTenantTx`).
-- Create/Update bodies carry `slug`; 409 on duplicate, 400 on bad format. (`buildPermitInput`
-  validates format; the service handles derive + uniqueness.)
+  inactive. The availability/only-available-spots computation is currently inlined in
+  `ListApplyPermitTypes`'s loop — **extract a `assembleApplyPermitType(q, row, fields, spots)` helper**
+  and have both the list and the new `permits.GetApplyPermitTypeBySlug` (one `WithTenantTx`) call it,
+  so the two paths can't drift.
+- **`PUT /admin/permit-types/{id}` now returns 200 + the updated `PermitType`** (it returns 204 today
+  — there's no body to read the new slug from). Mirror the create handler's `permitByID` load so the
+  web can navigate to the (possibly changed) slug after save. Update OpenAPI (200 response + the new
+  409) and regenerate.
+- Create/Update bodies carry `slug` (optional on input — omitted ⇒ derived); 409 on duplicate, 400 on
+  bad format. (`buildPermitInput` validates format when present; the service derives + relies on the
+  DB constraint for uniqueness.)
 - Regenerate both ends; `git diff` clean.
 
 ## 6. Web (slug-aware, minimal refactor)
@@ -94,8 +120,11 @@ editable, and **stable across renames** so shared links keep working.
   - The builder gains an editable **Link / slug** field (with a small URL preview). When creating a
     NEW type, it auto-fills from the name via the TS `slugify` **only while the user hasn't edited it**
     (a "touched" flag); on an existing type it shows the saved slug and is left alone on rename.
-  - On successful **create**, navigate to the new `/admin/permit-types/{slug}`. On a slug **change**
-    during update, navigate to the new slug. (Read the returned row's slug; don't assume the input.)
+  - On successful **create** and **update**, read the slug from the **returned `PermitType`** (create
+    already returns it; update now returns 200 + the row per §5) and navigate to
+    `/admin/permit-types/{slug}` — so a changed slug updates the URL without assuming the input.
+  - **Surface a 409 inline** on the slug field ("That link is already taken — pick another") instead
+    of a generic error, since a duplicate/derived-collision slug is the expected validation failure.
   - `usePageTitle` reflects the open type's name when a slug is active (else "Permit types").
 - **`pages/Apply.tsx`** (made URL-aware):
   - Read `useParams().slug`. When present, fetch that type via the apply by-slug endpoint and open
@@ -108,7 +137,10 @@ editable, and **stable across renames** so shared links keep working.
 ## 7. Testing
 
 - **Migration 0031:** backfill slugifies names + disambiguates collisions per tenant; the Mooring
-  type → `mooring-permit`; an all-symbols name → `permit`; down-reversibility test (sibling pattern).
+  type → `mooring-permit`; an all-symbols name → `permit`; **the cross-partition collision cases**
+  (a type named "Permit" + an all-symbols type in the same tenant → `permit`/`permit-2`; a "Kayak
+  Rack 2" + two "Kayak Rack" → `kayak-rack-2`/`kayak-rack`/`kayak-rack-3` with no duplicate) so the
+  `UNIQUE` add succeeds; down-reversibility test (sibling pattern).
 - **Service/handler (`permit_types_e2e_test.go` + unit):** create with an explicit slug; create with
   derived slug (omitted); duplicate slug → 409; malformed slug → 400; update changes the slug; a
   **rename leaves the slug unchanged**; per-tenant uniqueness (two tenants both hold `mooring-permit`
