@@ -114,20 +114,25 @@ export default function AdminHarbor() {
       if (t === "harbor") {
         const id = editHarborIdRef.current;
         if (id) {
+          // TerraDraw geometry boundary — see lib/geojson
           await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom } as never });
         } else {
           const name = newHarborNameRef.current.trim() || "Harbor";
+          // TerraDraw geometry boundary — see lib/geojson
           await api.POST("/admin/harbors", { body: { name, geom } as never });
         }
         setEditHarborId(null);
         setNewHarborName("");
       } else if (t === "restricted") {
+        // TerraDraw geometry boundary — see lib/geojson
         await api.POST("/admin/restricted-areas", { body: { geom, name: effectiveDrawNameRef.current } as never });
       } else if (t === "mooring-field") {
+        // TerraDraw geometry boundary — see lib/geojson
         await api.POST("/admin/mooring-fields", { body: { geom, name: effectiveDrawNameRef.current } as never });
       } else {
         const o = mooringOptsRef.current;
         await api.POST("/admin/moorings", {
+          // TerraDraw geometry boundary — see lib/geojson
           body: {
             geom,
             status: o.status,
@@ -258,7 +263,11 @@ export default function AdminHarbor() {
   }
 
   async function renameArea(kind: "restricted-areas" | "mooring-fields", id: string, name: string) {
-    await api.PUT(`/admin/${kind}/{id}` as never, { params: { path: { id } }, body: { name } } as never);
+    const renameDispatch: Record<typeof kind, (id: string, name: string) => Promise<unknown>> = {
+      "restricted-areas": (id, name) => api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { name } }),
+      "mooring-fields":   (id, name) => api.PUT("/admin/mooring-fields/{id}",   { params: { path: { id } }, body: { name } }),
+    };
+    await renameDispatch[kind](id, name);
     await refetch();
   }
   async function renameMooring(id: string, label: string) {
@@ -279,7 +288,12 @@ export default function AdminHarbor() {
   }
 
   async function del(kind: "restricted-areas" | "mooring-fields" | "moorings", id: string) {
-    await api.DELETE(`/admin/${kind}/{id}` as never, { params: { path: { id } } } as never);
+    const deleteDispatch: Record<typeof kind, (id: string) => Promise<unknown>> = {
+      "restricted-areas": (id) => api.DELETE("/admin/restricted-areas/{id}", { params: { path: { id } } }),
+      "mooring-fields":   (id) => api.DELETE("/admin/mooring-fields/{id}",   { params: { path: { id } } }),
+      "moorings":         (id) => api.DELETE("/admin/moorings/{id}",          { params: { path: { id } } }),
+    };
+    await deleteDispatch[kind](id);
     await refetch();
   }
 
@@ -311,6 +325,7 @@ export default function AdminHarbor() {
     }
     draw.clear();
     draw.setMode("select");
+    // TerraDraw geometry boundary — see lib/geojson
     draw.addFeatures([{ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "polygon" } } as never]);
     const snap = draw.getSnapshot();
     const fid = snap.length ? String(snap[snap.length - 1].id) : null;
@@ -342,6 +357,7 @@ export default function AdminHarbor() {
       flash.error("Nothing to save — drag the boundary first, or use the lat/long box.");
       return;
     }
+    // TerraDraw geometry boundary — see lib/geojson
     await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: f.geometry } as never });
     flash.success("Boundary saved.");
     exitEdit();
@@ -379,7 +395,7 @@ export default function AdminHarbor() {
         defaultZoom: map?.getZoom() ?? data?.settings.defaultZoom ?? 14,
         centerLng: c?.lng ?? data?.settings.centerLng ?? null,
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
-      } as never,
+      },
     });
     flash.success("Saved harbor settings (map start view updated).");
     await refetch();
