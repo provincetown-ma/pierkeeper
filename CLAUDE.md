@@ -93,6 +93,31 @@ need; do not share the UI layer.
     `fieldBorder()` + `<FieldError>`) — a red border + message per input, scroll-to-first
     on submit, plus a summary flash (see `AdminPermitTypes` as the reference). The permit-types
     editor has a **"Permit types / {name}" breadcrumb** for single ↔ all navigation.
+15. **DRY — build for reuse from the start.** Anything used more than once is extracted, never
+    copy-pasted: pages render through a shared shell/template, repeated UI is a component
+    (`web/src/ui` primitives — `PageShell`, `TextField`/`Button`/`Card`, form partials), repeated
+    logic is a helper (`web/src/lib/*` — `format` money/dates, `slugify`, `apiCall`; backend
+    `internal/slug`, `internal/pgerr`). **Consume the generated contract types** (`@harbor/core`)
+    in the web app — do NOT hand-redefine API shapes or `as never`-cast request bodies (that
+    defeats the contract-first guarantee). When you write a second copy of anything, stop and
+    extract the first. If a thing *will* be reused, design it reusable up front.
+16. **Sensitive data is never stored in the clear.** Passwords are **argon2id**
+    (`internal/auth/password.go`); set-password/reset tokens are persisted as `token_hash` via
+    `HashToken` (`internal/auth/tokens.go`) — the raw token only ever lives in the emailed link,
+    never the DB (there's a test asserting this). Session cookies are opaque, host-scoped, and
+    Postgres-backed (`scs`). Any new secret/credential/token follows the same rule: hash (or, when
+    reversibility is genuinely required, encrypt) — never plaintext. Secrets live only in env/Railway
+    vars, never git.
+17. **All code ships with tests.** Every change — front and back end — includes tests as part of the
+    same change; untested code isn't done. **Backend:** Go tests (`go test ./...`), integration tests
+    against a real PostGIS via `internal/testutil` (the cross-tenant isolation test is the gate); new
+    migrations get a down-reversibility test. **Frontend:** **integration tests**, not component unit
+    tests — render a page with its real providers (`renderWithProviders`), mock the API with **MSW**,
+    and assert on accessible roles/text with **React Testing Library** (RTL nudges accessible markup).
+    Runner is **Vitest** (`pnpm --filter web test`). Use the `waitFor` pattern: wait for content to
+    appear (spinner gone) before interacting or asserting. Unit-testing individual components is
+    discouraged (low value, high maintenance). The gate is `go test ./...` + `pnpm --filter web test`
+    + `pnpm --filter web build`.
 
 ## Multi-tenancy mechanics (the spine)
 
