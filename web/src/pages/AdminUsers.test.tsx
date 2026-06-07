@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminUsers from "./AdminUsers";
+import AdminUserDetail from "./AdminUserDetail";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -81,5 +82,54 @@ describe("AdminUsers", () => {
     expect(
       await screen.findByText("That email already has an account in this municipality."),
     ).toBeInTheDocument();
+  });
+
+  it("navigates from a list row to the user detail view and reactivates", async () => {
+    // A deactivated user (u2) in the list alongside the active one.
+    const deactivated = {
+      id: "u2",
+      email: "former@provincetown.example",
+      role: "admin",
+      status: "deactivated",
+      displayName: null,
+      emailVerified: true,
+    };
+
+    // Stateful detail status: starts "deactivated", flips to "active" after reactivate.
+    let u2Status = "deactivated";
+    let reactivateCalled = false;
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([anAdmin, deactivated])),
+      http.get("*/api/v1/admin/users/u2", () =>
+        HttpResponse.json({ ...deactivated, status: u2Status }),
+      ),
+      http.post("*/api/v1/admin/users/u2/reactivate", () => {
+        reactivateCalled = true;
+        u2Status = "active";
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminUsers />, {
+      route: "/admin/users",
+      routes: [
+        { path: "/admin/users", element: <AdminUsers /> },
+        { path: "/admin/users/:id", element: <AdminUserDetail /> },
+      ],
+    });
+
+    // (a) Row → view: click the deactivated user's row, land on its detail.
+    const row = await screen.findByText("former@provincetown.example");
+    await user.click(row);
+    await screen.findByText(/deactivated/i);
+
+    // (b) Reactivate: the deactivated detail shows a Reactivate button.
+    await user.click(screen.getByRole("button", { name: /reactivate/i }));
+
+    // The POST fired, a success flash shows, and the refetch flips to active —
+    // the Deactivate button now appears (status === "active").
+    expect(reactivateCalled).toBe(true);
+    expect(await screen.findByText("Admin reactivated.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /deactivate/i })).toBeInTheDocument();
   });
 });

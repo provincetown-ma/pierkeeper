@@ -6,6 +6,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
+import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
@@ -140,18 +141,21 @@ export default function AdminUsers() {
 
       <ul className="divide-y rounded-xl border bg-white">
         {admins.map((a) => (
-          <li key={a.id} className="flex items-center justify-between px-4 py-3">
-            <div>
-              <div className="font-medium text-slate-800">{a.email}</div>
-              <div className="text-xs text-slate-400">
-                {a.status}
-                {a.emailVerified ? " · verified" : " · unverified"}
-              </div>
+          <RowLink
+            key={a.id}
+            to={`/admin/users/${a.id}`}
+            actions={
+              a.status === "active" && (
+                <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
+              )
+            }
+          >
+            <div className="font-medium text-slate-800">{a.email}</div>
+            <div className="text-xs text-slate-400">
+              {a.status}
+              {a.emailVerified ? " · verified" : " · unverified"}
             </div>
-            {a.status === "active" && (
-              <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
-            )}
-          </li>
+          </RowLink>
         ))}
         {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No admins to show.</li>}
       </ul>
