@@ -1181,9 +1181,15 @@ type ServerInterface interface {
 	// Create an admin (unclaimed; emails a set-password link)
 	// (POST /admin/users)
 	CreateAdmin(w http.ResponseWriter, r *http.Request)
+	// Fetch a single admin user by ID
+	// (GET /admin/users/{id})
+	GetAdminUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (POST /admin/users/{id}/reactivate)
+	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams)
@@ -1546,8 +1552,19 @@ func (_ Unimplemented) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Fetch a single admin user by ID
+// (GET /admin/users/{id})
+func (_ Unimplemented) GetAdminUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /admin/users/{id}/deactivate)
 func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (POST /admin/users/{id}/reactivate)
+func (_ Unimplemented) ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2822,6 +2839,32 @@ func (siw *ServerInterfaceWrapper) CreateAdmin(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminUser operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeactivateAdmin operation middleware
 func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *http.Request) {
 
@@ -2839,6 +2882,32 @@ func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeactivateAdmin(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReactivateAdmin operation middleware
+func (siw *ServerInterfaceWrapper) ReactivateAdmin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReactivateAdmin(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3553,7 +3622,13 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/users", wrapper.CreateAdmin)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}", wrapper.GetAdminUser)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{id}/reactivate", wrapper.ReactivateAdmin)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
@@ -5425,6 +5500,52 @@ func (response CreateAdmin409Response) VisitCreateAdminResponse(w http.ResponseW
 	return nil
 }
 
+type GetAdminUserRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserResponseObject interface {
+	VisitGetAdminUserResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUser200JSONResponse AdminUser
+
+func (response GetAdminUser200JSONResponse) VisitGetAdminUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUser401Response struct {
+}
+
+func (response GetAdminUser401Response) VisitGetAdminUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminUser403Response struct {
+}
+
+func (response GetAdminUser403Response) VisitGetAdminUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminUser404Response struct {
+}
+
+func (response GetAdminUser404Response) VisitGetAdminUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type DeactivateAdminRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -5453,6 +5574,38 @@ type DeactivateAdmin403Response struct {
 }
 
 func (response DeactivateAdmin403Response) VisitDeactivateAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReactivateAdminRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ReactivateAdminResponseObject interface {
+	VisitReactivateAdminResponse(w http.ResponseWriter) error
+}
+
+type ReactivateAdmin204Response struct {
+}
+
+func (response ReactivateAdmin204Response) VisitReactivateAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReactivateAdmin401Response struct {
+}
+
+func (response ReactivateAdmin401Response) VisitReactivateAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ReactivateAdmin403Response struct {
+}
+
+func (response ReactivateAdmin403Response) VisitReactivateAdminResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -6416,9 +6569,15 @@ type StrictServerInterface interface {
 	// Create an admin (unclaimed; emails a set-password link)
 	// (POST /admin/users)
 	CreateAdmin(ctx context.Context, request CreateAdminRequestObject) (CreateAdminResponseObject, error)
+	// Fetch a single admin user by ID
+	// (GET /admin/users/{id})
+	GetAdminUser(ctx context.Context, request GetAdminUserRequestObject) (GetAdminUserResponseObject, error)
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
+
+	// (POST /admin/users/{id}/reactivate)
+	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(ctx context.Context, request GetWaitlistRequestObject) (GetWaitlistResponseObject, error)
@@ -7967,6 +8126,32 @@ func (sh *strictHandler) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetAdminUser operation middleware
+func (sh *strictHandler) GetAdminUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminUser(ctx, request.(GetAdminUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeactivateAdmin operation middleware
 func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request DeactivateAdminRequestObject
@@ -7986,6 +8171,32 @@ func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeactivateAdminResponseObject); ok {
 		if err := validResponse.VisitDeactivateAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReactivateAdmin operation middleware
+func (sh *strictHandler) ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ReactivateAdminRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReactivateAdmin(ctx, request.(ReactivateAdminRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReactivateAdmin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReactivateAdminResponseObject); ok {
+		if err := validResponse.VisitReactivateAdminResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

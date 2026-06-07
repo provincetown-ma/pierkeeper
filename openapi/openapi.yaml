@@ -145,6 +145,20 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "409": { description: already exists }
+  /admin/users/{id}:
+    get:
+      operationId: getAdminUser
+      summary: Fetch a single admin user by ID
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: user, content: { application/json: { schema: { $ref: "#/components/schemas/AdminUser" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/users/{id}/deactivate:
     post:
       operationId: deactivateAdmin
@@ -155,6 +169,18 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "204": { description: deactivated }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/users/{id}/reactivate:
+    post:
+      operationId: reactivateAdmin
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: reactivated }
         "401": { description: not authenticated }
         "403": { description: forbidden }
 

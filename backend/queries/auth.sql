@@ -25,6 +25,9 @@ UPDATE users SET email_verified_at = now() WHERE id = $1;
 -- name: DeactivateUser :exec
 UPDATE users SET status = 'deactivated' WHERE id = $1;
 
+-- name: ReactivateUser :exec
+UPDATE users SET status = 'active' WHERE id = $1;
+
 -- name: ListTenantAdmins :many
 SELECT id, email, role, status, email_verified_at, display_name, created_at
 FROM users WHERE role = 'admin' ORDER BY created_at;
