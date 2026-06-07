@@ -647,12 +647,15 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `PermitType`** (PUT was 204 before 0031). The POST/PUT body is the **whole permit type**
   (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
   validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
-  need ≥1 option, `area` mode requires `areaGeom`. **Slug:** optional on input — omitted →
-  derived from the name (`slugify`); supplied → normalized (lower/trim) + format-checked
-  against `slugRe` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, → **400** `ErrInvalidSlug`); a per-tenant
-  duplicate → **409** `ErrDuplicateSlug` (the DB `UNIQUE(tenant_id, slug)` constraint is the
-  only collision check — no exclude-self pre-check, so a PUT renaming the name without a slug
-  leaves the slug untouched). Non-admin → 403 (gates: `permit_types_e2e_test.go`,
+  need ≥1 option, `area` mode requires `areaGeom`. **Slug** (auto-suggested from the name,
+  editable, **stable on rename**): optional on input. A supplied slug is normalized
+  (lower/trim) + format-checked against `slugRe` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, malformed →
+  **400** `ErrInvalidSlug`); a per-tenant duplicate → **409** `ErrDuplicateSlug` (the DB
+  `UNIQUE(tenant_id, slug)` constraint is the only collision check — a row never conflicts
+  with itself, so no exclude-self pre-check is needed). **On create**, an omitted slug is
+  derived from the name (`slugify`). **On update**, an omitted slug is left untouched
+  (COALESCE) — so renaming a type's name never moves its slug; the slug only changes when the
+  HM edits it explicitly. Non-admin → 403 (gates: `permit_types_e2e_test.go`,
   `TestPermitTypeSlugE2E`).
 - **By-slug reads (A2; mirror `GET /admin/tenants/by-slug/{slug}`):** admin
   `GET /admin/permit-types/by-slug/{slug}` (`auth.RequireAdmin`) resolves the slug to its id
@@ -669,7 +672,17 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
   selector. The `area`/`spots` maps use `map/PermitMapEditor.tsx` (MapLibre + Terra Draw:
   `area` draws one marker or zone; `spots` clicks to place + label points). One atomic Save.
-  Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`).
+  Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`). The builder
+  has a **Link / slug** field (auto-fills from the name for a NEW untouched draft via
+  `lib/slugify`; an existing type's slug stays put once loaded). **Deep linking (B1):** the
+  builder is routed at `/admin/permit-types/:slug` — opening a type reflects its slug in the
+  URL (`navigate`), and a direct/stale link resolves via `GET /admin/permit-types/by-slug/{slug}`;
+  the bare `/admin/permit-types` keeps the builder closed until "New"/edit.
+- **Boater apply deep link (B1):** `pages/Apply.tsx` is routed at both `/apply` (the card list)
+  and `/apply/:slug`. A `/apply/:slug` fetches just that type (`GET /apply/permit-types/by-slug/{slug}`)
+  and opens its form directly (mooring type → hands off to the map apply flow, `navigate("/",
+  {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
+  the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
@@ -775,8 +788,11 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
   fields, spatial mode: none/area/spots) by extending the catalog.~~ **Done** — see "Permit
-  types (built)" above. (Next: boater apply/purchase for arbitrary permit types; HM issue →
-  permit instance; show permit spots on the public map; fold moorings into permit types.)
+  types (built)" above. Boater apply→grant, HM issue→permit instance, and folding moorings
+  into permit types are all delivered (see "Applications / lifecycle"); each type now also
+  carries a per-municipality URL **slug** with admin + boater **deep links**
+  (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: show permit spots on the public map;
+  online payment/purchase.)
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
