@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 
 type Domain = { id: string; hostname: string; isPrimary: boolean };
@@ -23,8 +24,11 @@ const BRAND = "#0f172a";
 export default function Municipality() {
   usePageTitle("Municipality");
   const { slug = "" } = useParams();
+  const flash = useFlash();
   const [m, setM] = useState<Detail | null>(null);
-  const [msg, setMsg] = useState("");
+  // Terminal not-found flag: drives the page body when `m` is null. NOT a flash —
+  // routing it through flash would leave the body stuck on "Loading…".
+  const [notFound, setNotFound] = useState(false);
 
   // branding form
   const [name, setName] = useState("");
@@ -35,12 +39,12 @@ export default function Municipality() {
   const [inviteEmail, setInviteEmail] = useState("");
   // harbor location (start view)
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
-  const [locStatus, setLocStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const [locSaving, setLocSaving] = useState(false);
 
   const load = useCallback(async () => {
     const { data, response } = await api.GET("/admin/tenants/by-slug/{slug}", { params: { path: { slug } } });
     if (response.status !== 200 || !data) {
-      setMsg("Municipality not found.");
+      setNotFound(true);
       return;
     }
     const d = data as Detail;
@@ -53,18 +57,17 @@ export default function Municipality() {
 
   async function saveLocation() {
     if (!m) return;
-    setMsg("");
-    setLocStatus("saving");
+    setLocSaving(true);
     const { response } = await api.PUT("/admin/tenants/{id}/location", {
       params: { path: { id: m.id } },
       body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
     });
+    setLocSaving(false);
     if (response.status === 204) {
-      setLocStatus("saved");
+      flash.success("Harbor location saved.");
       await load();
-      window.setTimeout(() => setLocStatus(""), 3000);
     } else {
-      setLocStatus("error");
+      flash.error("Couldn't save location — try again.");
     }
   }
 
@@ -75,19 +78,18 @@ export default function Municipality() {
   async function saveBranding(e: FormEvent) {
     e.preventDefault();
     if (!m) return;
-    setMsg("");
     const { response } = await api.PATCH("/admin/tenants/{id}", {
       params: { path: { id: m.id } },
       body: { name, primaryColor: color, ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}) },
     });
-    setMsg(response.status === 200 ? "Branding saved." : "Could not save branding.");
+    if (response.status === 200) flash.success("Branding saved.");
+    else flash.error("Could not save branding.");
     await load();
   }
 
   async function addDomain(e: FormEvent) {
     e.preventDefault();
     if (!m) return;
-    setMsg("");
     const { response } = await api.POST("/admin/tenants/{id}/domains", {
       params: { path: { id: m.id } },
       body: { hostname: newHost.trim(), isPrimary: !m.domains.length },
@@ -95,11 +97,11 @@ export default function Municipality() {
     if (response.status === 200) {
       setNewHost("");
     } else if (response.status === 409) {
-      setMsg("That hostname is already in use.");
+      flash.error("That hostname is already in use.");
     } else if (response.status === 400) {
-      setMsg("Invalid hostname.");
+      flash.error("Invalid hostname.");
     } else {
-      setMsg("Could not add hostname.");
+      flash.error("Could not add hostname.");
     }
     await load();
   }
@@ -118,16 +120,15 @@ export default function Municipality() {
 
   async function invite(e: FormEvent) {
     e.preventDefault();
-    setMsg("");
     if (!m) return;
     const { response } = await api.POST("/admin/users", { body: { email: inviteEmail, tenantSlug: m.slug } });
     if (response.status === 200) {
       setInviteEmail("");
-      setMsg("Admin invited — a set-password link was emailed.");
+      flash.success("Admin invited — a set-password link was emailed.");
     } else if (response.status === 409) {
-      setMsg("That email already has an account in this municipality.");
+      flash.error("That email already has an account in this municipality.");
     } else {
-      setMsg("Could not invite admin.");
+      flash.error("Could not invite admin.");
     }
     await load();
   }
@@ -135,7 +136,7 @@ export default function Municipality() {
   if (!m) {
     return (
       <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">
-        {msg || "Loading…"}
+        {notFound ? "Municipality not found." : "Loading…"}
       </main>
     );
   }
@@ -151,8 +152,6 @@ export default function Municipality() {
           </h1>
           <div className="text-sm text-slate-400">slug: {m.slug}</div>
         </div>
-
-        {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm">{msg}</div>}
 
         {/* Branding */}
         <form onSubmit={saveBranding} className="rounded-xl border bg-white p-5 space-y-4">
@@ -182,14 +181,12 @@ export default function Municipality() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => void saveLocation()}
-              disabled={locStatus === "saving"}
+              disabled={locSaving}
               className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-60"
               style={{ background: BRAND }}
             >
-              {locStatus === "saving" ? "Saving…" : "Save location"}
+              {locSaving ? "Saving…" : "Save location"}
             </button>
-            {locStatus === "saved" && <span className="text-sm font-medium text-green-600">✓ Saved</span>}
-            {locStatus === "error" && <span className="text-sm font-medium text-red-600">Couldn't save — try again</span>}
           </div>
         </div>
 
