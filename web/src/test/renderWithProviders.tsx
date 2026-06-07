@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -16,6 +16,13 @@ type Options = {
   path?: string;
   /** Apex/platform context: GET /tenant resolves to no tenant (404). */
   apex?: boolean;
+  /**
+   * When provided, render these routes instead of the single `ui`/`path` mode.
+   * Each entry is `{ path, element }`. The `route` option still sets the
+   * MemoryRouter's initial entry. Use this to test cross-route navigation
+   * (e.g. list → detail) in a single render.
+   */
+  routes?: { path: string; element: ReactNode }[];
 };
 
 /**
@@ -31,14 +38,25 @@ type Options = {
 export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
   if (opts.apex) server.use(apexTenantHandler);
 
-  const routed =
-    opts.path !== undefined ? (
+  let routed: ReactNode;
+  if (opts.routes !== undefined) {
+    // Multi-route mode: render all provided routes so cross-route navigation works.
+    routed = (
+      <Routes>
+        {opts.routes.map((r) => (
+          <Route key={r.path} path={r.path} element={r.element} />
+        ))}
+      </Routes>
+    );
+  } else if (opts.path !== undefined) {
+    routed = (
       <Routes>
         <Route path={opts.path} element={ui} />
       </Routes>
-    ) : (
-      ui
     );
+  } else {
+    routed = ui;
+  }
 
   const node = (
     <FlashProvider>
