@@ -53,9 +53,9 @@ describe("AdminUsers", () => {
 
     await screen.findByText("harbor@provincetown.example");
 
-    // The TextField is type=email; bypass native validity by clearing the type
-    // constraint isn't possible, so use a value that's syntactically invalid for
-    // our EMAIL_RE but accepted by the field (no @) — the handler rejects it.
+    // The TextField uses inputMode="email" (not type=email), so there's no native
+    // validity constraint to fight: a value that's syntactically invalid for our
+    // EMAIL_RE (no @) is accepted by the field and rejected by our handler.
     await user.type(document.getElementById("au-email") as HTMLInputElement, "not-an-email");
     await user.click(screen.getByRole("button", { name: /add admin/i }));
 

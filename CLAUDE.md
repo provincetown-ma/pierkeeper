@@ -28,10 +28,15 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/api         oapi-codegen output (gen.go) + handlers + chi router
   internal/config      env config
   internal/testutil    integration-test DB setup (testcontainers | external DB)
+  internal/slug        shared slug helpers (Valid / Slugify)
+  internal/pgerr       Postgres error helpers (IsUniqueViolation)
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
 web/                   React + Vite + TS + React Router + Tailwind
+  src/ui               shared UI primitives (PageShell, TextField, Button, Card)
+  src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
+  src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 ```
 
 `packages/core` is the framework-agnostic shared layer (generated types + client +

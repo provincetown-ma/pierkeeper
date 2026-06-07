@@ -271,7 +271,7 @@ export default function AdminHarbor() {
     await refetch();
   }
   async function renameMooring(id: string, label: string) {
-    await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { label } as never });
+    await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { label } });
     await refetch();
   }
 
@@ -298,7 +298,7 @@ export default function AdminHarbor() {
   }
 
   async function renameHarbor(id: string, name: string) {
-    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { name } as never });
+    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { name } });
     await refetch();
   }
   async function deleteHarbor(id: string) {
