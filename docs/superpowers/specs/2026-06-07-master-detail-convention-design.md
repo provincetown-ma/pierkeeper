@@ -56,17 +56,27 @@ toggle active/deactivated.
 4. **Multi-section pages save in place** — Municipality's branding/domains/invite sub-forms keep their
    current `onSuccess: () => load()` (toast + refresh); you leave via the back-nav.
 
-## 5. Backend — reactivate endpoint (mirror DeactivateUser)
+## 5. Backend — two endpoints (admin-users is a tenant-admin, RLS-scoped feature)
 
-- Query `ReactivateUser :exec` (`queries/auth*.sql`): `UPDATE users SET status='active' WHERE id=$1`
-  (RLS-tenant-scoped; mirror `DeactivateUser`'s shape). `sqlc generate`.
-- `auth.Service.ReactivateUser(ctx, tenantID, userID)` mirroring `DeactivateUser` (`service.go:328`),
-  **including whatever audit behavior `DeactivateUser` has** (convention #11 — if deactivate writes an
-  audit row, reactivate does too; match it exactly).
-- `POST /admin/users/{id}/reactivate` (`auth.RequireAdmin`, 204) in `openapi.yaml` + handler + `router.go`
-  (mirror `POST /admin/users/{id}/deactivate`). Regenerate.
-- Backend test: mirror the deactivate e2e/test — reactivate flips status `deactivated → active`; non-admin
-  → 403.
+Admin-users is managed at the **tenant host** (tenant resolved from `Host`, RLS-scoped); the deactivate
+handler restricts to **`RealmTenant` + `RoleAdmin`** (super-admins are NOT allowed via this route). Both
+new endpoints mirror that exact guard, so there's no super-admin `tenantSlug` problem.
+
+- **`GET /admin/users/{id}`** (NEW — needed so the `/admin/users/:id` detail page can load on a cold /
+  deep / refreshed nav, not just find-in-an-already-loaded-list): expose the **already-existing**
+  `GetUserByID :one` query (`queries/auth.sql`) via a service method + handler + `router.go` + OpenAPI op
+  (200 `AdminUser` shape — the same shape `ListAdmins` rows use; 404 unknown; `RealmTenant`+`RoleAdmin`
+  guard, 403 otherwise). RLS scopes it to the host's tenant.
+- **`POST /admin/users/{id}/reactivate`** (NEW): query `ReactivateUser :exec` — `UPDATE users SET
+  status='active' WHERE id=$1` (mirror `DeactivateUser`'s `queries/auth.sql:25` which sets `'deactivated'`;
+  `users.status CHECK IN ('active','deactivated')`, so `'active'` is valid). `auth.Service.ReactivateUser`
+  mirroring `DeactivateUser` (`service.go:327`). Handler + `router.go` + OpenAPI op (204; `RealmTenant`+
+  `RoleAdmin` guard exactly like deactivate, 401/403). Regenerate.
+- **Audit:** `DeactivateUser` writes **no audit row** today (the `auth` service has no audit usage — audit
+  lives only in `internal/platform`). So reactivate/GET mirror that (no audit). The admin-user audit gap
+  is **pre-existing and out of scope** here (not introduced; noted for a future audit pass).
+- Backend tests: `GET /admin/users/{id}` returns the user / 404 unknown / non-admin 403; `reactivate`
+  flips status `deactivated → active` / non-admin 403. Full Go suite + isolation gate stay green.
 
 ## 6. Per-page application
 
@@ -76,15 +86,19 @@ toggle active/deactivated.
   "/admin/permit-types"`, param `slug`).
 - **Municipalities/Municipality**: the list rows become `RowLink` (full-row → `/admin/municipalities/:slug`);
   Municipality's multi-section sub-forms keep saving in place; the back-nav (`backLink`) stays. The inline
-  "create municipality" form stays on the list page. Use `useListDetail` where it cleanly fits (the list
-  page's open; Municipality is a distinct route so it reads the param directly — the hook helps the list
-  side + `returnToList` is unused there since sub-forms save in place).
-- **AdminUsers** (new view detail): add route `/admin/users/:id` → a **view** page (`AdminUserDetail` or
-  inline) showing email / status / verified, with **Deactivate** (active) / **Reactivate** (deactivated)
-  actions via `apiCall`. The list rows become `RowLink` → `/admin/users/:id`. The inline "create admin"
-  form stays on the list page. After deactivate/reactivate: refresh (stay on the view) — these are status
-  toggles, not a "save" that should bounce to the list. (A user has nothing to "edit"; it's a view +
-  status actions.)
+  "create municipality" form stays on the list page. **Note:** on Municipalities the shared value is mostly
+  **`RowLink`** (a static `to` URL); `useListDetail` is marginal here (Municipality is a separate route
+  reading the param directly; sub-forms save in place so `returnToList` is unused). The hook's real
+  consumers are **AdminPermitTypes** + **AdminUsers**; don't force it onto Municipality where `RowLink` +
+  the existing routing already do the job.
+- **AdminUsers** (new view detail): add route `/admin/users/:id` (`RequireAdmin`) → a **view** page
+  (`AdminUserDetail`) that **fetches its own data via `GET /admin/users/{id}`** (so a deep/refreshed nav
+  works — do NOT rely on a list being loaded), showing email / status / verified, with **Deactivate**
+  (active) / **Reactivate** (deactivated) actions via `apiCall`. The view calls **`usePageTitle`** (the
+  user's email or "Admin") as its first hook (convention #13). `backLink` → `/admin/users`. The list rows
+  become `RowLink` → `/admin/users/:id`; the inline "create admin" form stays on the list page. After
+  deactivate/reactivate: refetch (stay on the view) — these are status toggles, not a "save" that bounces
+  to the list. (A user has nothing to "edit"; it's a view + status actions.)
 
 ## 7. Excluded (keep current flows)
 
@@ -93,14 +107,25 @@ toggle active/deactivated.
 
 ## 8. Testing (convention #17)
 
+- **Harness enhancement (required first):** `renderWithProviders` currently mounts a SINGLE
+  `<Route path={opts.path}>`, so a `nav()` to a different URL renders nothing — it can't exercise
+  cross-route navigation (row→detail, save→list). Add a multi-route render option, e.g.
+  `renderWithProviders(<App-routes-subset>, { route })` accepting `routes: { path, element }[]` (mount a
+  small `<Routes>` with both the list path and the `:param` detail path). Without this, the row-open /
+  save-returns-to-list assertions can't pass. (Single-`path` mode stays for the existing single-page tests.)
 - **`useListDetail`/`RowLink`** are exercised via page integration tests (not unit-tested in isolation).
-- **AdminPermitTypes test** (extend): clicking a list row navigates to the item (assert the editor opens);
-  **Save now returns to the list** (assert the list is shown after a successful save, not the item).
-- **Municipalities test** (extend): clicking a row opens the detail (assert nav). 
-- **AdminUsers test** (new/extend): a row→view opens (route to `/admin/users/:id` shows the user); the
-  **reactivate** action on a deactivated user calls `POST …/reactivate` → success + status flips.
-- **Backend:** the reactivate endpoint test (status flip + non-admin 403); the full Go suite + the
-  isolation gate stay green.
+- **AdminPermitTypes test** (extend, using the multi-route render): clicking a list `RowLink` navigates to
+  the item (assert the editor opens); **Save now returns to the list** (assert the list is shown after a
+  successful save, not the item — this is the behavior change). Mount both `/admin/permit-types` and
+  `/admin/permit-types/:slug`.
+- **Municipalities test** (extend): clicking a row navigates toward the detail URL (assert the nav target /
+  the `RowLink` `to`). (Municipality's detail is a separate route; a full cross-route render is optional.)
+- **AdminUsers test** (new): mount `/admin/users` + `/admin/users/:id`; MSW `GET /admin/users` (list) +
+  `GET /admin/users/{id}` (the user) + `POST …/reactivate`. A row→view navigates to the detail (assert the
+  user's email shows); the **reactivate** action on a deactivated user calls `POST …/reactivate` → success
+  + status flips.
+- **Backend:** `GET /admin/users/{id}` (200 / 404 / non-admin 403) + reactivate (status flip + non-admin
+  403) tests; the full Go suite + isolation gate stay green.
 - Gate: `go test ./...` + `pnpm --filter web test` + `pnpm --filter web build` + clean `make generate`.
 
 ## 9. CLAUDE.md
