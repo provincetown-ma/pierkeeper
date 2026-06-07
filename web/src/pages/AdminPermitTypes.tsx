@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
@@ -10,8 +10,10 @@ import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
 import { PageShell } from "../ui/PageShell";
+import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
 
 type PermitTypeInput = components["schemas"]["PermitTypeInput"];
@@ -80,7 +82,7 @@ function toDraft(p: PermitType): Draft {
 
 export default function AdminPermitTypes() {
   const brand = useBrand();
-  const { slug: routeSlug } = useParams();
+  const { key: routeSlug, returnToList } = useListDetail("/admin/permit-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<PermitType[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
@@ -268,13 +270,11 @@ export default function AdminPermitTypes() {
       {
         flash,
         success: "Permit type saved.",
-        onSuccess: (data) => {
-          // Reflect the saved type in the URL (its slug may differ if the server
-          // derived/normalized it); the URL effect then re-opens it from the list.
-          const returnedSlug = data?.slug;
+        onSuccess: () => {
+          // Refresh the list, then return to it. The URL-effect closes the editor
+          // since the slug param is now absent (setDraft(null)).
           void load();
-          if (returnedSlug) nav(`/admin/permit-types/${returnedSlug}`);
-          else nav("/admin/permit-types");
+          returnToList();
         },
         onError: (status) => {
           if (status === 409) {
@@ -310,7 +310,13 @@ export default function AdminPermitTypes() {
             </Button>
             <ul className="divide-y rounded-xl border bg-white">
               {list.map((p) => (
-                <li key={p.id} className="flex items-center justify-between px-4 py-3">
+                <RowLink
+                  key={p.id}
+                  to={`/admin/permit-types/${p.slug}`}
+                  actions={
+                    <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
+                  }
+                >
                   <div>
                     <div className="font-medium text-slate-800">
                       {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
@@ -328,11 +334,7 @@ export default function AdminPermitTypes() {
                       <span className="text-slate-400"> · {waitlistLabel(p.waitlistMode)}</span>
                     </div>
                   </div>
-                  <div className="flex gap-3 text-sm">
-                    <button onClick={() => nav(`/admin/permit-types/${p.slug}`)} className="hover:underline" style={{ color: brand }}>edit</button>
-                    <button onClick={() => void del(p.id)} className="text-red-600 hover:underline">delete</button>
-                  </div>
-                </li>
+                </RowLink>
               ))}
               {list.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No permit types yet. Create one above.</li>}
             </ul>
