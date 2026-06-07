@@ -3,6 +3,7 @@ import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
 
 type Application = {
   id: string;
@@ -66,12 +67,12 @@ function coords(geojson?: string): string {
 export default function MyApplications() {
   usePageTitle("My permits & applications");
   const brand = useBrand();
+  const flash = useFlash();
   const [apps, setApps] = useState<Application[]>([]);
   const [permits, setPermits] = useState<Permit[]>([]);
   const [charges, setCharges] = useState<Charge[]>([]);
   const [balanceCents, setBalanceCents] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
     const [appsRes, permitsRes, chargesRes] = await Promise.all([
@@ -91,20 +92,18 @@ export default function MyApplications() {
   }, [load]);
 
   async function respond(id: string, verb: "accept" | "decline") {
-    setMsg("");
     const { response } = await api.POST(`/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
     if (response.status === 204) {
-      setMsg(verb === "accept" ? "Accepted — the mooring is assigned to you." : "Declined — the harbor master will follow up.");
+      flash.success(verb === "accept" ? "Accepted — the mooring is assigned to you." : "Declined — the harbor master will follow up.");
       await load();
     } else if (response.status === 422) {
-      setMsg("That proposed spot is no longer available — the harbor master will propose another.");
+      flash.error("That proposed spot is no longer available — the harbor master will propose another.");
     } else {
-      setMsg("Could not submit your response.");
+      flash.error("Could not submit your response.");
     }
   }
 
   async function respondOffer(a: Application, action: "accept" | "stay" | "leave") {
-    setMsg("");
     const { response } =
       action === "accept"
         ? await api.POST("/applications/{id}/accept-offer", { params: { path: { id: a.id } } })
@@ -114,15 +113,15 @@ export default function MyApplications() {
           });
     if (response.status === 204) {
       if (action === "accept") {
-        setMsg(a.kind ? "Accepted — the harbormaster will finalize your mooring." : "Accepted — your permit has been granted.");
+        flash.success(a.kind ? "Accepted — the harbormaster will finalize your mooring." : "Accepted — your permit has been granted.");
       } else if (action === "stay") {
-        setMsg("You kept your spot on the waitlist.");
+        flash.success("You kept your spot on the waitlist.");
       } else {
-        setMsg("You've been removed from the waitlist.");
+        flash.success("You've been removed from the waitlist.");
       }
       await load();
     } else {
-      setMsg("Could not submit your response.");
+      flash.error("Could not submit your response.");
     }
   }
 
@@ -131,7 +130,6 @@ export default function MyApplications() {
       <div className="max-w-2xl mx-auto">
         <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
         <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>My permits &amp; applications</h1>
-        {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-4">{msg}</div>}
 
         {!loaded ? (
           <p className="text-slate-400">Loading…</p>

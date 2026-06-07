@@ -7,6 +7,7 @@ import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
 import { useBrand } from "../auth/ui";
 import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
 
 type Detail = {
   id: string;
@@ -34,6 +35,7 @@ export default function ApplicationWorkspace() {
   const { id = "" } = useParams();
   const nav = useNavigate();
   const brand = useBrand();
+  const flash = useFlash();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -44,7 +46,6 @@ export default function ApplicationWorkspace() {
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(null);
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
-  const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
     const [{ data: d }, { data: md }] = await Promise.all([
@@ -102,29 +103,28 @@ export default function ApplicationWorkspace() {
   }, [ready]);
 
   async function simpleAction(verb: string) {
-    setMsg("");
     const { response } = await api.POST(`/admin/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
     if (response.status === 204) {
       if (verb === "reject") nav("/admin/applications");
       else await load();
     } else if (response.status === 409) {
-      setMsg("That action isn't allowed from the current status.");
+      flash.error("That action isn't allowed from the current status.");
     } else {
-      setMsg("Action failed.");
+      flash.error("Action failed.");
     }
   }
 
   async function approve() {
-    setMsg("");
     const { response } = await api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} });
-    setMsg(response.status === 204 ? "Approved — you can now assign." : response.status === 409 ? "Can't approve from here." : "Approve failed.");
+    if (response.status === 204) flash.success("Approved — you can now assign.");
+    else if (response.status === 409) flash.error("Can't approve from here.");
+    else flash.error("Approve failed.");
     if (response.status === 204) await load();
   }
 
   async function propose() {
-    setMsg("");
     if (!proposed) {
-      setMsg("Drag the pin to the spot you want to propose.");
+      flash.error("Drag the pin to the spot you want to propose.");
       return;
     }
     const { response } = await api.POST("/admin/applications/{id}/propose", {
@@ -132,20 +132,19 @@ export default function ApplicationWorkspace() {
       body: { point: { type: "Point", coordinates: [proposed.lng, proposed.lat] }, permitNumber: permit || undefined } as never,
     });
     if (response.status === 204) nav("/admin/applications");
-    else if (response.status === 422) setMsg("That location isn't allowed — move the pin to valid water.");
-    else if (response.status === 409) setMsg("Can't propose from the current status.");
-    else setMsg("Propose failed.");
+    else if (response.status === 422) flash.error("That location isn't allowed — move the pin to valid water.");
+    else if (response.status === 409) flash.error("Can't propose from the current status.");
+    else flash.error("Propose failed.");
   }
 
   async function assign() {
-    setMsg("");
     const body: Record<string, unknown> = { permitNumber: permit || undefined };
     if (proposed) body.point = { type: "Point", coordinates: [proposed.lng, proposed.lat] };
     const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: body as never });
     if (response.status === 204) nav("/admin/applications");
-    else if (response.status === 422) setMsg("That location isn't allowed — move the pin to valid water.");
-    else if (response.status === 409) setMsg("Approve the application first, or the spot is already taken.");
-    else setMsg("Grant failed.");
+    else if (response.status === 422) flash.error("That location isn't allowed — move the pin to valid water.");
+    else if (response.status === 409) flash.error("Approve the application first, or the spot is already taken.");
+    else flash.error("Grant failed.");
   }
 
   if (!detail || !mapData) {
@@ -159,7 +158,6 @@ export default function ApplicationWorkspace() {
       <aside className="w-96 max-w-[45vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
         <Link to="/admin/applications" className="text-xs text-slate-400 hover:text-slate-600">← Review queue</Link>
         <h1 className="text-lg font-bold" style={{ color: brand }}>Application</h1>
-        {msg && <div className="rounded bg-slate-100 px-2 py-1 text-slate-700">{msg}</div>}
 
         <div className="space-y-1">
           <div className="font-medium text-slate-800">{detail.applicantName || detail.applicantEmail}</div>
