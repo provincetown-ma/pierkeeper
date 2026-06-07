@@ -759,10 +759,19 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
 - **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
-  is either the apex or one tenant — not both. **`PLATFORM_HOST` is set to the Railway host
-  (`web-production-5f9e2.up.railway.app`)**, making the live URL the **platform apex** (super-admin
-  console). A municipality's map needs its *own* hostname — host-based tenancy needs ≥2
-  hostnames — so each tenant is a custom domain (DNS → Railway + a `tenant_domains` row).
+  is either the apex or one tenant — not both. **`PLATFORM_HOST` is the apex
+  `harbormaster.boats`** (super-admin console / marketing). A municipality's map needs its *own*
+  hostname — host-based tenancy needs ≥2 hostnames — so each tenant is a custom subdomain
+  (DNS → Railway + a `tenant_domains` row): e.g. `provincetown.harbormaster.boats`. Gloucester
+  (`gloucester.harbormaster.boats`) is reserved but **not yet set up** in prod.
+- **Verifying a deploy (live URLs):** check the **custom domains**, never the Railway-generated
+  host. The Railway-generated `web-production-*.up.railway.app` name is **not routed** and returns
+  the edge JSON `{"code":404,"message":"Application not found"}` on every path — that is NOT a
+  failed deploy. Use: `curl https://harbormaster.boats/api/v1/health` → 200; tenant-scoped
+  endpoints (e.g. `apply/permit-types/by-slug/…`) return 200/401 on a **tenant** host
+  (`provincetown.harbormaster.boats`) and 404 on the apex (no tenant). Pushing `master` deploys
+  cleanly with no manual step. The **`use-railway`** agent skill (installed) can query real
+  deploy status/logs/domains directly (needs `railway login`).
 - **First super-admin + first municipality are created via SQL** (no tenant-CRUD console
   yet): `INSERT INTO platform_admins (email,status) VALUES (...,'active')`, then
   `INSERT INTO tenants(...)` + a `tenant_domains` row for the tenant's host; the super-admin
