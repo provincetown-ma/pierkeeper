@@ -53,14 +53,22 @@ export function FlashProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (kind: FlashKind, text: string) => {
+      // Side effects (id, timer) live OUTSIDE the state updater so React StrictMode's
+      // double-invoked updater can't leak a second timer / skip an id.
+      const id = ++nextId.current;
+      // Success/info auto-dismiss after ~4s; errors persist until dismissed.
+      if (kind !== "error") {
+        timers.current[id] = setTimeout(() => dismiss(id), 4000);
+      }
       setFlashes((prev) => {
         // Cheap de-dupe: skip if the most recent flash is identical.
         const last = prev[prev.length - 1];
-        if (last && last.kind === kind && last.text === text) return prev;
-        const id = ++nextId.current;
-        // Success/info auto-dismiss after ~4s; errors persist until dismissed.
-        if (kind !== "error") {
-          timers.current[id] = setTimeout(() => dismiss(id), 4000);
+        if (last && last.kind === kind && last.text === text) {
+          if (timers.current[id]) {
+            clearTimeout(timers.current[id]);
+            delete timers.current[id];
+          }
+          return prev;
         }
         return [...prev, { id, kind, text }];
       });
