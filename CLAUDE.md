@@ -82,6 +82,17 @@ need; do not share the UI layer.
     request time by `internal/webui/ogimage.go` (pure-Go `fogleman/gg` + embedded Go
     fonts — works in the distroless image), cached in-memory; the apex serves the static
     `og-image.png`.
+14. **Transient feedback uses the flash system; persistent states stay inline.** Web pages
+    surface *transient action results* (saved / couldn't save / load failed) via
+    `useFlash()` (`web/src/flash/FlashProvider.tsx` — a portal-mounted top-center stack;
+    success/info auto-dismiss ~4s, errors persist, click/× to dismiss; `FlashProvider`
+    wraps the app in `App.tsx`). **Persistent/terminal states stay inline** — confirmations
+    that replace a form, not-found bodies, **drawing instructions** (`AdminHarbor`'s `hint`),
+    missing-token/verify states (the auth `Notice` component), and placement `reasons`. Forms
+    show **field-level** errors via `web/src/lib/formErrors.tsx` (`useFormErrors()` +
+    `fieldBorder()` + `<FieldError>`) — a red border + message per input, scroll-to-first
+    on submit, plus a summary flash (see `AdminPermitTypes` as the reference). The permit-types
+    editor has a **"Permit types / {name}" breadcrumb** for single ↔ all navigation.
 
 ## Multi-tenancy mechanics (the spine)
 
