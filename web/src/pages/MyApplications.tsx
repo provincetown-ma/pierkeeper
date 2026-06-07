@@ -6,6 +6,7 @@ import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { money } from "../lib/format";
+import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
 
 type Application = {
@@ -54,13 +55,8 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 function coords(geojson?: string): string {
-  if (!geojson) return "";
-  try {
-    const g = JSON.parse(geojson) as { coordinates: [number, number] };
-    return g.coordinates ? `${g.coordinates[1].toFixed(5)}, ${g.coordinates[0].toFixed(5)}` : "";
-  } catch {
-    return "";
-  }
+  const p = parsePoint(geojson);
+  return p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : "";
 }
 
 export default function MyApplications() {

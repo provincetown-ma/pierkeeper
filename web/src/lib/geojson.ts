@@ -12,3 +12,21 @@ export type Geometry = Point | Polygon | MultiPolygon;
  */
 export const geo = (g: Geometry): { [k: string]: unknown } =>
   g as unknown as { [k: string]: unknown };
+
+/**
+ * Read counterpart to geo(): parse a stored GeoJSON Point string → {lng, lat}, or null if
+ * absent / unparseable / not a Point. The single safe seam for reading the loosely-typed geometry
+ * the API returns as a GeoJSON string (e.g. an application's requested point) — no scattered casts.
+ */
+export function parsePoint(geojson?: string | null): { lng: number; lat: number } | null {
+  if (!geojson) return null;
+  try {
+    const g = JSON.parse(geojson);
+    if (g && g.type === "Point" && Array.isArray(g.coordinates) && g.coordinates.length >= 2) {
+      return { lng: Number(g.coordinates[0]), lat: Number(g.coordinates[1]) };
+    }
+  } catch {
+    /* not JSON / not a point */
+  }
+  return null;
+}

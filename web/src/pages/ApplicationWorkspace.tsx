@@ -10,7 +10,7 @@ import { useBrand } from "../auth/ui";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { geo, type Point } from "../lib/geojson";
+import { geo, parsePoint, type Point } from "../lib/geojson";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { TextField } from "../ui/TextField";
@@ -237,13 +237,3 @@ export default function ApplicationWorkspace() {
   );
 }
 
-function parsePoint(geojson?: string): { lng: number; lat: number } | null {
-  if (!geojson) return null;
-  try {
-    const g = JSON.parse(geojson) as { type: string; coordinates: [number, number] };
-    if (g.type === "Point" && Array.isArray(g.coordinates)) return { lng: g.coordinates[0], lat: g.coordinates[1] };
-  } catch {
-    /* empty / non-JSON */
-  }
-  return null;
-}
