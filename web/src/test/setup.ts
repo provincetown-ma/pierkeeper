@@ -2,6 +2,21 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { server } from "./server";
 
+// ── jsdom polyfills for map modules ────────────────────────────────────────
+// maplibre-gl calls window.URL.createObjectURL at module-init (to spin up its
+// web worker); jsdom doesn't implement it. Pages that import a map editor pull
+// maplibre in transitively, so stub it (+ revoke) so those modules load.
+if (typeof URL.createObjectURL !== "function") {
+  URL.createObjectURL = () => "blob:mock";
+  URL.revokeObjectURL = () => {};
+}
+
+// jsdom doesn't implement Element.scrollIntoView; pages call it to focus the
+// first errored field. No-op it so those code paths don't throw under test.
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = () => {};
+}
+
 // ── Relative-URL shim ──────────────────────────────────────────────────────
 // The app's API client uses a relative base ("/api/v1"). In a browser the
 // global Request resolves a bare path against window.location; Node's undici

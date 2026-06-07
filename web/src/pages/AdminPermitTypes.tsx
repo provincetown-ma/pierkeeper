@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
+import { PageShell } from "../ui/PageShell";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
+
+type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 
 type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean";
@@ -15,28 +23,9 @@ type SpatialMode = "none" | "area" | "spots";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
 
-type PermitType = {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string;
-  priceCents: number;
-  waitlistFeeCents: number;
-  glCode: string;
-  active: boolean;
-  billingPeriod: string;
-  spatialMode: SpatialMode;
-  areaGeom?: Geom | null;
-  waitlistMode: WaitlistMode;
-  capacityMode: CapacityMode;
-  capacity: number;
-  waitlistAutoOffer: boolean;
-  sold: number;
-  capacityTotal?: number | null;
-  waitlistCount: number;
-  fields: Field[];
-  spots: { id?: string; label: string; geom: Geom }[];
-};
+// The server's permit-type read shape (from the OpenAPI contract). The mutable
+// editor state below is a narrower local Draft, not this generated type.
+type PermitType = components["schemas"]["PermitType"];
 
 type Draft = {
   id: string | null;
@@ -60,17 +49,7 @@ type Draft = {
   spots: EditorSpot[];
 };
 
-const PERIODS: [string, string][] = [
-  ["one_time", "One-time"],
-  ["daily", "Daily"],
-  ["weekly", "Weekly"],
-  ["monthly", "Monthly"],
-  ["seasonal", "Seasonal"],
-  ["annual", "Annual"],
-];
 const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
-const periodLabel = (p: string) => PERIODS.find(([v]) => v === p)?.[1] ?? p;
 const waitlistLabel = (m: WaitlistMode) =>
   m === "always" ? "waitlist: always" : m === "when_full" ? "waitlist: when full" : "no waitlist";
 
@@ -85,8 +64,8 @@ function blankDraft(): Draft {
 
 function toDraft(p: PermitType): Draft {
   return {
-    id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: (p.priceCents / 100).toString(),
-    waitlistFeeDollars: (p.waitlistFeeCents / 100).toString(),
+    id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: centsToDollars(p.priceCents),
+    waitlistFeeDollars: centsToDollars(p.waitlistFeeCents ?? 0),
     glCode: p.glCode, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
     capacityMode: p.capacityMode,
@@ -113,7 +92,7 @@ export default function AdminPermitTypes() {
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/permit-types");
-    setList((data as PermitType[]) ?? []);
+    setList(data ?? []);
     setListLoaded(true);
   }, []);
   useEffect(() => {
@@ -144,7 +123,7 @@ export default function AdminPermitTypes() {
     void api.GET("/admin/permit-types/by-slug/{slug}", { params: { path: { slug: routeSlug } } }).then(({ data, response }) => {
       if (response.status === 200 && data) {
         fe.clearField("slug");
-        setDraft(toDraft(data as PermitType));
+        setDraft(toDraft(data));
       } else {
         flash.error("That permit type wasn't found.");
         setDraft(null);
@@ -202,12 +181,12 @@ export default function AdminPermitTypes() {
     // Compute per-field errors into a local object (React state is async — we can't
     // read fe.errors right after setting it). We mirror these into fe at the end.
     const errs: Record<string, string> = {};
-    const priceCents = Math.round(Number(draft.priceDollars) * 100);
+    const priceCents = dollarsToCents(draft.priceDollars);
     if (!draft.name.trim()) errs.name = "Name is required.";
     if (!draft.glCode.trim()) errs.glCode = "GL code is required.";
     if (Number.isNaN(priceCents) || priceCents < 0) errs.priceDollars = "Enter a valid price (0 or more).";
 
-    const waitlistFeeCents = Math.round(Number(draft.waitlistFeeDollars || "0") * 100);
+    const waitlistFeeCents = dollarsToCents(draft.waitlistFeeDollars || "0");
     if (draft.waitlistEnabled && (Number.isNaN(waitlistFeeCents) || waitlistFeeCents < 0)) {
       errs.waitlistFeeDollars = "Enter a valid fee (0 or more).";
     }
@@ -258,7 +237,7 @@ export default function AdminPermitTypes() {
       flash.error("Choose a capacity (fixed number or spots) to use 'only when full'.");
       return;
     }
-    const body = {
+    const body: PermitTypeInput = {
       name: draft.name.trim(),
       slug: trimmedSlug || undefined, // blank → server derives from name
       description: draft.description.trim(),
@@ -266,7 +245,7 @@ export default function AdminPermitTypes() {
       waitlistFeeCents,
       glCode: draft.glCode.trim(),
       active: draft.active,
-      billingPeriod: draft.billingPeriod,
+      billingPeriod: draft.billingPeriod as PermitTypeInput["billingPeriod"],
       spatialMode: draft.spatialMode,
       areaGeom: draft.spatialMode === "area" ? draft.areaGeom : undefined,
       capacityMode,
@@ -281,27 +260,34 @@ export default function AdminPermitTypes() {
       })),
       spots: draft.spatialMode === "spots" ? draft.spots.map((s) => ({ label: s.label, geom: s.geom })) : undefined,
     };
-    const r = draft.id
-      ? await api.PUT("/admin/permit-types/{id}", { params: { path: { id: draft.id } }, body: body as never })
-      : await api.POST("/admin/permit-types", { body: body as never });
-    if (r.response.status === 409) {
-      fe.setFieldError("slug", "That link is already taken — pick another.");
-      const el = document.getElementById("pt-slug");
-      el?.scrollIntoView({ block: "center" });
-      el?.focus();
-      return;
-    }
-    if (r.response.status === 200 || r.response.status === 204) {
-      const returnedSlug = (r.data as PermitType | undefined)?.slug;
-      flash.success("Permit type saved.");
-      await load();
-      // Reflect the saved type in the URL (its slug may differ if the server
-      // derived/normalized it); the URL effect then re-opens it from the list.
-      if (returnedSlug) nav(`/admin/permit-types/${returnedSlug}`);
-      else nav("/admin/permit-types");
-    } else {
-      flash.error("Couldn't save the permit type.");
-    }
+    await apiCall(
+      () =>
+        draft.id
+          ? api.PUT("/admin/permit-types/{id}", { params: { path: { id: draft.id } }, body })
+          : api.POST("/admin/permit-types", { body }),
+      {
+        flash,
+        success: "Permit type saved.",
+        onSuccess: (data) => {
+          // Reflect the saved type in the URL (its slug may differ if the server
+          // derived/normalized it); the URL effect then re-opens it from the list.
+          const returnedSlug = data?.slug;
+          void load();
+          if (returnedSlug) nav(`/admin/permit-types/${returnedSlug}`);
+          else nav("/admin/permit-types");
+        },
+        onError: (status) => {
+          if (status === 409) {
+            fe.setFieldError("slug", "That link is already taken — pick another.");
+            const el = document.getElementById("pt-slug");
+            el?.scrollIntoView({ block: "center" });
+            el?.focus();
+            return true; // suppress the generic flash — shown as an inline slug error
+          }
+          return false;
+        },
+      },
+    );
   }
 
   async function del(id: string) {
@@ -311,17 +297,16 @@ export default function AdminPermitTypes() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-3xl mx-auto">
-        <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
-        <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>Permit types</h1>
-        <p className="text-sm text-slate-500 mb-6">Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional spot on the map.</p>
-
+    <PageShell
+      title="Permit types"
+      subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional spot on the map."
+      backLink={{ to: "/", label: "Back to map" }}
+    >
         {!draft && (
           <>
-            <button onClick={() => setDraft(blankDraft())} className="mb-4 rounded-lg px-4 py-2 text-white font-medium" style={{ background: brand }}>
+            <Button onClick={() => setDraft(blankDraft())} className="mb-4">
               New permit type
-            </button>
+            </Button>
             <ul className="divide-y rounded-xl border bg-white">
               {list.map((p) => (
                 <li key={p.id} className="flex items-center justify-between px-4 py-3">
@@ -364,11 +349,17 @@ export default function AdminPermitTypes() {
 
             {/* identity + money */}
             <div className="grid grid-cols-2 gap-4">
-              <label className="block col-span-2">
-                <span className="block text-sm text-slate-600 mb-1">Name</span>
-                <input id="pt-name" required className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.name)}`} value={draft.name} onChange={(e) => { fe.clearField("name"); setName(e.target.value); }} placeholder="Kayak rack" />
-                <FieldError msg={fe.errors.name} />
-              </label>
+              <div className="col-span-2">
+                <TextField
+                  label="Name"
+                  id="pt-name"
+                  required
+                  value={draft.name}
+                  onChange={(e) => { fe.clearField("name"); setName(e.target.value); }}
+                  placeholder="Kayak rack"
+                  error={fe.errors.name}
+                />
+              </div>
               <label className="block col-span-2">
                 <span className="block text-sm text-slate-600 mb-1">Link / slug</span>
                 <input
@@ -386,29 +377,43 @@ export default function AdminPermitTypes() {
                   </span>
                 )}
               </label>
-              <label className="block">
-                <span className="block text-sm text-slate-600 mb-1">Price (USD)</span>
-                <input id="pt-priceDollars" required type="number" min="0" step="0.01" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.priceDollars)}`} value={draft.priceDollars} onChange={(e) => { fe.clearField("priceDollars"); up({ priceDollars: e.target.value }); }} placeholder="120.00" />
-                <FieldError msg={fe.errors.priceDollars} />
-              </label>
+              <TextField
+                label="Price (USD)"
+                id="pt-priceDollars"
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                value={draft.priceDollars}
+                onChange={(e) => { fe.clearField("priceDollars"); up({ priceDollars: e.target.value }); }}
+                placeholder="120.00"
+                error={fe.errors.priceDollars}
+              />
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">Billing frequency</span>
                 <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.billingPeriod} onChange={(e) => up({ billingPeriod: e.target.value })}>
                   {PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </label>
-              <label className="block">
-                <span className="block text-sm text-slate-600 mb-1">GL code</span>
-                <input id="pt-glCode" required className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.glCode)}`} value={draft.glCode} onChange={(e) => { fe.clearField("glCode"); up({ glCode: e.target.value }); }} placeholder="4200-KAYAK" />
-                <FieldError msg={fe.errors.glCode} />
-              </label>
+              <TextField
+                label="GL code"
+                id="pt-glCode"
+                required
+                value={draft.glCode}
+                onChange={(e) => { fe.clearField("glCode"); up({ glCode: e.target.value }); }}
+                placeholder="4200-KAYAK"
+                error={fe.errors.glCode}
+              />
               <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
                 <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
               </label>
-              <label className="block col-span-2">
-                <span className="block text-sm text-slate-600 mb-1">Description (optional)</span>
-                <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.description} onChange={(e) => up({ description: e.target.value })} />
-              </label>
+              <div className="col-span-2">
+                <TextField
+                  label="Description (optional)"
+                  value={draft.description}
+                  onChange={(e) => up({ description: e.target.value })}
+                />
+              </div>
             </div>
 
             {/* custom fields */}
@@ -543,12 +548,11 @@ export default function AdminPermitTypes() {
             </div>
 
             <div className="flex gap-2 pt-2 border-t">
-              <button className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: brand }}>{draft.id ? "Save changes" : "Create permit type"}</button>
-              <button type="button" onClick={() => nav("/admin/permit-types")} className="rounded-lg border px-4 py-2 text-slate-500">Cancel</button>
+              <Button type="submit">{draft.id ? "Save changes" : "Create permit type"}</Button>
+              <Button type="button" variant="secondary" onClick={() => nav("/admin/permit-types")}>Cancel</Button>
             </div>
           </form>
         )}
-      </div>
-    </main>
+    </PageShell>
   );
 }
