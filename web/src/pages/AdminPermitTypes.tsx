@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
+import { slugify } from "../lib/slugify";
 import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
 
 type Geom = Record<string, unknown>;
@@ -15,6 +16,7 @@ type CapacityMode = "unlimited" | "fixed" | "inventory";
 type PermitType = {
   id: string;
   name: string;
+  slug: string;
   description?: string;
   priceCents: number;
   waitlistFeeCents: number;
@@ -37,6 +39,8 @@ type PermitType = {
 type Draft = {
   id: string | null;
   name: string;
+  slug: string;
+  slugTouched: boolean;
   description: string;
   priceDollars: string;
   waitlistFeeDollars: string;
@@ -70,7 +74,7 @@ const waitlistLabel = (m: WaitlistMode) =>
 
 function blankDraft(): Draft {
   return {
-    id: null, name: "", description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
+    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
     fields: [], spots: [],
@@ -79,7 +83,7 @@ function blankDraft(): Draft {
 
 function toDraft(p: PermitType): Draft {
   return {
-    id: p.id, name: p.name, description: p.description ?? "", priceDollars: (p.priceCents / 100).toString(),
+    id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: (p.priceCents / 100).toString(),
     waitlistFeeDollars: (p.waitlistFeeCents / 100).toString(),
     glCode: p.glCode, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
@@ -94,16 +98,21 @@ function toDraft(p: PermitType): Draft {
 }
 
 export default function AdminPermitTypes() {
-  usePageTitle("Permit types");
   const brand = useBrand();
+  const { slug: routeSlug } = useParams();
+  const nav = useNavigate();
   const [list, setList] = useState<PermitType[]>([]);
+  const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [center, setCenter] = useState({ lng: -70.5, lat: 42.3, zoom: 13 });
   const [msg, setMsg] = useState("");
+  const [slugError, setSlugError] = useState("");
+  usePageTitle(draft?.name || "Permit types");
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/permit-types");
     setList((data as PermitType[]) ?? []);
+    setListLoaded(true);
   }, []);
   useEffect(() => {
     void load();
@@ -113,7 +122,54 @@ export default function AdminPermitTypes() {
     });
   }, [load]);
 
+  // URL-driven selection: open the type named in /admin/permit-types/:slug.
+  // No slug → the builder stays closed unless the user clicks "New".
+  useEffect(() => {
+    if (!routeSlug) {
+      setDraft(null);
+      setMsg("");
+      return;
+    }
+    // Already showing the requested type — don't clobber in-progress edits.
+    if (draft?.slug === routeSlug && draft.id) return;
+    if (!listLoaded) return;
+    const found = list.find((p) => p.slug === routeSlug);
+    if (found) {
+      setMsg("");
+      setSlugError("");
+      setDraft(toDraft(found));
+      return;
+    }
+    // Not in the loaded list — fetch by slug (covers stale lists / direct links).
+    void api.GET("/admin/permit-types/by-slug/{slug}", { params: { path: { slug: routeSlug } } }).then(({ data, response }) => {
+      if (response.status === 200 && data) {
+        setMsg("");
+        setSlugError("");
+        setDraft(toDraft(data as PermitType));
+      } else {
+        setMsg("That permit type wasn't found.");
+        setDraft(null);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSlug, listLoaded, list]);
+
   const up = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+
+  // Editing the name auto-fills the slug for a NEW, untouched draft; an existing
+  // type's slug is stable (slugTouched starts true via toDraft).
+  function setName(name: string) {
+    setDraft((d) => {
+      if (!d) return d;
+      const next = { ...d, name };
+      if (!d.id && !d.slugTouched) next.slug = slugify(name);
+      return next;
+    });
+  }
+  function setSlug(slug: string) {
+    setSlugError("");
+    up({ slug, slugTouched: true });
+  }
 
   function addField() {
     if (!draft) return;
@@ -140,6 +196,7 @@ export default function AdminPermitTypes() {
     e.preventDefault();
     if (!draft) return;
     setMsg("");
+    setSlugError("");
     const priceCents = Math.round(Number(draft.priceDollars) * 100);
     if (!draft.name.trim() || !draft.glCode.trim() || Number.isNaN(priceCents) || priceCents < 0) {
       setMsg("Name, GL code, and a valid price are required.");
@@ -170,8 +227,10 @@ export default function AdminPermitTypes() {
       setMsg("Choose a capacity (fixed number or spots) to use 'only when full'.");
       return;
     }
+    const trimmedSlug = draft.slug.trim();
     const body = {
       name: draft.name.trim(),
+      slug: trimmedSlug || undefined, // blank → server derives from name
       description: draft.description.trim(),
       priceCents,
       waitlistFeeCents,
@@ -195,9 +254,17 @@ export default function AdminPermitTypes() {
     const r = draft.id
       ? await api.PUT("/admin/permit-types/{id}", { params: { path: { id: draft.id } }, body: body as never })
       : await api.POST("/admin/permit-types", { body: body as never });
+    if (r.response.status === 409) {
+      setSlugError("That link is already taken — pick another.");
+      return;
+    }
     if (r.response.status === 200 || r.response.status === 204) {
-      setDraft(null);
+      const returnedSlug = (r.data as PermitType | undefined)?.slug;
       await load();
+      // Reflect the saved type in the URL (its slug may differ if the server
+      // derived/normalized it); the URL effect then re-opens it from the list.
+      if (returnedSlug) nav(`/admin/permit-types/${returnedSlug}`);
+      else nav("/admin/permit-types");
     } else {
       setMsg("Could not save the permit type.");
     }
@@ -205,8 +272,8 @@ export default function AdminPermitTypes() {
 
   async function del(id: string) {
     await api.DELETE("/admin/permit-types/{id}", { params: { path: { id } } });
-    if (draft?.id === id) setDraft(null);
     await load();
+    if (draft?.id === id) nav("/admin/permit-types");
   }
 
   return (
@@ -244,7 +311,7 @@ export default function AdminPermitTypes() {
                     </div>
                   </div>
                   <div className="flex gap-3 text-sm">
-                    <button onClick={() => setDraft(toDraft(p))} className="hover:underline" style={{ color: brand }}>edit</button>
+                    <button onClick={() => nav(`/admin/permit-types/${p.slug}`)} className="hover:underline" style={{ color: brand }}>edit</button>
                     <button onClick={() => void del(p.id)} className="text-red-600 hover:underline">delete</button>
                   </div>
                 </li>
@@ -262,7 +329,23 @@ export default function AdminPermitTypes() {
             <div className="grid grid-cols-2 gap-4">
               <label className="block col-span-2">
                 <span className="block text-sm text-slate-600 mb-1">Name</span>
-                <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.name} onChange={(e) => up({ name: e.target.value })} placeholder="Kayak rack" />
+                <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.name} onChange={(e) => setName(e.target.value)} placeholder="Kayak rack" />
+              </label>
+              <label className="block col-span-2">
+                <span className="block text-sm text-slate-600 mb-1">Link / slug</span>
+                <input
+                  className={`w-full rounded-lg border px-3 py-2 ${slugError ? "border-red-400" : "border-slate-300"}`}
+                  value={draft.slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="kayak-rack"
+                />
+                {slugError ? (
+                  <span className="block text-xs text-red-600 mt-1">{slugError}</span>
+                ) : (
+                  <span className="block text-xs text-slate-400 mt-1">
+                    Shareable apply link: <code>/apply/{draft.slug.trim() || "…"}</code>
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">Price (USD)</span>
@@ -414,7 +497,7 @@ export default function AdminPermitTypes() {
 
             <div className="flex gap-2 pt-2 border-t">
               <button className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: brand }}>{draft.id ? "Save changes" : "Create permit type"}</button>
-              <button type="button" onClick={() => setDraft(null)} className="rounded-lg border px-4 py-2 text-slate-500">Cancel</button>
+              <button type="button" onClick={() => nav("/admin/permit-types")} className="rounded-lg border px-4 py-2 text-slate-500">Cancel</button>
             </div>
           </form>
         )}

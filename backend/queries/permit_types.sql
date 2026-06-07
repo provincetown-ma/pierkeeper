@@ -4,21 +4,29 @@
 -- replace the fields/spots set atomically in one transaction.
 
 -- name: ListPermitTypes :many
-SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
        waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
        created_at
 FROM permit_types ORDER BY created_at;
+
+-- name: GetPermitTypeBySlug :one
+-- RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
+FROM permit_types WHERE slug = $1;
 
 -- name: CountMooringTypes :one
 -- RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
 SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
 
 -- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer, area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
         CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END)
 RETURNING id;
@@ -26,6 +34,7 @@ RETURNING id;
 -- name: UpdatePermitType :exec
 UPDATE permit_types SET
   name           = COALESCE(sqlc.narg(name), name),
+  slug           = COALESCE(sqlc.narg(slug), slug),
   description    = COALESCE(sqlc.narg(description), description),
   price_cents    = COALESCE(sqlc.narg(price_cents), price_cents),
   gl_code        = COALESCE(sqlc.narg(gl_code), gl_code),

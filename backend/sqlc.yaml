@@ -34,6 +34,7 @@ sql:
       - "migrations/0028_capacity_waitlists.up.sql"
       - "migrations/0029_drop_waitlist_open.up.sql"
       - "migrations/0030_mooring_fields.up.sql"
+      - "migrations/0031_permit_type_slugs.up.sql"
     queries: "queries"
     gen:
       go:

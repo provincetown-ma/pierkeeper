@@ -158,6 +158,7 @@ type PermitType struct {
 	CapacityMode      string             `json:"capacity_mode"`
 	Capacity          int32              `json:"capacity"`
 	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
+	Slug              string             `json:"slug"`
 }
 
 type PermitTypeField struct {

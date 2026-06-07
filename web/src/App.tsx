@@ -39,6 +39,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Root />} />
           <Route path="/apply" element={<Apply />} />
+          <Route path="/apply/:slug" element={<Apply />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/set-password" element={<SetPassword />} />
@@ -62,6 +63,14 @@ export default function App() {
           />
           <Route
             path="/admin/permit-types"
+            element={
+              <RequireAdmin>
+                <AdminPermitTypes />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/permit-types/:slug"
             element={
               <RequireAdmin>
                 <AdminPermitTypes />

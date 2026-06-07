@@ -34,18 +34,19 @@ func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
 }
 
 const createPermitType = `-- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer, area_geom)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-        CASE WHEN $14::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($14::text), 4326) END)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+        CASE WHEN $15::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($15::text), 4326) END)
 RETURNING id
 `
 
 type CreatePermitTypeParams struct {
 	TenantID          uuid.UUID `json:"tenant_id"`
 	Name              string    `json:"name"`
+	Slug              string    `json:"slug"`
 	Description       string    `json:"description"`
 	PriceCents        int32     `json:"price_cents"`
 	GlCode            string    `json:"gl_code"`
@@ -64,6 +65,7 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 	row := q.db.QueryRow(ctx, createPermitType,
 		arg.TenantID,
 		arg.Name,
+		arg.Slug,
 		arg.Description,
 		arg.PriceCents,
 		arg.GlCode,
@@ -107,6 +109,58 @@ DELETE FROM permit_type_fields WHERE permit_type_id = $1
 func (q *Queries) DeletePermitTypeFields(ctx context.Context, permitTypeID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deletePermitTypeFields, permitTypeID)
 	return err
+}
+
+const getPermitTypeBySlug = `-- name: GetPermitTypeBySlug :one
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
+FROM permit_types WHERE slug = $1
+`
+
+type GetPermitTypeBySlugRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
+	Description       string             `json:"description"`
+	PriceCents        int32              `json:"price_cents"`
+	GlCode            string             `json:"gl_code"`
+	Active            bool               `json:"active"`
+	BillingPeriod     string             `json:"billing_period"`
+	SpatialMode       string             `json:"spatial_mode"`
+	AreaGeomJson      interface{}        `json:"area_geom_json"`
+	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
+	WaitlistMode      string             `json:"waitlist_mode"`
+	CapacityMode      string             `json:"capacity_mode"`
+	Capacity          int32              `json:"capacity"`
+	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
+func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPermitTypeBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeBySlug, slug)
+	var i GetPermitTypeBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Description,
+		&i.PriceCents,
+		&i.GlCode,
+		&i.Active,
+		&i.BillingPeriod,
+		&i.SpatialMode,
+		&i.AreaGeomJson,
+		&i.WaitlistFeeCents,
+		&i.WaitlistMode,
+		&i.CapacityMode,
+		&i.Capacity,
+		&i.WaitlistAutoOffer,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const insertPermitSpot = `-- name: InsertPermitSpot :exec
@@ -241,7 +295,7 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 
 const listPermitTypes = `-- name: ListPermitTypes :many
 
-SELECT id, name, description, price_cents, gl_code, active, billing_period, spatial_mode,
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
        waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
        created_at
@@ -251,6 +305,7 @@ FROM permit_types ORDER BY created_at
 type ListPermitTypesRow struct {
 	ID                uuid.UUID          `json:"id"`
 	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
 	Description       string             `json:"description"`
 	PriceCents        int32              `json:"price_cents"`
 	GlCode            string             `json:"gl_code"`
@@ -282,6 +337,7 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Slug,
 			&i.Description,
 			&i.PriceCents,
 			&i.GlCode,
@@ -329,25 +385,27 @@ func (q *Queries) NextAvailableSpot(ctx context.Context, permitTypeID uuid.UUID)
 const updatePermitType = `-- name: UpdatePermitType :exec
 UPDATE permit_types SET
   name           = COALESCE($2, name),
-  description    = COALESCE($3, description),
-  price_cents    = COALESCE($4, price_cents),
-  gl_code        = COALESCE($5, gl_code),
-  active         = COALESCE($6, active),
-  billing_period = COALESCE($7, billing_period),
-  spatial_mode   = COALESCE($8, spatial_mode),
-  waitlist_fee_cents = COALESCE($9, waitlist_fee_cents),
-  waitlist_mode  = COALESCE($10, waitlist_mode),
-  capacity_mode  = COALESCE($11, capacity_mode),
-  capacity       = COALESCE($12, capacity),
-  waitlist_auto_offer = COALESCE($13, waitlist_auto_offer),
-  area_geom      = CASE WHEN $14::text IS NULL THEN area_geom
-                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($14::text), 4326) END
+  slug           = COALESCE($3, slug),
+  description    = COALESCE($4, description),
+  price_cents    = COALESCE($5, price_cents),
+  gl_code        = COALESCE($6, gl_code),
+  active         = COALESCE($7, active),
+  billing_period = COALESCE($8, billing_period),
+  spatial_mode   = COALESCE($9, spatial_mode),
+  waitlist_fee_cents = COALESCE($10, waitlist_fee_cents),
+  waitlist_mode  = COALESCE($11, waitlist_mode),
+  capacity_mode  = COALESCE($12, capacity_mode),
+  capacity       = COALESCE($13, capacity),
+  waitlist_auto_offer = COALESCE($14, waitlist_auto_offer),
+  area_geom      = CASE WHEN $15::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($15::text), 4326) END
 WHERE id = $1
 `
 
 type UpdatePermitTypeParams struct {
 	ID                uuid.UUID `json:"id"`
 	Name              *string   `json:"name"`
+	Slug              *string   `json:"slug"`
 	Description       *string   `json:"description"`
 	PriceCents        *int32    `json:"price_cents"`
 	GlCode            *string   `json:"gl_code"`
@@ -366,6 +424,7 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 	_, err := q.db.Exec(ctx, updatePermitType,
 		arg.ID,
 		arg.Name,
+		arg.Slug,
 		arg.Description,
 		arg.PriceCents,
 		arg.GlCode,

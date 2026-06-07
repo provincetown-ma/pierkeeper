@@ -307,8 +307,8 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 		t.Fatalf("seed user: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode)
-		 VALUES ($1,'Mooring permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
+		`INSERT INTO permit_types (tenant_id,name,slug,price_cents,gl_code,spatial_mode)
+		 VALUES ($1,'Mooring permit','mooring-permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
 		t.Fatalf("seed permit type: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,
@@ -647,6 +647,141 @@ func TestMigration0030DownIsReversible(t *testing.T) {
 	// Re-apply 0030 to confirm the round-trip is clean.
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("re-apply 0030: %v", err)
+	}
+}
+
+// TestMigration0031DownIsReversible proves migration 0031 (permit_types.slug + backfill +
+// the (tenant_id, slug) unique constraint) round-trips AND that its backfill produces a
+// distinct, non-empty slug for every row — even when several rows in one tenant collide on
+// the same base. We migrate to 0030, seed a collision set in one tenant (two rows that both
+// want "permit", an all-symbols name that also wants "permit", and three "Kayak Rack"-ish
+// names), then apply 0031. We assert: no UNIQUE failure, every slug distinct + non-empty,
+// "permit"/"permit-2"/"permit-3" exist for the collision group, and the built-in Mooring
+// type → "mooring-permit". Then we step 0031 DOWN and re-apply to confirm a clean round-trip.
+func TestMigration0031DownIsReversible(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	// Apply up to 0030 — permit_types exists but has no slug column yet.
+	if err := m.Migrate(30); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 30: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Seed (as superuser, bypassing RLS) one tenant with a collision set. created_at ordering
+	// determines which row keeps the bare base and which gets -2/-3 suffixes; we insert with
+	// monotonically increasing created_at to make that deterministic. Names chosen so the
+	// backfill's slugify must dedupe: "Permit", "!!!" (all symbols → base 'permit'), and a
+	// third 'permit' collider; plus three "Kayak Rack" variants.
+	var tid, mooringID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('slug-down','Slug Down') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	insert := func(name string, secs int) uuid.UUID {
+		var id uuid.UUID
+		if err := superPool.QueryRow(ctx,
+			`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode,created_at)
+			 VALUES ($1,$2,0,'G','none', now() + ($3::int || ' seconds')::interval) RETURNING id`,
+			tid, name, secs).Scan(&id); err != nil {
+			t.Fatalf("seed permit type %q: %v", name, err)
+		}
+		return id
+	}
+	// Built-in Mooring type (spatial_mode='mooring') — must backfill to 'mooring-permit'.
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,price_cents,gl_code,spatial_mode,created_at)
+		 VALUES ($1,'Mooring permit',0,'4000-MOORING','mooring', now()) RETURNING id`, tid).Scan(&mooringID); err != nil {
+		t.Fatalf("seed mooring type: %v", err)
+	}
+	// Collision group: all three resolve to base 'permit'.
+	insert("Permit", 1)
+	insert("!!!", 2)    // all symbols → fallback 'permit'
+	insert("Permit", 3) // another 'permit'
+	// A second collision group on a real base.
+	insert("Kayak Rack", 4)
+	insert("Kayak Rack", 5)
+	insert("Kayak Rack 2", 6) // base 'kayak-rack-2'
+
+	// Apply 0031 — must succeed (no UNIQUE failure) thanks to the dedupe loop.
+	if err := m.Migrate(31); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 31: %v", err)
+	}
+
+	// Every slug is non-empty and distinct within the tenant.
+	rows, err := superPool.Query(ctx, `SELECT slug FROM permit_types WHERE tenant_id=$1`, tid)
+	if err != nil {
+		t.Fatalf("query slugs: %v", err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	n := 0
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			t.Fatalf("scan slug: %v", err)
+		}
+		if slug == "" {
+			t.Fatal("backfilled slug is empty")
+		}
+		if seen[slug] {
+			t.Fatalf("duplicate slug within tenant: %q", slug)
+		}
+		seen[slug] = true
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if n != 7 {
+		t.Fatalf("expected 7 permit types, got %d", n)
+	}
+	// The 'permit' collision group produced permit / permit-2 / permit-3.
+	for _, want := range []string{"permit", "permit-2", "permit-3"} {
+		if !seen[want] {
+			t.Fatalf("expected slug %q among %v", want, seen)
+		}
+	}
+	// The built-in Mooring type backfilled to its name-derived slug.
+	var mooringSlug string
+	if err := superPool.QueryRow(ctx, `SELECT slug FROM permit_types WHERE id=$1`, mooringID).Scan(&mooringSlug); err != nil {
+		t.Fatalf("read mooring slug: %v", err)
+	}
+	if mooringSlug != "mooring-permit" {
+		t.Fatalf("mooring slug = %q, want mooring-permit", mooringSlug)
+	}
+
+	// Roll back exactly 0031 (drops the constraint + the slug column).
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0031: %v", err)
+	}
+
+	// Re-apply 0031 to confirm the round-trip is clean.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0031: %v", err)
 	}
 }
 

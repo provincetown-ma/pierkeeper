@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -11,6 +11,7 @@ type Spot = { id: string; label: string };
 type PermitType = {
   id: string;
   name: string;
+  slug: string;
   description?: string;
   priceCents: number;
   billingPeriod: string;
@@ -34,26 +35,59 @@ const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 const periodLabel = (p: string) => PERIOD_LABELS[p] ?? p;
 
 export default function Apply() {
-  usePageTitle("Apply for a permit");
   const brand = useBrand();
   const navigate = useNavigate();
   const { me } = useAuth();
+  const { slug } = useParams();
 
   const [types, setTypes] = useState<PermitType[]>([]);
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
+  // Title reflects the deep-linked type's name when one is open, else the generic page.
+  const openType = types.find((t) => t.id === openId);
+  usePageTitle(slug && openType ? openType.name : "Apply for a permit");
+
+  // Deep link: /apply/:slug fetches just that type and opens it (mooring → map handoff).
   useEffect(() => {
+    if (slug) {
+      setLoading(true);
+      setNotFound(false);
+      void api
+        .GET("/apply/permit-types/by-slug/{slug}", { params: { path: { slug } } })
+        .then(({ data, response }) => {
+          if (response.status === 200 && data) {
+            const t = data as PermitType;
+            if (t.spatialMode === "mooring") {
+              navigate("/", { state: { apply: true }, replace: true });
+              return;
+            }
+            setTypes([t]);
+            setOpenId(t.id);
+          } else {
+            setNotFound(true);
+          }
+          setLoading(false);
+        });
+      return;
+    }
+    // All-types list (base /apply). Reset the deep-link not-found state so navigating
+    // back from a bad /apply/:slug shows the list instead of staying on the error.
+    setLoading(true);
+    setNotFound(false);
     void api.GET("/apply/permit-types").then(({ data }) => {
       setTypes((data as PermitType[]) ?? []);
       setLoading(false);
     });
-  }, []);
+  }, [slug, navigate]);
 
   return (
     <main className="min-h-screen bg-slate-50 p-6">
       <div className="max-w-2xl mx-auto">
-        <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
+        <Link to={slug ? "/apply" : "/"} className="text-sm text-slate-400 hover:text-slate-600">
+          {slug ? "← All permit types" : "← Back to map"}
+        </Link>
         <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>Apply for a permit</h1>
         <p className="text-sm text-slate-500 mb-6">
           Choose what you'd like to apply for. The harbormaster reviews every application and
@@ -62,6 +96,11 @@ export default function Apply() {
 
         {loading ? (
           <p className="text-slate-400 text-sm">Loading…</p>
+        ) : notFound ? (
+          <p className="text-slate-400 text-sm">
+            That permit type isn't available.{" "}
+            <Link to="/apply" className="underline" style={{ color: brand }}>See all permit types</Link>.
+          </p>
         ) : types.length === 0 ? (
           <p className="text-slate-400 text-sm">This municipality has no permit types available yet.</p>
         ) : (
@@ -71,7 +110,7 @@ export default function Apply() {
                 <div className="flex items-start justify-between gap-4 p-5">
                   <div>
                     <div className="font-semibold text-slate-800">
-                      {t.name}{" "}
+                      <Link to={`/apply/${t.slug}`} className="hover:underline">{t.name}</Link>{" "}
                       <span className="font-normal text-slate-500">
                         · {money(t.priceCents)} {periodLabel(t.billingPeriod)}
                       </span>

@@ -57,8 +57,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	}
 	// Built-in Mooring permit type for this post-migration test tenant (mirrors platform.Create;
 	// mooring applications reference it via the now-NOT-NULL permit_type_id).
-	if _, err := superPool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		VALUES ($1, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid); err != nil {
+	if _, err := superPool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
+		VALUES ($1, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid); err != nil {
 		t.Fatal(err)
 	}
 	hash, err := auth.Hash("adminpassword12")

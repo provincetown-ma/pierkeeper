@@ -575,6 +575,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permit-types/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permit type detail by slug (admin; for slug-based catalog URLs) */
+        get: operations["getPermitTypeBySlug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apply/permit-types": {
         parameters: {
             query?: never;
@@ -587,6 +604,26 @@ export interface paths {
          * @description Returns every active permit type with its custom fields and, for spatial_mode=spots types, only the spots that are currently available (no active permit).
          */
         get: operations["listApplyPermitTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apply/permit-types/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
+         * @description Returns the active permit type with the given slug — its custom fields and, for spatial_mode=spots types, only the currently-available spots. 404 when the slug is unknown, the type is inactive, or there is no tenant (platform context).
+         */
+        get: operations["getApplyPermitTypeBySlug"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1265,6 +1302,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description URL slug, unique per municipality (for deep linking) */
+            slug: string;
             description?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
@@ -1309,6 +1348,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description URL slug, unique per municipality (for deep linking to /apply/{slug}) */
+            slug: string;
             description?: string;
             priceCents: number;
             billingPeriod: string;
@@ -1342,6 +1383,8 @@ export interface components {
         };
         PermitTypeInput: {
             name: string;
+            /** @description optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality. */
+            slug?: string;
             description?: string;
             priceCents: number;
             glCode: string;
@@ -3031,6 +3074,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description slug already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updatePermitType: {
@@ -3049,11 +3099,13 @@ export interface operations {
         };
         responses: {
             /** @description saved */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PermitType"];
+                };
             };
             /** @description invalid */
             400: {
@@ -3071,6 +3123,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug already in use */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3112,6 +3171,49 @@ export interface operations {
             };
         };
     };
+    getPermitTypeBySlug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permit type */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitType"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listApplyPermitTypes: {
         parameters: {
             query?: never;
@@ -3131,6 +3233,35 @@ export interface operations {
                 };
             };
             /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getApplyPermitTypeBySlug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permit type */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyPermitType"];
+                };
+            };
+            /** @description unknown/inactive slug */
             404: {
                 headers: {
                     [name: string]: unknown;

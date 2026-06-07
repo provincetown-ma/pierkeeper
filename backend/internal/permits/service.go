@@ -8,13 +8,48 @@ package permits
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
+
+var (
+	// ErrInvalidSlug is returned when a client-supplied slug is not lowercase
+	// alphanumeric words joined by single hyphens.
+	ErrInvalidSlug = errors.New("invalid slug")
+	// ErrDuplicateSlug is returned when a slug collides with an existing permit type in
+	// the same municipality (the (tenant_id, slug) unique constraint).
+	ErrDuplicateSlug = errors.New("permit type slug already in use")
+)
+
+// slug: lowercase alphanumeric words joined by single hyphens (mirrors the tenant slug).
+var slugRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// slugify derives a URL slug from a permit-type name: lowercase, runs of non-alphanumeric
+// characters collapse to a single hyphen, leading/trailing hyphens trimmed. An empty result
+// (e.g. an all-symbols name) falls back to "permit".
+func slugify(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	s = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(s, "-")
+	s = strings.Trim(s, "-")
+	if s == "" {
+		return "permit"
+	}
+	return s
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
 
 type Service struct{ store *db.Store }
 
@@ -41,6 +76,7 @@ type Spot struct {
 type PermitType struct {
 	ID                uuid.UUID `json:"id"`
 	Name              string    `json:"name"`
+	Slug              string    `json:"slug"`
 	Description       string    `json:"description"`
 	PriceCents        int       `json:"priceCents"`
 	GLCode            string    `json:"glCode"`
@@ -78,6 +114,7 @@ type SpotInput struct {
 
 type CreateInput struct {
 	Name, Description, GLCode  string
+	Slug                       string // optional; empty → derived from Name
 	PriceCents                 int
 	WaitlistFeeCents           int
 	Active                     bool
@@ -92,6 +129,7 @@ type CreateInput struct {
 
 type UpdateInput struct {
 	Name, Description, GLCode  *string
+	Slug                       *string // non-nil = set the slug
 	PriceCents                 *int
 	WaitlistFeeCents           *int
 	Active                     *bool
@@ -142,7 +180,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				return e
 			}
 			pt := PermitType{
-				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
 				WaitlistFeeCents: int(r.WaitlistFeeCents),
@@ -175,6 +213,7 @@ type ApplySpot struct {
 type ApplyPermitType struct {
 	ID            uuid.UUID `json:"id"`
 	Name          string    `json:"name"`
+	Slug          string    `json:"slug"`
 	Description   string    `json:"description"`
 	PriceCents    int       `json:"priceCents"`
 	BillingPeriod string    `json:"billingPeriod"`
@@ -189,6 +228,56 @@ type ApplyPermitType struct {
 	State        string      `json:"state"`
 	Fields       []Field     `json:"fields"`
 	Spots        []ApplySpot `json:"spots"`
+}
+
+// applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
+// from either ListPermitTypesRow or GetPermitTypeBySlugRow (structurally identical).
+type applyTypeCore struct {
+	ID            uuid.UUID
+	Name          string
+	Slug          string
+	Description   string
+	PriceCents    int32
+	BillingPeriod string
+	SpatialMode   string
+	WaitlistMode  string
+	CapacityMode  string
+	Capacity      int32
+}
+
+// assembleApplyPermitType builds ONE ApplyPermitType: it computes the type's live
+// availability (computeCapacity/availabilityState) and filters the passed-in spots down to
+// only the available ones (dropping any with an active granted permit via
+// SpotHasActivePermit). The caller passes this type's fields + its (unfiltered) spots. Runs
+// inside the caller's tenant tx (RLS).
+func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field, spots []ApplySpot) (ApplyPermitType, error) {
+	snap, err := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+	if err != nil {
+		return ApplyPermitType{}, err
+	}
+	// Only available spots: a spot is taken if it has an active granted permit.
+	avail := []ApplySpot{}
+	for _, sp := range spots {
+		taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
+		if e != nil {
+			return ApplyPermitType{}, e
+		}
+		if taken {
+			continue
+		}
+		avail = append(avail, sp)
+	}
+	if fields == nil {
+		fields = []Field{}
+	}
+	return ApplyPermitType{
+		ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
+		BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+		WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
+		Available: snap.Available, SoldOut: snap.Full,
+		State:  availabilityState(r.WaitlistMode, snap.Full),
+		Fields: fields, Spots: avail,
+	}, nil
 }
 
 // ListApplyPermitTypes returns every ACTIVE permit type with its fields and, for
@@ -216,46 +305,104 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				Options: decodeOptions(f.Options), Position: int(f.Position),
 			})
 		}
-		// Only available spots: a spot is taken if it has an active granted permit.
 		bySpot := map[uuid.UUID][]ApplySpot{}
 		for _, sp := range spots {
-			taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
-			if e != nil {
-				return e
-			}
-			if taken {
-				continue
-			}
 			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label})
 		}
 		for _, r := range rows {
 			if !r.Active {
 				continue
 			}
-			// Live availability for the boater (N small count queries per active type).
-			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+			}, byField[r.ID], bySpot[r.ID])
 			if e != nil {
 				return e
-			}
-			pt := ApplyPermitType{
-				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
-				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
-				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
-				Available: snap.Available, SoldOut: snap.Full,
-				State:  availabilityState(r.WaitlistMode, snap.Full),
-				Fields: byField[r.ID], Spots: bySpot[r.ID],
-			}
-			if pt.Fields == nil {
-				pt.Fields = []Field{}
-			}
-			if pt.Spots == nil {
-				pt.Spots = []ApplySpot{}
 			}
 			out = append(out, pt)
 		}
 		return nil
 	})
 	return out, err
+}
+
+// ErrPermitTypeNotFound is returned by GetApplyPermitTypeBySlug when no ACTIVE permit type
+// with the given slug exists in the current tenant.
+var ErrPermitTypeNotFound = errors.New("permit type not found")
+
+// GetApplyPermitTypeBySlug returns the single ACTIVE permit type with the given slug as the
+// public Apply page sees it (fields + only-available spots + live availability). An unknown
+// slug or an inactive type → ErrPermitTypeNotFound. Runs inside one WithTenantTx (RLS).
+func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, slug string) (ApplyPermitType, error) {
+	var out ApplyPermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.GetPermitTypeBySlug(ctx, slug)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if !r.Active {
+			return ErrPermitTypeNotFound
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		spots, e := q.ListPermitSpots(ctx)
+		if e != nil {
+			return e
+		}
+		var myFields []Field
+		for _, f := range fields {
+			if f.PermitTypeID != r.ID {
+				continue
+			}
+			myFields = append(myFields, Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
+				Options: decodeOptions(f.Options), Position: int(f.Position),
+			})
+		}
+		var mySpots []ApplySpot
+		for _, sp := range spots {
+			if sp.PermitTypeID != r.ID {
+				continue
+			}
+			mySpots = append(mySpots, ApplySpot{ID: sp.ID, Label: sp.Label})
+		}
+		pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
+			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+			BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+		}, myFields, mySpots)
+		if e != nil {
+			return e
+		}
+		out = pt
+		return nil
+	})
+	return out, err
+}
+
+// GetPermitTypeBySlug resolves a permit-type slug to its id within the tenant (admin path).
+// Unknown slug → ErrPermitTypeNotFound.
+func (s *Service) GetPermitTypeBySlug(ctx context.Context, tid uuid.UUID, slug string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.GetPermitTypeBySlug(ctx, slug)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		id = r.ID
+		return nil
+	})
+	return id, err
 }
 
 // SeedMooringType creates the built-in 'mooring' permit type for a tenant if none exists.
@@ -273,7 +420,7 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 			return nil
 		}
 		_, err = q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
-			TenantID: tid, Name: "Mooring permit", Description: "", PriceCents: 0,
+			TenantID: tid, Name: "Mooring permit", Slug: "mooring-permit", Description: "", PriceCents: 0,
 			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
 			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
 			AreaGeom: nil,
@@ -282,12 +429,21 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 	})
 }
 
-// Create writes the core row + fields + spots atomically and returns the id.
+// Create writes the core row + fields + spots atomically and returns the id. The slug is
+// either the (normalized, format-validated) client-supplied one or derived from the name;
+// a collision with an existing permit type in the same tenant → ErrDuplicateSlug.
 func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
+	slug := slugify(in.Name)
+	if in.Slug != "" {
+		slug = strings.ToLower(strings.TrimSpace(in.Slug))
+		if !slugRe.MatchString(slug) {
+			return uuid.Nil, ErrInvalidSlug
+		}
+	}
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
-			TenantID: tid, Name: in.Name, Description: in.Description, PriceCents: int32(in.PriceCents),
+			TenantID: tid, Name: in.Name, Slug: slug, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
 			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
@@ -304,6 +460,9 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 		}
 		return writeSpots(ctx, q, tid, newID, in.SpatialMode, in.Spots)
 	})
+	if isUniqueViolation(err) {
+		return uuid.Nil, ErrDuplicateSlug
+	}
 	return id, err
 }
 
@@ -325,13 +484,24 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		v := int32(*in.Capacity)
 		capacity = &v
 	}
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	// Normalize + format-validate a supplied slug. The DB's (tenant_id, slug) unique
+	// constraint is the only collision check — a row never conflicts with itself, so
+	// re-saving an unchanged slug is fine (no hand-rolled exclude-self pre-check).
+	var slug *string
+	if in.Slug != nil {
+		s := strings.ToLower(strings.TrimSpace(*in.Slug))
+		if !slugRe.MatchString(s) {
+			return ErrInvalidSlug
+		}
+		slug = &s
+	}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mode := ""
 		if in.SpatialMode != nil {
 			mode = *in.SpatialMode
 		}
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
-			ID: id, Name: in.Name, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
+			ID: id, Name: in.Name, Slug: slug, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
 			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
@@ -367,6 +537,10 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}
 		return nil
 	})
+	if isUniqueViolation(err) {
+		return ErrDuplicateSlug
+	}
+	return err
 }
 
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {

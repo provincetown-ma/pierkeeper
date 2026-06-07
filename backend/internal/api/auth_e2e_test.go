@@ -88,8 +88,8 @@ func setupAPI(t *testing.T) *env {
 		`INSERT INTO platform_admins (email,status) VALUES ('ops@harbor.app','active')`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
 		// seeds it only for tenants present at migrate time; mirrors platform.Create).
-		`INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		 SELECT id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring' FROM tenants`,
+		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
+		 SELECT id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring' FROM tenants`,
 	} {
 		if _, err := superPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)

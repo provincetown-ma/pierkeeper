@@ -350,6 +350,9 @@ type ApplyPermitType struct {
 	Name         string                      `json:"name"`
 	PriceCents   int                         `json:"priceCents"`
 
+	// Slug URL slug, unique per municipality (for deep linking to /apply/{slug})
+	Slug string `json:"slug"`
+
 	// SoldOut true iff at capacity (sold = active permits only)
 	SoldOut     bool   `json:"soldOut"`
 	SpatialMode string `json:"spatialMode"`
@@ -695,6 +698,9 @@ type PermitType struct {
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
 
+	// Slug URL slug, unique per municipality (for deep linking)
+	Slug string `json:"slug"`
+
 	// Sold active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)
 	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
@@ -741,8 +747,11 @@ type PermitTypeInput struct {
 	GlCode       string                       `json:"glCode"`
 	Name         string                       `json:"name"`
 	PriceCents   int                          `json:"priceCents"`
-	SpatialMode  PermitTypeInputSpatialMode   `json:"spatialMode"`
-	Spots        *[]PermitSpot                `json:"spots,omitempty"`
+
+	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
+	Slug        *string                    `json:"slug,omitempty"`
+	SpatialMode PermitTypeInputSpatialMode `json:"spatialMode"`
+	Spots       *[]PermitSpot              `json:"spots,omitempty"`
 
 	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
 	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
@@ -1109,6 +1118,9 @@ type ServerInterface interface {
 	// Create a permit type (admin)
 	// (POST /admin/permit-types)
 	CreatePermitType(w http.ResponseWriter, r *http.Request)
+	// Permit type detail by slug (admin; for slug-based catalog URLs)
+	// (GET /admin/permit-types/by-slug/{slug})
+	GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string)
 
 	// (DELETE /admin/permit-types/{id})
 	DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -1199,6 +1211,9 @@ type ServerInterface interface {
 	// The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
 	// (GET /apply/permit-types)
 	ListApplyPermitTypes(w http.ResponseWriter, r *http.Request)
+	// One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
+	// (GET /apply/permit-types/by-slug/{slug})
+	GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
@@ -1411,6 +1426,12 @@ func (_ Unimplemented) CreatePermitType(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Permit type detail by slug (admin; for slug-based catalog URLs)
+// (GET /admin/permit-types/by-slug/{slug})
+func (_ Unimplemented) GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (DELETE /admin/permit-types/{id})
 func (_ Unimplemented) DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -1580,6 +1601,12 @@ func (_ Unimplemented) WithdrawApplication(w http.ResponseWriter, r *http.Reques
 // The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
 // (GET /apply/permit-types)
 func (_ Unimplemented) ListApplyPermitTypes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
+// (GET /apply/permit-types/by-slug/{slug})
+func (_ Unimplemented) GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2296,6 +2323,32 @@ func (siw *ServerInterfaceWrapper) CreatePermitType(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetPermitTypeBySlug operation middleware
+func (siw *ServerInterfaceWrapper) GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPermitTypeBySlug(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeletePermitType operation middleware
 func (siw *ServerInterfaceWrapper) DeletePermitType(w http.ResponseWriter, r *http.Request) {
 
@@ -3000,6 +3053,32 @@ func (siw *ServerInterfaceWrapper) ListApplyPermitTypes(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetApplyPermitTypeBySlug operation middleware
+func (siw *ServerInterfaceWrapper) GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApplyPermitTypeBySlug(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCsrf operation middleware
 func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Request) {
 
@@ -3411,6 +3490,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/permit-types", wrapper.CreatePermitType)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/permit-types/by-slug/{slug}", wrapper.GetPermitTypeBySlug)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/permit-types/{id}", wrapper.DeletePermitType)
 	})
 	r.Group(func(r chi.Router) {
@@ -3499,6 +3581,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/apply/permit-types", wrapper.ListApplyPermitTypes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/apply/permit-types/by-slug/{slug}", wrapper.GetApplyPermitTypeBySlug)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/csrf", wrapper.GetCsrf)
@@ -4498,6 +4583,60 @@ func (response CreatePermitType403Response) VisitCreatePermitTypeResponse(w http
 	return nil
 }
 
+type CreatePermitType409Response struct {
+}
+
+func (response CreatePermitType409Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type GetPermitTypeBySlugRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetPermitTypeBySlugResponseObject interface {
+	VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error
+}
+
+type GetPermitTypeBySlug200JSONResponse PermitType
+
+func (response GetPermitTypeBySlug200JSONResponse) VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPermitTypeBySlug401Response struct {
+}
+
+func (response GetPermitTypeBySlug401Response) VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPermitTypeBySlug403Response struct {
+}
+
+func (response GetPermitTypeBySlug403Response) VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetPermitTypeBySlug404Response struct {
+}
+
+func (response GetPermitTypeBySlug404Response) VisitGetPermitTypeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type DeletePermitTypeRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -4539,12 +4678,18 @@ type UpdatePermitTypeResponseObject interface {
 	VisitUpdatePermitTypeResponse(w http.ResponseWriter) error
 }
 
-type UpdatePermitType204Response struct {
-}
+type UpdatePermitType200JSONResponse PermitType
 
-func (response UpdatePermitType204Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response UpdatePermitType200JSONResponse) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdatePermitType400Response struct {
@@ -4568,6 +4713,14 @@ type UpdatePermitType403Response struct {
 
 func (response UpdatePermitType403Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type UpdatePermitType409Response struct {
+}
+
+func (response UpdatePermitType409Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -5705,6 +5858,36 @@ func (response ListApplyPermitTypes404Response) VisitListApplyPermitTypesRespons
 	return nil
 }
 
+type GetApplyPermitTypeBySlugRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetApplyPermitTypeBySlugResponseObject interface {
+	VisitGetApplyPermitTypeBySlugResponse(w http.ResponseWriter) error
+}
+
+type GetApplyPermitTypeBySlug200JSONResponse ApplyPermitType
+
+func (response GetApplyPermitTypeBySlug200JSONResponse) VisitGetApplyPermitTypeBySlugResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApplyPermitTypeBySlug404Response struct {
+}
+
+func (response GetApplyPermitTypeBySlug404Response) VisitGetApplyPermitTypeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetCsrfRequestObject struct {
 }
 
@@ -6170,6 +6353,9 @@ type StrictServerInterface interface {
 	// Create a permit type (admin)
 	// (POST /admin/permit-types)
 	CreatePermitType(ctx context.Context, request CreatePermitTypeRequestObject) (CreatePermitTypeResponseObject, error)
+	// Permit type detail by slug (admin; for slug-based catalog URLs)
+	// (GET /admin/permit-types/by-slug/{slug})
+	GetPermitTypeBySlug(ctx context.Context, request GetPermitTypeBySlugRequestObject) (GetPermitTypeBySlugResponseObject, error)
 
 	// (DELETE /admin/permit-types/{id})
 	DeletePermitType(ctx context.Context, request DeletePermitTypeRequestObject) (DeletePermitTypeResponseObject, error)
@@ -6260,6 +6446,9 @@ type StrictServerInterface interface {
 	// The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
 	// (GET /apply/permit-types)
 	ListApplyPermitTypes(ctx context.Context, request ListApplyPermitTypesRequestObject) (ListApplyPermitTypesResponseObject, error)
+	// One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
+	// (GET /apply/permit-types/by-slug/{slug})
+	GetApplyPermitTypeBySlug(ctx context.Context, request GetApplyPermitTypeBySlugRequestObject) (GetApplyPermitTypeBySlugResponseObject, error)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
@@ -7186,6 +7375,32 @@ func (sh *strictHandler) CreatePermitType(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetPermitTypeBySlug operation middleware
+func (sh *strictHandler) GetPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetPermitTypeBySlugRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPermitTypeBySlug(ctx, request.(GetPermitTypeBySlugRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPermitTypeBySlug")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPermitTypeBySlugResponseObject); ok {
+		if err := validResponse.VisitGetPermitTypeBySlugResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeletePermitType operation middleware
 func (sh *strictHandler) DeletePermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request DeletePermitTypeRequestObject
@@ -8013,6 +8228,32 @@ func (sh *strictHandler) ListApplyPermitTypes(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListApplyPermitTypesResponseObject); ok {
 		if err := validResponse.VisitListApplyPermitTypesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetApplyPermitTypeBySlug operation middleware
+func (sh *strictHandler) GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetApplyPermitTypeBySlugRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetApplyPermitTypeBySlug(ctx, request.(GetApplyPermitTypeBySlugRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetApplyPermitTypeBySlug")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetApplyPermitTypeBySlugResponseObject); ok {
+		if err := validResponse.VisitGetApplyPermitTypeBySlugResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

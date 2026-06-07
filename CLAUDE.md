@@ -488,7 +488,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `mooring` type (the web Apply page renders that as "apply via the map") — each with its
   custom `fields` and, for `spatial_mode='spots'` types, **only currently-available spots**
   (no active permit, via `SpotHasActivePermit`). Served by `permits.ListApplyPermitTypes`
-  (one `WithTenantTx`). Schema: `ApplyPermitType` (reuses `PermitField`).
+  (one `WithTenantTx`, per-row via the shared `assembleApplyPermitType` helper). Schema:
+  `ApplyPermitType` (reuses `PermitField`; carries `slug` for deep-linking — see the by-slug
+  reads in "Permit types"). A single active type is also fetchable at
+  `GET /apply/permit-types/by-slug/{slug}`.
 - **Availability on the Apply read (B2, capacity-waitlists):** each `ApplyPermitType` also
   carries **live availability** (read-only, computed under the same tenant tx): `waitlistMode`/
   `capacityMode` (passthrough), `available` (remaining count ≥ 0; **null = unlimited/unbounded**),
@@ -619,7 +622,10 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
-    active` **plus** `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
+    active` **plus** `slug text` (migration 0031; `UNIQUE(tenant_id, slug)` — a URL slug for
+    deep linking, mirroring the tenant slug; 0031 backfills it from the name — dedup loop on
+    collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
+    `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
     price = "$X per period"), `spatial_mode` (`none|area|spots|mooring`; `mooring` is the
     built-in reserved mode added in 0025 — see Applications/unification — not offered in the
     builder UI), and `area_geom
@@ -637,16 +643,46 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `area`). Geometry follows the house rule (`ST_AsGeoJSON` read / `ST_GeomFromGeoJSON` write;
   area reads wrap `COALESCE(...,'')` since the column is nullable).
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
-  `PUT/DELETE /admin/permit-types/{id}`. The POST/PUT body is the **whole permit type**
-  (`PermitTypeInput`: core + `fields[]` + `spots[]` + `areaGeom`). Server validates (source of
-  truth): name+glCode required, price≥0, enums valid, `select` fields need ≥1 option, `area`
-  mode requires `areaGeom`. Non-admin → 403 (gate: `permit_types_e2e_test.go`).
+  `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
+  `PermitType`** (PUT was 204 before 0031). The POST/PUT body is the **whole permit type**
+  (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
+  validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
+  need ≥1 option, `area` mode requires `areaGeom`. **Slug** (auto-suggested from the name,
+  editable, **stable on rename**): optional on input. A supplied slug is normalized
+  (lower/trim) + format-checked against `slugRe` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, malformed →
+  **400** `ErrInvalidSlug`); a per-tenant duplicate → **409** `ErrDuplicateSlug` (the DB
+  `UNIQUE(tenant_id, slug)` constraint is the only collision check — a row never conflicts
+  with itself, so no exclude-self pre-check is needed). **On create**, an omitted slug is
+  derived from the name (`slugify`). **On update**, an omitted slug is left untouched
+  (COALESCE) — so renaming a type's name never moves its slug; the slug only changes when the
+  HM edits it explicitly. Non-admin → 403 (gates: `permit_types_e2e_test.go`,
+  `TestPermitTypeSlugE2E`).
+- **By-slug reads (A2; mirror `GET /admin/tenants/by-slug/{slug}`):** admin
+  `GET /admin/permit-types/by-slug/{slug}` (`auth.RequireAdmin`) resolves the slug to its id
+  (`GetPermitTypeBySlug` query, RLS-scoped via `WithTenantTx`) then **reuses `permitByID`** to
+  return the full `PermitType` aggregate (no shape drift); unknown slug → **404**, non-admin →
+  403. Public `GET /apply/permit-types/by-slug/{slug}` (`tenancy.RequireTenant`, auth optional)
+  returns one **active** type as an `ApplyPermitType` (fields + only-available spots + live
+  availability via the shared `assembleApplyPermitType` helper, which `ListApplyPermitTypes`
+  now also calls per row); unknown/inactive slug → **404** (`ErrPermitTypeNotFound`), apex/no
+  tenant → 404. **`ApplyPermitType` now carries `slug`** so the Apply cards can deep-link to
+  `/apply/{slug}`. Gates: `TestPermitTypeBySlugAdminE2E`, `TestApplyPermitTypeBySlugE2E`.
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
   selector. The `area`/`spots` maps use `map/PermitMapEditor.tsx` (MapLibre + Terra Draw:
   `area` draws one marker or zone; `spots` clicks to place + label points). One atomic Save.
-  Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`).
+  Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`). The builder
+  has a **Link / slug** field (auto-fills from the name for a NEW untouched draft via
+  `lib/slugify`; an existing type's slug stays put once loaded). **Deep linking (B1):** the
+  builder is routed at `/admin/permit-types/:slug` — opening a type reflects its slug in the
+  URL (`navigate`), and a direct/stale link resolves via `GET /admin/permit-types/by-slug/{slug}`;
+  the bare `/admin/permit-types` keeps the builder closed until "New"/edit.
+- **Boater apply deep link (B1):** `pages/Apply.tsx` is routed at both `/apply` (the card list)
+  and `/apply/:slug`. A `/apply/:slug` fetches just that type (`GET /apply/permit-types/by-slug/{slug}`)
+  and opens its form directly (mooring type → hands off to the map apply flow, `navigate("/",
+  {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
+  the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
@@ -752,8 +788,11 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
   fields, spatial mode: none/area/spots) by extending the catalog.~~ **Done** — see "Permit
-  types (built)" above. (Next: boater apply/purchase for arbitrary permit types; HM issue →
-  permit instance; show permit spots on the public map; fold moorings into permit types.)
+  types (built)" above. Boater apply→grant, HM issue→permit instance, and folding moorings
+  into permit types are all delivered (see "Applications / lifecycle"); each type now also
+  carries a per-municipality URL **slug** with admin + boater **deep links**
+  (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: show permit spots on the public map;
+  online payment/purchase.)
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type

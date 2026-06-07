@@ -16,8 +16,8 @@ ON CONFLICT (hostname) DO NOTHING;
 
 -- Built-in Mooring permit type (idempotent). Required so the mooring apply flow works
 -- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.
-INSERT INTO permit_types (tenant_id, name, description, price_cents, gl_code, active, billing_period, spatial_mode)
-SELECT t.id, 'Mooring permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
 FROM tenants t WHERE t.slug='ptown'
   AND NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
 
