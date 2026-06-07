@@ -695,6 +695,9 @@ type PermitType struct {
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
 
+	// Slug URL slug, unique per municipality (for deep linking)
+	Slug string `json:"slug"`
+
 	// Sold active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)
 	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
@@ -741,8 +744,11 @@ type PermitTypeInput struct {
 	GlCode       string                       `json:"glCode"`
 	Name         string                       `json:"name"`
 	PriceCents   int                          `json:"priceCents"`
-	SpatialMode  PermitTypeInputSpatialMode   `json:"spatialMode"`
-	Spots        *[]PermitSpot                `json:"spots,omitempty"`
+
+	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
+	Slug        *string                    `json:"slug,omitempty"`
+	SpatialMode PermitTypeInputSpatialMode `json:"spatialMode"`
+	Spots       *[]PermitSpot              `json:"spots,omitempty"`
 
 	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
 	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
@@ -4498,6 +4504,14 @@ func (response CreatePermitType403Response) VisitCreatePermitTypeResponse(w http
 	return nil
 }
 
+type CreatePermitType409Response struct {
+}
+
+func (response CreatePermitType409Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type DeletePermitTypeRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -4539,12 +4553,18 @@ type UpdatePermitTypeResponseObject interface {
 	VisitUpdatePermitTypeResponse(w http.ResponseWriter) error
 }
 
-type UpdatePermitType204Response struct {
-}
+type UpdatePermitType200JSONResponse PermitType
 
-func (response UpdatePermitType204Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response UpdatePermitType200JSONResponse) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdatePermitType400Response struct {
@@ -4568,6 +4588,14 @@ type UpdatePermitType403Response struct {
 
 func (response UpdatePermitType403Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type UpdatePermitType409Response struct {
+}
+
+func (response UpdatePermitType409Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 

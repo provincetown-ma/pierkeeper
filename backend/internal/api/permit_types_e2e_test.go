@@ -1,6 +1,13 @@
 package api_test
 
-import "testing"
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+)
 
 // TestPermitTypeBuilderE2E exercises the permit-type builder: create with typed fields
 // + placed spots, read them back, update (replace) the sets, validation failures, and
@@ -80,7 +87,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		"fields", []any{obj("label", "Notes", "type", "text")},
 		"spots", []any{},
 	)
-	if r := putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, upd); r.StatusCode != 204 {
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, upd); r.StatusCode != 200 {
 		t.Fatalf("update permit type: %d", r.StatusCode)
 	}
 	var list []struct {
@@ -187,5 +194,108 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	}
 	if remaining != 0 {
 		t.Fatalf("expected 0 non-mooring permit types after delete, got %d", remaining)
+	}
+}
+
+// TestPermitTypeSlugE2E exercises the permit-type slug: explicit slug round-trips, an omitted
+// slug is derived from the name, a duplicate slug in the same tenant → 409, a malformed slug
+// → 400, an update sets a new slug (200 + body), renaming WITHOUT a slug leaves it unchanged,
+// and two different tenants may each use the same slug (per-tenant uniqueness via RLS).
+func TestPermitTypeSlugE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	base := func(extra ...any) map[string]any {
+		kv := []any{"priceCents", 0, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none"}
+		return obj(append(kv, extra...)...)
+	}
+	type ptResp struct {
+		Id   string `json:"id"`
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}
+
+	// --- explicit slug round-trips ---
+	var dock ptResp
+	decode(t, admin.post("/api/v1/admin/permit-types", base("name", "Dock slip", "slug", "downtown-dock")), &dock)
+	if dock.Id == "" || dock.Slug != "downtown-dock" {
+		t.Fatalf("explicit slug: %+v", dock)
+	}
+
+	// --- omitted slug is derived from the name ---
+	var derived ptResp
+	decode(t, admin.post("/api/v1/admin/permit-types", base("name", "Kayak Rack #2")), &derived)
+	if derived.Slug != "kayak-rack-2" {
+		t.Fatalf("derived slug: want kayak-rack-2, got %q", derived.Slug)
+	}
+
+	// --- duplicate slug in the same tenant -> 409 ---
+	if r := admin.post("/api/v1/admin/permit-types", base("name", "Another dock", "slug", "downtown-dock")); r.StatusCode != 409 {
+		t.Fatalf("duplicate slug expected 409, got %d", r.StatusCode)
+	}
+
+	// --- malformed slug -> 400 ---
+	if r := admin.post("/api/v1/admin/permit-types", base("name", "Bad", "slug", "Bad Slug!")); r.StatusCode != 400 {
+		t.Fatalf("malformed slug expected 400, got %d", r.StatusCode)
+	}
+
+	// --- update sets a new slug -> 200 + body ---
+	var updated ptResp
+	r := putJSON(admin, "/api/v1/admin/permit-types/"+dock.Id, base("name", "Dock slip", "slug", "harbor-dock"))
+	if r.StatusCode != 200 {
+		t.Fatalf("update slug expected 200, got %d", r.StatusCode)
+	}
+	decode(t, r, &updated)
+	if updated.Slug != "harbor-dock" {
+		t.Fatalf("update slug: want harbor-dock, got %q", updated.Slug)
+	}
+
+	// --- rename WITHOUT a slug leaves it unchanged ---
+	var renamed ptResp
+	r = putJSON(admin, "/api/v1/admin/permit-types/"+dock.Id, base("name", "Renamed dock"))
+	if r.StatusCode != 200 {
+		t.Fatalf("rename expected 200, got %d", r.StatusCode)
+	}
+	decode(t, r, &renamed)
+	if renamed.Name != "Renamed dock" || renamed.Slug != "harbor-dock" {
+		t.Fatalf("rename without slug should keep slug harbor-dock: %+v", renamed)
+	}
+
+	// --- two different tenants may each use the same slug (per-tenant uniqueness) ---
+	var gtid uuid.UUID
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('gloucester','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
+		t.Fatalf("seed gloucester tenant: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
+		t.Fatalf("seed gloucester domain: %v", err)
+	}
+	ghash, err := auth.Hash("adminpassword12")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id,email,role,status,password_hash,email_verified_at,display_name)
+		 VALUES ($1,'boss@gloucester.test','admin','active',$2,now(),'GL Admin')`, gtid, ghash); err != nil {
+		t.Fatalf("seed gloucester admin: %v", err)
+	}
+	gl := e.client(t, "gloucester.localhost")
+	gl.ensureCSRF()
+	if r := gl.post("/api/v1/auth/login", obj("email", "boss@gloucester.test", "password", "adminpassword12")); r.StatusCode != 200 {
+		t.Fatalf("gloucester admin login: %d", r.StatusCode)
+	}
+	var glDock ptResp
+	// 'downtown-dock' is taken in ptown but free in gloucester -> must succeed.
+	decode(t, gl.post("/api/v1/admin/permit-types", base("name", "Dock slip", "slug", "downtown-dock")), &glDock)
+	if glDock.Id == "" || glDock.Slug != "downtown-dock" {
+		t.Fatalf("cross-tenant same slug should succeed: %+v", glDock)
 	}
 }

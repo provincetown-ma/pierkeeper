@@ -619,7 +619,10 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
   - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
-    active` **plus** `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
+    active` **plus** `slug text` (migration 0031; `UNIQUE(tenant_id, slug)` — a URL slug for
+    deep linking, mirroring the tenant slug; 0031 backfills it from the name — dedup loop on
+    collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
+    `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
     price = "$X per period"), `spatial_mode` (`none|area|spots|mooring`; `mooring` is the
     built-in reserved mode added in 0025 — see Applications/unification — not offered in the
     builder UI), and `area_geom
@@ -637,10 +640,17 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `area`). Geometry follows the house rule (`ST_AsGeoJSON` read / `ST_GeomFromGeoJSON` write;
   area reads wrap `COALESCE(...,'')` since the column is nullable).
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
-  `PUT/DELETE /admin/permit-types/{id}`. The POST/PUT body is the **whole permit type**
-  (`PermitTypeInput`: core + `fields[]` + `spots[]` + `areaGeom`). Server validates (source of
-  truth): name+glCode required, price≥0, enums valid, `select` fields need ≥1 option, `area`
-  mode requires `areaGeom`. Non-admin → 403 (gate: `permit_types_e2e_test.go`).
+  `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
+  `PermitType`** (PUT was 204 before 0031). The POST/PUT body is the **whole permit type**
+  (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
+  validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
+  need ≥1 option, `area` mode requires `areaGeom`. **Slug:** optional on input — omitted →
+  derived from the name (`slugify`); supplied → normalized (lower/trim) + format-checked
+  against `slugRe` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, → **400** `ErrInvalidSlug`); a per-tenant
+  duplicate → **409** `ErrDuplicateSlug` (the DB `UNIQUE(tenant_id, slug)` constraint is the
+  only collision check — no exclude-self pre-check, so a PUT renaming the name without a slug
+  leaves the slug untouched). Non-admin → 403 (gates: `permit_types_e2e_test.go`,
+  `TestPermitTypeSlugE2E`).
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**

@@ -1265,6 +1265,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description URL slug, unique per municipality (for deep linking) */
+            slug: string;
             description?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
@@ -1342,6 +1344,8 @@ export interface components {
         };
         PermitTypeInput: {
             name: string;
+            /** @description optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality. */
+            slug?: string;
             description?: string;
             priceCents: number;
             glCode: string;
@@ -3031,6 +3035,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description slug already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     updatePermitType: {
@@ -3049,11 +3060,13 @@ export interface operations {
         };
         responses: {
             /** @description saved */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PermitType"];
+                };
             };
             /** @description invalid */
             400: {
@@ -3071,6 +3084,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug already in use */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -16,7 +17,7 @@ import (
 func permitTypeToAPI(p permits.PermitType) PermitType {
 	desc := p.Description
 	out := PermitType{
-		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
 		SpatialMode:       PermitTypeSpatialMode(p.SpatialMode),
 		WaitlistFeeCents:  &p.WaitlistFeeCents,
@@ -136,8 +137,14 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	}
 
 	active := b.Active == nil || *b.Active
+	// Slug is optional; the service validates its format and derives one from the name when
+	// omitted. Empty string passes through as "derive from name".
+	slug := ""
+	if b.Slug != nil {
+		slug = *b.Slug
+	}
 	return permits.CreateInput{
-		Name: b.Name, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
+		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
@@ -232,7 +239,12 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 		return CreatePermitType400Response{}, nil
 	}
 	id, err := s.permits.Create(ctx, tid, in)
-	if err != nil {
+	switch {
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return CreatePermitType400Response{}, nil
+	case errors.Is(err, permits.ErrDuplicateSlug):
+		return CreatePermitType409Response{}, nil
+	case err != nil:
 		return nil, err
 	}
 	pt, err := s.permitByID(ctx, tid, id)
@@ -258,15 +270,31 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	waitlistFee := in.WaitlistFeeCents
 	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
 	fields, spots := in.Fields, in.Spots
-	if err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
-		Name: &name, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
+	// Carry the slug through only when the client sent one — omitting it leaves the slug
+	// unchanged (a rename without a slug keeps the existing slug).
+	var slug *string
+	if req.Body.Slug != nil {
+		slug = req.Body.Slug
+	}
+	err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
+		Name: &name, Slug: slug, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		Fields: &fields, Spots: &spots,
-	}); err != nil {
+	})
+	switch {
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return UpdatePermitType400Response{}, nil
+	case errors.Is(err, permits.ErrDuplicateSlug):
+		return UpdatePermitType409Response{}, nil
+	case err != nil:
 		return nil, err
 	}
-	return UpdatePermitType204Response{}, nil
+	pt, err := s.permitByID(ctx, tid, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return UpdatePermitType200JSONResponse(pt), nil
 }
 
 func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeRequestObject) (DeletePermitTypeResponseObject, error) {

@@ -405,12 +405,18 @@ paths:
         "400": { description: invalid input }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "409": { description: slug already in use }
   /admin/permit-types/{id}:
     put:
       operationId: updatePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PermitTypeInput" } } } }
-      responses: { "204": { description: saved }, "400": { description: invalid }, "401": { description: unauth }, "403": { description: forbidden } }
+      responses:
+        "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
+        "400": { description: invalid }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: slug already in use }
     delete:
       operationId: deletePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
@@ -906,10 +912,11 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, sold, waitlistCount, fields, spots]
+      required: [id, name, slug, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        slug: { type: string, description: "URL slug, unique per municipality (for deep linking)" }
         description: { type: string }
         priceCents: { type: integer, description: "price in cents, USD, per billing period" }
         glCode: { type: string, description: "GL accounting code" }
@@ -958,6 +965,7 @@ components:
       required: [name, priceCents, glCode, billingPeriod, spatialMode]
       properties:
         name: { type: string }
+        slug: { type: string, description: "optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality." }
         description: { type: string }
         priceCents: { type: integer }
         glCode: { type: string }

@@ -118,7 +118,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
-	)); r.StatusCode != 204 {
+	)); r.StatusCode != 200 {
 		t.Fatalf("close waitlist (PUT): %d", r.StatusCode)
 	}
 	if waitlistModeOf(typeA.ID) != "none" {
