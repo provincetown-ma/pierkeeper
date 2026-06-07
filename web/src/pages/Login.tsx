@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Field, PrimaryButton } from "../auth/ui";
+import { AuthShell } from "../auth/ui";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
 
 export default function Login() {
@@ -26,9 +28,9 @@ export default function Login() {
   return (
     <AuthShell title="Sign in">
       <form onSubmit={onSubmit}>
-        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <PrimaryButton disabled={busy}>{busy ? "Signing in…" : "Sign in"}</PrimaryButton>
+        <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
       <div className="mt-4 text-sm text-slate-500 flex justify-between">
         <Link to="/register" className="hover:underline">Create account</Link>

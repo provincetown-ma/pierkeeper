@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 
@@ -21,31 +21,6 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
         {children}
       </div>
     </main>
-  );
-}
-
-export function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className="block mb-4">
-      <span className="block text-sm font-medium text-slate-700 mb-1">{label}</span>
-      <input
-        {...props}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:ring-2 focus:ring-slate-400"
-      />
-    </label>
-  );
-}
-
-export function PrimaryButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  const brand = useBrand();
-  return (
-    <button
-      {...props}
-      className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-60"
-      style={{ background: brand }}
-    >
-      {children}
-    </button>
   );
 }
 
