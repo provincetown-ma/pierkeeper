@@ -9,16 +9,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
 
 var (
@@ -29,27 +29,6 @@ var (
 	// the same municipality (the (tenant_id, slug) unique constraint).
 	ErrDuplicateSlug = errors.New("permit type slug already in use")
 )
-
-// slug: lowercase alphanumeric words joined by single hyphens (mirrors the tenant slug).
-var slugRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-
-// slugify derives a URL slug from a permit-type name: lowercase, runs of non-alphanumeric
-// characters collapse to a single hyphen, leading/trailing hyphens trimmed. An empty result
-// (e.g. an all-symbols name) falls back to "permit".
-func slugify(name string) string {
-	s := strings.ToLower(strings.TrimSpace(name))
-	s = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
-	if s == "" {
-		return "permit"
-	}
-	return s
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
-}
 
 type Service struct{ store *db.Store }
 
@@ -433,17 +412,17 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 // either the (normalized, format-validated) client-supplied one or derived from the name;
 // a collision with an existing permit type in the same tenant → ErrDuplicateSlug.
 func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
-	slug := slugify(in.Name)
+	sl := slug.Slugify(in.Name)
 	if in.Slug != "" {
-		slug = strings.ToLower(strings.TrimSpace(in.Slug))
-		if !slugRe.MatchString(slug) {
+		sl = strings.ToLower(strings.TrimSpace(in.Slug))
+		if !slug.Valid(sl) {
 			return uuid.Nil, ErrInvalidSlug
 		}
 	}
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
-			TenantID: tid, Name: in.Name, Slug: slug, Description: in.Description, PriceCents: int32(in.PriceCents),
+			TenantID: tid, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
 			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
@@ -460,7 +439,7 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 		}
 		return writeSpots(ctx, q, tid, newID, in.SpatialMode, in.Spots)
 	})
-	if isUniqueViolation(err) {
+	if pgerr.IsUniqueViolation(err) {
 		return uuid.Nil, ErrDuplicateSlug
 	}
 	return id, err
@@ -487,13 +466,13 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 	// Normalize + format-validate a supplied slug. The DB's (tenant_id, slug) unique
 	// constraint is the only collision check — a row never conflicts with itself, so
 	// re-saving an unchanged slug is fine (no hand-rolled exclude-self pre-check).
-	var slug *string
+	var sl *string
 	if in.Slug != nil {
 		s := strings.ToLower(strings.TrimSpace(*in.Slug))
-		if !slugRe.MatchString(s) {
+		if !slug.Valid(s) {
 			return ErrInvalidSlug
 		}
-		slug = &s
+		sl = &s
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		mode := ""
@@ -501,7 +480,7 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			mode = *in.SpatialMode
 		}
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
-			ID: id, Name: in.Name, Slug: slug, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
+			ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
 			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
@@ -537,7 +516,7 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}
 		return nil
 	})
-	if isUniqueViolation(err) {
+	if pgerr.IsUniqueViolation(err) {
 		return ErrDuplicateSlug
 	}
 	return err

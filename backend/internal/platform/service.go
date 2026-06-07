@@ -14,23 +14,21 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
 
 var (
-	ErrNotFound         = errors.New("not found")
-	ErrConflict         = errors.New("slug or hostname already in use")
-	ErrInvalidSlug      = errors.New("invalid slug")
-	ErrInvalidHostname  = errors.New("invalid hostname")
+	ErrNotFound        = errors.New("not found")
+	ErrConflict        = errors.New("slug or hostname already in use")
+	ErrInvalidSlug     = errors.New("invalid slug")
+	ErrInvalidHostname = errors.New("invalid hostname")
 )
-
-// slug: lowercase alphanumeric words joined by single hyphens.
-var slugRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // hostname: DNS labels joined by dots (allows e.g. provincetown.localhost, harbor.app,
 // web-production-x.up.railway.app, and single-label hosts like localhost).
@@ -136,8 +134,8 @@ type CreateParams struct {
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
-	slug := strings.ToLower(strings.TrimSpace(p.Slug))
-	if !slugRe.MatchString(slug) {
+	sl := strings.ToLower(strings.TrimSpace(p.Slug))
+	if !slug.Valid(sl) {
 		return gen.Tenant{}, ErrInvalidSlug
 	}
 	var host string
@@ -150,7 +148,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 	var out gen.Tenant
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
 		t, e := q.CreateTenant(ctx, gen.CreateTenantParams{
-			Slug: slug, Name: strings.TrimSpace(p.Name), PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,
+			Slug: sl, Name: strings.TrimSpace(p.Name), PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,
 		})
 		if e != nil {
 			return e
@@ -161,9 +159,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 				return e
 			}
 		}
-		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": slug, "name": t.Name, "hostname": host})
+		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": sl, "name": t.Name, "hostname": host})
 	})
-	if isUniqueViolation(err) {
+	if pgerr.IsUniqueViolation(err) {
 		return gen.Tenant{}, ErrConflict
 	}
 	if err != nil {
@@ -224,7 +222,7 @@ func (s *Service) AddDomain(ctx context.Context, actor Actor, tenantID uuid.UUID
 		out = d
 		return audit(ctx, q, actor, "tenant.domain.add", &tenantID, map[string]any{"hostname": host, "isPrimary": isPrimary})
 	})
-	if isUniqueViolation(err) {
+	if pgerr.IsUniqueViolation(err) {
 		return gen.TenantDomain{}, ErrConflict
 	}
 	if err != nil {
@@ -275,9 +273,4 @@ func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID
 		p.TenantID = pgtype.UUID{Bytes: *tenantID, Valid: true}
 	}
 	return q.InsertPlatformAudit(ctx, p)
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
