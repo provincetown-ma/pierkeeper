@@ -12,8 +12,8 @@ import { Button } from "../ui/Button";
 type AdminUser = components["schemas"]["AdminUser"];
 
 export default function AdminUserDetail() {
-  const { id = "" } = useParams();
   usePageTitle("Admin");
+  const { id = "" } = useParams();
   const flash = useFlash();
   const [user, setUser] = useState<AdminUser | null>(null);
   // Terminal not-found flag: drives the body when `user` is null (NOT flash —
