@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
+import { geo, type Point } from "../lib/geojson";
 import type { MapPick } from "./MapView";
 
 // ApplyPanel turns a map pick into a submitted application. Point picks are previewed
@@ -43,17 +45,20 @@ export function ApplyPanel({
     setBusy(true);
     // The backend application kinds are "point" and "claim_existing"; a "mooring" pick
     // means claiming a placed mooring, which the server expects as "claim_existing".
-    const body: Record<string, unknown> = {
+    const body: components["schemas"]["ApplyRequest"] = {
       kind: pick.kind === "mooring" ? "claim_existing" : pick.kind,
       note: note || undefined,
     };
     if (pick.kind === "mooring") body.mooringId = pick.mooringId;
-    if (pick.kind === "point") body.point = { type: "Point", coordinates: [pick.lng, pick.lat] };
+    if (pick.kind === "point") {
+      const point: Point = { type: "Point", coordinates: [pick.lng, pick.lat] };
+      body.point = geo(point);
+    }
     body.phone = phone;
     body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
     if (!me) body.applicant = { email, displayName: name };
 
-    const { response } = await api.POST("/applications", { body: body as never });
+    const { response } = await api.POST("/applications", { body });
     setBusy(false);
     if (response.status === 200) setDone(true);
     else if (response.status === 409) flash.error("That mooring is no longer available.");
