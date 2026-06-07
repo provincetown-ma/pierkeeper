@@ -63,8 +63,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/tenant", si.GetTenant)
 			r.Get("/map", si.GetMap)
 			r.Post("/moorings/validate", si.ValidateMooring)
-			r.Get("/apply/permit-types", si.ListApplyPermitTypes) // boater Apply read (auth optional)
-			r.Post("/applications", si.Apply)                     // seamless apply (auth optional)
+			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
+			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
+			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
 		})
 
 		// Applicant's own applications (require auth).
@@ -143,6 +144,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)
+			r.Get("/admin/permit-types/by-slug/{slug}", si.GetPermitTypeBySlug)
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
 			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)

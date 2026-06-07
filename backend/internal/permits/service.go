@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -212,6 +213,7 @@ type ApplySpot struct {
 type ApplyPermitType struct {
 	ID            uuid.UUID `json:"id"`
 	Name          string    `json:"name"`
+	Slug          string    `json:"slug"`
 	Description   string    `json:"description"`
 	PriceCents    int       `json:"priceCents"`
 	BillingPeriod string    `json:"billingPeriod"`
@@ -226,6 +228,56 @@ type ApplyPermitType struct {
 	State        string      `json:"state"`
 	Fields       []Field     `json:"fields"`
 	Spots        []ApplySpot `json:"spots"`
+}
+
+// applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
+// from either ListPermitTypesRow or GetPermitTypeBySlugRow (structurally identical).
+type applyTypeCore struct {
+	ID            uuid.UUID
+	Name          string
+	Slug          string
+	Description   string
+	PriceCents    int32
+	BillingPeriod string
+	SpatialMode   string
+	WaitlistMode  string
+	CapacityMode  string
+	Capacity      int32
+}
+
+// assembleApplyPermitType builds ONE ApplyPermitType: it computes the type's live
+// availability (computeCapacity/availabilityState) and filters the passed-in spots down to
+// only the available ones (dropping any with an active granted permit via
+// SpotHasActivePermit). The caller passes this type's fields + its (unfiltered) spots. Runs
+// inside the caller's tenant tx (RLS).
+func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field, spots []ApplySpot) (ApplyPermitType, error) {
+	snap, err := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+	if err != nil {
+		return ApplyPermitType{}, err
+	}
+	// Only available spots: a spot is taken if it has an active granted permit.
+	avail := []ApplySpot{}
+	for _, sp := range spots {
+		taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
+		if e != nil {
+			return ApplyPermitType{}, e
+		}
+		if taken {
+			continue
+		}
+		avail = append(avail, sp)
+	}
+	if fields == nil {
+		fields = []Field{}
+	}
+	return ApplyPermitType{
+		ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
+		BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+		WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
+		Available: snap.Available, SoldOut: snap.Full,
+		State:  availabilityState(r.WaitlistMode, snap.Full),
+		Fields: fields, Spots: avail,
+	}, nil
 }
 
 // ListApplyPermitTypes returns every ACTIVE permit type with its fields and, for
@@ -253,46 +305,104 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				Options: decodeOptions(f.Options), Position: int(f.Position),
 			})
 		}
-		// Only available spots: a spot is taken if it has an active granted permit.
 		bySpot := map[uuid.UUID][]ApplySpot{}
 		for _, sp := range spots {
-			taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
-			if e != nil {
-				return e
-			}
-			if taken {
-				continue
-			}
 			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label})
 		}
 		for _, r := range rows {
 			if !r.Active {
 				continue
 			}
-			// Live availability for the boater (N small count queries per active type).
-			snap, e := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
+			pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
+				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+			}, byField[r.ID], bySpot[r.ID])
 			if e != nil {
 				return e
-			}
-			pt := ApplyPermitType{
-				ID: r.ID, Name: r.Name, Description: r.Description, PriceCents: int(r.PriceCents),
-				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
-				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
-				Available: snap.Available, SoldOut: snap.Full,
-				State:  availabilityState(r.WaitlistMode, snap.Full),
-				Fields: byField[r.ID], Spots: bySpot[r.ID],
-			}
-			if pt.Fields == nil {
-				pt.Fields = []Field{}
-			}
-			if pt.Spots == nil {
-				pt.Spots = []ApplySpot{}
 			}
 			out = append(out, pt)
 		}
 		return nil
 	})
 	return out, err
+}
+
+// ErrPermitTypeNotFound is returned by GetApplyPermitTypeBySlug when no ACTIVE permit type
+// with the given slug exists in the current tenant.
+var ErrPermitTypeNotFound = errors.New("permit type not found")
+
+// GetApplyPermitTypeBySlug returns the single ACTIVE permit type with the given slug as the
+// public Apply page sees it (fields + only-available spots + live availability). An unknown
+// slug or an inactive type → ErrPermitTypeNotFound. Runs inside one WithTenantTx (RLS).
+func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, slug string) (ApplyPermitType, error) {
+	var out ApplyPermitType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.GetPermitTypeBySlug(ctx, slug)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if !r.Active {
+			return ErrPermitTypeNotFound
+		}
+		fields, e := q.ListPermitTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		spots, e := q.ListPermitSpots(ctx)
+		if e != nil {
+			return e
+		}
+		var myFields []Field
+		for _, f := range fields {
+			if f.PermitTypeID != r.ID {
+				continue
+			}
+			myFields = append(myFields, Field{
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
+				Options: decodeOptions(f.Options), Position: int(f.Position),
+			})
+		}
+		var mySpots []ApplySpot
+		for _, sp := range spots {
+			if sp.PermitTypeID != r.ID {
+				continue
+			}
+			mySpots = append(mySpots, ApplySpot{ID: sp.ID, Label: sp.Label})
+		}
+		pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
+			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
+			BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
+			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+		}, myFields, mySpots)
+		if e != nil {
+			return e
+		}
+		out = pt
+		return nil
+	})
+	return out, err
+}
+
+// GetPermitTypeBySlug resolves a permit-type slug to its id within the tenant (admin path).
+// Unknown slug → ErrPermitTypeNotFound.
+func (s *Service) GetPermitTypeBySlug(ctx context.Context, tid uuid.UUID, slug string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.GetPermitTypeBySlug(ctx, slug)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPermitTypeNotFound
+		}
+		if e != nil {
+			return e
+		}
+		id = r.ID
+		return nil
+	})
+	return id, err
 }
 
 // SeedMooringType creates the built-in 'mooring' permit type for a tenant if none exists.

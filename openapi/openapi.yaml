@@ -421,6 +421,16 @@ paths:
       operationId: deletePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
+  /admin/permit-types/by-slug/{slug}:
+    get:
+      operationId: getPermitTypeBySlug
+      summary: Permit type detail by slug (admin; for slug-based catalog URLs)
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: permit type, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
 
   /apply/permit-types:
     get:
@@ -432,6 +442,18 @@ paths:
       responses:
         "200": { description: active permit types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApplyPermitType" } } } } }
         "404": { description: platform context }
+  /apply/permit-types/by-slug/{slug}:
+    get:
+      operationId: getApplyPermitTypeBySlug
+      summary: One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
+      description: >-
+        Returns the active permit type with the given slug — its custom fields and, for
+        spatial_mode=spots types, only the currently-available spots. 404 when the slug is
+        unknown, the type is inactive, or there is no tenant (platform context).
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: permit type, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyPermitType" } } } }
+        "404": { description: unknown/inactive slug, or platform context }
 
   /applications:
     post:
@@ -937,10 +959,11 @@ components:
     ApplyPermitType:
       type: object
       description: A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
-      required: [id, name, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields, spots]
+      required: [id, name, slug, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        slug: { type: string, description: "URL slug, unique per municipality (for deep linking to /apply/{slug})" }
         description: { type: string }
         priceCents: { type: integer }
         billingPeriod: { type: string }

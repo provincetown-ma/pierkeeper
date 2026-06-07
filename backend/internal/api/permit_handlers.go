@@ -186,10 +186,27 @@ func (s *Server) ListApplyPermitTypes(ctx context.Context, _ ListApplyPermitType
 	return ListApplyPermitTypes200JSONResponse(out), nil
 }
 
+// GetApplyPermitTypeBySlug is the public Apply read for one active permit type by slug.
+// Tenant-scoped (404 in platform context), auth optional. Unknown/inactive slug → 404.
+func (s *Server) GetApplyPermitTypeBySlug(ctx context.Context, req GetApplyPermitTypeBySlugRequestObject) (GetApplyPermitTypeBySlugResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return GetApplyPermitTypeBySlug404Response{}, nil
+	}
+	p, err := s.permits.GetApplyPermitTypeBySlug(ctx, t.ID, req.Slug)
+	if errors.Is(err, permits.ErrPermitTypeNotFound) {
+		return GetApplyPermitTypeBySlug404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetApplyPermitTypeBySlug200JSONResponse(applyPermitTypeToAPI(p)), nil
+}
+
 func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	desc := p.Description
 	out := ApplyPermitType{
-		Id: p.ID, Name: p.Name, Description: &desc, PriceCents: p.PriceCents,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents,
 		BillingPeriod: p.BillingPeriod, SpatialMode: p.SpatialMode,
 		WaitlistMode: ApplyPermitTypeWaitlistMode(p.WaitlistMode),
 		CapacityMode: ApplyPermitTypeCapacityMode(p.CapacityMode),
@@ -227,6 +244,27 @@ func (s *Server) ListPermitTypes(ctx context.Context, _ ListPermitTypesRequestOb
 		out = append(out, permitTypeToAPI(p))
 	}
 	return ListPermitTypes200JSONResponse(out), nil
+}
+
+// GetPermitTypeBySlug resolves a slug to its id, then reuses permitByID to return the full
+// aggregate (matching the list/create shape). Unknown slug → 404. Admin-only.
+func (s *Server) GetPermitTypeBySlug(ctx context.Context, req GetPermitTypeBySlugRequestObject) (GetPermitTypeBySlugResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	id, err := s.permits.GetPermitTypeBySlug(ctx, tid, req.Slug)
+	if errors.Is(err, permits.ErrPermitTypeNotFound) {
+		return GetPermitTypeBySlug404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pt, err := s.permitByID(ctx, tid, id)
+	if err != nil {
+		return nil, err
+	}
+	return GetPermitTypeBySlug200JSONResponse(pt), nil
 }
 
 func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeRequestObject) (CreatePermitTypeResponseObject, error) {

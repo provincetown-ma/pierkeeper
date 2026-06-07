@@ -111,6 +111,58 @@ func (q *Queries) DeletePermitTypeFields(ctx context.Context, permitTypeID uuid.
 	return err
 }
 
+const getPermitTypeBySlug = `-- name: GetPermitTypeBySlug :one
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
+FROM permit_types WHERE slug = $1
+`
+
+type GetPermitTypeBySlugRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
+	Description       string             `json:"description"`
+	PriceCents        int32              `json:"price_cents"`
+	GlCode            string             `json:"gl_code"`
+	Active            bool               `json:"active"`
+	BillingPeriod     string             `json:"billing_period"`
+	SpatialMode       string             `json:"spatial_mode"`
+	AreaGeomJson      interface{}        `json:"area_geom_json"`
+	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
+	WaitlistMode      string             `json:"waitlist_mode"`
+	CapacityMode      string             `json:"capacity_mode"`
+	Capacity          int32              `json:"capacity"`
+	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
+func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPermitTypeBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeBySlug, slug)
+	var i GetPermitTypeBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Description,
+		&i.PriceCents,
+		&i.GlCode,
+		&i.Active,
+		&i.BillingPeriod,
+		&i.SpatialMode,
+		&i.AreaGeomJson,
+		&i.WaitlistFeeCents,
+		&i.WaitlistMode,
+		&i.CapacityMode,
+		&i.Capacity,
+		&i.WaitlistAutoOffer,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertPermitSpot = `-- name: InsertPermitSpot :exec
 INSERT INTO permit_spots (tenant_id, permit_type_id, label, geom)
 VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326))

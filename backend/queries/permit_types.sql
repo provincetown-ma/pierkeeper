@@ -10,6 +10,14 @@ SELECT id, name, slug, description, price_cents, gl_code, active, billing_period
        created_at
 FROM permit_types ORDER BY created_at;
 
+-- name: GetPermitTypeBySlug :one
+-- RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
+SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
+       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
+       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       created_at
+FROM permit_types WHERE slug = $1;
+
 -- name: CountMooringTypes :one
 -- RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
 SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';

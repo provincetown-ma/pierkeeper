@@ -488,7 +488,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `mooring` type (the web Apply page renders that as "apply via the map") — each with its
   custom `fields` and, for `spatial_mode='spots'` types, **only currently-available spots**
   (no active permit, via `SpotHasActivePermit`). Served by `permits.ListApplyPermitTypes`
-  (one `WithTenantTx`). Schema: `ApplyPermitType` (reuses `PermitField`).
+  (one `WithTenantTx`, per-row via the shared `assembleApplyPermitType` helper). Schema:
+  `ApplyPermitType` (reuses `PermitField`; carries `slug` for deep-linking — see the by-slug
+  reads in "Permit types"). A single active type is also fetchable at
+  `GET /apply/permit-types/by-slug/{slug}`.
 - **Availability on the Apply read (B2, capacity-waitlists):** each `ApplyPermitType` also
   carries **live availability** (read-only, computed under the same tenant tx): `waitlistMode`/
   `capacityMode` (passthrough), `available` (remaining count ≥ 0; **null = unlimited/unbounded**),
@@ -651,6 +654,16 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   only collision check — no exclude-self pre-check, so a PUT renaming the name without a slug
   leaves the slug untouched). Non-admin → 403 (gates: `permit_types_e2e_test.go`,
   `TestPermitTypeSlugE2E`).
+- **By-slug reads (A2; mirror `GET /admin/tenants/by-slug/{slug}`):** admin
+  `GET /admin/permit-types/by-slug/{slug}` (`auth.RequireAdmin`) resolves the slug to its id
+  (`GetPermitTypeBySlug` query, RLS-scoped via `WithTenantTx`) then **reuses `permitByID`** to
+  return the full `PermitType` aggregate (no shape drift); unknown slug → **404**, non-admin →
+  403. Public `GET /apply/permit-types/by-slug/{slug}` (`tenancy.RequireTenant`, auth optional)
+  returns one **active** type as an `ApplyPermitType` (fields + only-available spots + live
+  availability via the shared `assembleApplyPermitType` helper, which `ListApplyPermitTypes`
+  now also calls per row); unknown/inactive slug → **404** (`ErrPermitTypeNotFound`), apex/no
+  tenant → 404. **`ApplyPermitType` now carries `slug`** so the Apply cards can deep-link to
+  `/apply/{slug}`. Gates: `TestPermitTypeBySlugAdminE2E`, `TestApplyPermitTypeBySlugE2E`.
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**

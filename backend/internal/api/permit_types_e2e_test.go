@@ -299,3 +299,76 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 		t.Fatalf("cross-tenant same slug should succeed: %+v", glDock)
 	}
 }
+
+// TestPermitTypeBySlugAdminE2E exercises GET /admin/permit-types/by-slug/{slug}: a known slug
+// returns the full aggregate (name/slug/fields/spots match), an unknown slug → 404, and a
+// non-admin (authenticated tenant user) → 403.
+func TestPermitTypeBySlugAdminE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	type ptAgg struct {
+		Id     string `json:"id"`
+		Name   string `json:"name"`
+		Slug   string `json:"slug"`
+		Fields []struct {
+			Label string `json:"label"`
+		} `json:"fields"`
+		Spots []struct {
+			Label string `json:"label"`
+		} `json:"spots"`
+	}
+
+	var created ptAgg
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
+		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
+		"fields", []any{obj("label", "Vessel color", "type", "text", "required", true)},
+		"spots", []any{
+			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
+			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
+		},
+	)), &created)
+	if created.Id == "" {
+		t.Fatalf("create: %+v", created)
+	}
+
+	// --- known slug → full aggregate matching the create shape ---
+	var got ptAgg
+	r := admin.get("/api/v1/admin/permit-types/by-slug/kayak-rack")
+	if r.StatusCode != 200 {
+		t.Fatalf("by-slug expected 200, got %d", r.StatusCode)
+	}
+	decode(t, r, &got)
+	if got.Id != created.Id || got.Name != "Kayak rack" || got.Slug != "kayak-rack" {
+		t.Fatalf("by-slug aggregate mismatch: %+v", got)
+	}
+	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
+		t.Fatalf("by-slug fields wrong: %+v", got.Fields)
+	}
+	if len(got.Spots) != 2 {
+		t.Fatalf("by-slug spots wrong: %+v", got.Spots)
+	}
+
+	// --- unknown slug → 404 ---
+	if r := admin.get("/api/v1/admin/permit-types/by-slug/does-not-exist"); r.StatusCode != 404 {
+		t.Fatalf("unknown slug expected 404, got %d", r.StatusCode)
+	}
+
+	// --- non-admin (authenticated tenant user) → 403 ---
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	user.post("/api/v1/auth/register", obj("email", "plainslug@x.test", "password", "supersecret12"))
+	if r := user.get("/api/v1/admin/permit-types/by-slug/kayak-rack"); r.StatusCode != 403 {
+		t.Fatalf("non-admin by-slug expected 403, got %d", r.StatusCode)
+	}
+}
