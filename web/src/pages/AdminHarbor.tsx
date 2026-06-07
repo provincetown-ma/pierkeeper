@@ -9,6 +9,7 @@ import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 // Human-friendly label for a draw target (matches the draw-button mapping).
@@ -49,6 +50,7 @@ export default function AdminHarbor() {
   usePageTitle("Manage harbor");
   const tenant = useTenant();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
+  const flash = useFlash();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -66,7 +68,9 @@ export default function AdminHarbor() {
   const [editHarborId, setEditHarborId] = useState<string | null>(null);
   const [coordText, setCoordText] = useState("");
   const [active, setActive] = useState<Target>("mooring");
-  const [msg, setMsg] = useState("");
+  // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
+  // Stays inline (NOT flashed) so it remains visible while the HM maps.
+  const [hint, setHint] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const [latlng, setLatLng] = useState({ lat: "", lng: "" });
   // Name for the next drawn feature. null = use the auto-suggested default (next
@@ -129,13 +133,13 @@ export default function AdminHarbor() {
           } as never,
         });
       }
-      setMsg(`Saved ${targetLabel(t)}.`);
+      flash.success(`Saved ${targetLabel(t)}.`);
       setDrawNameOverride(null); // revert to the (now incremented) suggested default
       await refetch();
     } catch (e) {
-      setMsg(`Failed to save ${targetLabel(t)}.`);
+      flash.error(`Failed to save ${targetLabel(t)}.`);
     }
-  }, [refetch]);
+  }, [refetch, flash]);
 
   // Latest data/brand/saveGeom for the map handlers, so the map is created ONCE and
   // never torn down on data changes (recreating it reset the view to the start position).
@@ -262,7 +266,7 @@ export default function AdminHarbor() {
     const lat = Number(latlng.lat);
     const lng = Number(latlng.lng);
     if (Number.isNaN(lat) || Number.isNaN(lng)) {
-      setMsg("Enter valid lat/lng.");
+      flash.error("Enter valid lat/lng.");
       return;
     }
     targetRef.current = "mooring";
@@ -286,7 +290,7 @@ export default function AdminHarbor() {
   function startNewHarbor() {
     setEditHarborId(null);
     chooseTarget("harbor");
-    setMsg(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
+    setHint(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
   // startEdit loads a harbor's boundary into Terra Draw's select/edit mode (drag the
   // shape, drag/add/delete vertices) and mirrors it into the lat/long textarea.
@@ -298,7 +302,7 @@ export default function AdminHarbor() {
     setCoordText(ringToText(ring));
     const draw = drawRef.current;
     if (!draw || ring.length < 3) {
-      setMsg(ring.length < 3 ? "This harbor has no boundary to edit yet — use the lat/long box or redraw." : "");
+      setHint(ring.length < 3 ? "This harbor has no boundary to edit yet — use the lat/long box or redraw." : "");
       return;
     }
     draw.clear();
@@ -308,7 +312,7 @@ export default function AdminHarbor() {
     const fid = snap.length ? String(snap[snap.length - 1].id) : null;
     editFeatureIdRef.current = fid;
     if (fid) draw.selectFeature(fid);
-    setMsg(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
+    setHint(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
   }
 
   function exitEdit() {
@@ -322,6 +326,7 @@ export default function AdminHarbor() {
     setCoordText("");
     setActive("mooring");
     targetRef.current = "mooring";
+    setHint(""); // the editing instruction no longer applies
   }
 
   // Save the boundary as edited on the map (the dragged Terra Draw feature).
@@ -330,11 +335,11 @@ export default function AdminHarbor() {
     const fid = editFeatureIdRef.current;
     const f = drawRef.current?.getSnapshot().find((x) => String(x.id) === fid);
     if (!id || !f) {
-      setMsg("Nothing to save — drag the boundary first, or use the lat/long box.");
+      flash.error("Nothing to save — drag the boundary first, or use the lat/long box.");
       return;
     }
     await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: f.geometry } as never });
-    setMsg("Boundary saved.");
+    flash.success("Boundary saved.");
     exitEdit();
     await refetch();
   }
@@ -345,11 +350,11 @@ export default function AdminHarbor() {
     if (!id) return;
     const poly = parseRingText(coordText);
     if (!poly) {
-      setMsg("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
+      flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
       return;
     }
     await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: poly } as never });
-    setMsg("Boundary updated from coordinates.");
+    flash.success("Boundary updated from coordinates.");
     exitEdit();
     await refetch();
   }
@@ -366,7 +371,7 @@ export default function AdminHarbor() {
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
       } as never,
     });
-    setMsg("Saved harbor settings (map start view updated).");
+    flash.success("Saved harbor settings (map start view updated).");
     await refetch();
   }
 
@@ -392,7 +397,7 @@ export default function AdminHarbor() {
       <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
         <Link to="/" className="text-xs text-slate-400 hover:text-slate-600">← Back to map</Link>
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
-        {msg && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{msg}</div>}
+        {hint && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
 
         {/* Harbors */}
         <div>

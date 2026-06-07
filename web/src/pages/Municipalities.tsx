@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
+import { useFlash } from "../flash/FlashProvider";
 
 // Platform console (apex, super-admin): list municipalities + create new ones.
 type Municipality = {
@@ -21,13 +22,13 @@ const BRAND = "#0f172a"; // platform (apex) brand; municipalities carry their ow
 export default function Municipalities() {
   usePageTitle("Municipalities");
   const { me, logout } = useAuth();
+  const flash = useFlash();
   const [rows, setRows] = useState<Municipality[]>([]);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [primaryColor, setPrimaryColor] = useState("#0ea5e9");
   const [hostname, setHostname] = useState("");
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
-  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -41,7 +42,6 @@ export default function Municipalities() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
-    setMsg("");
     setBusy(true);
     const { response } = await api.POST("/admin/tenants", {
       body: {
@@ -57,14 +57,14 @@ export default function Municipalities() {
       setName("");
       setSlug("");
       setHostname("");
-      setMsg("Municipality created.");
+      flash.success("Municipality created.");
       await load();
     } else if (response.status === 409) {
-      setMsg("That slug or hostname is already in use.");
+      flash.error("That slug or hostname is already in use.");
     } else if (response.status === 400) {
-      setMsg("Invalid slug or hostname. Slug must be lowercase letters, numbers, and hyphens.");
+      flash.error("Invalid slug or hostname. Slug must be lowercase letters, numbers, and hyphens.");
     } else {
-      setMsg("Could not create municipality.");
+      flash.error("Could not create municipality.");
     }
   }
 
@@ -76,8 +76,6 @@ export default function Municipalities() {
           <button onClick={() => void logout()} className="hover:underline">Sign out</button>
         </div>
         <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: BRAND }}>Municipalities</h1>
-
-        {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-4">{msg}</div>}
 
         <form onSubmit={create} className="mb-8 rounded-xl border bg-white p-5 grid grid-cols-2 gap-4">
           <h2 className="col-span-2 font-semibold text-slate-700">New municipality</h2>

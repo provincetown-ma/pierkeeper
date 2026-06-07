@@ -3,6 +3,8 @@ import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
+import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
 import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
 
@@ -105,8 +107,8 @@ export default function AdminPermitTypes() {
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [center, setCenter] = useState({ lng: -70.5, lat: 42.3, zoom: 13 });
-  const [msg, setMsg] = useState("");
-  const [slugError, setSlugError] = useState("");
+  const flash = useFlash();
+  const fe = useFormErrors();
   usePageTitle(draft?.name || "Permit types");
 
   const load = useCallback(async () => {
@@ -127,7 +129,6 @@ export default function AdminPermitTypes() {
   useEffect(() => {
     if (!routeSlug) {
       setDraft(null);
-      setMsg("");
       return;
     }
     // Already showing the requested type — don't clobber in-progress edits.
@@ -135,19 +136,17 @@ export default function AdminPermitTypes() {
     if (!listLoaded) return;
     const found = list.find((p) => p.slug === routeSlug);
     if (found) {
-      setMsg("");
-      setSlugError("");
+      fe.clearField("slug");
       setDraft(toDraft(found));
       return;
     }
     // Not in the loaded list — fetch by slug (covers stale lists / direct links).
     void api.GET("/admin/permit-types/by-slug/{slug}", { params: { path: { slug: routeSlug } } }).then(({ data, response }) => {
       if (response.status === 200 && data) {
-        setMsg("");
-        setSlugError("");
+        fe.clearField("slug");
         setDraft(toDraft(data as PermitType));
       } else {
-        setMsg("That permit type wasn't found.");
+        flash.error("That permit type wasn't found.");
         setDraft(null);
       }
     });
@@ -167,12 +166,13 @@ export default function AdminPermitTypes() {
     });
   }
   function setSlug(slug: string) {
-    setSlugError("");
+    fe.clearField("slug");
     up({ slug, slugTouched: true });
   }
 
   function addField() {
     if (!draft) return;
+    fe.clearPrefix("field.");
     up({ fields: [...draft.fields, { label: "", type: "text", required: false, options: [] }] });
   }
   function updField(i: number, patch: Partial<Field>) {
@@ -181,12 +181,14 @@ export default function AdminPermitTypes() {
   }
   function removeField(i: number) {
     if (!draft) return;
+    fe.clearPrefix("field.");
     up({ fields: draft.fields.filter((_, j) => j !== i) });
   }
   function moveField(i: number, dir: -1 | 1) {
     if (!draft) return;
     const j = i + dir;
     if (j < 0 || j >= draft.fields.length) return;
+    fe.clearPrefix("field.");
     const f = [...draft.fields];
     [f[i], f[j]] = [f[j], f[i]];
     up({ fields: f });
@@ -195,39 +197,67 @@ export default function AdminPermitTypes() {
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
-    setMsg("");
-    setSlugError("");
+    fe.clearAll();
+
+    // Compute per-field errors into a local object (React state is async — we can't
+    // read fe.errors right after setting it). We mirror these into fe at the end.
+    const errs: Record<string, string> = {};
     const priceCents = Math.round(Number(draft.priceDollars) * 100);
-    if (!draft.name.trim() || !draft.glCode.trim() || Number.isNaN(priceCents) || priceCents < 0) {
-      setMsg("Name, GL code, and a valid price are required.");
-      return;
-    }
+    if (!draft.name.trim()) errs.name = "Name is required.";
+    if (!draft.glCode.trim()) errs.glCode = "GL code is required.";
+    if (Number.isNaN(priceCents) || priceCents < 0) errs.priceDollars = "Enter a valid price (0 or more).";
+
     const waitlistFeeCents = Math.round(Number(draft.waitlistFeeDollars || "0") * 100);
-    if (Number.isNaN(waitlistFeeCents) || waitlistFeeCents < 0) {
-      setMsg("Waitlist fee must be a valid amount (0 or more).");
-      return;
+    if (draft.waitlistEnabled && (Number.isNaN(waitlistFeeCents) || waitlistFeeCents < 0)) {
+      errs.waitlistFeeDollars = "Enter a valid fee (0 or more).";
     }
-    if (draft.spatialMode === "area" && !draft.areaGeom) {
-      setMsg("Area mode needs a marker or zone on the map.");
-      return;
-    }
-    if (draft.fields.some((f) => !f.label.trim() || (f.type === "select" && f.options.filter((o) => o.trim()).length === 0))) {
-      setMsg("Each field needs a label; dropdowns need at least one option.");
-      return;
-    }
-    // capacity & waitlist validation (mirror the server)
+
+    // capacity & waitlist (mirror the server)
     const capacityMode: CapacityMode = draft.capacityMode === "inventory" && draft.spatialMode !== "spots" ? "unlimited" : draft.capacityMode;
     const capacityNum = Math.round(Number(draft.capacity));
     if (capacityMode === "fixed" && (Number.isNaN(capacityNum) || capacityNum < 1)) {
-      setMsg("Fixed capacity needs a number of 1 or more.");
+      errs.capacity = "Enter a number of 1 or more.";
+    }
+
+    draft.fields.forEach((f, i) => {
+      if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
+      if (f.type === "select" && f.options.filter((o) => o.trim()).length === 0) {
+        errs[`field.${i}.options`] = "Add at least one option.";
+      }
+    });
+
+    const trimmedSlug = draft.slug.trim();
+    if (trimmedSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)) {
+      errs.slug = "Use lowercase letters, numbers, and hyphens.";
+    }
+
+    if (Object.keys(errs).length > 0) {
+      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
+      flash.error("Please fix the highlighted fields.");
+      // Scroll/focus the first errored input, in form order.
+      const order = ["name", "slug", "glCode", "priceDollars", "waitlistFeeDollars", "capacity"];
+      draft.fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
+      const firstKey = order.find((k) => k in errs);
+      const idFor = (k: string) =>
+        k.startsWith("field.") ? `pt-${k.replace(/\./g, "-")}` : `pt-${k}`;
+      if (firstKey) {
+        const el = document.getElementById(idFor(firstKey));
+        el?.scrollIntoView({ block: "center" });
+        el?.focus();
+      }
+      return;
+    }
+
+    // Non-field validations (no single input to highlight) stay as flash errors.
+    if (draft.spatialMode === "area" && !draft.areaGeom) {
+      flash.error("Area mode needs a marker or zone on the map.");
       return;
     }
     const waitlistMode: WaitlistMode = draft.waitlistEnabled ? draft.waitlistMode : "none";
     if (waitlistMode === "when_full" && capacityMode === "unlimited") {
-      setMsg("Choose a capacity (fixed number or spots) to use 'only when full'.");
+      flash.error("Choose a capacity (fixed number or spots) to use 'only when full'.");
       return;
     }
-    const trimmedSlug = draft.slug.trim();
     const body = {
       name: draft.name.trim(),
       slug: trimmedSlug || undefined, // blank → server derives from name
@@ -255,18 +285,22 @@ export default function AdminPermitTypes() {
       ? await api.PUT("/admin/permit-types/{id}", { params: { path: { id: draft.id } }, body: body as never })
       : await api.POST("/admin/permit-types", { body: body as never });
     if (r.response.status === 409) {
-      setSlugError("That link is already taken — pick another.");
+      fe.setFieldError("slug", "That link is already taken — pick another.");
+      const el = document.getElementById("pt-slug");
+      el?.scrollIntoView({ block: "center" });
+      el?.focus();
       return;
     }
     if (r.response.status === 200 || r.response.status === 204) {
       const returnedSlug = (r.data as PermitType | undefined)?.slug;
+      flash.success("Permit type saved.");
       await load();
       // Reflect the saved type in the URL (its slug may differ if the server
       // derived/normalized it); the URL effect then re-opens it from the list.
       if (returnedSlug) nav(`/admin/permit-types/${returnedSlug}`);
       else nav("/admin/permit-types");
     } else {
-      setMsg("Could not save the permit type.");
+      flash.error("Couldn't save the permit type.");
     }
   }
 
@@ -282,8 +316,6 @@ export default function AdminPermitTypes() {
         <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
         <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>Permit types</h1>
         <p className="text-sm text-slate-500 mb-6">Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional spot on the map.</p>
-
-        {msg && <div className="rounded-lg bg-amber-50 text-amber-800 px-3 py-2 text-sm mb-4">{msg}</div>}
 
         {!draft && (
           <>
@@ -323,24 +355,31 @@ export default function AdminPermitTypes() {
 
         {draft && (
           <form onSubmit={save} className="rounded-xl border bg-white p-5 space-y-5">
+            <div className="text-sm mb-3">
+              <Link to="/admin/permit-types" className="hover:underline" style={{ color: brand }}>Permit types</Link>
+              <span className="text-slate-400"> / </span>
+              <span className="text-slate-500">{draft.name || "New permit type"}</span>
+            </div>
             <h2 className="font-semibold text-slate-700">{draft.id ? "Edit permit type" : "New permit type"}</h2>
 
             {/* identity + money */}
             <div className="grid grid-cols-2 gap-4">
               <label className="block col-span-2">
                 <span className="block text-sm text-slate-600 mb-1">Name</span>
-                <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.name} onChange={(e) => setName(e.target.value)} placeholder="Kayak rack" />
+                <input id="pt-name" required className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.name)}`} value={draft.name} onChange={(e) => { fe.clearField("name"); setName(e.target.value); }} placeholder="Kayak rack" />
+                <FieldError msg={fe.errors.name} />
               </label>
               <label className="block col-span-2">
                 <span className="block text-sm text-slate-600 mb-1">Link / slug</span>
                 <input
-                  className={`w-full rounded-lg border px-3 py-2 ${slugError ? "border-red-400" : "border-slate-300"}`}
+                  id="pt-slug"
+                  className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.slug)}`}
                   value={draft.slug}
                   onChange={(e) => setSlug(e.target.value)}
                   placeholder="kayak-rack"
                 />
-                {slugError ? (
-                  <span className="block text-xs text-red-600 mt-1">{slugError}</span>
+                {fe.errors.slug ? (
+                  <FieldError msg={fe.errors.slug} />
                 ) : (
                   <span className="block text-xs text-slate-400 mt-1">
                     Shareable apply link: <code>/apply/{draft.slug.trim() || "…"}</code>
@@ -349,7 +388,8 @@ export default function AdminPermitTypes() {
               </label>
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">Price (USD)</span>
-                <input required type="number" min="0" step="0.01" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.priceDollars} onChange={(e) => up({ priceDollars: e.target.value })} placeholder="120.00" />
+                <input id="pt-priceDollars" required type="number" min="0" step="0.01" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.priceDollars)}`} value={draft.priceDollars} onChange={(e) => { fe.clearField("priceDollars"); up({ priceDollars: e.target.value }); }} placeholder="120.00" />
+                <FieldError msg={fe.errors.priceDollars} />
               </label>
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">Billing frequency</span>
@@ -359,7 +399,8 @@ export default function AdminPermitTypes() {
               </label>
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">GL code</span>
-                <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.glCode} onChange={(e) => up({ glCode: e.target.value })} placeholder="4200-KAYAK" />
+                <input id="pt-glCode" required className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.glCode)}`} value={draft.glCode} onChange={(e) => { fe.clearField("glCode"); up({ glCode: e.target.value }); }} placeholder="4200-KAYAK" />
+                <FieldError msg={fe.errors.glCode} />
               </label>
               <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
                 <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
@@ -380,7 +421,7 @@ export default function AdminPermitTypes() {
                 {draft.fields.map((f, i) => (
                   <div key={i} className="rounded-lg border border-slate-200 p-2 space-y-2">
                     <div className="flex gap-2 items-center">
-                      <input className="flex-1 min-w-0 rounded border border-slate-300 px-2 py-1 text-sm" placeholder="Field label (e.g. Slip number)" value={f.label} onChange={(e) => updField(i, { label: e.target.value })} />
+                      <input id={`pt-field-${i}-label`} className={`flex-1 min-w-0 rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`} placeholder="Field label (e.g. Slip number)" value={f.label} onChange={(e) => { fe.clearField(`field.${i}.label`); updField(i, { label: e.target.value }); }} />
                       <select className="rounded border border-slate-300 px-2 py-1 text-sm" value={f.type} onChange={(e) => updField(i, { type: e.target.value as FieldType })}>
                         {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
@@ -389,8 +430,12 @@ export default function AdminPermitTypes() {
                       <button type="button" onClick={() => moveField(i, 1)} className="text-slate-400 hover:text-slate-600 px-1">↓</button>
                       <button type="button" onClick={() => removeField(i)} className="text-red-600 text-xs hover:underline">remove</button>
                     </div>
+                    <FieldError msg={fe.errors[`field.${i}.label`]} />
                     {f.type === "select" && (
-                      <input className="w-full rounded border border-slate-300 px-2 py-1 text-sm" placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) })} />
+                      <>
+                        <input id={`pt-field-${i}-options`} className={`w-full rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`} placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => { fe.clearField(`field.${i}.options`); updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) }); }} />
+                        <FieldError msg={fe.errors[`field.${i}.options`]} />
+                      </>
                     )}
                   </div>
                 ))}
@@ -412,9 +457,10 @@ export default function AdminPermitTypes() {
                   <input type="radio" name="capacityMode" checked={draft.capacityMode === "fixed"} onChange={() => up({ capacityMode: "fixed" })} />
                   Fixed number
                   {draft.capacityMode === "fixed" && (
-                    <input type="number" min="1" step="1" className="w-24 rounded-lg border border-slate-300 px-2 py-1" value={draft.capacity} onChange={(e) => up({ capacity: e.target.value })} />
+                    <input id="pt-capacity" type="number" min="1" step="1" className={`w-24 rounded-lg border px-2 py-1 ${fieldBorder(fe.errors.capacity)}`} value={draft.capacity} onChange={(e) => { fe.clearField("capacity"); up({ capacity: e.target.value }); }} />
                   )}
                 </label>
+                <FieldError msg={fe.errors.capacity} />
                 {draft.spatialMode === "spots" && (
                   <label className="flex items-center gap-2">
                     <input type="radio" name="capacityMode" checked={draft.capacityMode === "inventory"} onChange={() => up({ capacityMode: "inventory" })} />
@@ -449,7 +495,8 @@ export default function AdminPermitTypes() {
 
                   <label className="block">
                     <span className="block text-sm text-slate-600 mb-1">Waitlist fee (USD)</span>
-                    <input type="number" min="0" step="0.01" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={draft.waitlistFeeDollars} onChange={(e) => up({ waitlistFeeDollars: e.target.value })} placeholder="0.00" />
+                    <input id="pt-waitlistFeeDollars" type="number" min="0" step="0.01" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.waitlistFeeDollars)}`} value={draft.waitlistFeeDollars} onChange={(e) => { fe.clearField("waitlistFeeDollars"); up({ waitlistFeeDollars: e.target.value }); }} placeholder="0.00" />
+                    <FieldError msg={fe.errors.waitlistFeeDollars} />
                     <span className="block text-xs text-slate-400 mt-1">Charged when someone joins this type's waitlist (0 = none).</span>
                   </label>
 

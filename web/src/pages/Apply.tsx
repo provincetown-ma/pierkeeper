@@ -4,6 +4,7 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useAuth } from "../auth/AuthProvider";
+import { useFlash } from "../flash/FlashProvider";
 
 type FieldType = "text" | "number" | "date" | "select" | "boolean";
 type Field = { id?: string; label: string; type: FieldType; required?: boolean; options?: string[] };
@@ -172,11 +173,11 @@ function ApplyForm({
   loggedIn: boolean;
   waitlist: boolean;
 }) {
+  const flash = useFlash();
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [spotId, setSpotId] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [done, setDone] = useState(false);
 
   const set = (id: string, v: string | boolean) => setValues((s) => ({ ...s, [id]: v }));
@@ -198,7 +199,6 @@ function ApplyForm({
     e.preventDefault();
     if (!canSubmit) return;
     setBusy(true);
-    setError("");
 
     const fieldValues: Record<string, unknown> = {};
     for (const f of fields) {
@@ -214,9 +214,9 @@ function ApplyForm({
     const { response } = await api.POST("/applications", { body: body as never });
     setBusy(false);
     if (response.status === 200) setDone(true);
-    else if (response.status === 409) setError("That spot is no longer available. Please pick another.");
-    else if (response.status === 400) setError("Please check the required fields and try again.");
-    else setError("Could not submit your application. Please try again.");
+    else if (response.status === 409) flash.error("That spot is no longer available. Please pick another.");
+    else if (response.status === 400) flash.error("Please check the required fields and try again.");
+    else flash.error("Could not submit your application. Please try again.");
   }
 
   if (done) {
@@ -313,8 +313,6 @@ function ApplyForm({
           </span>
         </label>
       )}
-
-      {error && <div className="rounded bg-red-50 text-red-700 px-3 py-2">{error}</div>}
 
       <button
         disabled={!canSubmit}

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
 
 type AdminUser = {
   id: string;
@@ -18,11 +19,11 @@ export default function AdminUsers() {
   usePageTitle("Manage admins");
   const { me } = useAuth();
   const brand = useBrand();
+  const flash = useFlash();
   const isPlatform = me?.realm === "platform";
   const [tenantSlug, setTenantSlug] = useState("");
   const [admins, setAdmins] = useState<AdminUser[]>([]);
   const [email, setEmail] = useState("");
-  const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/users", {
@@ -37,18 +38,17 @@ export default function AdminUsers() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
-    setMsg("");
     const { response } = await api.POST("/admin/users", {
       body: { email, ...(isPlatform ? { tenantSlug } : {}) },
     });
     if (response.status === 200) {
       setEmail("");
-      setMsg("Admin created — a set-password link was emailed.");
+      flash.success("Admin created — a set-password link was emailed.");
       await load();
     } else if (response.status === 409) {
-      setMsg("That email already has an account in this municipality.");
+      flash.error("That email already has an account in this municipality.");
     } else {
-      setMsg("Could not create admin.");
+      flash.error("Could not create admin.");
     }
   }
 
@@ -72,8 +72,6 @@ export default function AdminUsers() {
             <button onClick={() => void load()} className="rounded-lg px-3 py-2 text-white" style={{ background: brand }}>Load</button>
           </div>
         )}
-
-        {msg && <div className="rounded-lg bg-slate-100 text-slate-700 px-3 py-2 text-sm mb-4">{msg}</div>}
 
         <form onSubmit={create} className="mb-6 flex gap-2 items-end">
           <label className="flex-1">

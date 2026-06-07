@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { useFlash } from "../flash/FlashProvider";
 import type { MapPick } from "./MapView";
 
 // ApplyPanel turns a map pick into a submitted application. Point picks are previewed
@@ -16,6 +17,7 @@ export function ApplyPanel({
   onClose: () => void;
 }) {
   const { me } = useAuth();
+  const flash = useFlash();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -25,7 +27,6 @@ export function ApplyPanel({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState("");
 
   const blocked = pick.kind === "point" && pick.valid === false;
 
@@ -40,7 +41,6 @@ export function ApplyPanel({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError("");
     // The backend application kinds are "point" and "claim_existing"; a "mooring" pick
     // means claiming a placed mooring, which the server expects as "claim_existing".
     const body: Record<string, unknown> = {
@@ -56,9 +56,9 @@ export function ApplyPanel({
     const { response } = await api.POST("/applications", { body: body as never });
     setBusy(false);
     if (response.status === 200) setDone(true);
-    else if (response.status === 409) setError("That mooring is no longer available.");
-    else if (response.status === 422) setError("That spot isn't allowed. Try another location.");
-    else setError("Could not submit your application.");
+    else if (response.status === 409) flash.error("That mooring is no longer available.");
+    else if (response.status === 422) flash.error("That spot isn't allowed. Try another location.");
+    else flash.error("Could not submit your application.");
   }
 
   return (
@@ -99,7 +99,6 @@ export function ApplyPanel({
           <input className="w-full border rounded px-2 py-1" required placeholder="Vessel type (e.g. sailboat)" value={vesselType} onChange={(e) => setVesselType(e.target.value)} />
           <input className="w-full border rounded px-2 py-1" required type="number" min="1" step="any" placeholder="Length overall (ft)" value={loaFt} onChange={(e) => setLoaFt(e.target.value)} />
           <textarea className="w-full border rounded px-2 py-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-          {error && <div className="text-red-600">{error}</div>}
           <button disabled={busy || blocked} className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-50" style={{ background: brand }}>
             {busy ? "Submitting…" : "Submit application"}
           </button>
