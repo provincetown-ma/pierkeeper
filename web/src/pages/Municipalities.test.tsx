@@ -1,0 +1,95 @@
+import { describe, it, expect, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import Municipalities from "./Municipalities";
+import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+// LocationPicker creates a real MapLibre map, which can't initialize WebGL under
+// jsdom (the map UI isn't under test here). Stub it with a placeholder; vi.mock is
+// hoisted above the page import, so the page picks up the mock.
+vi.mock("../map/LocationPicker", () => ({
+  DEFAULT_LOCATION: { centerLng: -70.5, centerLat: 42.3, zoom: 8 },
+  LocationPicker: () => <div data-testid="location-picker" />,
+}));
+
+// A minimal Municipality (server list shape) for the list fixture.
+const aMunicipality = {
+  id: "m1",
+  slug: "ptown",
+  name: "Provincetown Harbor",
+  primaryColor: "#0ea5e9",
+  domains: ["provincetown.localhost"],
+  createdAt: "2026-01-01T00:00:00Z",
+};
+
+describe("Municipalities", () => {
+  it("creates a municipality and flashes success", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    await screen.findByText("Provincetown Harbor");
+
+    // The POST returns a new tenant detail; re-stub the GET to include it so the
+    // refreshed list reflects the create.
+    const created = { ...aMunicipality, id: "m2", slug: "gloucester", name: "Gloucester Harbor", domains: [] };
+    server.use(
+      http.post("*/api/v1/admin/tenants", () => HttpResponse.json(created, { status: 200 })),
+      http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality, created])),
+    );
+
+    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Gloucester Harbor");
+    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "gloucester");
+    await user.click(screen.getByRole("button", { name: /create municipality/i }));
+
+    expect(await screen.findByText("Municipality created.")).toBeInTheDocument();
+    expect(await screen.findByText("Gloucester Harbor")).toBeInTheDocument();
+  });
+
+  it("shows inline validation for a bad slug and blocks the call", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    await screen.findByText("Provincetown Harbor");
+
+    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Bad Town");
+    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "Bad Slug!");
+    await user.click(screen.getByRole("button", { name: /create municipality/i }));
+
+    expect(
+      await screen.findByText("Use lowercase letters, numbers, and hyphens."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
+  });
+
+  it("flashes a duplicate error on a 409 conflict", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    await screen.findByText("Provincetown Harbor");
+
+    server.use(http.post("*/api/v1/admin/tenants", () => new HttpResponse(null, { status: 409 })));
+
+    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Provincetown Harbor");
+    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "ptown");
+    await user.click(screen.getByRole("button", { name: /create municipality/i }));
+
+    expect(
+      await screen.findByText("That slug or hostname is already in use."),
+    ).toBeInTheDocument();
+  });
+});
