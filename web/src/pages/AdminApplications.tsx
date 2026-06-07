@@ -3,6 +3,10 @@ import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { money } from "../lib/format";
+import { PageShell } from "../ui/PageShell";
 import { StatusBadge, PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 
 type QueueApp = {
@@ -60,12 +64,23 @@ type Charge = {
   createdAt?: string;
 };
 
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 const kindLabel = (k: string) => (k === "waitlist_fee" ? "Waitlist fee" : "Permit fee");
+
+// Simple admin transitions map to distinct typed endpoints. This typed dispatch
+// replaces the old runtime-interpolated `/admin/applications/{id}/${verb}` path
+// (which the typed client couldn't check, hence the former `as never`).
+const ACTION_ROUTES = {
+  "start-review": (id: string) => api.POST("/admin/applications/{id}/start-review", { params: { path: { id } } }),
+  approve: (id: string) => api.POST("/admin/applications/{id}/approve", { params: { path: { id } } }),
+  waitlist: (id: string) => api.POST("/admin/applications/{id}/waitlist", { params: { path: { id } } }),
+  reject: (id: string) => api.POST("/admin/applications/{id}/reject", { params: { path: { id } } }),
+} as const;
+
+type ActionVerb = keyof typeof ACTION_ROUTES;
 
 // allowed admin actions per current status (simple transitions; grant is handled
 // inline for non-mooring apps and in the map workspace for mooring apps)
-const ACTIONS: Record<string, { label: string; verb: string }[]> = {
+const ACTIONS: Record<string, { label: string; verb: ActionVerb }[]> = {
   submitted: [
     { label: "Start review", verb: "start-review" },
     { label: "Approve", verb: "approve" },
@@ -93,6 +108,7 @@ function fmtValue(v: unknown): string {
 export default function AdminApplications() {
   usePageTitle("Review applications");
   const brand = useBrand();
+  const flash = useFlash();
   const [apps, setApps] = useState<QueueApp[]>([]);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
   const [permits, setPermits] = useState<Permit[]>([]);
@@ -135,27 +151,27 @@ export default function AdminApplications() {
     void load();
   }, [load]);
 
-  async function act(id: string, verb: string) {
-    await api.POST(`/admin/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
-    await load();
+  async function act(id: string, verb: ActionVerb) {
+    await apiCall(() => ACTION_ROUTES[verb](id), { flash, success: "Application updated.", onSuccess: () => void load() });
   }
 
   async function offerNext(permitTypeId: string) {
-    await api.POST("/admin/permit-types/{id}/offer-next", { params: { path: { id: permitTypeId } } });
-    await load();
+    await apiCall(
+      () => api.POST("/admin/permit-types/{id}/offer-next", { params: { path: { id: permitTypeId } } }),
+      { flash, success: "Offered to the next person on the waitlist.", onSuccess: () => void load() },
+    );
   }
 
   async function revoke(permitId: string) {
     if (!window.confirm("Revoke this permit? This frees the slot.")) return;
-    await api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } });
-    await load();
+    await apiCall(
+      () => api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } }),
+      { flash, success: "Permit revoked.", onSuccess: () => void load() },
+    );
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-3xl mx-auto">
-        <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
-        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>Application review queue</h1>
+    <PageShell title="Application review queue" backLink={{ to: "/", label: "Back to map" }} maxWidth="max-w-3xl">
         <ul className="space-y-3">
           {apps.map((a) => (
             <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} onGranted={load} />
@@ -168,8 +184,7 @@ export default function AdminApplications() {
         <GrantedPermits permits={permits} brand={brand} onRevoke={revoke} />
 
         <ChargesView brand={brand} />
-      </div>
-    </main>
+    </PageShell>
   );
 }
 
@@ -237,7 +252,7 @@ function QueueRow({
   app: QueueApp;
   fieldLabels: Map<string, PermitField>;
   brand: string;
-  onAct: (id: string, verb: string) => Promise<void>;
+  onAct: (id: string, verb: ActionVerb) => Promise<void>;
   onGranted: () => Promise<void>;
 }) {
   const mooring = isMooring(app);
@@ -327,7 +342,7 @@ function InlineGrant({ id, brand, onGranted }: { id: string; brand: string; onGr
     setMsg("");
     const { response } = await api.POST("/admin/applications/{id}/grant", {
       params: { path: { id } },
-      body: { permitNumber: permitNumber || undefined } as never,
+      body: { permitNumber: permitNumber || undefined },
     });
     setBusy(false);
     if (response.status === 204) {
@@ -369,7 +384,7 @@ function ChargesView({ brand }: { brand: string }) {
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/charges", {
-      params: { query: filter ? { status: filter } : {} } as never,
+      params: { query: filter ? { status: filter } : {} },
     });
     setCharges((data as Charge[]) ?? []);
   }, [filter]);
@@ -413,7 +428,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
     setMsg("");
     const { response } = await api.POST("/admin/charges/{id}/record-payment", {
       params: { path: { id: charge.id } },
-      body: { method, reference: reference || undefined } as never,
+      body: { method, reference: reference || undefined },
     });
     setBusy(false);
     if (response.status === 204) await onChange();

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
-import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { useFormErrors } from "../lib/formErrors";
+import { PageShell } from "../ui/PageShell";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 
 type AdminUser = {
   id: string;
@@ -15,11 +18,14 @@ type AdminUser = {
   emailVerified: boolean;
 };
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export default function AdminUsers() {
   usePageTitle("Manage admins");
   const { me } = useAuth();
-  const brand = useBrand();
   const flash = useFlash();
+  const fe = useFormErrors();
   const isPlatform = me?.realm === "platform";
   const [tenantSlug, setTenantSlug] = useState("");
   const [admins, setAdmins] = useState<AdminUser[]>([]);
@@ -38,67 +44,117 @@ export default function AdminUsers() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
-    const { response } = await api.POST("/admin/users", {
-      body: { email, ...(isPlatform ? { tenantSlug } : {}) },
-    });
-    if (response.status === 200) {
-      setEmail("");
-      flash.success("Admin created — a set-password link was emailed.");
-      await load();
-    } else if (response.status === 409) {
-      flash.error("That email already has an account in this municipality.");
-    } else {
-      flash.error("Could not create admin.");
+    fe.clearAll();
+
+    // Validate up front → inline field errors. React state is async, so we collect
+    // into a local object, mirror into fe, and gate the call (mirror the flagship).
+    const errs: Record<string, string> = {};
+    const trimmedEmail = email.trim();
+    const trimmedSlug = tenantSlug.trim();
+    if (!trimmedEmail) errs.email = "Email is required.";
+    else if (!EMAIL_RE.test(trimmedEmail)) errs.email = "Enter a valid email address.";
+    if (isPlatform) {
+      if (!trimmedSlug) errs.tenantSlug = "Municipality slug is required.";
+      else if (!SLUG_RE.test(trimmedSlug)) errs.tenantSlug = "Use lowercase letters, numbers, and hyphens.";
     }
+
+    if (Object.keys(errs).length > 0) {
+      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
+      flash.error("Please fix the highlighted fields.");
+      const order = ["tenantSlug", "email"];
+      const firstKey = order.find((k) => k in errs);
+      if (firstKey) {
+        const el = document.getElementById(`au-${firstKey}`);
+        el?.scrollIntoView({ block: "center" });
+        el?.focus();
+      }
+      return;
+    }
+
+    await apiCall(
+      () =>
+        api.POST("/admin/users", {
+          body: { email: trimmedEmail, ...(isPlatform ? { tenantSlug: trimmedSlug } : {}) },
+        }),
+      {
+        flash,
+        success: "Admin created — a set-password link was emailed.",
+        onSuccess: () => {
+          setEmail("");
+          void load();
+        },
+        onError: (status) => {
+          if (status === 409) {
+            // Email-exists is field-specific → an inline email error reads clearer
+            // than a top-of-page flash.
+            fe.setFieldError("email", "That email already has an account in this municipality.");
+            const el = document.getElementById("au-email");
+            el?.scrollIntoView({ block: "center" });
+            el?.focus();
+            return true; // suppress the generic flash
+          }
+          return false;
+        },
+      },
+    );
   }
 
   async function deactivate(id: string) {
-    await api.POST("/admin/users/{id}/deactivate", { params: { path: { id } } });
-    await load();
+    await apiCall(
+      () => api.POST("/admin/users/{id}/deactivate", { params: { path: { id } } }),
+      { flash, success: "Admin deactivated.", onSuccess: () => void load() },
+    );
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-2xl mx-auto">
-        <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Home</Link>
-        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>Manage admins</h1>
-
-        {isPlatform && (
-          <div className="mb-4 flex gap-2 items-end">
-            <label className="flex-1">
-              <span className="block text-sm text-slate-600 mb-1">Municipality (tenant slug)</span>
-              <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={tenantSlug} onChange={(e) => setTenantSlug(e.target.value)} placeholder="ptown" />
-            </label>
-            <button onClick={() => void load()} className="rounded-lg px-3 py-2 text-white" style={{ background: brand }}>Load</button>
+    <PageShell title="Manage admins" backLink={{ to: "/", label: "Home" }}>
+      {isPlatform && (
+        <div className="mb-4 flex gap-2 items-end">
+          <div className="flex-1">
+            <TextField
+              label="Municipality (tenant slug)"
+              id="au-tenantSlug"
+              value={tenantSlug}
+              onChange={(e) => { fe.clearField("tenantSlug"); setTenantSlug(e.target.value); }}
+              placeholder="ptown"
+              error={fe.errors.tenantSlug}
+            />
           </div>
-        )}
+          <Button onClick={() => void load()} className="mb-4">Load</Button>
+        </div>
+      )}
 
-        <form onSubmit={create} className="mb-6 flex gap-2 items-end">
-          <label className="flex-1">
-            <span className="block text-sm text-slate-600 mb-1">New admin email</span>
-            <input type="email" required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <button className="rounded-lg px-3 py-2 text-white" style={{ background: brand }}>Add admin</button>
-        </form>
+      <form onSubmit={create} className="mb-6 flex gap-2 items-end">
+        <div className="flex-1">
+          <TextField
+            label="New admin email"
+            id="au-email"
+            inputMode="email"
+            value={email}
+            onChange={(e) => { fe.clearField("email"); setEmail(e.target.value); }}
+            error={fe.errors.email}
+          />
+        </div>
+        <Button className="mb-4">Add admin</Button>
+      </form>
 
-        <ul className="divide-y rounded-xl border bg-white">
-          {admins.map((a) => (
-            <li key={a.id} className="flex items-center justify-between px-4 py-3">
-              <div>
-                <div className="font-medium text-slate-800">{a.email}</div>
-                <div className="text-xs text-slate-400">
-                  {a.status}
-                  {a.emailVerified ? " · verified" : " · unverified"}
-                </div>
+      <ul className="divide-y rounded-xl border bg-white">
+        {admins.map((a) => (
+          <li key={a.id} className="flex items-center justify-between px-4 py-3">
+            <div>
+              <div className="font-medium text-slate-800">{a.email}</div>
+              <div className="text-xs text-slate-400">
+                {a.status}
+                {a.emailVerified ? " · verified" : " · unverified"}
               </div>
-              {a.status === "active" && (
-                <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
-              )}
-            </li>
-          ))}
-          {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No admins to show.</li>}
-        </ul>
-      </div>
-    </main>
+            </div>
+            {a.status === "active" && (
+              <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
+            )}
+          </li>
+        ))}
+        {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No admins to show.</li>}
+      </ul>
+    </PageShell>
   );
 }

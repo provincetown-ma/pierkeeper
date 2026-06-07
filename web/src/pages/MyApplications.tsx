@@ -4,6 +4,9 @@ import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { money } from "../lib/format";
+import { PageShell } from "../ui/PageShell";
 
 type Application = {
   id: string;
@@ -44,10 +47,6 @@ type Charge = {
   applicationId?: string | null;
   createdAt: string;
 };
-
-function money(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
 
 const KIND_LABEL: Record<string, string> = {
   point: "New mooring",
@@ -91,46 +90,44 @@ export default function MyApplications() {
     void load();
   }, [load]);
 
+  // Counter-proposal response: a verb maps to a distinct typed endpoint. A typed
+  // dispatch replaces the old runtime-interpolated `as never` path.
+  const PROPOSAL_ROUTES = {
+    accept: (id: string) => api.POST("/applications/{id}/accept", { params: { path: { id } } }),
+    decline: (id: string) => api.POST("/applications/{id}/decline", { params: { path: { id } } }),
+  } as const;
+
   async function respond(id: string, verb: "accept" | "decline") {
-    const { response } = await api.POST(`/applications/{id}/${verb}` as never, { params: { path: { id } }, body: {} } as never);
-    if (response.status === 204) {
-      flash.success(verb === "accept" ? "Accepted — the mooring is assigned to you." : "Declined — the harbor master will follow up.");
-      await load();
-    } else if (response.status === 422) {
-      flash.error("That proposed spot is no longer available — the harbor master will propose another.");
-    } else {
-      flash.error("Could not submit your response.");
-    }
+    await apiCall(() => PROPOSAL_ROUTES[verb](id), {
+      flash,
+      success: verb === "accept" ? "Accepted — the mooring is assigned to you." : "Declined — the harbor master will follow up.",
+      errors: { 422: "That proposed spot is no longer available — the harbor master will propose another." },
+      onSuccess: () => void load(),
+    });
   }
 
   async function respondOffer(a: Application, action: "accept" | "stay" | "leave") {
-    const { response } =
+    const fn =
       action === "accept"
-        ? await api.POST("/applications/{id}/accept-offer", { params: { path: { id: a.id } } })
-        : await api.POST("/applications/{id}/decline-offer", {
-            params: { path: { id: a.id } },
-            body: { stay: action === "stay" },
-          });
-    if (response.status === 204) {
-      if (action === "accept") {
-        flash.success(a.kind ? "Accepted — the harbormaster will finalize your mooring." : "Accepted — your permit has been granted.");
-      } else if (action === "stay") {
-        flash.success("You kept your spot on the waitlist.");
-      } else {
-        flash.success("You've been removed from the waitlist.");
-      }
-      await load();
-    } else {
-      flash.error("Could not submit your response.");
-    }
+        ? () => api.POST("/applications/{id}/accept-offer", { params: { path: { id: a.id } } })
+        : () =>
+            api.POST("/applications/{id}/decline-offer", {
+              params: { path: { id: a.id } },
+              body: { stay: action === "stay" },
+            });
+    const success =
+      action === "accept"
+        ? a.kind
+          ? "Accepted — the harbormaster will finalize your mooring."
+          : "Accepted — your permit has been granted."
+        : action === "stay"
+          ? "You kept your spot on the waitlist."
+          : "You've been removed from the waitlist.";
+    await apiCall(fn, { flash, success, onSuccess: () => void load() });
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-2xl mx-auto">
-        <Link to="/" className="text-sm text-slate-400 hover:text-slate-600">← Back to map</Link>
-        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>My permits &amp; applications</h1>
-
+    <PageShell title="My permits & applications" backLink={{ to: "/", label: "Back to map" }}>
         {!loaded ? (
           <p className="text-slate-400">Loading…</p>
         ) : (
@@ -260,8 +257,7 @@ export default function MyApplications() {
             </section>
           </>
         )}
-      </div>
-    </main>
+    </PageShell>
   );
 }
 
