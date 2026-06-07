@@ -1,29 +1,21 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { money } from "../lib/format";
+import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { PageShell } from "../ui/PageShell";
+import { Button } from "../ui/Button";
 
-type FieldType = "text" | "number" | "date" | "select" | "boolean";
-type Field = { id?: string; label: string; type: FieldType; required?: boolean; options?: string[] };
-type Spot = { id: string; label: string };
-type PermitType = {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string;
-  priceCents: number;
-  billingPeriod: string;
-  spatialMode: string; // none | area | spots | mooring
-  state: "open" | "waitlist" | "closed";
-  available?: number | null;
-  soldOut: boolean;
-  fields: Field[];
-  spots: Spot[];
-};
+type PermitType = components["schemas"]["ApplyPermitType"];
 
+// Apply uses its own "per season"-style display phrasing — a display choice distinct
+// from format.periodLabel's title-case ("Seasonal"). Keep it.
 const PERIOD_LABELS: Record<string, string> = {
   one_time: "one-time",
   daily: "per day",
@@ -32,7 +24,6 @@ const PERIOD_LABELS: Record<string, string> = {
   seasonal: "per season",
   annual: "per year",
 };
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
 const periodLabel = (p: string) => PERIOD_LABELS[p] ?? p;
 
 export default function Apply() {
@@ -59,13 +50,12 @@ export default function Apply() {
         .GET("/apply/permit-types/by-slug/{slug}", { params: { path: { slug } } })
         .then(({ data, response }) => {
           if (response.status === 200 && data) {
-            const t = data as PermitType;
-            if (t.spatialMode === "mooring") {
+            if (data.spatialMode === "mooring") {
               navigate("/", { state: { apply: true }, replace: true });
               return;
             }
-            setTypes([t]);
-            setOpenId(t.id);
+            setTypes([data]);
+            setOpenId(data.id);
           } else {
             setNotFound(true);
           }
@@ -78,87 +68,81 @@ export default function Apply() {
     setLoading(true);
     setNotFound(false);
     void api.GET("/apply/permit-types").then(({ data }) => {
-      setTypes((data as PermitType[]) ?? []);
+      setTypes(data ?? []);
       setLoading(false);
     });
   }, [slug, navigate]);
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-2xl mx-auto">
-        <Link to={slug ? "/apply" : "/"} className="text-sm text-slate-400 hover:text-slate-600">
-          {slug ? "← All permit types" : "← Back to map"}
-        </Link>
-        <h1 className="text-2xl font-bold mt-2 mb-1" style={{ color: brand }}>Apply for a permit</h1>
-        <p className="text-sm text-slate-500 mb-6">
-          Choose what you'd like to apply for. The harbormaster reviews every application and
-          will email you as it progresses.
+    <PageShell
+      title="Apply for a permit"
+      subtitle="Choose what you'd like to apply for. The harbormaster reviews every application and will email you as it progresses."
+      backLink={{ to: slug ? "/apply" : "/", label: slug ? "All permit types" : "Back to map" }}
+    >
+      {loading ? (
+        <p className="text-slate-400 text-sm">Loading…</p>
+      ) : notFound ? (
+        // Carve-out: terminal not-found body stays inline.
+        <p className="text-slate-400 text-sm">
+          That permit type isn't available.{" "}
+          <Link to="/apply" className="underline" style={{ color: brand }}>See all permit types</Link>.
         </p>
-
-        {loading ? (
-          <p className="text-slate-400 text-sm">Loading…</p>
-        ) : notFound ? (
-          <p className="text-slate-400 text-sm">
-            That permit type isn't available.{" "}
-            <Link to="/apply" className="underline" style={{ color: brand }}>See all permit types</Link>.
-          </p>
-        ) : types.length === 0 ? (
-          <p className="text-slate-400 text-sm">This municipality has no permit types available yet.</p>
-        ) : (
-          <ul className="space-y-4">
-            {types.map((t) => (
-              <li key={t.id} className="rounded-xl border bg-white">
-                <div className="flex items-start justify-between gap-4 p-5">
-                  <div>
-                    <div className="font-semibold text-slate-800">
-                      <Link to={`/apply/${t.slug}`} className="hover:underline">{t.name}</Link>{" "}
-                      <span className="font-normal text-slate-500">
-                        · {money(t.priceCents)} {periodLabel(t.billingPeriod)}
-                      </span>
-                    </div>
-                    {t.description && <p className="text-sm text-slate-500 mt-1">{t.description}</p>}
-                    {t.state === "open" && typeof t.available === "number" && (
-                      <p className="text-xs text-slate-400 mt-1">{t.available} available</p>
-                    )}
-                    {t.state === "waitlist" && (
-                      <p className="text-xs text-amber-700 mt-1">
-                        Full — you can join the waitlist and we'll notify you when a spot opens.
-                      </p>
-                    )}
-                  </div>
-                  {t.state === "closed" ? (
-                    <span className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium bg-slate-100 text-slate-400">
-                      Sold out
+      ) : types.length === 0 ? (
+        <p className="text-slate-400 text-sm">This municipality has no permit types available yet.</p>
+      ) : (
+        <ul className="space-y-4">
+          {types.map((t) => (
+            <li key={t.id} className="rounded-xl border bg-white">
+              <div className="flex items-start justify-between gap-4 p-5">
+                <div>
+                  <div className="font-semibold text-slate-800">
+                    <Link to={`/apply/${t.slug}`} className="hover:underline">{t.name}</Link>{" "}
+                    <span className="font-normal text-slate-500">
+                      · {money(t.priceCents)} {periodLabel(t.billingPeriod)}
                     </span>
-                  ) : (
-                    <button
-                      onClick={() =>
-                        t.spatialMode === "mooring"
-                          ? navigate("/", { state: { apply: true } })
-                          : setOpenId(openId === t.id ? null : t.id)
-                      }
-                      className="shrink-0 rounded-lg px-4 py-2 text-white text-sm font-medium"
-                      style={{ background: brand }}
-                    >
-                      {t.spatialMode === "mooring"
-                        ? "Apply on map"
-                        : openId === t.id
-                          ? "Close"
-                          : t.state === "waitlist"
-                            ? "Join the waitlist"
-                            : "Apply"}
-                    </button>
+                  </div>
+                  {t.description && <p className="text-sm text-slate-500 mt-1">{t.description}</p>}
+                  {t.state === "open" && typeof t.available === "number" && (
+                    <p className="text-xs text-slate-400 mt-1">{t.available} available</p>
+                  )}
+                  {t.state === "waitlist" && (
+                    <p className="text-xs text-amber-700 mt-1">
+                      Full — you can join the waitlist and we'll notify you when a spot opens.
+                    </p>
                   )}
                 </div>
-                {openId === t.id && t.state !== "closed" && t.spatialMode !== "mooring" && (
-                  <ApplyForm type={t} brand={brand} loggedIn={!!me} waitlist={t.state === "waitlist"} />
+                {t.state === "closed" ? (
+                  <span className="shrink-0 rounded-lg px-4 py-2 text-sm font-medium bg-slate-100 text-slate-400">
+                    Sold out
+                  </span>
+                ) : (
+                  <button
+                    onClick={() =>
+                      t.spatialMode === "mooring"
+                        ? navigate("/", { state: { apply: true } })
+                        : setOpenId(openId === t.id ? null : t.id)
+                    }
+                    className="shrink-0 rounded-lg px-4 py-2 text-white text-sm font-medium"
+                    style={{ background: brand }}
+                  >
+                    {t.spatialMode === "mooring"
+                      ? "Apply on map"
+                      : openId === t.id
+                        ? "Close"
+                        : t.state === "waitlist"
+                          ? "Join the waitlist"
+                          : "Apply"}
+                  </button>
                 )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </main>
+              </div>
+              {openId === t.id && t.state !== "closed" && t.spatialMode !== "mooring" && (
+                <ApplyForm type={t} brand={brand} loggedIn={!!me} waitlist={t.state === "waitlist"} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageShell>
   );
 }
 
@@ -174,6 +158,7 @@ function ApplyForm({
   waitlist: boolean;
 }) {
   const flash = useFlash();
+  const fe = useFormErrors();
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [spotId, setSpotId] = useState("");
   const [email, setEmail] = useState("");
@@ -185,19 +170,41 @@ function ApplyForm({
   // Fields without an id can't be answered (they're keyed by id on submit); skip them.
   const fields = useMemo(() => type.fields.filter((f) => f.id), [type.fields]);
 
-  const requiredFilled = fields
-    .filter((f) => f.required && f.type !== "boolean")
-    .every((f) => {
-      const v = values[f.id!];
-      return typeof v === "string" && v.trim() !== "";
-    });
-  const spotOk = type.spatialMode !== "spots" || spotId !== "";
-  const emailOk = loggedIn || email.trim() !== "";
-  const canSubmit = requiredFilled && spotOk && emailOk && !busy;
-
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!canSubmit) return;
+    if (busy) return;
+    fe.clearAll();
+
+    // Compute per-field errors into a local object (React state is async — we can't
+    // read fe.errors right after setting it). We mirror these into fe at the end.
+    const errs: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.required && f.type !== "boolean") {
+        const v = values[f.id!];
+        if (typeof v !== "string" || v.trim() === "") errs[`field.${f.id}`] = "This field is required.";
+      }
+    }
+    if (type.spatialMode === "spots" && spotId === "") errs.spot = "Choose a spot.";
+    if (!loggedIn && email.trim() === "") errs.email = "Email is required.";
+
+    if (Object.keys(errs).length > 0) {
+      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
+      flash.error("Please fix the highlighted fields.");
+      // Scroll/focus the first errored input, in form order.
+      const order = [
+        ...fields.map((f) => `field.${f.id}`),
+        "spot",
+        "email",
+      ];
+      const firstKey = order.find((k) => k in errs);
+      if (firstKey) {
+        const el = document.getElementById(`apply-${firstKey.replace(/\./g, "-")}`);
+        el?.scrollIntoView({ block: "center" });
+        el?.focus();
+      }
+      return;
+    }
+
     setBusy(true);
 
     const fieldValues: Record<string, unknown> = {};
@@ -207,19 +214,23 @@ function ApplyForm({
       else if (v !== undefined && v !== "") fieldValues[f.id!] = f.type === "number" ? Number(v) : v;
     }
 
-    const body: Record<string, unknown> = { permitTypeId: type.id, fieldValues };
+    const body: components["schemas"]["ApplyRequest"] = { permitTypeId: type.id, fieldValues };
     if (type.spatialMode === "spots") body.permitSpotId = spotId;
     if (!loggedIn) body.applicant = { email: email.trim() };
 
-    const { response } = await api.POST("/applications", { body: body as never });
+    await apiCall(() => api.POST("/applications", { body }), {
+      flash,
+      errors: {
+        409: "That spot is no longer available. Please pick another.",
+        400: "Please check the required fields and try again.",
+      },
+      onSuccess: () => setDone(true),
+    });
     setBusy(false);
-    if (response.status === 200) setDone(true);
-    else if (response.status === 409) flash.error("That spot is no longer available. Please pick another.");
-    else if (response.status === 400) flash.error("Please check the required fields and try again.");
-    else flash.error("Could not submit your application. Please try again.");
   }
 
   if (done) {
+    // Carve-out: success body stays inline.
     return (
       <div className="border-t px-5 py-4 text-sm text-green-700">
         {waitlist
@@ -232,42 +243,49 @@ function ApplyForm({
 
   return (
     <form onSubmit={submit} className="border-t px-5 py-4 space-y-3 text-sm">
-      {fields.map((f) => (
-        <label key={f.id} className="block">
-          <span className="block text-slate-600 mb-1">
-            {f.label}
-            {f.required && f.type !== "boolean" && <span className="text-red-500"> *</span>}
-          </span>
-          {f.type === "select" ? (
-            <select
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-              value={(values[f.id!] as string) ?? ""}
-              onChange={(e) => set(f.id!, e.target.value)}
-            >
-              <option value="">Select…</option>
-              {(f.options ?? []).map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </select>
-          ) : f.type === "boolean" ? (
-            <span className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={!!values[f.id!]}
-                onChange={(e) => set(f.id!, e.target.checked)}
-              />
-              <span className="text-slate-500">Yes</span>
+      {fields.map((f) => {
+        const err = fe.errors[`field.${f.id}`];
+        return (
+          <label key={f.id} className="block">
+            <span className="block text-slate-600 mb-1">
+              {f.label}
+              {f.required && f.type !== "boolean" && <span className="text-red-500"> *</span>}
             </span>
-          ) : (
-            <input
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-              type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"}
-              value={(values[f.id!] as string) ?? ""}
-              onChange={(e) => set(f.id!, e.target.value)}
-            />
-          )}
-        </label>
-      ))}
+            {f.type === "select" ? (
+              <select
+                id={`apply-field-${f.id}`}
+                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(err)}`}
+                value={(values[f.id!] as string) ?? ""}
+                onChange={(e) => { fe.clearField(`field.${f.id}`); set(f.id!, e.target.value); }}
+              >
+                <option value="">Select…</option>
+                {(f.options ?? []).map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+              </select>
+            ) : f.type === "boolean" ? (
+              <span className="flex items-center gap-2">
+                <input
+                  id={`apply-field-${f.id}`}
+                  type="checkbox"
+                  checked={!!values[f.id!]}
+                  onChange={(e) => set(f.id!, e.target.checked)}
+                />
+                <span className="text-slate-500">Yes</span>
+              </span>
+            ) : (
+              <input
+                id={`apply-field-${f.id}`}
+                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(err)}`}
+                type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"}
+                value={(values[f.id!] as string) ?? ""}
+                onChange={(e) => { fe.clearField(`field.${f.id}`); set(f.id!, e.target.value); }}
+              />
+            )}
+            <FieldError msg={err} />
+          </label>
+        );
+      })}
 
       {type.spatialMode === "spots" && (
         <label className="block">
@@ -275,15 +293,17 @@ function ApplyForm({
             Spot<span className="text-red-500"> *</span>
           </span>
           <select
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            id="apply-spot"
+            className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.spot)}`}
             value={spotId}
-            onChange={(e) => setSpotId(e.target.value)}
+            onChange={(e) => { fe.clearField("spot"); setSpotId(e.target.value); }}
           >
             <option value="">Select a spot…</option>
             {type.spots.map((s) => (
               <option key={s.id} value={s.id}>{s.label}</option>
             ))}
           </select>
+          <FieldError msg={fe.errors.spot} />
           {type.spots.length === 0 && (
             <p className="text-xs text-amber-700 mt-1">No spots are currently available for this permit.</p>
           )}
@@ -302,25 +322,23 @@ function ApplyForm({
             Email<span className="text-red-500"> *</span>
           </span>
           <input
-            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            id="apply-email"
+            className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.email)}`}
             type="email"
             placeholder="you@example.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => { fe.clearField("email"); setEmail(e.target.value); }}
           />
+          <FieldError msg={fe.errors.email} />
           <span className="block text-xs text-slate-400 mt-1">
             We'll email you a link to confirm and track your application.
           </span>
         </label>
       )}
 
-      <button
-        disabled={!canSubmit}
-        className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-50"
-        style={{ background: brand }}
-      >
+      <Button type="submit" disabled={busy} style={{ background: brand }}>
         {busy ? "Submitting…" : waitlist ? "Join the waitlist" : "Submit application"}
-      </button>
+      </Button>
     </form>
   );
 }

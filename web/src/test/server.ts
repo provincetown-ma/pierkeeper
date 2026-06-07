@@ -1,0 +1,57 @@
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import type { Tenant, components } from "@harbor/core";
+
+// The identity shape returned by GET /auth/me (matches AuthProvider's Me).
+type Me = components["schemas"]["Me"];
+
+// The API client (web/src/auth/csrf.ts, tenant/AuthProvider) talks to a relative
+// "/api/v1" base. Under jsdom the test setup resolves relative request URLs
+// against window.location.origin, so handlers are registered absolutely against
+// the same origin to match unambiguously.
+const API = `${
+  typeof window !== "undefined" ? window.location.origin : "http://localhost"
+}/api/v1`;
+
+// ── Default fixtures ───────────────────────────────────────────────────────
+// A municipality (tenant host) context: GET /tenant returns a resolved tenant
+// with a brand color, matching the components.schemas.Tenant shape.
+export const defaultTenant: Tenant = {
+  slug: "provincetown",
+  name: "Provincetown Harbor",
+  theme: { primaryColor: "#0ea5e9" },
+};
+
+// A signed-in tenant admin is the useful default so admin pages render. Matches
+// components.schemas.Me. Override per-test with server.use(...) for logged-out.
+export const defaultMe: Me = {
+  id: "00000000-0000-0000-0000-000000000001",
+  email: "admin@provincetown.example",
+  role: "admin",
+  realm: "tenant",
+  displayName: "Test Admin",
+  emailVerified: true,
+};
+
+// ── Default handlers ───────────────────────────────────────────────────────
+// Only the two mount-time calls (GET /tenant, GET /auth/me) + the lazy CSRF
+// token fetch. Everything else must be supplied per-test (unhandled → error).
+export const handlers = [
+  http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
+  http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
+  http.get(`${API}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
+];
+
+// The apex / platform context: GET /tenant resolves to no tenant. The real
+// server answers 404 with no body (TenantThemeProvider then leaves tenant null).
+export const apexTenantHandler = http.get(`${API}/tenant`, () =>
+  new HttpResponse(null, { status: 404 }),
+);
+
+// A logged-out identity: the real server returns 401; AuthProvider treats any
+// non-200 as logged-out. Handy for tests that need an anonymous visitor.
+export const loggedOutMeHandler = http.get(`${API}/auth/me`, () =>
+  new HttpResponse(null, { status: 401 }),
+);
+
+export const server = setupServer(...handlers);

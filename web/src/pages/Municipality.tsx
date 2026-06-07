@@ -1,30 +1,28 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
+import { apiCall } from "../lib/apiCall";
+import { useFormErrors } from "../lib/formErrors";
+import { PageShell } from "../ui/PageShell";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
+import { useBrand } from "../auth/ui";
 
-type Domain = { id: string; hostname: string; isPrimary: boolean };
-type Admin = { id: string; email: string; status: string; emailVerified: boolean };
-type Location = { centerLat: number; centerLng: number; zoom: number };
-type Detail = {
-  id: string;
-  slug: string;
-  name: string;
-  primaryColor: string;
-  logoUrl?: string | null;
-  domains: Domain[];
-  admins: Admin[];
-  location?: Location | null;
-};
+type Detail = components["schemas"]["MunicipalityDetail"];
 
-const BRAND = "#0f172a";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HOST_RE = /^[a-z0-9.-]+$/;
 
 export default function Municipality() {
   usePageTitle("Municipality");
   const { slug = "" } = useParams();
   const flash = useFlash();
+  const brand = useBrand();
+  const fe = useFormErrors();
   const [m, setM] = useState<Detail | null>(null);
   // Terminal not-found flag: drives the page body when `m` is null. NOT a flash —
   // routing it through flash would leave the body stuck on "Loading…".
@@ -47,28 +45,25 @@ export default function Municipality() {
       setNotFound(true);
       return;
     }
-    const d = data as Detail;
-    setM(d);
-    setName(d.name);
-    setColor(d.primaryColor);
-    setLogoUrl(d.logoUrl ?? "");
-    setLoc(d.location ?? DEFAULT_LOCATION);
+    setM(data);
+    setName(data.name);
+    setColor(data.primaryColor);
+    setLogoUrl(data.logoUrl ?? "");
+    setLoc(data.location ?? DEFAULT_LOCATION);
   }, [slug]);
 
   async function saveLocation() {
     if (!m) return;
     setLocSaving(true);
-    const { response } = await api.PUT("/admin/tenants/{id}/location", {
-      params: { path: { id: m.id } },
-      body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
-    });
+    await apiCall(
+      () =>
+        api.PUT("/admin/tenants/{id}/location", {
+          params: { path: { id: m.id } },
+          body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
+        }),
+      { flash, success: "Harbor location saved.", onSuccess: () => void load() },
+    );
     setLocSaving(false);
-    if (response.status === 204) {
-      flash.success("Harbor location saved.");
-      await load();
-    } else {
-      flash.error("Couldn't save location — try again.");
-    }
   }
 
   useEffect(() => {
@@ -78,32 +73,54 @@ export default function Municipality() {
   async function saveBranding(e: FormEvent) {
     e.preventDefault();
     if (!m) return;
-    const { response } = await api.PATCH("/admin/tenants/{id}", {
-      params: { path: { id: m.id } },
-      body: { name, primaryColor: color, ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}) },
-    });
-    if (response.status === 200) flash.success("Branding saved.");
-    else flash.error("Could not save branding.");
-    await load();
+    fe.clearField("brandName");
+    if (!name.trim()) {
+      fe.setFieldError("brandName", "Name is required.");
+      flash.error("Please fix the highlighted fields.");
+      return;
+    }
+    await apiCall(
+      () =>
+        api.PATCH("/admin/tenants/{id}", {
+          params: { path: { id: m.id } },
+          body: { name: name.trim(), primaryColor: color, ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}) },
+        }),
+      { flash, success: "Branding saved.", onSuccess: () => void load() },
+    );
   }
 
   async function addDomain(e: FormEvent) {
     e.preventDefault();
     if (!m) return;
-    const { response } = await api.POST("/admin/tenants/{id}/domains", {
-      params: { path: { id: m.id } },
-      body: { hostname: newHost.trim(), isPrimary: !m.domains.length },
-    });
-    if (response.status === 200) {
-      setNewHost("");
-    } else if (response.status === 409) {
-      flash.error("That hostname is already in use.");
-    } else if (response.status === 400) {
-      flash.error("Invalid hostname.");
-    } else {
-      flash.error("Could not add hostname.");
+    fe.clearField("newHost");
+    const host = newHost.trim();
+    if (!host) {
+      fe.setFieldError("newHost", "Hostname is required.");
+      return;
     }
-    await load();
+    if (!HOST_RE.test(host)) {
+      fe.setFieldError("newHost", "Enter a valid hostname.");
+      return;
+    }
+    await apiCall(
+      () =>
+        api.POST("/admin/tenants/{id}/domains", {
+          params: { path: { id: m.id } },
+          body: { hostname: host, isPrimary: !m.domains.length },
+        }),
+      {
+        flash,
+        errors: { 409: "That hostname is already in use.", 400: "Invalid hostname." },
+        onSuccess: () => {
+          setNewHost("");
+          void load();
+        },
+        onError: () => {
+          void load();
+          return false;
+        },
+      },
+    );
   }
 
   async function makePrimary(domainId: string) {
@@ -121,18 +138,27 @@ export default function Municipality() {
   async function invite(e: FormEvent) {
     e.preventDefault();
     if (!m) return;
-    const { response } = await api.POST("/admin/users", { body: { email: inviteEmail, tenantSlug: m.slug } });
-    if (response.status === 200) {
-      setInviteEmail("");
-      flash.success("Admin invited — a set-password link was emailed.");
-    } else if (response.status === 409) {
-      flash.error("That email already has an account in this municipality.");
-    } else {
-      flash.error("Could not invite admin.");
+    fe.clearField("inviteEmail");
+    if (!EMAIL_RE.test(inviteEmail.trim())) {
+      fe.setFieldError("inviteEmail", "Enter a valid email address.");
+      return;
     }
-    await load();
+    await apiCall(
+      () => api.POST("/admin/users", { body: { email: inviteEmail.trim(), tenantSlug: m.slug } }),
+      {
+        flash,
+        success: "Admin invited — a set-password link was emailed.",
+        errors: { 409: "That email already has an account in this municipality." },
+        onSuccess: () => {
+          setInviteEmail("");
+          void load();
+        },
+      },
+    );
   }
 
+  // Terminal not-found / loading body. Stays inline (NOT PageShell-wrapped): it
+  // renders off the local `notFound` state, not flash.
   if (!m) {
     return (
       <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">
@@ -142,35 +168,42 @@ export default function Municipality() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div>
-          <Link to="/admin/municipalities" className="text-sm text-slate-400 hover:text-slate-600">← Municipalities</Link>
-          <h1 className="text-2xl font-bold mt-2 flex items-center gap-2" style={{ color: BRAND }}>
-            <span className="inline-block w-4 h-4 rounded-full" style={{ background: m.primaryColor }} />
-            {m.name}
-          </h1>
-          <div className="text-sm text-slate-400">slug: {m.slug}</div>
-        </div>
+    <PageShell
+      title={m.name}
+      backLink={{ to: "/admin/municipalities", label: "Municipalities" }}
+      maxWidth="max-w-2xl"
+    >
+      <div className="-mt-7 mb-6 flex items-center gap-2">
+        <span className="inline-block w-4 h-4 rounded-full" style={{ background: m.primaryColor }} />
+        <span className="text-sm text-slate-400">slug: {m.slug}</span>
+      </div>
 
+      <div className="space-y-6">
         {/* Branding */}
         <form onSubmit={saveBranding} className="rounded-xl border bg-white p-5 space-y-4">
           <h2 className="font-semibold text-slate-700">Branding</h2>
-          <label className="block">
-            <span className="block text-sm text-slate-600 mb-1">Name</span>
-            <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
+          <TextField
+            label="Name"
+            id="muni-brandName"
+            value={name}
+            onChange={(e) => { fe.clearField("brandName"); setName(e.target.value); }}
+            error={fe.errors.brandName}
+          />
           <div className="flex gap-4 items-end">
             <label className="block">
               <span className="block text-sm text-slate-600 mb-1">Brand color</span>
               <input type="color" className="h-10 w-20 rounded border border-slate-300" value={color} onChange={(e) => setColor(e.target.value)} />
             </label>
-            <label className="block flex-1">
-              <span className="block text-sm text-slate-600 mb-1">Logo URL (optional)</span>
-              <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://…" />
-            </label>
+            <div className="flex-1">
+              <TextField
+                label="Logo URL (optional)"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://…"
+              />
+            </div>
           </div>
-          <button className="rounded-lg px-4 py-2 text-white font-medium" style={{ background: BRAND }}>Save branding</button>
+          <Button type="submit">Save branding</Button>
         </form>
 
         {/* Location */}
@@ -179,14 +212,9 @@ export default function Municipality() {
           <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this municipality.</p>
           <LocationPicker value={loc} onChange={setLoc} height={300} />
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => void saveLocation()}
-              disabled={locSaving}
-              className="rounded-lg px-4 py-2 text-white font-medium disabled:opacity-60"
-              style={{ background: BRAND }}
-            >
+            <Button onClick={() => void saveLocation()} disabled={locSaving} className="disabled:opacity-60">
               {locSaving ? "Saving…" : "Save location"}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -205,19 +233,25 @@ export default function Municipality() {
                   {d.isPrimary && <span className="ml-2 text-xs rounded bg-slate-200 px-2 py-0.5 text-slate-600">primary</span>}
                 </span>
                 <span className="flex gap-3 text-sm">
-                  {!d.isPrimary && <button onClick={() => void makePrimary(d.id)} className="hover:underline" style={{ color: BRAND }}>Make primary</button>}
+                  {!d.isPrimary && <button onClick={() => void makePrimary(d.id)} className="hover:underline" style={{ color: brand }}>Make primary</button>}
                   <button onClick={() => void removeDomain(d.id)} className="text-red-600 hover:underline">Remove</button>
                 </span>
               </li>
             ))}
             {m.domains.length === 0 && <li className="px-3 py-2 text-slate-400 text-sm">No domains yet.</li>}
           </ul>
-          <form onSubmit={addDomain} className="flex gap-2 items-end">
-            <label className="flex-1">
-              <span className="block text-sm text-slate-600 mb-1">Add hostname</span>
-              <input required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={newHost} onChange={(e) => setNewHost(e.target.value)} placeholder="provincetown.localhost" />
-            </label>
-            <button className="rounded-lg px-3 py-2 text-white" style={{ background: BRAND }}>Add</button>
+          <form onSubmit={addDomain} className="flex gap-2 items-start">
+            <div className="flex-1">
+              <TextField
+                label="Add hostname"
+                id="muni-newHost"
+                value={newHost}
+                onChange={(e) => { fe.clearField("newHost"); setNewHost(e.target.value); }}
+                placeholder="provincetown.localhost"
+                error={fe.errors.newHost}
+              />
+            </div>
+            <Button type="submit" className="mt-7">Add</Button>
           </form>
         </div>
 
@@ -233,15 +267,21 @@ export default function Municipality() {
             ))}
             {m.admins.length === 0 && <li className="px-3 py-2 text-slate-400 text-sm">No admins yet.</li>}
           </ul>
-          <form onSubmit={invite} className="flex gap-2 items-end">
-            <label className="flex-1">
-              <span className="block text-sm text-slate-600 mb-1">Invite admin (email)</span>
-              <input type="email" required className="w-full rounded-lg border border-slate-300 px-3 py-2" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
-            </label>
-            <button className="rounded-lg px-3 py-2 text-white" style={{ background: BRAND }}>Invite</button>
+          <form onSubmit={invite} className="flex gap-2 items-start">
+            <div className="flex-1">
+              <TextField
+                label="Invite admin (email)"
+                id="muni-inviteEmail"
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => { fe.clearField("inviteEmail"); setInviteEmail(e.target.value); }}
+                error={fe.errors.inviteEmail}
+              />
+            </div>
+            <Button type="submit" className="mt-7">Invite</Button>
           </form>
         </div>
       </div>
-    </main>
+    </PageShell>
   );
 }

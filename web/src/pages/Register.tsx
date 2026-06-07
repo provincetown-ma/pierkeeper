@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
+import { AuthShell, Notice } from "../auth/ui";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
 
 export default function Register() {
@@ -36,10 +38,10 @@ export default function Register() {
         </Notice>
       )}
       <form onSubmit={onSubmit}>
-        <Field label="Name" value={displayName} onChange={(e) => setName(e.target.value)} />
-        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <Field label="Password" type="password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <PrimaryButton disabled={busy}>{busy ? "Creating…" : "Create account"}</PrimaryButton>
+        <TextField label="Name" value={displayName} onChange={(e) => setName(e.target.value)} />
+        <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <TextField label="Password" type="password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
       </form>
       <div className="mt-4 text-sm text-slate-500">
         Already have an account? <Link to="/login" className="hover:underline">Sign in</Link>

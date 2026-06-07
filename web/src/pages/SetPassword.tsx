@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
+import { AuthShell, Notice } from "../auth/ui";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
 
 export default function SetPassword() {
@@ -36,8 +38,8 @@ export default function SetPassword() {
   return (
     <AuthShell title="Set your password">
       <form onSubmit={onSubmit}>
-        <Field label="New password" type="password" minLength={10} value={password} onChange={(e) => setPw(e.target.value)} required />
-        <PrimaryButton disabled={busy}>{busy ? "Saving…" : "Set password"}</PrimaryButton>
+        <TextField label="New password" type="password" minLength={10} value={password} onChange={(e) => setPw(e.target.value)} required />
+        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Saving…" : "Set password"}</Button>
       </form>
     </AuthShell>
   );

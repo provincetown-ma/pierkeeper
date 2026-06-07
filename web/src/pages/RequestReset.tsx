@@ -2,7 +2,9 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Field, PrimaryButton, Notice } from "../auth/ui";
+import { AuthShell, Notice } from "../auth/ui";
+import { TextField } from "../ui/TextField";
+import { Button } from "../ui/Button";
 
 export default function RequestReset() {
   usePageTitle("Reset password");
@@ -27,8 +29,8 @@ export default function RequestReset() {
         </Notice>
       ) : (
         <form onSubmit={onSubmit}>
-          <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <PrimaryButton disabled={busy}>{busy ? "Sending…" : "Email me a link"}</PrimaryButton>
+          <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Sending…" : "Email me a link"}</Button>
         </form>
       )}
       <div className="mt-4 text-sm text-slate-500">
