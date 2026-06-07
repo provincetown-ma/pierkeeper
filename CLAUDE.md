@@ -106,6 +106,14 @@ need; do not share the UI layer.
     in the web app — do NOT hand-redefine API shapes or `as never`-cast request bodies (that
     defeats the contract-first guarantee). When you write a second copy of anything, stop and
     extract the first. If a thing *will* be reused, design it reusable up front.
+    **CRUD list→detail pages** use the shared master-detail convention, defined once:
+    **`web/src/lib/useListDetail.ts`** (`{ key, isOpen, open, returnToList }` keyed on the route
+    param) + **`web/src/ui/RowLink.tsx`** (whole-row click → the detail URL; `actions` sit outside
+    the link). The convention: a row click opens the item (edit for editable entities, a **view** for
+    non-editable ones like users); every detail has back-to-list nav (`PageShell.backLink` or a
+    breadcrumb); a **single-form Save returns to the list** (`returnToList()`), while **multi-section
+    detail pages save in place** (Municipality's branding/domains/invite). Reference: `AdminPermitTypes`
+    (edit), `AdminUserDetail` (view). Map workspaces + boater views are exempt.
 16. **Sensitive data is never stored in the clear.** Passwords are **argon2id**
     (`internal/auth/password.go`); set-password/reset tokens are persisted as `token_hash` via
     `HashToken` (`internal/auth/tokens.go`) — the raw token only ever lives in the emailed link,
@@ -233,8 +241,12 @@ INSERT INTO platform_admins (email, status) VALUES ('you@example.com', 'active')
 
 Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
 with `tenantSlug`); that admin then manages other admins in their municipality via
-the "Manage admins" UI. (Tenant CRUD/branding + richer user admin = later
-platform-console deliverable.)
+the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
+(`/admin/users/:id`, `pages/AdminUserDetail.tsx`). Admin-user endpoints (all tenant-admin only —
+`RealmTenant`+`RoleAdmin`, RLS-scoped): `GET/POST /admin/users` (list/create),
+`GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
+toggle — reactivate re-enables a deactivated admin). (Tenant CRUD/branding + richer user admin =
+later platform-console deliverable.)
 
 ## Geospatial / maps (built)
 
