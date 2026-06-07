@@ -72,6 +72,10 @@ export default function Apply() {
         });
       return;
     }
+    // All-types list (base /apply). Reset the deep-link not-found state so navigating
+    // back from a bad /apply/:slug shows the list instead of staying on the error.
+    setLoading(true);
+    setNotFound(false);
     void api.GET("/apply/permit-types").then(({ data }) => {
       setTypes((data as PermitType[]) ?? []);
       setLoading(false);
