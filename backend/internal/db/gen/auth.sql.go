@@ -322,6 +322,15 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 	return items, nil
 }
 
+const reactivateUser = `-- name: ReactivateUser :exec
+UPDATE users SET status = 'active' WHERE id = $1
+`
+
+func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, reactivateUser, id)
+	return err
+}
+
 const setPlatformAdminPassword = `-- name: SetPlatformAdminPassword :exec
 UPDATE platform_admins SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
 WHERE id = $1

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
@@ -12,6 +13,7 @@ import (
 // targetTenant resolves which tenant an admin operation applies to:
 //   - a tenant admin always operates on their own tenant;
 //   - a super-admin (apex) must name a tenant via slug.
+//
 // Returns ok=false when a super-admin omitted/!resolved the slug.
 func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
 	if id.Realm == auth.RealmTenant {
@@ -83,6 +85,27 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	}), nil
 }
 
+func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject) (GetAdminUserResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUser401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return GetAdminUser403Response{}, nil
+	}
+	row, err := s.auth.GetAdminUser(ctx, id.TenantID, req.Id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return GetAdminUser404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetAdminUser200JSONResponse(AdminUser{
+		Id: row.ID, Email: row.Email, Role: row.Role, Status: row.Status,
+		DisplayName: row.DisplayName, EmailVerified: row.EmailVerifiedAt.Valid,
+	}), nil
+}
+
 func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error) {
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
@@ -97,4 +120,18 @@ func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequest
 		return nil, err
 	}
 	return DeactivateAdmin204Response{}, nil
+}
+
+func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ReactivateAdmin401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return ReactivateAdmin403Response{}, nil
+	}
+	if err := s.auth.ReactivateUser(ctx, id.TenantID, req.Id); err != nil {
+		return nil, err
+	}
+	return ReactivateAdmin204Response{}, nil
 }

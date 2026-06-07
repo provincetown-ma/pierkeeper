@@ -105,7 +105,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types/{id}/offer-next", si.OfferNextWaitlisted)
 			r.Get("/admin/users", si.ListAdmins)
 			r.Post("/admin/users", si.CreateAdmin)
+			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)
+			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
 
 			// Platform console: municipality lifecycle. Super-admin (apex) only —
 			// stricter than the surrounding RequireAdmin group.

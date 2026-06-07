@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
@@ -9,6 +8,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
+import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
@@ -150,18 +150,17 @@ export default function Municipalities() {
 
       <ul className="divide-y rounded-xl border bg-white">
         {rows.map((m) => (
-          <li key={m.id} className="flex items-center justify-between px-4 py-3">
+          <RowLink key={m.id} to={`/admin/municipalities/${m.slug}`}>
             <div className="flex items-center gap-3">
-              <span className="inline-block w-3 h-3 rounded-full" style={{ background: m.primaryColor }} />
+              <span className="inline-block w-3 h-3 rounded-full shrink-0" style={{ background: m.primaryColor }} />
               <div>
-                <Link to={`/admin/municipalities/${m.slug}`} className="font-medium text-slate-800 hover:underline">{m.name}</Link>
+                <div className="font-medium text-slate-800">{m.name}</div>
                 <div className="text-xs text-slate-400">
                   {m.slug} · {m.domains.length ? m.domains.join(", ") : "no domains yet"}
                 </div>
               </div>
             </div>
-            <Link to={`/admin/municipalities/${m.slug}`} className="text-sm text-slate-600 hover:underline">Manage →</Link>
-          </li>
+          </RowLink>
         ))}
         {rows.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No municipalities yet. Create one above.</li>}
       </ul>

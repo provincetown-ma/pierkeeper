@@ -71,6 +71,21 @@ describe("Municipalities", () => {
     expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
   });
 
+  it("municipality row is a link to the detail page", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    const nameEl = await screen.findByText("Provincetown Harbor");
+    // RowLink wraps children in a React Router <Link> which renders as <a>.
+    // The closest <a> from the name text should point to the detail path.
+    expect(nameEl.closest("a")).toHaveAttribute("href", `/admin/municipalities/${aMunicipality.slug}`);
+  });
+
   it("flashes a duplicate error on a 409 conflict", async () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 

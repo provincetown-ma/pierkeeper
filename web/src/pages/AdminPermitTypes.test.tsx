@@ -29,6 +29,13 @@ const aPermitType = {
 // reports no unhandled requests.
 const mapHandler = http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} }));
 
+// Mount both the list and detail routes so cross-route navigation (row-click open,
+// save → return-to-list) works in a single render.
+const detailRoutes = [
+  { path: "/admin/permit-types", element: <AdminPermitTypes /> },
+  { path: "/admin/permit-types/:slug", element: <AdminPermitTypes /> },
+];
+
 // Fill the three required identity inputs with valid values.
 async function fillRequired(user: ReturnType<typeof renderWithProviders>["user"]) {
   await user.type(document.getElementById("pt-name") as HTMLInputElement, "Dock slip");
@@ -37,15 +44,64 @@ async function fillRequired(user: ReturnType<typeof renderWithProviders>["user"]
 }
 
 describe("AdminPermitTypes", () => {
+  it("opens the editor when a row is clicked", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () =>
+        HttpResponse.json(aPermitType),
+      ),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    // The list row renders. Click it (the whole row is a RowLink).
+    await user.click(await screen.findByText("Kayak rack"));
+
+    // The editor opens: the form's Name field is populated with the type's name.
+    await screen.findByRole("heading", { name: /edit permit type/i });
+    expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Kayak rack");
+  });
+
+  it("returns to the list and flashes success when a permit type saves", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json({ ...aPermitType, id: "2", slug: "dock-slip" }, { status: 200 }),
+      ),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    // Success flash.
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+
+    // Editor closed, list view shown: the "New permit type" button reappears and
+    // the form (the Name input) is gone.
+    expect(await screen.findByRole("button", { name: /new permit type/i })).toBeInTheDocument();
+    expect(document.getElementById("pt-name")).toBeNull();
+  });
+
   it("shows field-level validation for an invalid slug", async () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
       mapHandler,
     );
 
-    const { user } = renderWithProviders(<AdminPermitTypes />, {
+    const { user } = renderWithProviders(<></>, {
       route: "/admin/permit-types",
-      path: "/admin/permit-types",
+      routes: detailRoutes,
     });
 
     // List content renders.
@@ -67,27 +123,6 @@ describe("AdminPermitTypes", () => {
     expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
   });
 
-  it("flashes success when a permit type saves", async () => {
-    server.use(
-      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
-      http.post("*/api/v1/admin/permit-types", () =>
-        HttpResponse.json({ ...aPermitType, id: "2", slug: "dock-slip" }, { status: 200 }),
-      ),
-      mapHandler,
-    );
-
-    const { user } = renderWithProviders(<AdminPermitTypes />, {
-      route: "/admin/permit-types",
-      path: "/admin/permit-types",
-    });
-
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
-    await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
-
-    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
-  });
-
   it("shows an inline slug error on a 409 conflict", async () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
@@ -95,9 +130,9 @@ describe("AdminPermitTypes", () => {
       mapHandler,
     );
 
-    const { user } = renderWithProviders(<AdminPermitTypes />, {
+    const { user } = renderWithProviders(<></>, {
       route: "/admin/permit-types",
-      path: "/admin/permit-types",
+      routes: detailRoutes,
     });
 
     await user.click(await screen.findByRole("button", { name: /new permit type/i }));

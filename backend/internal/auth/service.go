@@ -331,6 +331,25 @@ func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID
 	})
 }
 
+// ReactivateUser reactivates a deactivated user within a tenant (RLS confines it to that tenant).
+func (s *Service) ReactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		return q.ReactivateUser(ctx, userID)
+	})
+}
+
+// GetAdminUser fetches a single user by ID within a tenant (RLS confines it to that tenant).
+// Returns pgx.ErrNoRows if not found.
+func (s *Service) GetAdminUser(ctx context.Context, tenantID, userID uuid.UUID) (gen.GetUserByIDRow, error) {
+	var row gen.GetUserByIDRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.GetUserByID(ctx, userID)
+		row = r
+		return e
+	})
+	return row, err
+}
+
 // TenantIDBySlug resolves a tenant slug to its id (non-RLS; for super-admin targeting).
 func (s *Service) TenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
 	t, err := s.store.Queries().GetTenantBySlug(ctx, slug)
