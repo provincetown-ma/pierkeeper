@@ -63,9 +63,22 @@
 
 **Files:** `queries/{permit_types,applications}.sql`, `internal/permits/service.go`, `internal/api/permit_handlers.go` + `router.go`, `openapi/openapi.yaml`.
 
-- [ ] **Step 1 — admin by-slug.** Add `GetPermitTypeBySlug :one` (`queries/permit_types.sql`) — `SELECT … FROM permit_types WHERE slug = $1` (RLS-tenant-scoped; mirror `GetTenantBySlug`). `sqlc generate`. Add `permits.GetBySlug(ctx, tid, slug)` returning the full aggregate (reuse however `List`/`permitByID` assembles fields+spots+counts for one row — factor a small `loadAggregate(q, coreRow)` if needed). Add `GET /admin/permit-types/by-slug/{slug}` to OpenAPI (`auth.RequireAdmin`, 200 `PermitType`, 404). Handler + wire `router.go` (mirror `GetTenantBySlug` registration). Regenerate.
+- [ ] **Step 0 — add `slug` to the apply contract too.** The public Apply *list* cards link to
+  `/apply/{slug}` (B1 Step 4), so `ApplyPermitType` needs the slug. Add `slug` to the `ApplyPermitType`
+  OpenAPI schema (required) + the `permits.ApplyPermitType` Go DTO + `applyPermitTypeToAPI`, and ensure
+  the apply-list query (the one `ListApplyPermitTypes` runs, in `queries/applications.sql` or
+  `permit_types.sql`) and the new by-slug read both `SELECT slug`. Regenerate.
 
-- [ ] **Step 2 — extract `assembleApplyPermitType`.** In `internal/permits/service.go`, the availability + only-available-spots + active gate is inlined in `ListApplyPermitTypes`'s loop — extract `assembleApplyPermitType(ctx, q, coreRow, fields, spots) ApplyPermitType` (the `computeCapacity`/`availabilityState`/per-spot `SpotHasActivePermit` filter) and have `ListApplyPermitTypes` call it (pure refactor, no behavior change — the existing apply tests must stay green).
+- [ ] **Step 1 — admin by-slug.** Add `GetPermitTypeBySlug :one` (`queries/permit_types.sql`) — `SELECT … FROM permit_types WHERE slug = $1` (RLS-tenant-scoped; mirror `GetTenantBySlug`). `sqlc generate`. **Note:** there is no service-layer single-row aggregator today — `permitByID` is a **`*Server` (API-layer) method** (`permit_handlers.go`) that calls `s.permits.List` and filters by id, returning an API `PermitType`. So implement the admin by-slug handler as: resolve the slug→id via `GetPermitTypeBySlug` (under the admin tenant ctx), then reuse the existing `permitByID(ctx, tid, id)` to return the aggregate (no drift — same assembler). Add `GET /admin/permit-types/by-slug/{slug}` to OpenAPI (`auth.RequireAdmin`, 200 `PermitType`, 404). Wire `router.go` (mirror `GetTenantBySlug`). Regenerate.
+
+- [ ] **Step 2 — extract `assembleApplyPermitType`.** In `internal/permits/service.go`, `ListApplyPermitTypes`
+  computes availability per row (`computeCapacity`/`availabilityState`) in its row loop, and filters
+  spots in a **separate pre-loop pass** (builds a `bySpot`/available-spots map via `SpotHasActivePermit`
+  over all spots first). Extract `assembleApplyPermitType(ctx, q, coreRow, fields, spots) (ApplyPermitType, error)`
+  that, **for one type**, computes availability AND filters that type's spots to the available ones itself
+  (taking the full spots slice or this type's spots). Have `ListApplyPermitTypes` call it per row (drop the
+  pre-built `bySpot` map). This must be a behavior-preserving refactor — the existing apply e2e (which
+  asserts a taken spot is hidden) must stay green; run it to confirm before/after.
 
 - [ ] **Step 3 — public apply by-slug.** Add `permits.GetApplyPermitTypeBySlug(ctx, tid, slug)` (one `WithTenantTx`): load the **active** type by slug (+ its fields/spots), return `assembleApplyPermitType(...)`; not-found or inactive → a not-found error. Add `GET /apply/permit-types/by-slug/{slug}` to OpenAPI under the public tenant-required group (`tenancy.RequireTenant`, auth optional; 200 `ApplyPermitType`, 404 unknown/inactive/apex). Handler + wire `router.go` (alongside `/apply/permit-types`). Regenerate.
 
