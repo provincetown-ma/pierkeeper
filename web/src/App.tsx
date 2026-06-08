@@ -18,6 +18,7 @@ import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
+import MyVessels from "./pages/MyVessels";
 import AdminApplications from "./pages/AdminApplications";
 import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
@@ -93,6 +94,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyApplications />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/vessels"
+            element={
+              <RequireAuth>
+                <MyVessels />
               </RequireAuth>
             }
           />
