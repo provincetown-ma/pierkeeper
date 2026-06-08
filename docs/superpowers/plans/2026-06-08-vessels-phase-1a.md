@@ -42,7 +42,7 @@
 | `backend/internal/vessels/seed_test.go` (Create) | Seed idempotency + freshly-created-tenant test | 4, 7 |
 | `backend/internal/vessels/validate.go` (Create) | Pure `ValidateVessel` (conditional + insurance) | 5 |
 | `backend/internal/vessels/validate_test.go` (Create) | Validation unit tests | 5 |
-| `backend/internal/vessels/service.go` (Create) | `Service`: ListTypes, vessel CRUD, insurance CRUD (all `WithTenantTx`) | 6 |
+| `backend/internal/vessels/service.go` (Create) | `Service` skeleton (struct+ctor+errors) in 4; ListTypes + vessel/insurance CRUD methods in 6 (all `WithTenantTx`) | 4, 6 |
 | `backend/internal/vessels/service_test.go` (Create) | Service/RLS/holder-scope integration tests | 6 |
 | `backend/internal/platform/service.go` (Modify) | Inject `*vessels.Service`; call `SeedDefaults` post-commit | 7 |
 | `backend/cmd/server/main.go` + 3 platform test files (Modify) | `platform.NewService` new arg | 7 |
@@ -194,16 +194,18 @@ git commit -m "feat(vessels): migration 0032 — vessel_types, vessel_type_field
 
 - [ ] **Step 3: Create `backend/internal/fields/fields.go`** — move the pure pieces from `backend/internal/applications/fields.go` VERBATIM into `package fields`: the `FieldDef` struct, `ValidateFieldValues`, and the helpers `isEmpty`/`isNumeric`/`isDate`/`contains`. Export `DecodeOptions` (rename `decodeOptions` → exported, since both packages need it) and `MarshalFieldValues` (from `marshalFieldValues`). Keep `ValidateFieldValues` signature identical.
 
-- [ ] **Step 4: Re-point `backend/internal/applications/fields.go`** — delete the moved pure functions; keep the `*Service` methods (`fieldDefs`, etc.) but have them build `fields.FieldDef` and call `fields.ValidateFieldValues`. Update `applications/service.go:220`'s call to `fields.ValidateFieldValues(...)`. Replace internal uses of `decodeOptions`/`marshalFieldValues` with `fields.DecodeOptions`/`fields.MarshalFieldValues`. Add the `import ".../internal/fields"`.
+- [ ] **Step 4: Re-point `backend/internal/applications/fields.go`** — delete the moved pure functions; keep the `*Service` methods (`fieldDefs`, etc.) but have them build `fields.FieldDef` and call `fields.ValidateFieldValues`. Update `applications/service.go:220`'s call to `fields.ValidateFieldValues(...)`. Replace internal uses of `decodeOptions`/`marshalFieldValues` with `fields.DecodeOptions`/`fields.MarshalFieldValues`. Add `import ".../internal/fields"`. **Remove now-unused imports** from `applications/fields.go` (after deleting the pure fns, `encoding/json`/`strconv`/`time`/`fmt` are likely unused — keep only what `fieldDefs` needs: `context`/`gen`/`uuid`; Go fails on unused imports).
+- [ ] **Step 4b: Fix the existing `applications/fields_test.go`** — it lives in `package applications` and references the now-moved `FieldDef`/`ValidateFieldValues`, so it won't compile. **Delete it** (its coverage moved to the new `internal/fields/fields_test.go` in Step 1) — OR, if it tests applications-specific glue, re-point its references to `fields.FieldDef`/`fields.ValidateFieldValues`. Default to deleting it. (Do NOT touch `internal/permits` — it has its own private `decodeOptions`; the extraction is scoped to `applications` only.)
 
 - [ ] **Step 5: Run** — `cd backend && go test ./internal/fields/ ./internal/applications/ -timeout 300s` → PASS (both green; applications behavior unchanged).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add backend/internal/fields/ backend/internal/applications/fields.go backend/internal/applications/service.go
+git add backend/internal/fields/ backend/internal/applications/
 git commit -m "refactor(backend): extract pure field validation to internal/fields (shared by applications + vessels)"
 ```
+(stages the new `internal/fields/`, the modified `applications/fields.go`+`service.go`, and the deleted/updated `applications/fields_test.go`.)
 
 ---
 
@@ -307,9 +309,35 @@ git commit -m "feat(vessels): sqlc queries for vessel types, fields, insurance, 
 
 ---
 
-## Task 4: Built-in catalog + default schemas + `SeedDefaults`
+## Task 4: Service skeleton + built-in catalog + default schemas + `SeedDefaults`
 
-**Files:** Create `backend/internal/vessels/catalog.go`, `backend/internal/vessels/seed.go`, `backend/internal/vessels/seed_test.go`.
+**Files:** Create `backend/internal/vessels/service.go` (skeleton only), `backend/internal/vessels/catalog.go`, `backend/internal/vessels/seed.go`, `backend/internal/vessels/seed_test.go`.
+
+> **Ordering note (required):** `seed.go` is a `*Service` method, so the `Service` type must exist first. Create the skeleton `service.go` in this task (Step 0); Task 6 fills in the CRUD methods (it does NOT redefine `Service`/`NewService`/the errors created here).
+
+- [ ] **Step 0: Create the `service.go` skeleton** (just the type + constructor + sentinel errors so this package compiles; Task 6 adds the methods):
+
+```go
+package vessels
+
+import (
+	"errors"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+)
+
+type Service struct{ store *db.Store }
+
+func NewService(store *db.Store) *Service { return &Service{store: store} }
+
+var (
+	ErrNotOwner          = errors.New("not the owner")
+	ErrVesselTypeUnknown = errors.New("vessel type not found")
+	ErrInvalidInsurance  = errors.New("insurance policy not found")
+)
+```
+
+(Task 5's `validate.go` adds `ErrBadRequest`/`ErrInsuranceRequired`; Task 6's `service.go` additions must NOT re-declare the four errors above or the `Service` type — only add methods + DTO types.)
 
 - [ ] **Step 1: Write `catalog.go`** — the built-in field catalog + the 7 seeded types (from spec §4). Define:
 
@@ -434,7 +462,7 @@ func (s *Service) SeedDefaults(ctx context.Context, tid uuid.UUID) error {
 }
 ```
 
-(The `Service`/`NewService` are defined in Task 6; if Task 4 is built before Task 6, add a minimal `type Service struct{ store *db.Store }` + `func NewService(store *db.Store) *Service` here and move/merge in Task 6 — OR reorder so Task 6's service.go lands first. The plan assumes `service.go` exists; if building strictly in order, create the `Service` struct stub in this task.)
+(`Service`/`NewService` come from the Step-0 skeleton above — do not redeclare them.)
 
 - [ ] **Step 3: Write `seed_test.go`** — integration test (`internal/testutil` DB): create a tenant row, `SeedDefaults` → assert 7 types + their fields exist (RLS-scoped read); call `SeedDefaults` again → still 7 (idempotent, no dup). Assert e.g. the Powerboat type has `registration_number` required and `insurance_required='required_if_commercial'`.
 
@@ -551,31 +579,11 @@ git commit -m "feat(vessels): pure ValidateVessel (conditional schema + type-lev
 
 **Files:** Create `backend/internal/vessels/service.go`, `backend/internal/vessels/service_test.go`.
 
-- [ ] **Step 1: Write `service.go`** — the `Service`, DTOs, and methods (all in `WithTenantTx`, holder-scoped). Mirror `permits.Service` structure.
+- [ ] **Step 1: Extend `service.go`** — add the DTOs + methods to the existing skeleton (Task 4 Step 0). Do **NOT** re-declare `Service`/`NewService`/the four sentinel errors (they already exist); add the imports (`context`, `encoding/json`, `uuid`, `gen`, `fields`) the methods need. All methods run in `WithTenantTx`, holder-scoped. Mirror `permits.Service` structure.
 
 ```go
-package vessels
-
-import (
-	"context"
-	"encoding/json"
-	"errors"
-
-	"github.com/google/uuid"
-	"github.com/arelenglish/harbor_master/backend/internal/db"
-	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
-	"github.com/arelenglish/harbor_master/backend/internal/fields"
-)
-
-var (
-	ErrNotOwner          = errors.New("not the owner")
-	ErrVesselTypeUnknown = errors.New("vessel type not found")
-	ErrInvalidInsurance  = errors.New("insurance policy not found")
-)
-
-type Service struct{ store *db.Store }
-
-func NewService(store *db.Store) *Service { return &Service{store: store} }
+// (append to internal/vessels/service.go — the Service/NewService/errors are already
+//  defined by the Task 4 Step-0 skeleton; add the DTOs + methods below.)
 
 // --- DTOs (json tags become the API/handler mapping source) ---
 
@@ -645,7 +653,7 @@ git commit -m "feat(vessels): service — type+schema reads, holder-scoped vesse
 
 - [ ] **Step 1: Inject `*vessels.Service` into platform.** In `backend/internal/platform/service.go`: add a `vessels *vessels.Service` field; change `NewService(store, permits)` → `NewService(store, permits, vessels)`; in `Create`, after the existing `s.permits.SeedMooringType(ctx, out.ID)` call, add `if err := s.vessels.SeedDefaults(ctx, out.ID); err != nil { return gen.Tenant{}, err }`. Import `internal/vessels`.
 
-- [ ] **Step 2: Update call sites.** `backend/cmd/server/main.go`: construct `vesselsvc := vessels.NewService(store)` and pass it to `platform.NewService(store, permitsvc, vesselsvc)`. Grep `platform.NewService(` across `backend/` and update the **3 platform test files** to pass a `vessels.NewService(store)` (or a suitable test store). Run `cd backend && go build ./...`.
+- [ ] **Step 2: Update ALL call sites.** `backend/cmd/server/main.go`: construct `vesselsvc := vessels.NewService(store)` and pass it to `platform.NewService(store, permitsvc, vesselsvc)`. Then `grep -rn "platform.NewService(" backend/` and update **all 4 test call sites** — note **3 of them live in `internal/api/`, not `internal/platform/`**: `internal/platform/seed_mooring_test.go`, `internal/api/auth_e2e_test.go`, `internal/api/map_e2e_test.go`, `internal/api/server_test.go` — each passes a `vessels.NewService(store)`. `cd backend && go build ./... && go vet ./...` must pass (it fails until all 4 + main.go are updated).
 
 - [ ] **Step 3: Dev/prod seed SQL.** In `backend/seed/seed.sql` (and `prod_ptown.sql` if it seeds catalog data), add the vessel-type + field rows for the directly-inserted demo tenant(s), mirroring how the Mooring permit type is seeded (`seed.sql:18-21`). Keep it consistent with `SeedDefaults`' output (same slugs/keys/show/requirement). (A pragmatic approach: a `DO $$` block per tenant that inserts the 7 types + their fields; or document that the demo tenants get vessel types via the app's seed path. Match the existing seed file's style.)
 
@@ -666,7 +674,7 @@ git commit -m "feat(vessels): seed default types on tenant creation (platform.Se
 
 **Files:** Modify `openapi/openapi.yaml`; regenerate `backend/internal/api/gen.go` + `packages/core/src/generated/schema.ts`; fix the apply handler's renamed-type reference.
 
-- [ ] **Step 1: Rename the intake snapshot.** In `openapi/openapi.yaml`, rename the existing `Vessel:` schema (`{name,type,loaFt}`, ~line 939) to `VesselIntake:`, and update the one `$ref` in `ApplyRequest` (`vessel: { $ref: "#/components/schemas/Vessel" }` → `VesselIntake`).
+- [ ] **Step 1: Rename the intake snapshot.** In `openapi/openapi.yaml`, rename the existing `Vessel:` schema (`{name,type,loaFt}`, ~line 939) to `VesselIntake:`, and update **BOTH** `$ref: "#/components/schemas/Vessel"` references (grep — there are two: `ApplyRequest.vessel` ~line 1043 AND the `Application` response DTO ~line 1116) → `VesselIntake`. (The new first-class `Vessel` schema added in Step 2 then has no collision.)
 
 - [ ] **Step 2: Add the new schemas** under `components/schemas` (match the file's inline style):
 
@@ -736,7 +744,7 @@ git commit -m "feat(vessels): seed default types on tenant creation (platform.Se
 
 - [ ] **Step 3: Add the paths** (mirror the `apply/permit-types` + `*/mine` styles). Schema-read group (tenant required, auth optional): `GET /vessel-types` → `[VesselType]` (200) / 404 apex. Self-service group (auth): `GET /vessels/mine`→`[Vessel]`; `POST /vessels` (body `VesselInput`)→`Vessel` (200)/400; `GET /vessels/{id}`→`Vessel`/403/404; `PUT /vessels/{id}` (body `VesselInput`)→`Vessel`/400/403/404; `DELETE /vessels/{id}`→204/403/404; `GET /insurance-policies/mine`→`[InsurancePolicy]`; `POST /insurance-policies` (body `InsurancePolicyInput`)→`InsurancePolicy`; `PUT /insurance-policies/{id}`→`InsurancePolicy`/403/404; `DELETE /insurance-policies/{id}`→204. Give each an `operationId` (`listVesselTypes`, `listMyVessels`, `createVessel`, `getVessel`, `updateVessel`, `deleteVessel`, `listMyInsurance`, `createInsurance`, `updateInsurance`, `deleteInsurance`).
 
-- [ ] **Step 4: Generate** — `make generate`. Fix the apply handler if it referenced the renamed type: grep `\bVessel\b` in `backend/internal/api/*.go` for any use of the old generated `Vessel` struct (the intake) — it's now `VesselIntake`; update the reference. Run `cd backend && go build ./...`.
+- [ ] **Step 4: Generate + fix renamed-type references.** `make generate`. The old generated `Vessel` struct (the intake) is now `VesselIntake` — grep `&Vessel{`/`\bapi\.Vessel\b`/`\bVessel\b` in `backend/internal/api/*.go` and fix every use of the OLD intake type. Known site: `application_handlers.go:220` constructs `&Vessel{Name:…, Type:…, LoaFt:…}` for the Application response → change to `&VesselIntake{...}`. (The `ApplyRequest` field is still named `Vessel` — `req.Body.Vessel.*` field reads are unaffected; only the struct *type* renamed.) Run `cd backend && go build ./...`.
 
 - [ ] **Step 5: Verify** — `make generate` again → no diff. `pnpm --filter web build` → PASS (new `@harbor/core` types compile).
 
