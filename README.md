@@ -122,6 +122,15 @@ account is created on the fly and they get a link to set a password and track it
 Harbor masters review the queue at `/admin/applications` (approve → assign); an
 assigned application puts a mooring on the map owned by the applicant.
 
+## My vessels
+
+Any logged-in tenant user manages their boats at **`/account/vessels`** (linked from the
+harbor map overlay). Pick a vessel **type** (kayak, powerboat, sailboat, …) and a smart
+form shows exactly the right fields, expanding further when you flag the vessel
+**commercial** (e.g. requiring commercial-use details + insurance). Insurance policies are
+reusable account records — enter a fleet's business policy once and link it from many
+vessels. Each municipality gets its own seeded vessel types automatically.
+
 ## Testing
 
 ```bash
