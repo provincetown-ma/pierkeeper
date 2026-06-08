@@ -11,7 +11,8 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { geo, type Polygon } from "../lib/geojson";
+import { geo } from "../lib/geojson";
+import { firstRing, ringToText, parseRingText } from "../map/geomText";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
@@ -20,35 +21,6 @@ type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 const targetLabel = (t: Target): string => (t === "mooring-field" ? "mooring field" : t);
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
-
-// firstRing extracts the exterior ring [[lng,lat],…] of a (Multi)Polygon's first polygon.
-function firstRing(geom: Harbor["geom"]): number[][] {
-  if (!geom) return [];
-  const c = geom.coordinates as number[][][] | number[][][][];
-  if (geom.type === "MultiPolygon") return ((c as number[][][][])[0]?.[0]) ?? [];
-  return ((c as number[][][])[0]) ?? []; // Polygon
-}
-// ringToText: drop the closing duplicate; one "lat, lng" per line (human-friendly order).
-function ringToText(ring: number[][]): string {
-  const pts = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
-  return pts.map(([lng, lat]) => `${lat}, ${lng}`).join("\n");
-}
-// parseRingText: "lat, lng" lines → a closed GeoJSON Polygon, or null if invalid.
-function parseRingText(text: string): Polygon | null {
-  const ring: number[][] = [];
-  for (const line of text.split("\n")) {
-    const t = line.trim();
-    if (!t) continue;
-    const m = t.split(/[, \t]+/).map(Number);
-    if (m.length < 2 || m.some(Number.isNaN)) return null;
-    ring.push([m[1], m[0]]); // input "lat, lng" → GeoJSON [lng, lat]
-  }
-  if (ring.length < 3) return null;
-  const first = ring[0];
-  const last = ring[ring.length - 1];
-  if (first[0] !== last[0] || first[1] !== last[1]) ring.push([first[0], first[1]]); // close
-  return { type: "Polygon", coordinates: [ring] };
-}
 
 export default function AdminHarbor() {
   usePageTitle("Manage harbor");
