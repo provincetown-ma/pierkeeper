@@ -378,7 +378,11 @@ git commit -m "feat(vessels): admin read handlers + routes (all-vessels, user ve
 
 - [ ] **Step 3: Write `web/src/pages/AdminVessels.tsx`** — `usePageTitle("All vessels")` FIRST hook; fetch `GET /admin/vessels` on mount; `PageShell` (title "All vessels", `backLink={{ to: "/", label: "Harbor" }}`, `maxWidth="max-w-4xl"`); a table/list of rows: owner (`ownerName || ownerEmail`) · `typeName` · `name` · `lengthFt` ft · a commercial badge when `commercial` · registration/town-permit from `fieldValues.registration_number`/`fieldValues.town_permit_number`. Loading + empty states. Consume `components["schemas"]["AdminVessel"]` from `@harbor/core`. (Use a simple responsive table or stacked rows; match the dense admin-list aesthetic.)
 
-- [ ] **Step 4: Route + nav.** `App.tsx`: add `{ path: "/admin/vessels", element: <AdminGuard><AdminVessels/></AdminGuard> }` (mirror the `/admin/users` route). `Harbor.tsx`: add an admin overlay link `<Link to="/admin/vessels">All vessels</Link>` (next to "Permit types").
+- [ ] **Step 4: Route + nav.** `App.tsx` uses JSX `<Route>` elements with **`RequireAdmin`** (NOT `AdminGuard` — that component doesn't exist). Import `AdminVessels` and add, mirroring the existing `/admin/users` route verbatim:
+  ```tsx
+  <Route path="/admin/vessels" element={<RequireAdmin><AdminVessels /></RequireAdmin>} />
+  ```
+  (Read the existing `/admin/users` `<Route>` in `App.tsx` and copy its exact structure/guard.) `Harbor.tsx`: add an admin overlay link `<Link to="/admin/vessels" className="block hover:underline" style={{ color: brand }}>All vessels</Link>` next to the "Permit types" link (match the surrounding `{isAdmin && (<Link …/>)}` blocks).
 
 - [ ] **Step 5: Run** — `pnpm --filter web test -- AdminVessels` → PASS; `pnpm --filter web test` (full) → PASS; `pnpm --filter web build` → PASS.
 
@@ -399,7 +403,10 @@ git commit -m "feat(web): admin all-vessels table (/admin/vessels)"
 
 - [ ] **Step 2: Run** → FAIL.
 
-- [ ] **Step 3: Broaden `AdminUsers.tsx`:** add a `role` filter state (`"all" | "admin" | "user"`, default `"all"`); pass it to `GET /admin/users` via `params.query.role` (alongside the existing `tenantSlug` for platform realm); render a small segmented filter (All / Admins / Boaters); add a vessel-count to each `RowLink` body (`{a.vesselCount ?? 0} vessel(s)`); keep the create-admin form + deactivate. Update `usePageTitle`/heading from "Manage admins" → "Users" (the page is now the directory; admin creation stays). Re-fetch when the filter changes.
+- [ ] **Step 3: Broaden `AdminUsers.tsx`:** Note the page currently (a) defines a **hand-rolled local `type AdminUser`** that lacks `vesselCount`, and (b) gates `load()` behind `!isPlatform` with `query: isPlatform ? { tenantSlug } : {}`. So:
+  - **Add `vesselCount?: number | null` to the local `AdminUser` type** (or, preferred per #15, re-point the page to `components["schemas"]["AdminUser"]` like `AdminUserDetail.tsx` already does).
+  - Add a `role` filter state (`"all" | "admin" | "user"`, default `"all"`); **merge `role` into the query object on BOTH branches** (`query: { role, ...(isPlatform ? { tenantSlug } : {}) }`); add `role` (+ `tenantSlug`) to the `load` `useCallback` deps and a `useEffect` that re-fetches when `role` changes (the platform path still requires a `tenantSlug` before it loads — preserve that gating).
+  - Render a small segmented filter (All / Admins / Boaters); add a vessel-count to each `RowLink` body (`{a.vesselCount ?? 0} vessel(s)`); keep the create-admin form + deactivate. Update `usePageTitle`/heading from "Manage admins" → "Users" (the page is now the directory; admin creation stays).
 
 - [ ] **Step 4: Show vessels on `AdminUserDetail.tsx`:** after loading the user, fetch `GET /admin/users/{id}/vessels` and render the vessels as read-only cards (name · typeName · lengthFt ft · commercial badge · key fields) under the user's info; empty → "No vessels." Consume `components["schemas"]["Vessel"]`.
 
