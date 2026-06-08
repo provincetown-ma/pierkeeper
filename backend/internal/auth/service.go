@@ -324,6 +324,18 @@ func (s *Service) ListAdmins(ctx context.Context, tenantID uuid.UUID) ([]gen.Lis
 	return rows, err
 }
 
+// ListTenantUsers lists a tenant's users (optionally filtered by role) with a vessel
+// count, for the broadened admin users directory. RLS-scoped. role ∈ {all, admin, user}.
+func (s *Service) ListTenantUsers(ctx context.Context, tenantID uuid.UUID, role string) ([]gen.ListTenantUsersRow, error) {
+	var rows []gen.ListTenantUsersRow
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.ListTenantUsers(ctx, role)
+		rows = r
+		return e
+	})
+	return rows, err
+}
+
 // DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant).
 func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {

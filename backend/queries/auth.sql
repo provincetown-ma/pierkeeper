@@ -32,6 +32,17 @@ UPDATE users SET status = 'active' WHERE id = $1;
 SELECT id, email, role, status, email_verified_at, display_name, created_at
 FROM users WHERE role = 'admin' ORDER BY created_at;
 
+-- name: ListTenantUsers :many
+-- All tenant users (RLS-scoped), optionally filtered by role, with a vessel count.
+-- role: 'all' (no filter), 'admin', or 'user'. The platform console keeps using the
+-- admins-only ListTenantAdmins; this powers the broadened /admin/users directory.
+SELECT u.id, u.email, u.role, u.status, u.email_verified_at, u.display_name, u.created_at,
+       COALESCE(vc.cnt, 0)::int AS vessel_count
+FROM users u
+LEFT JOIN (SELECT user_id, count(*) AS cnt FROM vessels GROUP BY user_id) vc ON vc.user_id = u.id
+WHERE (sqlc.arg(role)::text = 'all' OR u.role = sqlc.arg(role)::text)
+ORDER BY u.created_at;
+
 -- name: GetPlatformAdminByEmail :one
 SELECT id, email, status, password_hash, email_verified_at, display_name
 FROM platform_admins WHERE email = $1;

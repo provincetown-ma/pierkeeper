@@ -322,6 +322,58 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 	return items, nil
 }
 
+const listTenantUsers = `-- name: ListTenantUsers :many
+SELECT u.id, u.email, u.role, u.status, u.email_verified_at, u.display_name, u.created_at,
+       COALESCE(vc.cnt, 0)::int AS vessel_count
+FROM users u
+LEFT JOIN (SELECT user_id, count(*) AS cnt FROM vessels GROUP BY user_id) vc ON vc.user_id = u.id
+WHERE ($1::text = 'all' OR u.role = $1::text)
+ORDER BY u.created_at
+`
+
+type ListTenantUsersRow struct {
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	Role            string             `json:"role"`
+	Status          string             `json:"status"`
+	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
+	DisplayName     *string            `json:"display_name"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	VesselCount     int32              `json:"vessel_count"`
+}
+
+// All tenant users (RLS-scoped), optionally filtered by role, with a vessel count.
+// role: 'all' (no filter), 'admin', or 'user'. The platform console keeps using the
+// admins-only ListTenantAdmins; this powers the broadened /admin/users directory.
+func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenantUsersRow, error) {
+	rows, err := q.db.Query(ctx, listTenantUsers, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTenantUsersRow
+	for rows.Next() {
+		var i ListTenantUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Role,
+			&i.Status,
+			&i.EmailVerifiedAt,
+			&i.DisplayName,
+			&i.CreatedAt,
+			&i.VesselCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reactivateUser = `-- name: ReactivateUser :exec
 UPDATE users SET status = 'active' WHERE id = $1
 `

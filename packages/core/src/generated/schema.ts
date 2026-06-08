@@ -255,6 +255,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/vessels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every vessel in the tenant, with owner (admin) */
+        get: operations["listAdminVessels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/vessels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One user's vessels (admin) */
+        get: operations["getAdminUserVessels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -1287,6 +1321,8 @@ export interface components {
             status: string;
             displayName?: string | null;
             emailVerified: boolean;
+            /** @description number of vessels this user owns (admin directory) */
+            vesselCount?: number;
         };
         CreateAdminRequest: {
             /** Format: email */
@@ -1446,6 +1482,25 @@ export interface components {
             /** Format: uuid */
             insurancePolicyId?: string | null;
             /** @description values keyed by field_key */
+            fieldValues: {
+                [key: string]: unknown;
+            };
+        };
+        AdminVessel: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            ownerEmail: string;
+            ownerName?: string | null;
+            /** Format: uuid */
+            vesselTypeId: string;
+            typeName: string;
+            name: string;
+            lengthFt: number;
+            commercial: boolean;
+            /** Format: uuid */
+            insurancePolicyId?: string | null;
             fieldValues: {
                 [key: string]: unknown;
             };
@@ -2150,6 +2205,8 @@ export interface operations {
         parameters: {
             query?: {
                 tenantSlug?: string;
+                /** @description filter the directory by role (default all) */
+                role?: "all" | "admin" | "user";
             };
             header?: never;
             path?: never;
@@ -2321,6 +2378,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminVessels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description vessels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVessel"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminUserVessels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description vessels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vessel"][];
+                };
             };
             /** @description not authenticated */
             401: {

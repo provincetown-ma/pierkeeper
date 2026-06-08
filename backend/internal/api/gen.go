@@ -402,6 +402,27 @@ func (e VesselTypeFieldType) Valid() bool {
 	}
 }
 
+// Defines values for ListAdminsParamsRole.
+const (
+	Admin ListAdminsParamsRole = "admin"
+	All   ListAdminsParamsRole = "all"
+	User  ListAdminsParamsRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the ListAdminsParamsRole enum.
+func (e ListAdminsParamsRole) Valid() bool {
+	switch e {
+	case Admin:
+		return true
+	case All:
+		return true
+	case User:
+		return true
+	default:
+		return false
+	}
+}
+
 // AddDomainRequest defines model for AddDomainRequest.
 type AddDomainRequest struct {
 	Hostname  string `json:"hostname"`
@@ -416,6 +437,24 @@ type AdminUser struct {
 	Id            openapi_types.UUID `json:"id"`
 	Role          string             `json:"role"`
 	Status        string             `json:"status"`
+
+	// VesselCount number of vessels this user owns (admin directory)
+	VesselCount *int `json:"vesselCount,omitempty"`
+}
+
+// AdminVessel defines model for AdminVessel.
+type AdminVessel struct {
+	Commercial        bool                   `json:"commercial"`
+	FieldValues       map[string]interface{} `json:"fieldValues"`
+	Id                openapi_types.UUID     `json:"id"`
+	InsurancePolicyId *openapi_types.UUID    `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32                `json:"lengthFt"`
+	Name              string                 `json:"name"`
+	OwnerEmail        string                 `json:"ownerEmail"`
+	OwnerName         *string                `json:"ownerName,omitempty"`
+	TypeName          string                 `json:"typeName"`
+	UserId            openapi_types.UUID     `json:"userId"`
+	VesselTypeId      openapi_types.UUID     `json:"vesselTypeId"`
 }
 
 // Application defines model for Application.
@@ -1115,7 +1154,13 @@ type RecordChargePaymentJSONBody struct {
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
+
+	// Role filter the directory by role (default all)
+	Role *ListAdminsParamsRole `form:"role,omitempty" json:"role,omitempty"`
 }
+
+// ListAdminsParamsRole defines parameters for ListAdmins.
+type ListAdminsParamsRole string
 
 // GetWaitlistParams defines parameters for GetWaitlist.
 type GetWaitlistParams struct {
@@ -1391,6 +1436,12 @@ type ServerInterface interface {
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// One user's vessels (admin)
+	// (GET /admin/users/{id}/vessels)
+	GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Every vessel in the tenant, with owner (admin)
+	// (GET /admin/vessels)
+	ListAdminVessels(w http.ResponseWriter, r *http.Request)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams)
@@ -1796,6 +1847,18 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 
 // (POST /admin/users/{id}/reactivate)
 func (_ Unimplemented) ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One user's vessels (admin)
+// (GET /admin/users/{id}/vessels)
+func (_ Unimplemented) GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every vessel in the tenant, with owner (admin)
+// (GET /admin/vessels)
+func (_ Unimplemented) ListAdminVessels(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3105,6 +3168,19 @@ func (siw *ServerInterfaceWrapper) ListAdmins(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAdmins(w, r, params)
 	}))
@@ -3199,6 +3275,46 @@ func (siw *ServerInterfaceWrapper) ReactivateAdmin(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReactivateAdmin(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminUserVessels operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUserVessels(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUserVessels(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminVessels operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminVessels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminVessels(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4120,6 +4236,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/reactivate", wrapper.ReactivateAdmin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/vessels", wrapper.GetAdminUserVessels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels", wrapper.ListAdminVessels)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
@@ -6131,6 +6253,81 @@ func (response ReactivateAdmin403Response) VisitReactivateAdminResponse(w http.R
 	return nil
 }
 
+type GetAdminUserVesselsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserVesselsResponseObject interface {
+	VisitGetAdminUserVesselsResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUserVessels200JSONResponse []Vessel
+
+func (response GetAdminUserVessels200JSONResponse) VisitGetAdminUserVesselsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserVessels401Response struct {
+}
+
+func (response GetAdminUserVessels401Response) VisitGetAdminUserVesselsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminUserVessels403Response struct {
+}
+
+func (response GetAdminUserVessels403Response) VisitGetAdminUserVesselsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAdminVesselsRequestObject struct {
+}
+
+type ListAdminVesselsResponseObject interface {
+	VisitListAdminVesselsResponse(w http.ResponseWriter) error
+}
+
+type ListAdminVessels200JSONResponse []AdminVessel
+
+func (response ListAdminVessels200JSONResponse) VisitListAdminVesselsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminVessels401Response struct {
+}
+
+func (response ListAdminVessels401Response) VisitListAdminVesselsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminVessels403Response struct {
+}
+
+func (response ListAdminVessels403Response) VisitListAdminVesselsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type GetWaitlistRequestObject struct {
 	Params GetWaitlistParams
 }
@@ -7498,6 +7695,12 @@ type StrictServerInterface interface {
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
+	// One user's vessels (admin)
+	// (GET /admin/users/{id}/vessels)
+	GetAdminUserVessels(ctx context.Context, request GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error)
+	// Every vessel in the tenant, with owner (admin)
+	// (GET /admin/vessels)
+	ListAdminVessels(ctx context.Context, request ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(ctx context.Context, request GetWaitlistRequestObject) (GetWaitlistResponseObject, error)
@@ -9147,6 +9350,56 @@ func (sh *strictHandler) ReactivateAdmin(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReactivateAdminResponseObject); ok {
 		if err := validResponse.VisitReactivateAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminUserVessels operation middleware
+func (sh *strictHandler) GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserVesselsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminUserVessels(ctx, request.(GetAdminUserVesselsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUserVessels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserVesselsResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserVesselsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminVessels operation middleware
+func (sh *strictHandler) ListAdminVessels(w http.ResponseWriter, r *http.Request) {
+	var request ListAdminVesselsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminVessels(ctx, request.(ListAdminVesselsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminVessels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminVesselsResponseObject); ok {
+		if err := validResponse.VisitListAdminVesselsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

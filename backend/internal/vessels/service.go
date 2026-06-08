@@ -204,6 +204,49 @@ func (s *Service) ListMine(ctx context.Context, tid, userID uuid.UUID) ([]Vessel
 	return out, err
 }
 
+// TenantVessel is a vessel with its owner, for the HM all-vessels table.
+type TenantVessel struct {
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	OwnerEmail        string
+	OwnerName         *string
+	VesselTypeID      uuid.UUID
+	TypeName          string
+	Name              string
+	LengthFt          float64
+	Commercial        bool
+	InsurancePolicyID *uuid.UUID
+	FieldValues       map[string]any
+}
+
+// ListForTenant lists EVERY vessel in the tenant (HM view), with owner info. RLS-scoped.
+func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVessel, error) {
+	var out []TenantVessel
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListVesselsForTenant(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range rows {
+			out = append(out, TenantVessel{
+				ID: r.ID, UserID: r.UserID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
+				LengthFt: r.LengthFt, Commercial: r.Commercial,
+				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
+				FieldValues:       decodeFieldValues(r.FieldValues),
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListForUser lists one user's vessels for the HM (any user in the tenant; RLS-scoped).
+// Same query as ListMine but named for the admin-view caller (the route guards admin).
+func (s *Service) ListForUser(ctx context.Context, tid, userID uuid.UUID) ([]Vessel, error) {
+	return s.ListMine(ctx, tid, userID)
+}
+
 // Get returns one vessel, asserting ownership (ErrNotOwner if it belongs to
 // another user). RLS already scopes to the tenant.
 func (s *Service) Get(ctx context.Context, tid, userID, id uuid.UUID) (Vessel, error) {

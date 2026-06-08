@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -10,20 +11,20 @@ import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
-type AdminUser = {
-  id: string;
-  email: string;
-  role: string;
-  status: string;
-  displayName?: string | null;
-  emailVerified: boolean;
-};
+type AdminUser = components["schemas"]["AdminUser"];
+
+type RoleFilter = "all" | "admin" | "user";
+const ROLE_FILTERS: { value: RoleFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "admin", label: "Admins" },
+  { value: "user", label: "Boaters" },
+];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export default function AdminUsers() {
-  usePageTitle("Manage admins");
+  usePageTitle("Users");
   const { me } = useAuth();
   const flash = useFlash();
   const fe = useFormErrors();
@@ -31,14 +32,18 @@ export default function AdminUsers() {
   const [tenantSlug, setTenantSlug] = useState("");
   const [admins, setAdmins] = useState<AdminUser[]>([]);
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<RoleFilter>("all");
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/users", {
-      params: { query: isPlatform ? { tenantSlug } : {} },
+      params: { query: { role, ...(isPlatform ? { tenantSlug } : {}) } },
     });
     setAdmins(((data as AdminUser[]) ?? []).slice());
-  }, [isPlatform, tenantSlug]);
+  }, [isPlatform, tenantSlug, role]);
 
+  // Re-fetch on mount and whenever the role filter changes. The platform realm
+  // still needs a tenantSlug before it loads, so its initial fetch is gated to
+  // the explicit "Load" button (load() reads the current role).
   useEffect(() => {
     if (!isPlatform) void load();
   }, [isPlatform, load]);
@@ -108,7 +113,7 @@ export default function AdminUsers() {
   }
 
   return (
-    <PageShell title="Manage admins" backLink={{ to: "/", label: "Home" }}>
+    <PageShell title="Users" backLink={{ to: "/", label: "Home" }}>
       {isPlatform && (
         <div className="mb-4 flex gap-2 items-end">
           <div className="flex-1">
@@ -139,6 +144,23 @@ export default function AdminUsers() {
         <Button className="mb-4">Add admin</Button>
       </form>
 
+      {/* Role filter — All / Admins / Boaters. */}
+      <div className="mb-4 inline-flex rounded-lg border bg-white p-0.5 text-sm">
+        {ROLE_FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            onClick={() => setRole(f.value)}
+            aria-pressed={role === f.value}
+            className={`rounded-md px-3 py-1.5 font-medium ${
+              role === f.value ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <ul className="divide-y rounded-xl border bg-white">
         {admins.map((a) => (
           <RowLink
@@ -152,12 +174,16 @@ export default function AdminUsers() {
           >
             <div className="font-medium text-slate-800">{a.email}</div>
             <div className="text-xs text-slate-400">
+              {a.role}
+              {" · "}
+              {(a.vesselCount ?? 0)} vessel{(a.vesselCount ?? 0) === 1 ? "" : "s"}
+              {" · "}
               {a.status}
               {a.emailVerified ? " · verified" : " · unverified"}
             </div>
           </RowLink>
         ))}
-        {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No admins to show.</li>}
+        {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No users to show.</li>}
       </ul>
     </PageShell>
   );

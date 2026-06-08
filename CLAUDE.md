@@ -755,13 +755,13 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
-## Vessels (built — Phase 1a)
+## Vessels (built — Phase 1a + 1b)
 
 First-class **vessels** owned by tenant users (an admin is a `user`, so admins own vessels
 the same way). A user owns many; each has a **type** (kayak, powerboat, …) that drives an
 **intelligent expanding form** — pick the type + flip a per-vessel **`commercial`** flag and
-the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD;
-future HM read = Phase 1b, configurator = Phase 2).
+the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD +
+the Phase 1b HM reads; configurator = Phase 2).
 
 - **Tables** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` policy — migration
   **0032**):
@@ -825,12 +825,36 @@ future HM read = Phase 1b, configurator = Phase 2).
   fields render/are-required (re-evaluated live), always-present name/length, and a reusable
   **insurance-policy picker** (select existing or add inline) gated by the type's `insurance_*`
   settings. Linked from the boater overlay on `Harbor.tsx`.
+- **HM read surfaces (Phase 1b — read-only over Phase 1a's tables, NO migration):** the
+  harbormaster gets visibility into vessels + a real users directory.
+  - **`GET /admin/vessels`** (`vessels.Service.ListForTenant` over the pre-staged
+    `ListVesselsForTenant` query, `backend/queries/vessels.sql`) — every vessel in the tenant
+    with its owner (email/name) as `AdminVessel` rows; tenant-admin only.
+  - **Broadened `GET /admin/users`** — a new **`ListTenantUsers`** query
+    (`backend/queries/auth.sql`: role filter via `sqlc.arg(role)` ∈ {all,admin,user} + a
+    `LEFT JOIN` vessel count) → `auth.Service.ListTenantUsers` → the rewired `ListAdmins`
+    handler (keeps `operationId: listAdmins`; additive **`?role`** param [default `all`] +
+    maps **`vesselCount`** onto `AdminUser`). **`ListTenantAdmins`/`auth.ListAdmins` is
+    UNTOUCHED** — the platform console (`platform_handlers.go` municipality detail) still
+    uses the admins-only read.
+  - **`GET /admin/users/{id}/vessels`** (`vessels.Service.ListForUser` — same query as
+    `ListMine`, admin caller) — any tenant user's vessels.
+  - All three are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
+    Handlers in `internal/api/{admin_handlers,vessel_handlers}.go`; routes wired under the
+    `RequireAdmin` group (`router.go`). Gate: `admin_vessels_e2e_test.go` (directory + counts +
+    all-vessels + role filter + 403/401).
+  - **Web:** `pages/AdminVessels.tsx` (`/admin/vessels`) — a flat all-vessels table (owner ·
+    type · name · LOA · commercial badge · registration/town-permit). `AdminUsers.tsx`
+    broadened from "Manage admins" to a **users directory** (heading/title "Users";
+    All/Admins/Boaters filter via `?role` + per-row vessel counts; re-pointed to the generated
+    `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the user's vessels as
+    read-only cards via `GET /admin/users/{id}/vessels`. The Harbor admin overlay gains an
+    **"All vessels"** link and renames "Manage admins" → **"Users"**.
 - **Future seam / out of scope:** `length_ft` is captured for a future **mooring-application
   integration** (vessel picker + auto reserved-radius from LOA — a single
-  `radiusForLength` plug-in point; not built here). **Phase 1b** (HM read surfaces —
-  `/admin/vessels` flat table + broadened users directory + per-user vessels) and **Phase 2**
-  (the `/admin/vessel-types` configurator) are separate upcoming plans; Phase 1a's
-  schema-driven form picks up Phase 2 edits for free.
+  `radiusForLength` plug-in point; not built here). **Phase 2** (the `/admin/vessel-types`
+  configurator — editing the per-type field schema + custom fields/types) is the remaining
+  upcoming slice; Phase 1a's schema-driven form picks up Phase 2 edits for free.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
@@ -952,11 +976,12 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   online payment/purchase.)
 - **Vessels** — first-class vessels owned by tenant users, municipality-scoped seeded
   **vessel types** (each a `show`/`requirement` field schema) + reusable `insurance_policies`,
-  driven by a type + `commercial`-flag smart form. **Phase 1a done** (data model + seed +
-  self-service `/account/vessels` + the shared `internal/fields` validator + `DynamicField`) —
-  see "Vessels (built — Phase 1a)" above. **Upcoming:** Phase 1b (HM read surfaces —
-  `/admin/vessels` + broadened users directory) and Phase 2 (the `/admin/vessel-types`
-  configurator); then the mooring-application vessel-picker + auto reserved-radius from LOA.
+  driven by a type + `commercial`-flag smart form. **Phase 1a + 1b done** (data model + seed +
+  self-service `/account/vessels` + the shared `internal/fields` validator + `DynamicField`;
+  HM read surfaces — `/admin/vessels` all-vessels table, broadened `/admin/users` directory
+  with `?role` + vessel counts, per-user vessels) — see "Vessels (built — Phase 1a + 1b)"
+  above. **Upcoming:** Phase 2 (the `/admin/vessel-types` configurator); then the
+  mooring-application vessel-picker + auto reserved-radius from LOA.
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type

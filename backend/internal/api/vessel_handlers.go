@@ -349,3 +349,39 @@ func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequest
 	}
 	return DeleteInsurance204Response{}, nil
 }
+
+// ListAdminVessels lists every vessel in the tenant with owner info (tenant admin only).
+func (s *Server) ListAdminVessels(ctx context.Context, _ ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListAdminVessels401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return ListAdminVessels403Response{}, nil
+	}
+	vs, err := s.vessels.ListForTenant(ctx, id.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AdminVessel, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, adminVesselToAPI(v))
+	}
+	return ListAdminVessels200JSONResponse(out), nil
+}
+
+func adminVesselToAPI(v vessels.TenantVessel) AdminVessel {
+	out := AdminVessel{
+		Id: v.ID, UserId: v.UserID, OwnerEmail: v.OwnerEmail, OwnerName: v.OwnerName,
+		VesselTypeId: v.VesselTypeID, TypeName: v.TypeName, Name: v.Name,
+		LengthFt: float32(v.LengthFt), Commercial: v.Commercial, FieldValues: v.FieldValues,
+	}
+	if out.FieldValues == nil {
+		out.FieldValues = map[string]interface{}{}
+	}
+	if v.InsurancePolicyID != nil {
+		idv := *v.InsurancePolicyID
+		out.InsurancePolicyId = &idv
+	}
+	return out
+}
