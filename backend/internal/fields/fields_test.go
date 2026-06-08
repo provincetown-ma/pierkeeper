@@ -1,4 +1,4 @@
-package applications
+package fields
 
 import "testing"
 
@@ -50,9 +50,27 @@ func TestValidateFieldValues(t *testing.T) {
 		}
 	})
 
+	t.Run("non-required empty value skipped", func(t *testing.T) {
+		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "size": ""}); err != nil {
+			t.Fatalf("expected non-required empty to be skipped, got %v", err)
+		}
+	})
+
+	t.Run("unknown keys ignored", func(t *testing.T) {
+		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "totally-unknown": 123}); err != nil {
+			t.Fatalf("expected unknown keys ignored, got %v", err)
+		}
+	})
+
 	t.Run("select not in options -> error", func(t *testing.T) {
 		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "size": "XL"}); err == nil {
 			t.Fatalf("expected error for select value not in options")
+		}
+	})
+
+	t.Run("select in options passes", func(t *testing.T) {
+		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "size": "L"}); err != nil {
+			t.Fatalf("expected select in options to pass, got %v", err)
 		}
 	})
 
@@ -65,6 +83,18 @@ func TestValidateFieldValues(t *testing.T) {
 	t.Run("non-bool boolean -> error", func(t *testing.T) {
 		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "claimed": "yes"}); err == nil {
 			t.Fatalf("expected error for non-bool boolean")
+		}
+	})
+
+	t.Run("boolean accepts bool", func(t *testing.T) {
+		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "claimed": false}); err != nil {
+			t.Fatalf("expected bool accepted, got %v", err)
+		}
+	})
+
+	t.Run("text accepts string", func(t *testing.T) {
+		if err := ValidateFieldValues(defs, map[string]any{"color": "blue", "notes": "some text"}); err != nil {
+			t.Fatalf("expected text accepted, got %v", err)
 		}
 	})
 

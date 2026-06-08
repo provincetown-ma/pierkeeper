@@ -11,6 +11,7 @@ import { money } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { DynamicField, type FieldKind } from "../ui/DynamicField";
 
 type PermitType = components["schemas"]["ApplyPermitType"];
 
@@ -243,49 +244,25 @@ function ApplyForm({
 
   return (
     <form onSubmit={submit} className="border-t px-5 py-4 space-y-3 text-sm">
-      {fields.map((f) => {
-        const err = fe.errors[`field.${f.id}`];
-        return (
-          <label key={f.id} className="block">
-            <span className="block text-slate-600 mb-1">
-              {f.label}
-              {f.required && f.type !== "boolean" && <span className="text-red-500"> *</span>}
-            </span>
-            {f.type === "select" ? (
-              <select
-                id={`apply-field-${f.id}`}
-                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(err)}`}
-                value={(values[f.id!] as string) ?? ""}
-                onChange={(e) => { fe.clearField(`field.${f.id}`); set(f.id!, e.target.value); }}
-              >
-                <option value="">Select…</option>
-                {(f.options ?? []).map((o) => (
-                  <option key={o} value={o}>{o}</option>
-                ))}
-              </select>
-            ) : f.type === "boolean" ? (
-              <span className="flex items-center gap-2">
-                <input
-                  id={`apply-field-${f.id}`}
-                  type="checkbox"
-                  checked={!!values[f.id!]}
-                  onChange={(e) => set(f.id!, e.target.checked)}
-                />
-                <span className="text-slate-500">Yes</span>
-              </span>
-            ) : (
-              <input
-                id={`apply-field-${f.id}`}
-                className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(err)}`}
-                type={f.type === "number" ? "number" : f.type === "date" ? "date" : "text"}
-                value={(values[f.id!] as string) ?? ""}
-                onChange={(e) => { fe.clearField(`field.${f.id}`); set(f.id!, e.target.value); }}
-              />
-            )}
-            <FieldError msg={err} />
-          </label>
-        );
-      })}
+      {fields.map((f) => (
+        <DynamicField
+          key={f.id}
+          field={{
+            key: f.id!,
+            label: f.label,
+            type: f.type as FieldKind,
+            required: f.required,
+            options: f.options,
+          }}
+          value={values[f.id!]}
+          onChange={(v) => {
+            if (f.type !== "boolean") fe.clearField(`field.${f.id}`);
+            set(f.id!, v as string | boolean);
+          }}
+          error={fe.errors[`field.${f.id}`]}
+          idPrefix="apply-field"
+        />
+      ))}
 
       {type.spatialMode === "spots" && (
         <label className="block">

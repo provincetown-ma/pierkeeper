@@ -13,6 +13,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
 
@@ -217,10 +218,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if e != nil {
 			return e
 		}
-		if e := ValidateFieldValues(defs, in.FieldValues); e != nil {
+		if e := fields.ValidateFieldValues(defs, in.FieldValues); e != nil {
 			return ErrBadRequest
 		}
-		fv, e := marshalFieldValues(in.FieldValues)
+		fv, e := fields.MarshalFieldValues(in.FieldValues)
 		if e != nil {
 			return ErrBadRequest
 		}

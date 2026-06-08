@@ -1,0 +1,351 @@
+package api
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
+)
+
+// ---- service <-> API mapping ----
+
+func vesselToAPI(v vessels.Vessel) Vessel {
+	out := Vessel{
+		Id:           v.ID,
+		VesselTypeId: v.VesselTypeID,
+		TypeName:     v.TypeName,
+		Name:         v.Name,
+		LengthFt:     float32(v.LengthFt),
+		Commercial:   v.Commercial,
+		FieldValues:  v.FieldValues,
+	}
+	if out.FieldValues == nil {
+		out.FieldValues = map[string]interface{}{}
+	}
+	if v.InsurancePolicyID != nil {
+		id := *v.InsurancePolicyID
+		out.InsurancePolicyId = &id
+	}
+	return out
+}
+
+func vesselTypeToAPI(t vessels.VesselType) VesselType {
+	out := VesselType{
+		Id:                t.ID,
+		Name:              t.Name,
+		Slug:              t.Slug,
+		InsuranceShow:     VesselTypeInsuranceShow(t.InsuranceShow),
+		InsuranceRequired: VesselTypeInsuranceRequired(t.InsuranceRequired),
+		Fields:            make([]VesselTypeField, 0, len(t.Fields)),
+	}
+	for _, f := range t.Fields {
+		opts := f.Options
+		out.Fields = append(out.Fields, VesselTypeField{
+			Key:         f.Key,
+			Label:       f.Label,
+			Type:        VesselTypeFieldType(f.Type),
+			Show:        VesselTypeFieldShow(f.Show),
+			Requirement: VesselTypeFieldRequirement(f.Requirement),
+			Options:     &opts,
+		})
+	}
+	return out
+}
+
+func policyToAPI(p vessels.Policy) InsurancePolicy {
+	provider, number := p.Provider, p.PolicyNumber
+	return InsurancePolicy{
+		Id:            p.ID,
+		InsuredName:   p.InsuredName,
+		Provider:      &provider,
+		PolicyNumber:  &number,
+		EffectiveDate: p.EffectiveDate,
+		ExpiryDate:    p.ExpiryDate,
+	}
+}
+
+// buildVesselWrite maps the generated VesselInput onto the service write DTO.
+func buildVesselWrite(b VesselInput) vessels.VesselWrite {
+	w := vessels.VesselWrite{
+		VesselTypeID: b.VesselTypeId,
+		LengthFt:     float64(b.LengthFt),
+		Commercial:   b.Commercial,
+		FieldValues:  map[string]any{},
+	}
+	if b.Name != nil {
+		w.Name = *b.Name
+	}
+	if b.InsurancePolicyId != nil {
+		id := *b.InsurancePolicyId
+		w.InsurancePolicyID = &id
+	}
+	if b.FieldValues != nil {
+		w.FieldValues = *b.FieldValues
+	}
+	return w
+}
+
+func policyFromInput(b InsurancePolicyInput) vessels.Policy {
+	p := vessels.Policy{InsuredName: b.InsuredName, EffectiveDate: b.EffectiveDate, ExpiryDate: b.ExpiryDate}
+	if b.Provider != nil {
+		p.Provider = *b.Provider
+	}
+	if b.PolicyNumber != nil {
+		p.PolicyNumber = *b.PolicyNumber
+	}
+	return p
+}
+
+// isVesselBadRequest reports whether a service sentinel is a client error (400).
+func isVesselBadRequest(err error) bool {
+	return errors.Is(err, vessels.ErrBadRequest) ||
+		errors.Is(err, vessels.ErrInsuranceRequired) ||
+		errors.Is(err, vessels.ErrInvalidInsurance)
+}
+
+// echoVessel re-reads the holder's vessels and returns the one with id as an API Vessel.
+// Create/Update echo the full Vessel this way because the single-row GetVessel query
+// doesn't join the type name (typeName) — ListMine does.
+func (s *Server) echoVessel(ctx context.Context, tid, userID, id uuid.UUID) (Vessel, error) {
+	vs, err := s.vessels.ListMine(ctx, tid, userID)
+	if err != nil {
+		return Vessel{}, err
+	}
+	for _, v := range vs {
+		if v.ID == id {
+			return vesselToAPI(v), nil
+		}
+	}
+	return Vessel{}, errors.New("vessel not found after write")
+}
+
+// ---- vessel type read (tenant required, auth optional) ----
+
+func (s *Server) ListVesselTypes(ctx context.Context, _ ListVesselTypesRequestObject) (ListVesselTypesResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return ListVesselTypes404Response{}, nil
+	}
+	ts, err := s.vessels.ListTypes(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VesselType, 0, len(ts))
+	for _, vt := range ts {
+		out = append(out, vesselTypeToAPI(vt))
+	}
+	return ListVesselTypes200JSONResponse(out), nil
+}
+
+// ---- vessel CRUD (holder-scoped self-service) ----
+
+func (s *Server) ListMyVessels(ctx context.Context, _ ListMyVesselsRequestObject) (ListMyVesselsResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListMyVessels401Response{}, nil
+	}
+	vs, err := s.vessels.ListMine(ctx, id.TenantID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Vessel, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, vesselToAPI(v))
+	}
+	return ListMyVessels200JSONResponse(out), nil
+}
+
+func (s *Server) CreateVessel(ctx context.Context, req CreateVesselRequestObject) (CreateVesselResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CreateVessel401Response{}, nil
+	}
+	if req.Body == nil {
+		return CreateVessel400Response{}, nil
+	}
+	newID, err := s.vessels.Create(ctx, id.TenantID, id.SubjectID, buildVesselWrite(*req.Body))
+	switch {
+	case errors.Is(err, vessels.ErrVesselTypeUnknown):
+		return CreateVessel400Response{}, nil // unknown type on create is a bad request body
+	case isVesselBadRequest(err):
+		return CreateVessel400Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	v, err := s.echoVessel(ctx, id.TenantID, id.SubjectID, newID)
+	if err != nil {
+		return nil, err
+	}
+	return CreateVessel200JSONResponse(v), nil
+}
+
+func (s *Server) GetVessel(ctx context.Context, req GetVesselRequestObject) (GetVesselResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetVessel401Response{}, nil
+	}
+	v, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return GetVessel404Response{}, nil
+	case errors.Is(err, vessels.ErrNotOwner):
+		return GetVessel403Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return GetVessel200JSONResponse(vesselToAPI(v)), nil
+}
+
+func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject) (UpdateVesselResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return UpdateVessel401Response{}, nil
+	}
+	if req.Body == nil {
+		return UpdateVessel400Response{}, nil
+	}
+	// Resolve ownership first so a cross-user edit returns a precise 404/403 rather than the
+	// service's silent WHERE id AND user_id no-op.
+	if _, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return UpdateVessel404Response{}, nil
+		case errors.Is(err, vessels.ErrNotOwner):
+			return UpdateVessel403Response{}, nil
+		default:
+			return nil, err
+		}
+	}
+	err := s.vessels.Update(ctx, id.TenantID, id.SubjectID, req.Id, buildVesselWrite(*req.Body))
+	switch {
+	case errors.Is(err, vessels.ErrVesselTypeUnknown):
+		return UpdateVessel400Response{}, nil
+	case isVesselBadRequest(err):
+		return UpdateVessel400Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	v, err := s.echoVessel(ctx, id.TenantID, id.SubjectID, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateVessel200JSONResponse(v), nil
+}
+
+func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject) (DeleteVesselResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return DeleteVessel401Response{}, nil
+	}
+	// Resolve ownership first (precise 404/403 instead of a silent no-op delete).
+	if _, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return DeleteVessel404Response{}, nil
+		case errors.Is(err, vessels.ErrNotOwner):
+			return DeleteVessel403Response{}, nil
+		default:
+			return nil, err
+		}
+	}
+	if err := s.vessels.Delete(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteVessel204Response{}, nil
+}
+
+// ---- insurance policy CRUD (holder-scoped self-service) ----
+
+func (s *Server) ListMyInsurance(ctx context.Context, _ ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return ListMyInsurance401Response{}, nil
+	}
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InsurancePolicy, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, policyToAPI(p))
+	}
+	return ListMyInsurance200JSONResponse(out), nil
+}
+
+func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequestObject) (CreateInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return CreateInsurance401Response{}, nil
+	}
+	if req.Body == nil || req.Body.InsuredName == "" {
+		return CreateInsurance400Response{}, nil
+	}
+	newID, err := s.vessels.CreatePolicy(ctx, id.TenantID, id.SubjectID, policyFromInput(*req.Body))
+	if err != nil {
+		return nil, err
+	}
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		if p.ID == newID {
+			return CreateInsurance200JSONResponse(policyToAPI(p)), nil
+		}
+	}
+	return nil, errors.New("created insurance policy not found")
+}
+
+func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequestObject) (UpdateInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return UpdateInsurance401Response{}, nil
+	}
+	if req.Body == nil || req.Body.InsuredName == "" {
+		return UpdateInsurance400Response{}, nil
+	}
+	// Resolve ownership first for a precise 404/403.
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	owned := false
+	for _, p := range ps {
+		if p.ID == req.Id {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		return UpdateInsurance404Response{}, nil
+	}
+	if err := s.vessels.UpdatePolicy(ctx, id.TenantID, id.SubjectID, req.Id, policyFromInput(*req.Body)); err != nil {
+		return nil, err
+	}
+	ps, err = s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		if p.ID == req.Id {
+			return UpdateInsurance200JSONResponse(policyToAPI(p)), nil
+		}
+	}
+	return UpdateInsurance404Response{}, nil
+}
+
+func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequestObject) (DeleteInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return DeleteInsurance401Response{}, nil
+	}
+	if err := s.vessels.DeletePolicy(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+		return nil, err
+	}
+	return DeleteInsurance204Response{}, nil
+}

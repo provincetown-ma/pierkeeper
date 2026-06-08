@@ -16,6 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 	"github.com/arelenglish/harbor_master/backend/migrations"
 )
 
@@ -94,7 +95,7 @@ func TestPlatformCreateSeedsMooringType(t *testing.T) {
 	}
 	defer appPool.Close()
 	store := db.NewStore(appPool)
-	svc := platform.NewService(store, permits.NewService(store))
+	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store))
 
 	created, err := svc.Create(ctx, platform.Actor{Email: "ops@harbor.app"}, platform.CreateParams{
 		Slug: "newport", Name: "Newport",
@@ -113,6 +114,54 @@ func TestPlatformCreateSeedsMooringType(t *testing.T) {
 	}
 	if n := mooringTypeCount(ctx, t, superPool, created.ID); n != 1 {
 		t.Fatalf("after re-seed still want 1 mooring permit type, got %d", n)
+	}
+}
+
+// TestPlatformCreateSeedsVesselTypes proves the seed wiring: creating a tenant through the
+// platform service runs the post-commit vessels.SeedDefaults, so the new tenant ends up with
+// the 7 built-in vessel types (proving SeedDefaults is wired into platform.Service.Create,
+// additive to the mooring-type seed which still runs).
+func TestPlatformCreateSeedsVesselTypes(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("migrations: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatalf("app pool: %v", err)
+	}
+	defer appPool.Close()
+	store := db.NewStore(appPool)
+	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store))
+
+	created, err := svc.Create(ctx, platform.Actor{Email: "ops@harbor.app"}, platform.CreateParams{
+		Slug: "vessels-create", Name: "Vessels Create",
+	})
+	if err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+
+	// 7 built-in vessel types seeded for the freshly-created tenant (superuser read, RLS bypassed).
+	var n int
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM vessel_types WHERE tenant_id=$1`, created.ID).Scan(&n); err != nil {
+		t.Fatalf("count vessel types: %v", err)
+	}
+	if n != 7 {
+		t.Fatalf("new tenant should have 7 vessel types after create, got %d", n)
+	}
+
+	// The mooring-type seed must still run (additive, not replaced).
+	if m := mooringTypeCount(ctx, t, superPool, created.ID); m != 1 {
+		t.Fatalf("new tenant should still have exactly 1 mooring permit type, got %d", m)
 	}
 }
 

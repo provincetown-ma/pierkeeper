@@ -510,6 +510,112 @@ paths:
       responses:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: not authenticated }
+  /vessel-types:
+    get:
+      operationId: listVesselTypes
+      summary: The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
+      responses:
+        "200": { description: vessel types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselType" } } } } }
+        "404": { description: platform context }
+  /vessels/mine:
+    get:
+      operationId: listMyVessels
+      summary: The authenticated user's vessels
+      responses:
+        "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Vessel" } } } } }
+        "401": { description: not authenticated }
+  /vessels:
+    post:
+      operationId: createVessel
+      summary: Create a vessel for the authenticated user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselInput" }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Vessel" } } } }
+        "400": { description: bad request }
+        "401": { description: not authenticated }
+  /vessels/{id}:
+    get:
+      operationId: getVessel
+      summary: One of the authenticated user's vessels
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: vessel, content: { application/json: { schema: { $ref: "#/components/schemas/Vessel" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found }
+    put:
+      operationId: updateVessel
+      summary: Update one of the authenticated user's vessels
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselInput" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/Vessel" } } } }
+        "400": { description: bad request }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found }
+    delete:
+      operationId: deleteVessel
+      summary: Delete one of the authenticated user's vessels
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found }
+  /insurance-policies/mine:
+    get:
+      operationId: listMyInsurance
+      summary: The authenticated user's insurance policies
+      responses:
+        "200": { description: policies, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InsurancePolicy" } } } } }
+        "401": { description: not authenticated }
+  /insurance-policies:
+    post:
+      operationId: createInsurance
+      summary: Create an insurance policy for the authenticated user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
+        "400": { description: bad request }
+        "401": { description: not authenticated }
+  /insurance-policies/{id}:
+    put:
+      operationId: updateInsurance
+      summary: Update one of the authenticated user's insurance policies
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
+        "400": { description: bad request }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: policy not found }
+    delete:
+      operationId: deleteInsurance
+      summary: Delete one of the authenticated user's insurance policies
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: policy not found }
   /admin/permits:
     get:
       operationId: listPermits
@@ -936,12 +1042,73 @@ components:
         id: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string, nullable: true }
-    Vessel:
+    VesselIntake:
       type: object
       properties:
         name: { type: string }
         type: { type: string }
         loaFt: { type: number, description: "length overall, feet" }
+    Vessel:
+      type: object
+      required: [id, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
+      properties:
+        id: { type: string, format: uuid }
+        vesselTypeId: { type: string, format: uuid }
+        typeName: { type: string }
+        name: { type: string }
+        lengthFt: { type: number }
+        commercial: { type: boolean }
+        insurancePolicyId: { type: string, format: uuid, nullable: true }
+        fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
+    VesselTypeField:
+      type: object
+      required: [key, label, type, show, requirement]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean] }
+        show: { type: string, enum: [always, commercial] }
+        requirement: { type: string, enum: [optional, required, required_if_commercial] }
+        options: { type: array, items: { type: string } }
+    VesselType:
+      type: object
+      required: [id, name, slug, insuranceShow, insuranceRequired, fields]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        insuranceShow: { type: string, enum: [never, always, commercial] }
+        insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
+        fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeField" } }
+    VesselInput:
+      type: object
+      required: [vesselTypeId, lengthFt, commercial]
+      properties:
+        vesselTypeId: { type: string, format: uuid }
+        name: { type: string }
+        lengthFt: { type: number }
+        commercial: { type: boolean }
+        insurancePolicyId: { type: string, format: uuid, nullable: true }
+        fieldValues: { type: object, additionalProperties: true }
+    InsurancePolicy:
+      type: object
+      required: [id, insuredName]
+      properties:
+        id: { type: string, format: uuid }
+        insuredName: { type: string }
+        provider: { type: string }
+        policyNumber: { type: string }
+        effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+    InsurancePolicyInput:
+      type: object
+      required: [insuredName]
+      properties:
+        insuredName: { type: string }
+        provider: { type: string }
+        policyNumber: { type: string }
+        effectiveDate: { type: string, nullable: true }
+        expiryDate: { type: string, nullable: true }
     PermitField:
       type: object
       required: [label, type]
@@ -1040,7 +1207,7 @@ components:
         mooringId: { type: string, format: uuid, nullable: true }
         note: { type: string }
         phone: { type: string }
-        vessel: { $ref: "#/components/schemas/Vessel" }
+        vessel: { $ref: "#/components/schemas/VesselIntake" }
         applicant:
           type: object
           nullable: true
@@ -1113,7 +1280,7 @@ components:
         applicantEmail: { type: string }
         applicantName: { type: string, nullable: true }
         phone: { type: string }
-        vessel: { $ref: "#/components/schemas/Vessel" }
+        vessel: { $ref: "#/components/schemas/VesselIntake" }
         waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
         waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
     WaitlistEntry:

@@ -56,6 +56,19 @@ type HarborSetting struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
+type InsurancePolicy struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	InsuredName   string             `json:"insured_name"`
+	Provider      string             `json:"provider"`
+	PolicyNumber  string             `json:"policy_number"`
+	EffectiveDate pgtype.Date        `json:"effective_date"`
+	ExpiryDate    pgtype.Date        `json:"expiry_date"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Mooring struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
@@ -244,4 +257,46 @@ type User struct {
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	Status          string             `json:"status"`
 	DisplayName     *string            `json:"display_name"`
+}
+
+type Vessel struct {
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	UserID            uuid.UUID          `json:"user_id"`
+	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
+	Name              string             `json:"name"`
+	LengthFt          float64            `json:"length_ft"`
+	Commercial        bool               `json:"commercial"`
+	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
+	FieldValues       []byte             `json:"field_values"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VesselType struct {
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	Name              string             `json:"name"`
+	Slug              string             `json:"slug"`
+	Position          int32              `json:"position"`
+	BuiltIn           bool               `json:"built_in"`
+	Active            bool               `json:"active"`
+	InsuranceShow     string             `json:"insurance_show"`
+	InsuranceRequired string             `json:"insurance_required"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type VesselTypeField struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	VesselTypeID uuid.UUID          `json:"vessel_type_id"`
+	FieldKey     string             `json:"field_key"`
+	Label        string             `json:"label"`
+	FieldType    string             `json:"field_type"`
+	Show         string             `json:"show"`
+	Requirement  string             `json:"requirement"`
+	Options      []byte             `json:"options"`
+	Position     int32              `json:"position"`
+	BuiltIn      bool               `json:"built_in"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }

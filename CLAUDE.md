@@ -755,6 +755,83 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
+## Vessels (built — Phase 1a)
+
+First-class **vessels** owned by tenant users (an admin is a `user`, so admins own vessels
+the same way). A user owns many; each has a **type** (kayak, powerboat, …) that drives an
+**intelligent expanding form** — pick the type + flip a per-vessel **`commercial`** flag and
+the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD;
+future HM read = Phase 1b, configurator = Phase 2).
+
+- **Tables** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` policy — migration
+  **0032**):
+  - `vessel_types` — the per-municipality catalog: `name, slug UNIQUE(tenant_id,slug),
+    position, built_in, active, insurance_show (never|always|commercial),
+    insurance_required (optional|required|required_if_commercial)`. The two `insurance_*`
+    columns are the **type-level** insurance-picker policy (NOT a schema field — keeps
+    `field_values` uniformly jsonb).
+  - `vessel_type_fields` — the per-type field schema: `vessel_type_id, field_key, label,
+    field_type (text|number|date|select|boolean), show (always|commercial), requirement
+    (optional|required|required_if_commercial), options jsonb, position, built_in`,
+    `UNIQUE(tenant_id, vessel_type_id, field_key)`. The `show`/`requirement` knobs are how the
+    "intelligent expand" works (effective-visible/required are pure functions of
+    `(field, commercial)`).
+  - `insurance_policies` — **reusable**, user-scoped (a fleet's business policy entered once,
+    linked by many vessels): `user_id, insured_name, provider, policy_number, effective_date,
+    expiry_date`.
+  - `vessels` — `user_id, vessel_type_id, name, length_ft (CHECK > 0 — the future
+    mooring-radius seam), commercial, insurance_policy_id (FK, ON DELETE SET NULL),
+    field_values jsonb`. Core columns = name/length/commercial/insurance + the type FK;
+    **everything else lives in `field_values` keyed by `field_key`** (NOT a row UUID — unlike
+    applications, which key by the field UUID), driven by the type's schema.
+- **Seeded smart defaults:** `vessels.SeedDefaults` (`seed.go`, idempotent per-tenant — no-op
+  if any vessel type exists, RLS-scoped via `WithTenantTx`) inserts **7 built-in types**
+  (Kayak/Canoe/Paddleboard, Dinghy/Tender, Powerboat, Sailboat, Personal watercraft,
+  Commercial/working vessel, Other) + their default field schemas from the built-in field
+  catalog (`catalog.go`). Wired into **`platform.Service.Create`** (post-commit, exactly like
+  `permits.SeedMooringType` — separate connection needs the tenant row visible) so every
+  super-admin-created municipality gets them automatically; the dev/prod seed SQL
+  (`backend/seed/*.sql`) seeds the demo tenants the same way. Municipality-scoped (RLS) — one
+  HM's types never touch another's.
+- **`internal/fields`** — the neutral pure field-validation package (`FieldDef`,
+  `ValidateFieldValues`, `DecodeOptions`, `MarshalFieldValues`) **extracted from
+  `internal/applications`** so `vessels` reuses the typing/required rules without
+  cross-importing the domain package (layering / cycle risk). Both `applications` and `vessels`
+  import it (convention #15).
+- **Validation** (`validate.go`, pure `ValidateVessel` — server is the source of truth):
+  `length_ft > 0`; builds the **effective** `[]fields.FieldDef` from only the visible fields
+  (`show=always` or `commercial`+checked), marks effective-required
+  (`requirement=required`, or `required_if_commercial`+`commercial`), reuses
+  `fields.ValidateFieldValues`; **rejects unknown `field_values` keys** (→ 400); enforces the
+  **type-level insurance** rule (effectively-visible + required ⇒ a policy must be linked →
+  `ErrInsuranceRequired`). Sentinels: `ErrBadRequest`/`ErrInsuranceRequired`/`ErrInvalidInsurance`
+  → 400, `ErrVesselTypeUnknown` → 404, `ErrNotOwner` → 403. The service additionally verifies a
+  linked policy **belongs to the acting user** (RLS-scoped). All `Service` methods
+  (`ListTypes`, `ListMine`/`Get`/`Create`/`Update`/`Delete`, insurance CRUD) run in
+  `WithTenantTx`, holder-scoped.
+- **OpenAPI/endpoints:** the old application-intake `Vessel` schema (`{name,type,loaFt}`) was
+  renamed `VesselIntake`, freeing `Vessel` for the first-class entity (new
+  `Vessel`/`VesselType`/`VesselTypeField`/`VesselInput`/`InsurancePolicy`/`InsurancePolicyInput`).
+  Schema-read (tenant required, auth-optional → 404 at the apex): `GET /vessel-types` (active
+  types + schema + `insurance_*` settings). Self-service (`RequireTenant`+`RequireAuth`,
+  holder-scoped to `user_id = me`): `GET /vessels/mine`, `POST /vessels`,
+  `GET/PUT/DELETE /vessels/{id}`, `GET /insurance-policies/mine`, `POST /insurance-policies`,
+  `PUT/DELETE /insurance-policies/{id}`. Handlers in `internal/api/vessel_handlers.go`.
+- **Web:** the shared **`web/src/ui/DynamicField.tsx`** (the per-field text/number/date/
+  select/boolean render switch, **extracted from `Apply.tsx`** and parameterized on the
+  value-map key — Apply keys by field UUID, the vessel form by `field_key`; consumed by both,
+  convention #15). **`web/src/pages/MyVessels.tsx`** (`/account/vessels`, `RequireAuth`) — a
+  list + a smart **`VesselForm`** where the chosen type + the `commercial` checkbox drive which
+  fields render/are-required (re-evaluated live), always-present name/length, and a reusable
+  **insurance-policy picker** (select existing or add inline) gated by the type's `insurance_*`
+  settings. Linked from the boater overlay on `Harbor.tsx`.
+- **Future seam / out of scope:** `length_ft` is captured for a future **mooring-application
+  integration** (vessel picker + auto reserved-radius from LOA — a single
+  `radiusForLength` plug-in point; not built here). **Phase 1b** (HM read surfaces —
+  `/admin/vessels` flat table + broadened users directory + per-user vessels) and **Phase 2**
+  (the `/admin/vessel-types` configurator) are separate upcoming plans; Phase 1a's
+  schema-driven form picks up Phase 2 edits for free.
+
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
 The money ledger: a per-tenant list of what each boater **owes/paid**. Offline-only (no
@@ -873,6 +950,13 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   carries a per-municipality URL **slug** with admin + boater **deep links**
   (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: show permit spots on the public map;
   online payment/purchase.)
+- **Vessels** — first-class vessels owned by tenant users, municipality-scoped seeded
+  **vessel types** (each a `show`/`requirement` field schema) + reusable `insurance_policies`,
+  driven by a type + `commercial`-flag smart form. **Phase 1a done** (data model + seed +
+  self-service `/account/vessels` + the shared `internal/fields` validator + `DynamicField`) —
+  see "Vessels (built — Phase 1a)" above. **Upcoming:** Phase 1b (HM read surfaces —
+  `/admin/vessels` + broadened users directory) and Phase 2 (the `/admin/vessel-types`
+  configurator); then the mooring-application vessel-picker + auto reserved-radius from LOA.
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
