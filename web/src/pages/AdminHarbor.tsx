@@ -379,9 +379,9 @@ export default function AdminHarbor() {
               />
             </div>
             <div className="flex gap-2">
-              <Button onClick={() => void saveEdit()} className="px-2 py-1 text-xs">Save</Button>
-              <Button variant="secondary" onClick={() => void applyEdit()} className="px-2 py-1 text-xs">Apply coords</Button>
-              <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
+              <Button size="sm" onClick={() => void saveEdit()} className="text-xs">Save</Button>
+              <Button size="sm" variant="secondary" onClick={() => void applyEdit()} className="text-xs">Apply coords</Button>
+              <Button size="sm" variant="secondary" onClick={exitEdit} className="text-xs">Cancel</Button>
             </div>
           </Card>
           </div>
@@ -391,18 +391,18 @@ export default function AdminHarbor() {
         {!editing && (
           <div className="space-y-3">
             <div className="font-medium text-slate-700">Add to the map</div>
-            <div className="flex gap-1 items-end">
-              <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
-              <Button onClick={startNewHarbor} className="px-2 py-1">Draw harbor</Button>
+            <div className="space-y-1.5">
+              <input className="w-full border rounded px-2 py-1.5" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
+              <Button size="sm" onClick={startNewHarbor} className="text-xs">Draw harbor</Button>
             </div>
             <div>
               <div className="text-xs text-slate-500 mb-1">…or draw a zone / mooring:</div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
                   <button key={t} onClick={() => chooseTarget(t)}
-                    className="rounded border px-2 py-1 capitalize"
+                    className="rounded border px-1.5 py-1.5 text-xs leading-tight"
                     style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
-                    {t === "mooring-field" ? "Mooring field" : t}
+                    {t === "mooring-field" ? "Mooring field" : t === "restricted" ? "Restricted" : "Mooring"}
                   </button>
                 ))}
               </div>
@@ -447,7 +447,7 @@ export default function AdminHarbor() {
                 <div className="mt-2 flex gap-1 items-end">
                   <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
                   <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
-                  <Button onClick={() => void addMooringByLatLng()} className="px-2 py-1">Add</Button>
+                  <Button size="sm" onClick={() => void addMooringByLatLng()} className="text-xs">Add</Button>
                 </div>
               </div>
             )}
@@ -483,7 +483,7 @@ export default function AdminHarbor() {
           onDelete={(id) => void del("mooring-fields", id)} />
 
         <div className="border-t pt-3">
-          <Button onClick={() => void saveSettings()} className="px-2 py-1">
+          <Button size="sm" onClick={() => void saveSettings()} className="text-xs">
             Save map start view + settings
           </Button>
         </div>

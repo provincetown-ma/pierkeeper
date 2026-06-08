@@ -1,13 +1,18 @@
 import type { ButtonHTMLAttributes } from "react";
 import { useBrand } from "../auth/ui";
 
-export function Button({ variant = "primary", className, children, ...props }: {
+export function Button({ variant = "primary", size = "md", className, children, ...props }: {
   variant?: "primary" | "secondary";
+  size?: "sm" | "md";
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const brand = useBrand();
+  // `size` owns the padding so callers don't fight the base `px-4 py-2` (conflicting
+  // Tailwind padding utilities don't reliably override via className). `sm` suits dense
+  // panels like the harbor admin sidebar; text size still comes from className/context.
+  const pad = size === "sm" ? "px-2.5 py-1" : "px-4 py-2";
   if (variant === "secondary") {
     return (
-      <button {...props} className={`rounded-lg border px-4 py-2 text-slate-500 ${className ?? ""}`}>
+      <button {...props} className={`rounded-lg border ${pad} text-slate-500 ${className ?? ""}`}>
         {children}
       </button>
     );
@@ -15,7 +20,7 @@ export function Button({ variant = "primary", className, children, ...props }: {
   return (
     <button
       {...props}
-      className={`rounded-lg px-4 py-2 text-white font-medium ${className ?? ""}`}
+      className={`rounded-lg ${pad} text-white font-medium ${className ?? ""}`}
       style={{ background: brand }}
     >
       {children}
