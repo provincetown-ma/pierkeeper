@@ -537,19 +537,39 @@ export function useMapEditor(opts: {
 
 In `web/src/pages/AdminHarbor.tsx`:
 
-1. **Add a `mapReady` state** and set it in the map's `load` handler; pass the map ref + `mapReady` to the hook. After `renderHarborLayers(map, dataRef.current!, brandRef.current);` inside `map.on("load")`, **remove the entire inline `TerraDraw` construction + `draw.start()` + `draw.setMode` + the `draw.on("finish")` + `draw.on("change")` + `drawRef.current = draw` block** (lines ~179–242) and replace with `setMapReady(true);`. Remove the `drawRef`/`targetRef`/`editFeatureIdRef` refs and the local `saveGeom` (the hook owns them). Keep `mapRef`, `dataRef`, `brandRef` (the map is still created here). Remove the now-unused Terra Draw imports from this file (they move to the hook).
+0. **Fix the imports** (a fresh subagent works from this task's text alone):
+   - Add `import { useMapEditor } from "../map/useMapEditor";`
+   - Change the geojson import to `import { geo, type Geometry } from "../lib/geojson";` (Task 1 narrowed it to `{ geo }`; `Geometry` is now needed by the closures).
+   - **Remove** the now-unused `import { apiCall } from "../lib/apiCall";` (the old `applyCoordText` used it; the hook replaces that path) and the Terra Draw imports (`TerraDraw`, `TerraDrawPolygonMode`, `TerraDrawPointMode`, `TerraDrawSelectMode`, `TerraDrawMapLibreGLAdapter`) — they move into the hook.
+
+1. **Add a `mapReady` state** and set it in the map's `load` handler; pass the map ref + `mapReady` to the hook. After `renderHarborLayers(map, dataRef.current!, brandRef.current);` inside `map.on("load")`, **remove the entire inline `TerraDraw` construction + `draw.start()` + `draw.setMode` + the `draw.on("finish")` + `draw.on("change")` + `drawRef.current = draw` block** (lines ~179–242) and replace with `setMapReady(true);`. Remove the `drawRef`/`targetRef`/`editFeatureIdRef` refs, the `saveGeomRef`, and the local `saveGeom` (the hook owns them). Keep `mapRef`, `dataRef`, `brandRef` (the map is still created here).
 
 2. **Instantiate the hook** with the four-feature config (the closures carry today's payloads — read name/options via the existing `effectiveDrawNameRef` / `mooringOptsRef` refs and the new mooring-edit form from Task 5):
 
 ```ts
 const [mapReady, setMapReady] = useState(false);
-const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" }); // used in Task 5
+// The mooring-edit form state + its ref mirror are declared HERE (not Task 5) so the
+// mooring onUpdate closure below compiles in this task. Task 5 wires the form UI to it;
+// until then it holds harmless defaults.
+const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" });
+const mooringEditRef = useRef(mooringEdit);
+useEffect(() => { mooringEditRef.current = mooringEdit; }, [mooringEdit]);
 
 const createHarbor = useCallback(async (geom: Geometry) => {
   const name = newHarborNameRef.current.trim() || "Harbor";
   await api.POST("/admin/harbors", { body: { name, geom: geo(geom) } as never });
   setNewHarborName("");
   flash.success("Saved harbor.");
+  await refetch();
+}, [flash, refetch]);
+
+// One mooring-create path, reused by the mooring `onCreate` (draw-finish) AND the
+// lat/lng "Add" button (DRY — replaces today's saveGeom-direct call).
+const createMooringAt = useCallback(async (geom: Geometry) => {
+  const o = mooringOptsRef.current;
+  await api.POST("/admin/moorings", { body: { geom: geo(geom), status: o.status, ownerUserId: o.ownerUserId || undefined, reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined, label: effectiveDrawNameRef.current } as never });
+  setDrawNameOverride(null);
+  flash.success("Saved mooring.");
   await refetch();
 }, [flash, refetch]);
 
@@ -579,14 +599,16 @@ const editor = useMapEditor({
     },
     mooring: {
       kind: "mooring", geometry: "point",
-      onCreate: async (geom) => { const o = mooringOptsRef.current; await api.POST("/admin/moorings", { body: { geom: geo(geom), status: o.status, ownerUserId: o.ownerUserId || undefined, reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined, label: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved mooring."); await refetch(); },
+      onCreate: createMooringAt,
       onUpdate: async (id, geom) => { const m = mooringEditRef.current; await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { geom: geo(geom), status: m.status, ownerUserId: m.ownerUserId || undefined, reservedRadiusM: m.reservedRadiusM ? Number(m.reservedRadiusM) : undefined, label: m.label || undefined } as never }); flash.success("Saved mooring."); await refetch(); },
     },
   },
 });
 ```
 
-3. **Rewire the harbor UI** to the editor: `chooseTarget(t)` → `editor.startDraw(t); setActive(t); setDrawNameOverride(null);` (drop the manual `drawRef`/clear — the hook does it). `startNewHarbor()` → `setEditHarborId(null); editor.startDraw("harbor"); setHint(...)`. `startEdit(h)` → `editor.startEdit("harbor", h.id, h.geom as Geometry); setEditHarborId(h.id); setActive("harbor"); setHint(...)`. `exitEdit()` → `editor.exitEdit(); setEditHarborId(null); setActive("mooring"); setHint("");`. `saveDraggedBoundary()` → `if (!(await editor.saveDragged())) flash.error("Nothing to save — drag the boundary first, or use the lat/long box."); else { setEditHarborId(null); setHint(""); }`. `applyCoordText()` → `if (!(await editor.applyCoordText())) flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points."); else { setEditHarborId(null); setHint(""); }`. The textarea binds to `editor.coordText` / `editor.setCoordText`. `addMooringByLatLng()` → build the Point and call the mooring kind's onCreate directly (or keep a small local path); simplest: `await editor.startDraw…` is wrong for lat/lng — instead call the config closure: keep `addMooringByLatLng` calling `features.mooring.onCreate({ type:"Point", coordinates:[lng,lat] })` via a ref, OR retain a tiny local `createMooringAt(point)` reused by both onCreate and the lat/lng button. Use the shared-helper approach: define `createMooringAt` once, reference it in the mooring `onCreate` and in `addMooringByLatLng`.
+> **Payloads stay inline trivial literals** (the `"" → undefined` / `Number()` coercions), covered by build + manual smoke rather than a separate payload-builder unit test — a deliberate, noted deviation from spec §7's optional "payload builder" test (the literals are too trivial to warrant extraction). The one shared create path (`createMooringAt`) is extracted for DRY, not for testability.
+
+3. **Rewire the harbor UI** to the editor: `chooseTarget(t)` → `editor.startDraw(t); setActive(t); setDrawNameOverride(null);` (drop the manual `drawRef`/clear — the hook does it). `startNewHarbor()` → `setEditHarborId(null); editor.startDraw("harbor"); setHint(...)`. `startEdit(h)` → `editor.startEdit("harbor", h.id, h.geom as Geometry); setEditHarborId(h.id); setActive("harbor"); setHint(...)`. `exitEdit()` → `editor.exitEdit(); setEditHarborId(null); setActive("mooring"); setHint("");`. `saveDraggedBoundary()` → `if (!(await editor.saveDragged())) flash.error("Nothing to save — drag the boundary first, or use the lat/long box."); else { setEditHarborId(null); setHint(""); }`. `applyCoordText()` → `if (!(await editor.applyCoordText())) flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points."); else { setEditHarborId(null); setHint(""); }`. The textarea binds to `editor.coordText` / `editor.setCoordText`. `addMooringByLatLng()` → drop the `targetRef`/`saveGeom` lines and call the shared create path: `await createMooringAt({ type: "Point", coordinates: [lng, lat] }); setLatLng({ lat: "", lng: "" });` (keep the NaN guard).
 
 > Keep `editHarborId`/`active`/`hint` as page state (they drive page-specific UI text + which list row is "editing"); the hook's `target` is the source of truth for *what* is being edited. Where the old code read `editHarborIdRef`, use `editor.target`.
 
@@ -683,14 +705,9 @@ git commit -m "feat(web): edit mooring fields & restricted areas via the shared 
 
 A mooring edits as a draggable **point** in select mode (the hook handles the point geometry via the `point` flags from Task 2) plus a sidebar form for reserved radius / status / owner / label, saved together via the mooring `onUpdate` (Task 3). Reuse the existing status/owner/radius inputs. **Owner can be set/changed but not cleared to none** (COALESCE) — add the form note.
 
-- [ ] **Step 1: Add the mooring-edit form state + ref**
+- [ ] **Step 1: Confirm the mooring-edit state + ref exist (from Task 3)**
 
-`mooringEdit` state was declared in Task 3; add its ref mirror (the `onUpdate` closure reads it):
-
-```ts
-const mooringEditRef = useRef(mooringEdit);
-useEffect(() => { mooringEditRef.current = mooringEdit; }, [mooringEdit]);
-```
+`mooringEdit` state + `mooringEditRef` + its sync `useEffect` were already declared in Task 3 Step 2 (so the mooring `onUpdate` closure compiled). No new state to add here — this task only wires the form UI to them. Verify they're present before proceeding.
 
 - [ ] **Step 2: Wire the mooring list's `onEdit`**
 
