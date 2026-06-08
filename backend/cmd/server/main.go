@@ -74,7 +74,7 @@ func main() {
 	vesselsvc := vessels.NewService(store)
 	billingsvc := billing.NewService(store)
 	platformsvc := platform.NewService(store, permitsvc, vesselsvc)
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 

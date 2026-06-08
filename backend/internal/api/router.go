@@ -65,6 +65,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/moorings/validate", si.ValidateMooring)
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
+			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
 		})
 
@@ -79,6 +80,17 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
 			r.Post("/applications/{id}/accept-offer", si.AcceptOffer)
 			r.Post("/applications/{id}/decline-offer", si.DeclineOffer)
+
+			// Self-service vessels + reusable insurance policies (holder-scoped).
+			r.Get("/vessels/mine", si.ListMyVessels)
+			r.Post("/vessels", si.CreateVessel)
+			r.Get("/vessels/{id}", si.GetVessel)
+			r.Put("/vessels/{id}", si.UpdateVessel)
+			r.Delete("/vessels/{id}", si.DeleteVessel)
+			r.Get("/insurance-policies/mine", si.ListMyInsurance)
+			r.Post("/insurance-policies", si.CreateInsurance)
+			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
+			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
