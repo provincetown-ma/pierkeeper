@@ -220,6 +220,16 @@ export default function AdminHarbor() {
     setHint(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
   }
 
+  // startEditFeature loads an existing polygon feature (restricted area / mooring field)
+  // into the shared editor's select/edit mode, reusing the same flow as harbor editing.
+  function startEditFeature(kind: "restricted" | "mooring-field", f: Feat, label: string) {
+    const id = String(f.properties?.id ?? "");
+    if (!id || !f.geometry) return;
+    editor.startEdit(kind, id, f.geometry as Geometry);
+    setActive(kind as Target);
+    setHint(`Editing "${label}" — drag a vertex, pull a midpoint to add a point, drag the shape, or edit lat/long below.`);
+  }
+
   function exitEdit() {
     editor.exitEdit();
     setEditHarborId(null);
@@ -305,7 +315,7 @@ export default function AdminHarbor() {
             {harbors.length === 0 && <li className="px-2 py-1.5 text-slate-400 text-xs">No harbors yet.</li>}
           </ul>
 
-          {editHarborId && (
+          {editor.target && editor.target.kind !== "mooring" && (
             <Card className="border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
               <div className="text-xs text-slate-600">
                 Drag vertices / midpoints on the map, then <b>Save boundary</b> — or edit the
@@ -392,25 +402,30 @@ export default function AdminHarbor() {
         <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" noun="mooring"
           onRename={(id, name) => void renameMooring(id, name)} onDelete={(id) => void del("moorings", id)} />
         <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" noun="restricted area"
-          onRename={(id, name) => void renameArea("restricted-areas", id, name)} onDelete={(id) => void del("restricted-areas", id)} />
+          onRename={(id, name) => void renameArea("restricted-areas", id, name)}
+          onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
+          onDelete={(id) => void del("restricted-areas", id)} />
         <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" noun="mooring field"
-          onRename={(id, name) => void renameArea("mooring-fields", id, name)} onDelete={(id) => void del("mooring-fields", id)} />
+          onRename={(id, name) => void renameArea("mooring-fields", id, name)}
+          onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
+          onDelete={(id) => void del("mooring-fields", id)} />
       </aside>
     </div>
   );
 }
 
-type Feat = { properties?: Record<string, unknown> };
+type Feat = { properties?: Record<string, unknown>; geometry?: { type: string; coordinates: unknown } };
 function featuresOf(fc: unknown): Feat[] {
   return ((fc as { features?: Feat[] })?.features) ?? [];
 }
 
-function FeatureList({ title, items, nameKey, noun, onRename, onDelete }: {
+function FeatureList({ title, items, nameKey, noun, onRename, onEdit, onDelete }: {
   title: string;
   items: Feat[];
   nameKey?: "name" | "label";
   noun?: string;
   onRename?: (id: string, name: string) => void;
+  onEdit?: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
   return (
@@ -434,6 +449,7 @@ function FeatureList({ title, items, nameKey, noun, onRename, onDelete }: {
               ) : (
                 <span className="truncate">{fallback}</span>
               )}
+              {id && onEdit && <button onClick={() => onEdit(id)} className="text-xs text-slate-500 hover:underline shrink-0">edit</button>}
               {id && <button onClick={() => onDelete(id)} className="text-red-600 text-xs hover:underline shrink-0">delete</button>}
             </li>
           );
