@@ -300,19 +300,37 @@ PostGIS spatial domain + interactive maps.
   (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
-  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings via
-  **Terra Draw**. Existing boundaries are **editable**: "edit" loads a harbor into Terra Draw's
-  **select mode**. Gestures for mapping complex shapes: drag a **white vertex** to move it,
-  drag an **orange edge-midpoint handle** out to add+position a node in one motion
-  (`midpoints:{draggable:true}` — "pull and morph"), **right-click a vertex** to delete it,
-  drag the shape body to move the whole polygon. Select-mode `finish` events are **ignored**
-  (they fire on every edit) — the boundary stays editable until the HM commits explicitly via
-  **Save boundary**; only drawing-mode `finish` auto-saves. Edits are mirrored **live** into a
-  **lat/long textarea** (one `lat, lng` per line; `draw.on("change")`) so "Apply lat/long"
-  never reverts a dragged shape. Save via the dragged shape or "Apply lat/long". The editor's
-  draw panel collects a **name/number** for the next feature (prefilled, editable), and each
-  Moorings / Restricted areas / Mooring fields list row is an **inline-editable name** (blur →
-  name-only PUT) for renaming existing items.
+  (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
+- **Reusable map editor — one Terra Draw controller for every feature
+  (`web/src/map/useMapEditor.ts`).** ALL draw/edit behavior lives in **one** hook so improving
+  it improves every feature at once: the Terra Draw instance, the **per-geometry select-mode
+  flags** (polygons drag vertices + pull-and-morph midpoints + right-click delete; **points**
+  drag whole-feature — `selectModeFlags` in `featureStyles.ts`), the **"select-mode `finish`
+  ignored / drawing-mode `finish` auto-saves"** rule, and the **live lat/long mirror**
+  (`draw.on("change")` → text; ring for polygons, single `lat, lng` for points). It's
+  parameterized per feature by an `EditableFeature` config (`{ kind, geometry: "polygon"|"point",
+  onCreate, onUpdate }`) — the page passes closures that carry the feature-specific PUT/POST
+  payload; the hook stays geometry-only. Exposed API: `startDraw(kind)`, `startEdit(kind, id,
+  geom)`, `exitEdit()`, `saveDragged()`, `applyCoordText()`, `coordText`/`setCoordText`, and the
+  current edit `target`. **All four features edit through it:** harbors, restricted areas, and
+  mooring fields are polygons (the full gesture set + a lat/long textarea Card); **moorings** edit
+  as a **draggable point + a sidebar form** (status / owner / reserved-radius / label, saved
+  together in one `PUT /admin/moorings/{id}`). Admins are **exempt from placement re-validation**
+  on a move (the edit PUTs don't re-validate). **Owner-clear is out of scope** — `UpdateMooring`
+  COALESCEs `owner_user_id`, so "— none —" on an owned mooring is a no-op (the form says "to
+  remove an owner, contact support"; clearing needs a future backend sentinel/explicit-null). The
+  create/draw affordances hide while any feature is being edited (so the edit Card/form is the
+  only active panel). Each Moorings / Restricted areas / Mooring fields list row keeps its
+  **inline-editable name** (blur → name-only PUT) plus an **edit** button (→ `startEdit`).
+- **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
+  red, mooring-field green dashed, + the select-mode handle styling), shared by `useMapEditor`
+  AND `MapView.renderHarborLayers` (the per-tenant `brand` for harbor/approved-waters/occupied
+  moorings + the moorings data-driven `["case",…]` fill stay parameters, not in the config). Pure
+  geom↔text helpers are `web/src/map/geomText.ts` (`firstRing`/`ringToText`/`parseRingText`/
+  `pointToText`/`parsePointText`, **unit-tested**). The MapLibre/Terra Draw orchestration is
+  **manually smoke-tested** (jsdom can't render a map — convention #17's documented carve-out).
+  All edits go through the existing partial-COALESCE PUTs (`HarborUpdate`/`AreaUpdate`/
+  `MooringUpdate`) — no backend change.
 
 ## Applications / lifecycle (built)
 
