@@ -163,6 +163,57 @@ func TestService_VesselCRUDAndInsurance(t *testing.T) {
 	}
 }
 
+// TestService_AdminReads covers the HM read surfaces: ListForTenant returns every
+// user's vessel with the owner email populated, and ListForUser is holder-scoped.
+func TestService_AdminReads(t *testing.T) {
+	ctx, store, _, tid, userA, userB := setup(t)
+	svc := vessels.NewService(store)
+
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+
+	if _, err := svc.Create(ctx, tid, userA, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "A's Yak", LengthFt: 12,
+	}); err != nil {
+		t.Fatalf("create A's vessel: %v", err)
+	}
+	if _, err := svc.Create(ctx, tid, userB, vessels.VesselWrite{
+		VesselTypeID: kayak, Name: "B's Yak", LengthFt: 13,
+	}); err != nil {
+		t.Fatalf("create B's vessel: %v", err)
+	}
+
+	// ListForTenant: ALL users' vessels, with owner emails.
+	all, err := svc.ListForTenant(ctx, tid)
+	if err != nil {
+		t.Fatalf("ListForTenant: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("ListForTenant: want 2 vessels, got %d", len(all))
+	}
+	emails := map[string]bool{}
+	for _, v := range all {
+		emails[v.OwnerEmail] = true
+		if v.OwnerEmail == "" {
+			t.Fatalf("ListForTenant: vessel %q has empty OwnerEmail", v.Name)
+		}
+	}
+	if !emails["a@svc.test"] || !emails["b@svc.test"] {
+		t.Fatalf("ListForTenant: want owner emails a@svc.test+b@svc.test, got %v", emails)
+	}
+
+	// ListForUser(B): only B's vessel.
+	bOnly, err := svc.ListForUser(ctx, tid, userB)
+	if err != nil {
+		t.Fatalf("ListForUser(B): %v", err)
+	}
+	if len(bOnly) != 1 {
+		t.Fatalf("ListForUser(B): want 1 vessel, got %d", len(bOnly))
+	}
+	if bOnly[0].Name != "B's Yak" {
+		t.Fatalf("ListForUser(B): want B's Yak, got %q", bOnly[0].Name)
+	}
+}
+
 // TestService_RLSIsolation proves a vessel created under tenant-1 is invisible when
 // the tx runs scoped to tenant-2 (mirrors internal/db/isolation_test.go).
 func TestService_RLSIsolation(t *testing.T) {
@@ -206,5 +257,14 @@ func TestService_RLSIsolation(t *testing.T) {
 	}
 	if len(v2) != 0 {
 		t.Fatalf("RLS leak: tenant2 sees %d vessels, want 0", len(v2))
+	}
+
+	// ListForTenant is RLS-scoped too: tenant-2 sees none of tenant-1's vessels.
+	t2All, err := svc.ListForTenant(ctx, tid2)
+	if err != nil {
+		t.Fatalf("ListForTenant tenant2: %v", err)
+	}
+	if len(t2All) != 0 {
+		t.Fatalf("RLS leak: tenant2 ListForTenant sees %d vessels, want 0", len(t2All))
 	}
 }
