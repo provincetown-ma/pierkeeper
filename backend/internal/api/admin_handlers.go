@@ -42,15 +42,21 @@ func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (L
 	if !ok {
 		return ListAdmins403Response{}, nil
 	}
-	rows, err := s.auth.ListAdmins(ctx, tid)
+	role := "all"
+	if req.Params.Role != nil && string(*req.Params.Role) != "" {
+		role = string(*req.Params.Role)
+	}
+	rows, err := s.auth.ListTenantUsers(ctx, tid, role)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]AdminUser, 0, len(rows))
 	for _, r := range rows {
+		cnt := int(r.VesselCount)
 		out = append(out, AdminUser{
 			Id: r.ID, Email: r.Email, Role: r.Role, Status: r.Status,
 			DisplayName: r.DisplayName, EmailVerified: r.EmailVerifiedAt.Valid,
+			VesselCount: &cnt,
 		})
 	}
 	return ListAdmins200JSONResponse(out), nil
@@ -136,7 +142,22 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	return ReactivateAdmin204Response{}, nil
 }
 
-// GetAdminUserVessels is a Task-3 stub; Task 4 replaces it with the real impl.
-func (s *Server) GetAdminUserVessels(ctx context.Context, _ GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error) {
-	return nil, errors.New("not implemented")
+// GetAdminUserVessels lists one tenant user's vessels for the HM (tenant admin only).
+func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUserVessels401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return GetAdminUserVessels403Response{}, nil
+	}
+	vs, err := s.vessels.ListForUser(ctx, id.TenantID, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Vessel, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, vesselToAPI(v))
+	}
+	return GetAdminUserVessels200JSONResponse(out), nil
 }
