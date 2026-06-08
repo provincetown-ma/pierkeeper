@@ -38,7 +38,9 @@ left ready.
 4. **Insurance is a reusable parent record** (`insurance_policies`) on the user's account, not
    fields re-typed per vessel. A vessel **links** a policy (use-existing-or-add-new picker). A
    commercial kayak under a fleet's business policy links that shared policy and/or carries a **Town
-   permit #** field. The "Insurance" requirement knob governs whether a **policy link** is required.
+   permit #** field. Insurance is **NOT a `vessel_type_fields` row** — it's a dedicated picker block
+   governed by **two type-level settings** (`insurance_show`, `insurance_required`) so the field
+   schema stays uniformly jsonb-backed (no "field whose value is a column" special case).
 5. **Structured fields only** this slice — no document/photo upload (deferred until object-storage
    infra exists).
 6. **Phase the build:** ship **Phase 1** (data model + seeded smart schemas + schema-driven vessel
@@ -52,18 +54,21 @@ left ready.
 
 - **`vessel_types`** — the per-municipality catalog of types.
   `id, tenant_id, name, slug (UNIQUE(tenant_id,slug)), position int, built_in bool, active bool,
-  created_at`. Built-in (seeded) types may be renamed / reordered / deactivated but not deleted;
-  custom types (Phase 2) are fully editable/deletable. Slug mirrors permit-type slugs (stable
-  reference).
+  insurance_show text CHECK in (never, always, commercial) DEFAULT 'commercial', insurance_required
+  text CHECK in (optional, required, required_if_commercial) DEFAULT 'required_if_commercial',
+  created_at`. The two `insurance_*` columns govern the insurance **policy picker** (a type-level
+  setting, NOT a schema field — see decision #4). Built-in (seeded) types may be renamed / reordered
+  / deactivated but not deleted; custom types (Phase 2) are fully editable/deletable. Slug mirrors
+  permit-type slugs (stable reference).
 - **`vessel_type_fields`** — the per-type field schema (the editable form definition).
   `id, tenant_id, vessel_type_id (FK ON DELETE CASCADE), field_key text, label text, field_type text
-  CHECK in (text, number, date, select, boolean, insurance), show text CHECK in (always, commercial)
-  DEFAULT 'always', requirement text CHECK in (optional, required, required_if_commercial) DEFAULT
-  'optional', options jsonb NOT NULL DEFAULT '[]', position int, built_in bool,
+  CHECK in (text, number, date, select, boolean), show text CHECK in (always, commercial) DEFAULT
+  'always', requirement text CHECK in (optional, required, required_if_commercial) DEFAULT 'optional',
+  options jsonb NOT NULL DEFAULT '[]', position int, built_in bool,
   UNIQUE(tenant_id, vessel_type_id, field_key)`. `field_key` is a stable key for built-in fields
-  (e.g. `beam_ft`, `registration_number`, `commercial_use`, `town_permit_number`, `insurance`) and a
-  generated slug for custom fields. The special `field_type='insurance'` row renders as the policy
-  picker (its value is the vessel's `insurance_policy_id` column, not `field_values`).
+  (e.g. `beam_ft`, `registration_number`, `commercial_use`, `town_permit_number`) and a generated
+  slug for custom fields. **Every field's value lives in `vessels.field_values[field_key]`** (jsonb,
+  uniformly — no special-cased columns), so the renderer + validator treat all rows identically.
 - **`insurance_policies`** — reusable insurance, scoped to a user.
   `id, tenant_id, user_id (FK ON DELETE CASCADE), insured_name text NOT NULL ("named insured" — a
   person or a business), provider text, policy_number text, effective_date date, expiry_date date,
@@ -84,8 +89,11 @@ The known built-in `field_key`s + their `field_type` (the menu the seed + config
 `propulsion` (select: human/power/sail/sail+power), `beam_ft` (number), `draft_ft` (number),
 `registration_number` (text), `hull_id` (text), `town_permit_number` (text), `commercial_use`
 (select: fishing/charter/passenger/rental/other), `year` (number), `make` (text), `model` (text),
-`color` (text), and the special `insurance` (insurance). `name`, `length_ft`, and `commercial` are
-**core** (always present, not in the schema): name optional, length required, commercial a checkbox.
+`color` (text). `name`, `length_ft`, and `commercial` are **core** (always present, not in the
+schema): name optional, length required, commercial a checkbox. **Insurance** is not a field — it's
+the type-level `insurance_show`/`insurance_required` picker block (decision #4). The `FieldDef`
+adapter sets `ID = field_key` (so `field_values` is keyed by `field_key`, NOT a row UUID — unlike
+applications, which key by UUID; the shared renderer takes the key, see §7).
 
 ## 4. Seeded smart defaults (per type, per tenant)
 
@@ -93,7 +101,10 @@ The seed populates `vessel_types` (the 7 below) + their default `vessel_type_fie
 municipality has a sensible form immediately. Defaults (Show/Required per field; absent = field not
 in that type's schema):
 
-| Type | propulsion | beam | draft | registration | hull_id | insurance | commercial_use | town_permit | year/make/model/color |
+(In the table, the **insurance** column is the **type-level** `insurance_show·insurance_required`
+setting — not a `vessel_type_fields` row; all other columns are schema fields.)
+
+| Type | propulsion | beam | draft | registration | hull_id | insurance (type-level) | commercial_use | town_permit | year/make/model/color |
 |---|---|---|---|---|---|---|---|---|---|
 | **Kayak / Canoe / SUP** | — | — | — | — | — | always·**req-if-comm** | comm·**req** | comm·opt | color: opt |
 | **Dinghy / Tender** | always·opt | always·opt | — | always·opt | always·opt | always·**req-if-comm** | comm·**req** | comm·opt | opt |
@@ -111,24 +122,37 @@ The "Commercial / working vessel" type is just a convenience preset (insurance/c
 required without checking the flag — though the flag still applies).
 
 **Seeding mechanism:** `vessels.SeedDefaults(ctx, tenantID)` — idempotent, RLS-scoped via
-`store.WithTenantTx`, inserts missing built-in types + their default fields (skips existing by
-`(tenant_id, slug)` / `(tenant_id, vessel_type_id, field_key)`). Called from **`platform.Service.Create`
-after the tenant tx commits** (exactly like `SeedMooringType`), and added to the dev/prod seed SQL
-(`backend/seed/*.sql`) for the existing demo tenants. So every future municipality a super-admin
-creates is seeded automatically.
+`store.WithTenantTx`, inserts missing built-in types (with their `insurance_*` settings) + their
+default fields (skips existing by `(tenant_id, slug)` / `(tenant_id, vessel_type_id, field_key)`).
+Called from **`platform.Service.Create` after the tenant tx commits** (exactly like `SeedMooringType`,
+which is idempotent + RLS-scoped + post-commit so the FK target tenant row is visible on the separate
+connection), and added to the dev/prod seed SQL (`backend/seed/*.sql`) for the existing demo tenants.
+So every future municipality a super-admin creates is seeded automatically. **Wiring note:**
+`platform.NewService` currently takes `(store, permits)`; injecting a `*vessels.Service` changes that
+signature and its **4 call sites** (`cmd/server/main.go` + three platform test files) — list them in
+the plan. ~7 types × 5–9 fields ≈ 50–60 rows/tenant (trivial).
 
 ## 5. Validation (`internal/vessels` — server is source of truth)
 
-A pure `ValidateVessel(schema []FieldDef, in VesselInput) error` that mirrors and extends
-`applications.ValidateFieldValues`:
+A pure `ValidateVessel(schema []FieldDef, in VesselInput) error` reusing the typing rules from
+`applications.ValidateFieldValues`. **Where the shared field logic lives:** to avoid `internal/vessels`
+importing `internal/applications` (layering/cycle risk), lift the pure `FieldDef` + typing/validation
+into a small neutral package (e.g. `internal/fields`) that both `applications` and `vessels` import,
+or copy the ~30-line pure function — the plan picks one; do NOT cross-import the domain packages.
+- The vessel `FieldDef.ID` is the **`field_key`**, so `field_values` is keyed by `field_key` (NOT a
+  row UUID — applications keys by UUID; this is deliberate and the shared renderer takes the key).
 - `length_ft` present and `> 0` (always); `name` optional; `commercial` is a bool.
 - For each schema field, compute **effective visibility** (`show=always`, or `show=commercial && in.commercial`)
   and **effective required** (`requirement=required`, or `requirement=required_if_commercial && in.commercial`).
   Only effectively-visible fields are considered; effectively-required ones must be present + typed
-  (text/number/date/select∈options/boolean), reusing the `ValidateFieldValues` typing rules.
-- The special **`insurance`** field: when effectively required, `insurance_policy_id` must be set; the
-  service additionally verifies the policy **belongs to the acting user** (RLS-scoped query) → else
-  `ErrInvalidInsurance`. A linked policy that's effectively-hidden is ignored (allowed).
+  (text/number/date/select∈options/boolean). Effective-visible/required are each a **pure function of
+  `(field, in.commercial)`** — the only conditioning axis is the single `commercial` flag, so no
+  field-to-field dependencies (a "required only if field X = value Y" rule is **explicitly out of
+  scope**; defer to a future need).
+- **Insurance (type-level, not a field):** from the vessel's type, compute the effective insurance
+  requirement (`insurance_show`/`insurance_required` vs `in.commercial`); when effectively required,
+  `insurance_policy_id` must be set, and the service verifies the policy **belongs to the acting user**
+  (RLS-scoped query) → else `ErrInvalidInsurance`. A link that's effectively-hidden is ignored.
 - Unknown `field_values` keys (not in the schema) are rejected (→ 400), so the form can't smuggle data.
 
 Sentinels → HTTP: `ErrBadRequest`→400, `ErrInvalidInsurance`→400, `ErrVesselTypeNotFound`→404,
@@ -136,9 +160,15 @@ Sentinels → HTTP: `ErrBadRequest`→400, `ErrInvalidInsurance`→400, `ErrVess
 
 ## 6. Endpoints
 
+### Schema read (`tenancy.RequireTenant`, auth optional — like `apply/permit-types`; apex → 404)
+- `GET /vessel-types` — the tenant's **active** types + each one's `insurance_*` settings + field
+  schema (so the form renders before/without auth on a tenant host). Returns active types only (the
+  create picker); a vessel whose type was later **deactivated** still edits fine because its type's
+  schema is resolved from the vessel's own `vesselTypeId` (the vessel `GET`/`PUT` paths load the type
+  regardless of `active`) — deactivation only hides a type from the *create* picker, never orphans
+  existing vessels.
+
 ### Self-service (`tenancy.RequireTenant` + `auth.RequireAuth`, scoped to `user_id = me`)
-- `GET /vessel-types` — the tenant's **active** types + each one's field schema (so the form
-  renders). `tenancy.RequireTenant`, auth optional (like `apply/permit-types`); apex → 404.
 - `GET /vessels/mine` — my vessels (with resolved `typeName`).
 - `POST /vessels` — create (`{ vesselTypeId, name?, lengthFt, commercial, insurancePolicyId?, fieldValues }`).
 - `GET /vessels/{id}` — one of mine (`ErrNotOwner`→403).
@@ -151,8 +181,11 @@ Sentinels → HTTP: `ErrBadRequest`→400, `ErrInvalidInsurance`→400, `ErrVess
 ### Harbormaster (`auth.RequireAdmin`)
 - `GET /admin/users` — **broadened** to all tenant users via a `role` query param
   (`admin` | `user` | `all`, default `all`) + a `vesselCount` per row. The existing "manage admins"
-  UI passes `role=admin` to preserve today's behavior; the new directory passes `all`. (Today the
-  query hardcodes `role='admin'`; add `ListTenantUsers` with the filter + a `LEFT JOIN` count.)
+  UI passes `role=admin`. **Add a NEW `ListTenantUsers` query** (role filter + `LEFT JOIN` vessel
+  count); **do NOT touch the existing `ListTenantAdmins`** — it has a second consumer, the
+  super-admin municipality-detail view (`platform_handlers.go` → `MunicipalityDetail.admins`), which
+  must stay admins-only. The handler branches on `role`; `AdminUser` schema gains an optional
+  additive `vesselCount`.
 - `GET /admin/users/{id}/vessels` — that user's vessels (HM view).
 - `GET /admin/vessels` — flat table of **every** vessel in the tenant (owner name/email, type, name,
   length, commercial, key fields). RLS-scoped to the tenant.
@@ -171,7 +204,11 @@ Sentinels → HTTP: `ErrBadRequest`→400, `ErrInvalidInsurance`→400, `ErrVess
 - **Shared `DynamicField` renderer (DRY, convention #15):** extract the per-field render switch
   (text/number/date/select/boolean) currently hand-rolled in `Apply.tsx` into a shared
   `web/src/lib/fields/` (or `ui/`) component, and have **both** `Apply.tsx` and the new `VesselForm`
-  consume it. One place to improve field rendering.
+  consume it. The component is **parameterized on the value-map key** (Apply keys by the field UUID,
+  VesselForm by `field_key`) — pass the resolved key in, don't assume `field.id`. The **insurance
+  policy picker is a dedicated block, NOT a `DynamicField`** (it reads the type-level `insurance_*`
+  settings + the vessel's `insurancePolicyId`). Land the extraction with Apply re-pointed at it (and
+  its tests still green) before VesselForm consumes it.
 - **Self-service `pages/MyVessels.tsx`** (`/account/vessels`, `RequireTenant`+auth): a list of my
   vessels + a **`VesselForm`** (create/edit) that fetches `GET /vessel-types`, renders the chosen
   type's schema honoring the `show`/`required` knobs + the `commercial` checkbox (re-evaluated live),
@@ -199,24 +236,34 @@ mooring-application vessel-picker + auto-radius-on-the-map flow (and any change 
 
 ## 9. Phasing
 
-- **Phase 1 (build + ship first):** §3 migrations (4 tables) + §4 seed (+ wire into
-  `platform.Service.Create` and the dev/prod seeds) + `internal/vessels` (§5 validation, the built-in
-  field catalog, the service: CRUD + insurance CRUD, all `WithTenantTx`) + §6 self-service & HM-read
-  endpoints + the broadened `GET /admin/users` + §7 web (shared `DynamicField`, `MyVessels`/`VesselForm`,
-  insurance picker, `AdminVessels`, broadened `AdminUsers`/detail) + tests. The form renders from the
-  **seeded** schema (read-only schema this phase).
-- **Phase 2:** §6 configurator endpoints + §7 `AdminVesselTypes` web + tests. Phase 1's schema-driven
-  form/validation pick up the edits with no change.
+Three shippable increments (each its own plan; ship in order):
+
+- **Phase 1a (data + self-service — ship first):** §3 migrations (4 tables, with `.down.sql`) + §4
+  seed (+ wire into `platform.Service.Create` and the dev/prod seeds) + the neutral field package
+  (§5) with `Apply.tsx` re-pointed at the extracted `DynamicField` + `internal/vessels` (§5
+  validation, built-in field catalog, service: vessel CRUD + insurance CRUD, all `WithTenantTx`) +
+  the §6 schema-read + self-service endpoints + §7 `MyVessels`/`VesselForm` + insurance picker +
+  tests. Delivers end-user value alone (boaters/admins manage vessels; form renders from the seeded
+  read-only schema).
+- **Phase 1b (HM read — additive surfacing):** the broadened `GET /admin/users` (new
+  `ListTenantUsers`) + `GET /admin/users/{id}/vessels` + `GET /admin/vessels` + §7 `AdminVessels` +
+  broadened `AdminUsers`/detail + tests. No data-model change.
+- **Phase 2 (configurator):** §6 configurator endpoints + §7 `AdminVesselTypes` web + tests. Phase 1's
+  schema-driven form/validation pick up the edits with no change.
 
 ## 10. Testing (convention #17)
 
 - **Backend (`go test ./...`, real PostGIS via `internal/testutil`):** vessel CRUD is RLS-isolated
-  (cross-tenant SELECT/UPDATE blocked — extend the isolation gate); `ValidateVessel` per type +
-  commercial flag (kayak minimal; commercial flips insurance/commercial-use to required; insurance
-  link required → 400 without a policy; policy must belong to the user → 403/400); seed idempotency
-  (`SeedDefaults` twice = no dup; covers a freshly-created tenant via `platform.Service.Create`); the
-  broadened `GET /admin/users` role filter + vessel counts; non-admin → 403 on HM routes; non-owner →
-  403 on self-service. Phase 2: configurator replace-schema + built-in-type delete → 409.
+  (cross-tenant SELECT/UPDATE blocked — extend the isolation gate); a **down-migration reversibility
+  test** for the new vessels migration (house rule); `ValidateVessel` per type + commercial flag
+  (kayak minimal; commercial flips the type-level insurance requirement + the commercial-use field to
+  required; insurance link required → 400 without a policy; policy must belong to the user → 400);
+  unknown `field_values` key → 400; seed idempotency (`SeedDefaults` twice = no dup; covers a
+  freshly-created tenant via `platform.Service.Create`); editing a vessel whose type was deactivated
+  still works (schema resolved from the vessel's type, not the active picker). Phase 1b: the new
+  `ListTenantUsers` role filter + vessel counts; non-admin → 403 on HM routes; non-owner → 403 on
+  self-service; `ListTenantAdmins` (platform console) stays admins-only. Phase 2: configurator
+  replace-schema + built-in-type delete → 409.
 - **Frontend (`pnpm --filter web test`, Vitest+RTL+MSW, `waitFor`):** `MyVessels` renders my vessels +
   the smart form (pick a type → the right fields appear; check commercial → insurance/commercial-use
   appear & required; create posts the right body); the insurance picker (existing + add-inline);
