@@ -24,7 +24,7 @@ function permitRef(v: Vessel): string | null {
 }
 
 export default function AdminUserDetail() {
-  usePageTitle("Admin");
+  usePageTitle("User");
   const { id = "" } = useParams();
   const flash = useFlash();
   const [user, setUser] = useState<AdminUser | null>(null);
@@ -74,7 +74,7 @@ export default function AdminUserDetail() {
   }
 
   return (
-    <PageShell title={user.email} backLink={{ to: "/admin/users", label: "Admins" }}>
+    <PageShell title={user.email} backLink={{ to: "/admin/users", label: "Users" }}>
       <Card className="p-5 space-y-4">
         <dl className="space-y-2 text-sm">
           <div className="flex justify-between">
