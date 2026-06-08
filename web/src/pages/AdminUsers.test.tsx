@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminUsers from "./AdminUsers";
 import AdminUserDetail from "./AdminUserDetail";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // A minimal admin-user row (server list shape) for the GET /admin/users fixture.
@@ -13,6 +13,18 @@ const anAdmin = {
   status: "active",
   displayName: "Harbor Admin",
   emailVerified: true,
+  vesselCount: 0,
+};
+
+// A boater (role=user) with vessels, for the directory filter + count tests.
+const aBoater = {
+  id: "u3",
+  email: "boater@provincetown.example",
+  role: "user",
+  status: "active",
+  displayName: "Boater Bob",
+  emailVerified: true,
+  vesselCount: 2,
 };
 
 describe("AdminUsers", () => {
@@ -103,6 +115,7 @@ describe("AdminUsers", () => {
       http.get("*/api/v1/admin/users/u2", () =>
         HttpResponse.json({ ...deactivated, status: u2Status }),
       ),
+      http.get("*/api/v1/admin/users/u2/vessels", () => HttpResponse.json([])),
       http.post("*/api/v1/admin/users/u2/reactivate", () => {
         reactivateCalled = true;
         u2Status = "active";
@@ -131,5 +144,61 @@ describe("AdminUsers", () => {
     expect(reactivateCalled).toBe(true);
     expect(await screen.findByText("Admin reactivated.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /deactivate/i })).toBeInTheDocument();
+  });
+
+  it("filters the directory by role and shows vessel counts", async () => {
+    // Capture the role query param so we can assert the Boaters filter sends ?role=user.
+    let lastRole: string | null = null;
+    server.use(
+      http.get("*/api/v1/admin/users", ({ request }) => {
+        const role = new URL(request.url).searchParams.get("role");
+        lastRole = role;
+        // "user" → only the boater; otherwise both.
+        const rows = role === "user" ? [aBoater] : [anAdmin, aBoater];
+        return HttpResponse.json(rows);
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminUsers />, {
+      route: "/admin/users",
+      path: "/admin/users",
+    });
+
+    // Default ("all"): both rows render, each with a vessel count.
+    await screen.findByText("harbor@provincetown.example");
+    expect(await screen.findByText("boater@provincetown.example")).toBeInTheDocument();
+    expect(await screen.findByText(/2 vessels/)).toBeInTheDocument();
+    expect(await screen.findByText(/0 vessels/)).toBeInTheDocument();
+
+    // Switch to "Boaters" → re-fetch with ?role=user, only the boater remains.
+    await user.click(screen.getByRole("button", { name: /boaters/i }));
+
+    await screen.findByText("boater@provincetown.example");
+    await waitFor(() => expect(lastRole).toBe("user"));
+    expect(screen.queryByText("harbor@provincetown.example")).not.toBeInTheDocument();
+  });
+
+  it("shows a user's vessels on the detail view", async () => {
+    const vessel = {
+      id: "v1",
+      vesselTypeId: "vt1",
+      typeName: "Powerboat",
+      name: "Sea Otter",
+      lengthFt: 24,
+      commercial: false,
+      fieldValues: {},
+    };
+    server.use(
+      http.get("*/api/v1/admin/users/u3", () => HttpResponse.json(aBoater)),
+      http.get("*/api/v1/admin/users/u3/vessels", () => HttpResponse.json([vessel])),
+    );
+
+    renderWithProviders(<AdminUserDetail />, {
+      route: "/admin/users/u3",
+      path: "/admin/users/:id",
+    });
+
+    expect(await screen.findByText("Sea Otter")).toBeInTheDocument();
+    expect(await screen.findByText(/Powerboat/)).toBeInTheDocument();
   });
 });

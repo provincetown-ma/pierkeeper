@@ -87,7 +87,7 @@ export default function Harbor() {
             )}
             {isAdmin && (
               <Link to="/admin/users" className="block hover:underline" style={{ color: brand }}>
-                Manage admins
+                Users
               </Link>
             )}
             {isAdmin && (
