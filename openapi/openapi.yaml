@@ -128,6 +128,10 @@ paths:
         - in: query
           name: tenantSlug
           schema: { type: string }
+        - in: query
+          name: role
+          schema: { type: string, enum: [all, admin, user] }
+          description: "filter the directory by role (default all)"
       responses:
         "200": { description: admins, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminUser" } } } } }
         "401": { description: not authenticated }
@@ -181,6 +185,28 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         "204": { description: reactivated }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+
+  /admin/vessels:
+    get:
+      operationId: listAdminVessels
+      summary: Every vessel in the tenant, with owner (admin)
+      responses:
+        "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminVessel" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/users/{id}/vessels:
+    get:
+      operationId: getAdminUserVessels
+      summary: One user's vessels (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Vessel" } } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
 
@@ -913,6 +939,7 @@ components:
         status: { type: string }
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
+        vesselCount: { type: integer, description: "number of vessels this user owns (admin directory)" }
     CreateAdminRequest:
       type: object
       required: [email]
@@ -1060,6 +1087,21 @@ components:
         commercial: { type: boolean }
         insurancePolicyId: { type: string, format: uuid, nullable: true }
         fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
+    AdminVessel:
+      type: object
+      required: [id, userId, ownerEmail, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        ownerEmail: { type: string }
+        ownerName: { type: string, nullable: true }
+        vesselTypeId: { type: string, format: uuid }
+        typeName: { type: string }
+        name: { type: string }
+        lengthFt: { type: number }
+        commercial: { type: boolean }
+        insurancePolicyId: { type: string, format: uuid, nullable: true }
+        fieldValues: { type: object, additionalProperties: true }
     VesselTypeField:
       type: object
       required: [key, label, type, show, requirement]

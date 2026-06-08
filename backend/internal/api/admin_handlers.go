@@ -135,3 +135,8 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	}
 	return ReactivateAdmin204Response{}, nil
 }
+
+// GetAdminUserVessels is a Task-3 stub; Task 4 replaces it with the real impl.
+func (s *Server) GetAdminUserVessels(ctx context.Context, _ GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error) {
+	return nil, errors.New("not implemented")
+}

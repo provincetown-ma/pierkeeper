@@ -349,3 +349,8 @@ func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequest
 	}
 	return DeleteInsurance204Response{}, nil
 }
+
+// ListAdminVessels is a Task-3 stub; Task 4 replaces it with the real impl.
+func (s *Server) ListAdminVessels(ctx context.Context, _ ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error) {
+	return nil, errors.New("not implemented")
+}
