@@ -217,7 +217,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		MooringId:      parseUUIDPtr(a.MooringID),
 		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
 		Phone:            &a.Phone,
-		Vessel:           &Vessel{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
+		Vessel:           &VesselIntake{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
 		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
 	}
 }

@@ -83,25 +83,25 @@ func (e ApplyPermitTypeWaitlistMode) Valid() bool {
 
 // Defines values for PermitFieldType.
 const (
-	Boolean PermitFieldType = "boolean"
-	Date    PermitFieldType = "date"
-	Number  PermitFieldType = "number"
-	Select  PermitFieldType = "select"
-	Text    PermitFieldType = "text"
+	PermitFieldTypeBoolean PermitFieldType = "boolean"
+	PermitFieldTypeDate    PermitFieldType = "date"
+	PermitFieldTypeNumber  PermitFieldType = "number"
+	PermitFieldTypeSelect  PermitFieldType = "select"
+	PermitFieldTypeText    PermitFieldType = "text"
 )
 
 // Valid indicates whether the value is a known member of the PermitFieldType enum.
 func (e PermitFieldType) Valid() bool {
 	switch e {
-	case Boolean:
+	case PermitFieldTypeBoolean:
 		return true
-	case Date:
+	case PermitFieldTypeDate:
 		return true
-	case Number:
+	case PermitFieldTypeNumber:
 		return true
-	case Select:
+	case PermitFieldTypeSelect:
 		return true
-	case Text:
+	case PermitFieldTypeText:
 		return true
 	default:
 		return false
@@ -275,19 +275,127 @@ func (e PermitTypeInputSpatialMode) Valid() bool {
 
 // Defines values for PermitTypeInputWaitlistMode.
 const (
-	Always   PermitTypeInputWaitlistMode = "always"
-	None     PermitTypeInputWaitlistMode = "none"
-	WhenFull PermitTypeInputWaitlistMode = "when_full"
+	PermitTypeInputWaitlistModeAlways   PermitTypeInputWaitlistMode = "always"
+	PermitTypeInputWaitlistModeNone     PermitTypeInputWaitlistMode = "none"
+	PermitTypeInputWaitlistModeWhenFull PermitTypeInputWaitlistMode = "when_full"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputWaitlistMode enum.
 func (e PermitTypeInputWaitlistMode) Valid() bool {
 	switch e {
+	case PermitTypeInputWaitlistModeAlways:
+		return true
+	case PermitTypeInputWaitlistModeNone:
+		return true
+	case PermitTypeInputWaitlistModeWhenFull:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselTypeInsuranceRequired.
+const (
+	VesselTypeInsuranceRequiredOptional             VesselTypeInsuranceRequired = "optional"
+	VesselTypeInsuranceRequiredRequired             VesselTypeInsuranceRequired = "required"
+	VesselTypeInsuranceRequiredRequiredIfCommercial VesselTypeInsuranceRequired = "required_if_commercial"
+)
+
+// Valid indicates whether the value is a known member of the VesselTypeInsuranceRequired enum.
+func (e VesselTypeInsuranceRequired) Valid() bool {
+	switch e {
+	case VesselTypeInsuranceRequiredOptional:
+		return true
+	case VesselTypeInsuranceRequiredRequired:
+		return true
+	case VesselTypeInsuranceRequiredRequiredIfCommercial:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselTypeInsuranceShow.
+const (
+	VesselTypeInsuranceShowAlways     VesselTypeInsuranceShow = "always"
+	VesselTypeInsuranceShowCommercial VesselTypeInsuranceShow = "commercial"
+	VesselTypeInsuranceShowNever      VesselTypeInsuranceShow = "never"
+)
+
+// Valid indicates whether the value is a known member of the VesselTypeInsuranceShow enum.
+func (e VesselTypeInsuranceShow) Valid() bool {
+	switch e {
+	case VesselTypeInsuranceShowAlways:
+		return true
+	case VesselTypeInsuranceShowCommercial:
+		return true
+	case VesselTypeInsuranceShowNever:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselTypeFieldRequirement.
+const (
+	VesselTypeFieldRequirementOptional             VesselTypeFieldRequirement = "optional"
+	VesselTypeFieldRequirementRequired             VesselTypeFieldRequirement = "required"
+	VesselTypeFieldRequirementRequiredIfCommercial VesselTypeFieldRequirement = "required_if_commercial"
+)
+
+// Valid indicates whether the value is a known member of the VesselTypeFieldRequirement enum.
+func (e VesselTypeFieldRequirement) Valid() bool {
+	switch e {
+	case VesselTypeFieldRequirementOptional:
+		return true
+	case VesselTypeFieldRequirementRequired:
+		return true
+	case VesselTypeFieldRequirementRequiredIfCommercial:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselTypeFieldShow.
+const (
+	Always     VesselTypeFieldShow = "always"
+	Commercial VesselTypeFieldShow = "commercial"
+)
+
+// Valid indicates whether the value is a known member of the VesselTypeFieldShow enum.
+func (e VesselTypeFieldShow) Valid() bool {
+	switch e {
 	case Always:
 		return true
-	case None:
+	case Commercial:
 		return true
-	case WhenFull:
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselTypeFieldType.
+const (
+	VesselTypeFieldTypeBoolean VesselTypeFieldType = "boolean"
+	VesselTypeFieldTypeDate    VesselTypeFieldType = "date"
+	VesselTypeFieldTypeNumber  VesselTypeFieldType = "number"
+	VesselTypeFieldTypeSelect  VesselTypeFieldType = "select"
+	VesselTypeFieldTypeText    VesselTypeFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the VesselTypeFieldType enum.
+func (e VesselTypeFieldType) Valid() bool {
+	switch e {
+	case VesselTypeFieldTypeBoolean:
+		return true
+	case VesselTypeFieldTypeDate:
+		return true
+	case VesselTypeFieldTypeNumber:
+		return true
+	case VesselTypeFieldTypeSelect:
+		return true
+	case VesselTypeFieldTypeText:
 		return true
 	default:
 		return false
@@ -403,7 +511,7 @@ type ApplyRequest struct {
 
 	// Point GeoJSON Point (point)
 	Point  *map[string]interface{} `json:"point,omitempty"`
-	Vessel *Vessel                 `json:"vessel,omitempty"`
+	Vessel *VesselIntake           `json:"vessel,omitempty"`
 }
 
 // ApplyResult defines model for ApplyResult.
@@ -521,6 +629,28 @@ type HarborUpdate struct {
 // Health defines model for Health.
 type Health struct {
 	Status string `json:"status"`
+}
+
+// InsurancePolicy defines model for InsurancePolicy.
+type InsurancePolicy struct {
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate   *string            `json:"expiryDate,omitempty"`
+	Id           openapi_types.UUID `json:"id"`
+	InsuredName  string             `json:"insuredName"`
+	PolicyNumber *string            `json:"policyNumber,omitempty"`
+	Provider     *string            `json:"provider,omitempty"`
+}
+
+// InsurancePolicyInput defines model for InsurancePolicyInput.
+type InsurancePolicyInput struct {
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+	ExpiryDate    *string `json:"expiryDate,omitempty"`
+	InsuredName   string  `json:"insuredName"`
+	PolicyNumber  *string `json:"policyNumber,omitempty"`
+	Provider      *string `json:"provider,omitempty"`
 }
 
 // Location defines model for Location.
@@ -804,11 +934,11 @@ type QueueApplication struct {
 	Note        *string                 `json:"note,omitempty"`
 
 	// PermitTypeName the permit type this application is for
-	PermitTypeName *string `json:"permitTypeName,omitempty"`
-	Phone          *string `json:"phone,omitempty"`
-	Point          *string `json:"point,omitempty"`
-	Status         string  `json:"status"`
-	Vessel         *Vessel `json:"vessel,omitempty"`
+	PermitTypeName *string       `json:"permitTypeName,omitempty"`
+	Phone          *string       `json:"phone,omitempty"`
+	Point          *string       `json:"point,omitempty"`
+	Status         string        `json:"status"`
+	Vessel         *VesselIntake `json:"vessel,omitempty"`
 
 	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
 	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
@@ -891,11 +1021,70 @@ type ValidationResult struct {
 
 // Vessel defines model for Vessel.
 type Vessel struct {
+	Commercial bool `json:"commercial"`
+
+	// FieldValues values keyed by field_key
+	FieldValues       map[string]interface{} `json:"fieldValues"`
+	Id                openapi_types.UUID     `json:"id"`
+	InsurancePolicyId *openapi_types.UUID    `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32                `json:"lengthFt"`
+	Name              string                 `json:"name"`
+	TypeName          string                 `json:"typeName"`
+	VesselTypeId      openapi_types.UUID     `json:"vesselTypeId"`
+}
+
+// VesselInput defines model for VesselInput.
+type VesselInput struct {
+	Commercial        bool                    `json:"commercial"`
+	FieldValues       *map[string]interface{} `json:"fieldValues,omitempty"`
+	InsurancePolicyId *openapi_types.UUID     `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32                 `json:"lengthFt"`
+	Name              *string                 `json:"name,omitempty"`
+	VesselTypeId      openapi_types.UUID      `json:"vesselTypeId"`
+}
+
+// VesselIntake defines model for VesselIntake.
+type VesselIntake struct {
 	// LoaFt length overall, feet
 	LoaFt *float32 `json:"loaFt,omitempty"`
 	Name  *string  `json:"name,omitempty"`
 	Type  *string  `json:"type,omitempty"`
 }
+
+// VesselType defines model for VesselType.
+type VesselType struct {
+	Fields            []VesselTypeField           `json:"fields"`
+	Id                openapi_types.UUID          `json:"id"`
+	InsuranceRequired VesselTypeInsuranceRequired `json:"insuranceRequired"`
+	InsuranceShow     VesselTypeInsuranceShow     `json:"insuranceShow"`
+	Name              string                      `json:"name"`
+	Slug              string                      `json:"slug"`
+}
+
+// VesselTypeInsuranceRequired defines model for VesselType.InsuranceRequired.
+type VesselTypeInsuranceRequired string
+
+// VesselTypeInsuranceShow defines model for VesselType.InsuranceShow.
+type VesselTypeInsuranceShow string
+
+// VesselTypeField defines model for VesselTypeField.
+type VesselTypeField struct {
+	Key         string                     `json:"key"`
+	Label       string                     `json:"label"`
+	Options     *[]string                  `json:"options,omitempty"`
+	Requirement VesselTypeFieldRequirement `json:"requirement"`
+	Show        VesselTypeFieldShow        `json:"show"`
+	Type        VesselTypeFieldType        `json:"type"`
+}
+
+// VesselTypeFieldRequirement defines model for VesselTypeField.Requirement.
+type VesselTypeFieldRequirement string
+
+// VesselTypeFieldShow defines model for VesselTypeField.Show.
+type VesselTypeFieldShow string
+
+// VesselTypeFieldType defines model for VesselTypeField.Type.
+type VesselTypeFieldType string
 
 // WaitlistEntry defines model for WaitlistEntry.
 type WaitlistEntry struct {
@@ -1026,8 +1215,20 @@ type SetPasswordJSONRequestBody = SetPasswordRequest
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = TokenRequest
 
+// CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
+type CreateInsuranceJSONRequestBody = InsurancePolicyInput
+
+// UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
+type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
+
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
+
+// CreateVesselJSONRequestBody defines body for CreateVessel for application/json ContentType.
+type CreateVesselJSONRequestBody = VesselInput
+
+// UpdateVesselJSONRequestBody defines body for UpdateVessel for application/json ContentType.
+type UpdateVesselJSONRequestBody = VesselInput
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -1253,6 +1454,18 @@ type ServerInterface interface {
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// Create an insurance policy for the authenticated user
+	// (POST /insurance-policies)
+	CreateInsurance(w http.ResponseWriter, r *http.Request)
+	// The authenticated user's insurance policies
+	// (GET /insurance-policies/mine)
+	ListMyInsurance(w http.ResponseWriter, r *http.Request)
+	// Delete one of the authenticated user's insurance policies
+	// (DELETE /insurance-policies/{id})
+	DeleteInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Update one of the authenticated user's insurance policies
+	// (PUT /insurance-policies/{id})
+	UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
@@ -1265,6 +1478,24 @@ type ServerInterface interface {
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
+	// The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
+	// (GET /vessel-types)
+	ListVesselTypes(w http.ResponseWriter, r *http.Request)
+	// Create a vessel for the authenticated user
+	// (POST /vessels)
+	CreateVessel(w http.ResponseWriter, r *http.Request)
+	// The authenticated user's vessels
+	// (GET /vessels/mine)
+	ListMyVessels(w http.ResponseWriter, r *http.Request)
+	// Delete one of the authenticated user's vessels
+	// (DELETE /vessels/{id})
+	DeleteVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// One of the authenticated user's vessels
+	// (GET /vessels/{id})
+	GetVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Update one of the authenticated user's vessels
+	// (PUT /vessels/{id})
+	UpdateVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -1690,6 +1921,30 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Create an insurance policy for the authenticated user
+// (POST /insurance-policies)
+func (_ Unimplemented) CreateInsurance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated user's insurance policies
+// (GET /insurance-policies/mine)
+func (_ Unimplemented) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Delete one of the authenticated user's insurance policies
+// (DELETE /insurance-policies/{id})
+func (_ Unimplemented) DeleteInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Update one of the authenticated user's insurance policies
+// (PUT /insurance-policies/{id})
+func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The full harbor render payload (public; tenant required)
 // (GET /map)
 func (_ Unimplemented) GetMap(w http.ResponseWriter, r *http.Request) {
@@ -1711,6 +1966,42 @@ func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 // Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
+// (GET /vessel-types)
+func (_ Unimplemented) ListVesselTypes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Create a vessel for the authenticated user
+// (POST /vessels)
+func (_ Unimplemented) CreateVessel(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated user's vessels
+// (GET /vessels/mine)
+func (_ Unimplemented) ListMyVessels(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Delete one of the authenticated user's vessels
+// (DELETE /vessels/{id})
+func (_ Unimplemented) DeleteVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One of the authenticated user's vessels
+// (GET /vessels/{id})
+func (_ Unimplemented) GetVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Update one of the authenticated user's vessels
+// (PUT /vessels/{id})
+func (_ Unimplemented) UpdateVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3302,6 +3593,86 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// CreateInsurance operation middleware
+func (siw *ServerInterfaceWrapper) CreateInsurance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInsurance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyInsurance operation middleware
+func (siw *ServerInterfaceWrapper) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyInsurance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteInsurance operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInsurance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateInsurance operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInsurance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMap operation middleware
 func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request) {
 
@@ -3349,6 +3720,126 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTenant(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListVesselTypes operation middleware
+func (siw *ServerInterfaceWrapper) ListVesselTypes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListVesselTypes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateVessel operation middleware
+func (siw *ServerInterfaceWrapper) CreateVessel(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateVessel(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyVessels operation middleware
+func (siw *ServerInterfaceWrapper) ListMyVessels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyVessels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteVessel operation middleware
+func (siw *ServerInterfaceWrapper) DeleteVessel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteVessel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetVessel operation middleware
+func (siw *ServerInterfaceWrapper) GetVessel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVessel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateVessel operation middleware
+func (siw *ServerInterfaceWrapper) UpdateVessel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateVessel(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3694,6 +4185,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/health", wrapper.GetHealth)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/insurance-policies", wrapper.CreateInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/insurance-policies/{id}", wrapper.DeleteInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/insurance-policies/{id}", wrapper.UpdateInsurance)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
 	})
 	r.Group(func(r chi.Router) {
@@ -3704,6 +4207,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessel-types", wrapper.ListVesselTypes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/vessels", wrapper.CreateVessel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessels/mine", wrapper.ListMyVessels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/vessels/{id}", wrapper.DeleteVessel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessels/{id}", wrapper.GetVessel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/vessels/{id}", wrapper.UpdateVessel)
 	})
 
 	return r
@@ -6308,6 +6829,168 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type CreateInsuranceRequestObject struct {
+	Body *CreateInsuranceJSONRequestBody
+}
+
+type CreateInsuranceResponseObject interface {
+	VisitCreateInsuranceResponse(w http.ResponseWriter) error
+}
+
+type CreateInsurance200JSONResponse InsurancePolicy
+
+func (response CreateInsurance200JSONResponse) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInsurance400Response struct {
+}
+
+func (response CreateInsurance400Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateInsurance401Response struct {
+}
+
+func (response CreateInsurance401Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMyInsuranceRequestObject struct {
+}
+
+type ListMyInsuranceResponseObject interface {
+	VisitListMyInsuranceResponse(w http.ResponseWriter) error
+}
+
+type ListMyInsurance200JSONResponse []InsurancePolicy
+
+func (response ListMyInsurance200JSONResponse) VisitListMyInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyInsurance401Response struct {
+}
+
+func (response ListMyInsurance401Response) VisitListMyInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteInsuranceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteInsuranceResponseObject interface {
+	VisitDeleteInsuranceResponse(w http.ResponseWriter) error
+}
+
+type DeleteInsurance204Response struct {
+}
+
+func (response DeleteInsurance204Response) VisitDeleteInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteInsurance401Response struct {
+}
+
+func (response DeleteInsurance401Response) VisitDeleteInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteInsurance403Response struct {
+}
+
+func (response DeleteInsurance403Response) VisitDeleteInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteInsurance404Response struct {
+}
+
+func (response DeleteInsurance404Response) VisitDeleteInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateInsuranceRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateInsuranceJSONRequestBody
+}
+
+type UpdateInsuranceResponseObject interface {
+	VisitUpdateInsuranceResponse(w http.ResponseWriter) error
+}
+
+type UpdateInsurance200JSONResponse InsurancePolicy
+
+func (response UpdateInsurance200JSONResponse) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInsurance400Response struct {
+}
+
+func (response UpdateInsurance400Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type UpdateInsurance401Response struct {
+}
+
+func (response UpdateInsurance401Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateInsurance403Response struct {
+}
+
+func (response UpdateInsurance403Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateInsurance404Response struct {
+}
+
+func (response UpdateInsurance404Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMapRequestObject struct {
 }
 
@@ -6413,6 +7096,243 @@ type GetTenant404Response struct {
 }
 
 func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ListVesselTypesRequestObject struct {
+}
+
+type ListVesselTypesResponseObject interface {
+	VisitListVesselTypesResponse(w http.ResponseWriter) error
+}
+
+type ListVesselTypes200JSONResponse []VesselType
+
+func (response ListVesselTypes200JSONResponse) VisitListVesselTypesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListVesselTypes404Response struct {
+}
+
+func (response ListVesselTypes404Response) VisitListVesselTypesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreateVesselRequestObject struct {
+	Body *CreateVesselJSONRequestBody
+}
+
+type CreateVesselResponseObject interface {
+	VisitCreateVesselResponse(w http.ResponseWriter) error
+}
+
+type CreateVessel200JSONResponse Vessel
+
+func (response CreateVessel200JSONResponse) VisitCreateVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateVessel400Response struct {
+}
+
+func (response CreateVessel400Response) VisitCreateVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateVessel401Response struct {
+}
+
+func (response CreateVessel401Response) VisitCreateVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMyVesselsRequestObject struct {
+}
+
+type ListMyVesselsResponseObject interface {
+	VisitListMyVesselsResponse(w http.ResponseWriter) error
+}
+
+type ListMyVessels200JSONResponse []Vessel
+
+func (response ListMyVessels200JSONResponse) VisitListMyVesselsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyVessels401Response struct {
+}
+
+func (response ListMyVessels401Response) VisitListMyVesselsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteVesselRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteVesselResponseObject interface {
+	VisitDeleteVesselResponse(w http.ResponseWriter) error
+}
+
+type DeleteVessel204Response struct {
+}
+
+func (response DeleteVessel204Response) VisitDeleteVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteVessel401Response struct {
+}
+
+func (response DeleteVessel401Response) VisitDeleteVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteVessel403Response struct {
+}
+
+func (response DeleteVessel403Response) VisitDeleteVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteVessel404Response struct {
+}
+
+func (response DeleteVessel404Response) VisitDeleteVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetVesselRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetVesselResponseObject interface {
+	VisitGetVesselResponse(w http.ResponseWriter) error
+}
+
+type GetVessel200JSONResponse Vessel
+
+func (response GetVessel200JSONResponse) VisitGetVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetVessel401Response struct {
+}
+
+func (response GetVessel401Response) VisitGetVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetVessel403Response struct {
+}
+
+func (response GetVessel403Response) VisitGetVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetVessel404Response struct {
+}
+
+func (response GetVessel404Response) VisitGetVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateVesselRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateVesselJSONRequestBody
+}
+
+type UpdateVesselResponseObject interface {
+	VisitUpdateVesselResponse(w http.ResponseWriter) error
+}
+
+type UpdateVessel200JSONResponse Vessel
+
+func (response UpdateVessel200JSONResponse) VisitUpdateVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateVessel400Response struct {
+}
+
+func (response UpdateVessel400Response) VisitUpdateVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type UpdateVessel401Response struct {
+}
+
+func (response UpdateVessel401Response) VisitUpdateVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateVessel403Response struct {
+}
+
+func (response UpdateVessel403Response) VisitUpdateVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateVessel404Response struct {
+}
+
+func (response UpdateVessel404Response) VisitUpdateVesselResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -6641,6 +7561,18 @@ type StrictServerInterface interface {
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// Create an insurance policy for the authenticated user
+	// (POST /insurance-policies)
+	CreateInsurance(ctx context.Context, request CreateInsuranceRequestObject) (CreateInsuranceResponseObject, error)
+	// The authenticated user's insurance policies
+	// (GET /insurance-policies/mine)
+	ListMyInsurance(ctx context.Context, request ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error)
+	// Delete one of the authenticated user's insurance policies
+	// (DELETE /insurance-policies/{id})
+	DeleteInsurance(ctx context.Context, request DeleteInsuranceRequestObject) (DeleteInsuranceResponseObject, error)
+	// Update one of the authenticated user's insurance policies
+	// (PUT /insurance-policies/{id})
+	UpdateInsurance(ctx context.Context, request UpdateInsuranceRequestObject) (UpdateInsuranceResponseObject, error)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
@@ -6653,6 +7585,24 @@ type StrictServerInterface interface {
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
+	// (GET /vessel-types)
+	ListVesselTypes(ctx context.Context, request ListVesselTypesRequestObject) (ListVesselTypesResponseObject, error)
+	// Create a vessel for the authenticated user
+	// (POST /vessels)
+	CreateVessel(ctx context.Context, request CreateVesselRequestObject) (CreateVesselResponseObject, error)
+	// The authenticated user's vessels
+	// (GET /vessels/mine)
+	ListMyVessels(ctx context.Context, request ListMyVesselsRequestObject) (ListMyVesselsResponseObject, error)
+	// Delete one of the authenticated user's vessels
+	// (DELETE /vessels/{id})
+	DeleteVessel(ctx context.Context, request DeleteVesselRequestObject) (DeleteVesselResponseObject, error)
+	// One of the authenticated user's vessels
+	// (GET /vessels/{id})
+	GetVessel(ctx context.Context, request GetVesselRequestObject) (GetVesselResponseObject, error)
+	// Update one of the authenticated user's vessels
+	// (PUT /vessels/{id})
+	UpdateVessel(ctx context.Context, request UpdateVesselRequestObject) (UpdateVesselResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -8778,6 +9728,120 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CreateInsurance operation middleware
+func (sh *strictHandler) CreateInsurance(w http.ResponseWriter, r *http.Request) {
+	var request CreateInsuranceRequestObject
+
+	var body CreateInsuranceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInsurance(ctx, request.(CreateInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateInsuranceResponseObject); ok {
+		if err := validResponse.VisitCreateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyInsurance operation middleware
+func (sh *strictHandler) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
+	var request ListMyInsuranceRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyInsurance(ctx, request.(ListMyInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyInsuranceResponseObject); ok {
+		if err := validResponse.VisitListMyInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteInsurance operation middleware
+func (sh *strictHandler) DeleteInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteInsuranceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteInsurance(ctx, request.(DeleteInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteInsuranceResponseObject); ok {
+		if err := validResponse.VisitDeleteInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateInsurance operation middleware
+func (sh *strictHandler) UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateInsuranceRequestObject
+
+	request.Id = id
+
+	var body UpdateInsuranceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateInsurance(ctx, request.(UpdateInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateInsuranceResponseObject); ok {
+		if err := validResponse.VisitUpdateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMap operation middleware
 func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request) {
 	var request GetMapRequestObject
@@ -8874,6 +9938,170 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListVesselTypes operation middleware
+func (sh *strictHandler) ListVesselTypes(w http.ResponseWriter, r *http.Request) {
+	var request ListVesselTypesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListVesselTypes(ctx, request.(ListVesselTypesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListVesselTypes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListVesselTypesResponseObject); ok {
+		if err := validResponse.VisitListVesselTypesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateVessel operation middleware
+func (sh *strictHandler) CreateVessel(w http.ResponseWriter, r *http.Request) {
+	var request CreateVesselRequestObject
+
+	var body CreateVesselJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateVessel(ctx, request.(CreateVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateVesselResponseObject); ok {
+		if err := validResponse.VisitCreateVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyVessels operation middleware
+func (sh *strictHandler) ListMyVessels(w http.ResponseWriter, r *http.Request) {
+	var request ListMyVesselsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyVessels(ctx, request.(ListMyVesselsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyVessels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyVesselsResponseObject); ok {
+		if err := validResponse.VisitListMyVesselsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteVessel operation middleware
+func (sh *strictHandler) DeleteVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteVesselRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteVessel(ctx, request.(DeleteVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteVesselResponseObject); ok {
+		if err := validResponse.VisitDeleteVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetVessel operation middleware
+func (sh *strictHandler) GetVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetVesselRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetVessel(ctx, request.(GetVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetVesselResponseObject); ok {
+		if err := validResponse.VisitGetVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateVessel operation middleware
+func (sh *strictHandler) UpdateVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateVesselRequestObject
+
+	request.Id = id
+
+	var body UpdateVesselJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateVessel(ctx, request.(UpdateVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateVesselResponseObject); ok {
+		if err := validResponse.VisitUpdateVesselResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

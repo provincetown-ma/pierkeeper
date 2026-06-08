@@ -112,7 +112,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 			if f.Options != nil {
 				opts = *f.Options
 			}
-			if f.Type == Select && len(opts) == 0 {
+			if f.Type == PermitFieldTypeSelect && len(opts) == 0 {
 				return permits.CreateInput{}, false // a dropdown needs choices
 			}
 			req := f.Required != nil && *f.Required
