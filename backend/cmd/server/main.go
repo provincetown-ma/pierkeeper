@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 func main() {
@@ -70,8 +71,9 @@ func main() {
 
 	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" })
 	permitsvc := permits.NewService(store)
+	vesselsvc := vessels.NewService(store)
 	billingsvc := billing.NewService(store)
-	platformsvc := platform.NewService(store, permitsvc)
+	platformsvc := platform.NewService(store, permitsvc, vesselsvc)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)

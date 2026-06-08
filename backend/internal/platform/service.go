@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 var (
@@ -43,10 +44,11 @@ type Actor struct {
 type Service struct {
 	store   *db.Store
 	permits *permits.Service
+	vessels *vessels.Service
 }
 
-func NewService(store *db.Store, permitsSvc *permits.Service) *Service {
-	return &Service{store: store, permits: permitsSvc}
+func NewService(store *db.Store, permitsSvc *permits.Service, vesselsSvc *vessels.Service) *Service {
+	return &Service{store: store, permits: permitsSvc, vessels: vesselsSvc}
 }
 
 func (s *Service) List(ctx context.Context) ([]gen.ListTenantsRow, error) {
@@ -172,6 +174,13 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 	// permit_types.tenant_id -> tenants(id) needs the tenant visible there. A seed failure
 	// does NOT roll back tenant creation (separate tx); it's idempotent, so report and retry.
 	if err := s.permits.SeedMooringType(ctx, out.ID); err != nil {
+		return gen.Tenant{}, err
+	}
+	// Seed the built-in vessel types + their field schemas for the new tenant (same
+	// post-commit rationale as SeedMooringType: a separate pooled connection needs the
+	// tenant row visible; idempotent, so a failure can be retried). Additive — runs AFTER
+	// the mooring-type seed, never replacing it.
+	if err := s.vessels.SeedDefaults(ctx, out.ID); err != nil {
 		return gen.Tenant{}, err
 	}
 	return out, nil
