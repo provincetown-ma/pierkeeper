@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={`rounded-xl border bg-white ${className ?? ""}`}>{children}</div>;
+export function Card({ className, style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+  return <div className={`rounded-xl border bg-white ${className ?? ""}`} style={style}>{children}</div>;
 }

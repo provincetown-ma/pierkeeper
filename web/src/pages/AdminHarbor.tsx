@@ -10,12 +10,11 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
+import { FEATURE_STYLES } from "../map/featureStyles";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
-// Human-friendly label for a draw target (matches the draw-button mapping).
-const targetLabel = (t: Target): string => (t === "mooring-field" ? "mooring field" : t);
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -34,7 +33,6 @@ export default function AdminHarbor() {
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
-  const [editHarborId, setEditHarborId] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [active, setActive] = useState<Target>("mooring");
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
@@ -82,6 +80,14 @@ export default function AdminHarbor() {
   const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" });
   const mooringEditRef = useRef(mooringEdit);
   useEffect(() => { mooringEditRef.current = mooringEdit; }, [mooringEdit]);
+  // The name being edited for a harbor / restricted area / mooring field (moorings use
+  // mooringEdit.label). Saved together with the geometry by the polygon onUpdate closures.
+  const [editName, setEditName] = useState("");
+  const editNameRef = useRef(editName);
+  useEffect(() => { editNameRef.current = editName; }, [editName]);
+  // The pinned "Editing …" panel lives at the top of the sidebar; "edit" can be clicked
+  // from a list far down the scroll, so bring the panel into view when an edit begins.
+  const editPanelRef = useRef<HTMLDivElement | null>(null);
 
   const createHarbor = useCallback(async (geom: Geometry) => {
     const name = newHarborNameRef.current.trim() || "Harbor";
@@ -110,20 +116,20 @@ export default function AdminHarbor() {
         kind: "harbor", geometry: "polygon",
         onCreate: createHarbor,
         onUpdate: async (id, geom) => {
-          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never });
-          flash.success("Boundary saved.");
+          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never });
+          flash.success("Saved harbor.");
           await refetch();
         },
       },
       restricted: {
         kind: "restricted", geometry: "polygon",
         onCreate: async (geom) => { await api.POST("/admin/restricted-areas", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved restricted area."); await refetch(); },
-        onUpdate: async (id, geom) => { await api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never }); flash.success("Saved restricted area."); await refetch(); },
+        onUpdate: async (id, geom) => { await api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never }); flash.success("Saved restricted area."); await refetch(); },
       },
       "mooring-field": {
         kind: "mooring-field", geometry: "polygon",
         onCreate: async (geom) => { await api.POST("/admin/mooring-fields", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved mooring field."); await refetch(); },
-        onUpdate: async (id, geom) => { await api.PUT("/admin/mooring-fields/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never }); flash.success("Saved mooring field."); await refetch(); },
+        onUpdate: async (id, geom) => { await api.PUT("/admin/mooring-fields/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never }); flash.success("Saved mooring field."); await refetch(); },
       },
       mooring: {
         kind: "mooring", geometry: "point",
@@ -132,6 +138,13 @@ export default function AdminHarbor() {
       },
     },
   });
+
+  // Bring the pinned edit panel into view whenever an edit begins (it sits at the top of
+  // the sidebar, but "edit" may be clicked from a list lower in the scroll).
+  const editTarget = editor.target;
+  useEffect(() => {
+    if (editTarget) editPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [editTarget]);
 
   // Create the map + Terra Draw once, the first time data is available. Keyed on
   // data-readiness (not `data`) so later edits/refetches don't recreate it.
@@ -164,19 +177,6 @@ export default function AdminHarbor() {
     setDrawNameOverride(null); // show the fresh suggested default for the new target
   }
 
-  async function renameArea(kind: "restricted-areas" | "mooring-fields", id: string, name: string) {
-    const renameDispatch: Record<typeof kind, (id: string, name: string) => Promise<unknown>> = {
-      "restricted-areas": (id, name) => api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { name } }),
-      "mooring-fields":   (id, name) => api.PUT("/admin/mooring-fields/{id}",   { params: { path: { id } }, body: { name } }),
-    };
-    await renameDispatch[kind](id, name);
-    await refetch();
-  }
-  async function renameMooring(id: string, label: string) {
-    await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { label } });
-    await refetch();
-  }
-
   async function addMooringByLatLng() {
     const lat = Number(latlng.lat);
     const lng = Number(latlng.lng);
@@ -198,36 +198,33 @@ export default function AdminHarbor() {
     await refetch();
   }
 
-  async function renameHarbor(id: string, name: string) {
-    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { name } });
-    await refetch();
-  }
   async function deleteHarbor(id: string) {
     await api.DELETE("/admin/harbors/{id}", { params: { path: { id } } });
     await refetch();
   }
   function startNewHarbor() {
-    setEditHarborId(null);
     editor.startDraw("harbor");
+    setActive("harbor");
     setHint(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
   // startEdit loads a harbor's boundary into Terra Draw's select/edit mode (drag the
-  // shape, drag/add/delete vertices) and mirrors it into the lat/long textarea.
+  // shape, drag/add/delete vertices) and seeds the edit panel's Name field.
   function startEdit(h: Harbor) {
     editor.startEdit("harbor", h.id, h.geom as Geometry);
-    setEditHarborId(h.id);
     setActive("harbor");
-    setHint(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
+    setEditName(h.name);
+    setHint("");
   }
 
   // startEditFeature loads an existing polygon feature (restricted area / mooring field)
   // into the shared editor's select/edit mode, reusing the same flow as harbor editing.
-  function startEditFeature(kind: "restricted" | "mooring-field", f: Feat, label: string) {
+  function startEditFeature(kind: "restricted" | "mooring-field", f: Feat, name: string) {
     const id = String(f.properties?.id ?? "");
     if (!id || !f.geometry) return;
     editor.startEdit(kind, id, f.geometry as Geometry);
     setActive(kind as Target);
-    setHint(`Editing "${label}" — drag a vertex, pull a midpoint to add a point, drag the shape, or edit lat/long below.`);
+    setEditName(name);
+    setHint("");
   }
 
   // startEditMooring loads a mooring as a draggable point in the shared editor's select
@@ -245,50 +242,33 @@ export default function AdminHarbor() {
     });
     editor.startEdit("mooring", id, f.geometry as Geometry);
     setActive("mooring");
-    setHint(`Editing mooring "${String(p.label ?? id.slice(0, 8))}" — drag the point on the map, set its details, then Save.`);
+    setHint("");
   }
 
   function exitEdit() {
     editor.exitEdit();
-    setEditHarborId(null);
     setActive("mooring");
+    setEditName("");
     setHint(""); // the editing instruction no longer applies
   }
 
-  // Save the mooring edit as dragged on the map (geom + the form fields, via the mooring
-  // onUpdate PUT), then exit. (Reserved-radius circle feedback on the map is deferred — YAGNI.)
-  async function saveMooringEdit() {
+  // Save the in-progress edit (the shape as dragged on the map + the panel's fields —
+  // name for polygons, status/owner/radius/label for moorings), via the kind's onUpdate.
+  async function saveEdit() {
     if (!(await editor.saveDragged())) {
-      flash.error("Nothing to save — drag the mooring first, or use the lat/lng box.");
+      flash.error("Nothing to save — adjust it on the map first, or use the coordinates box.");
       return;
     }
     exitEdit();
   }
-  // Save the mooring edit from the lat/lng box (parse one point → onUpdate), then exit.
-  async function applyMooringCoord() {
+  // Save the edit using the coordinates box instead of the dragged shape (polygons parse a
+  // ring; moorings parse one point), via the kind's onUpdate.
+  async function applyEdit() {
     if (!(await editor.applyCoordText())) {
-      flash.error("Invalid coordinates — enter one 'lat, lng'.");
+      flash.error("Invalid coordinates — check the box (polygons need ≥3 'lat, lng' lines; a mooring needs one).");
       return;
     }
     exitEdit();
-  }
-
-  // Save the boundary as edited on the map (the dragged Terra Draw feature).
-  async function saveDraggedBoundary() {
-    if (!(await editor.saveDragged())) {
-      flash.error("Nothing to save — drag the boundary first, or use the lat/long box.");
-      return;
-    }
-    exitEdit(); // reset editHarborId + hint + active (hook already exited; idempotent)
-  }
-
-  // Save the boundary from the lat/long textarea.
-  async function applyCoordText() {
-    if (!(await editor.applyCoordText())) {
-      flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
-      return;
-    }
-    exitEdit(); // reset editHarborId + hint + active (hook already exited; idempotent)
   }
 
   async function saveSettings() {
@@ -322,6 +302,17 @@ export default function AdminHarbor() {
   const effectiveDrawName = drawNameOverride ?? suggestedName(active);
   effectiveDrawNameRef.current = effectiveDrawName;
 
+  // Type label + accent color for the "Editing …" panel header + the list edit links.
+  // Colors come from the shared FEATURE_STYLES (restricted/field) or the tenant brand.
+  const kindMeta = (kind: string): { label: string; color: string } => {
+    if (kind === "restricted") return { label: "Restricted area", color: FEATURE_STYLES.restricted.color };
+    if (kind === "mooring-field") return { label: "Mooring field", color: FEATURE_STYLES["mooring-field"].color };
+    if (kind === "mooring") return { label: "Mooring", color: brand };
+    return { label: "Harbor", color: brand };
+  };
+  const editing = editor.target ? { ...editor.target, ...kindMeta(editor.target.kind) } : null;
+  const editingMooring = editing?.kind === "mooring";
+
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex" }}>
       <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
@@ -331,168 +322,171 @@ export default function AdminHarbor() {
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
         {hint && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
 
-        {/* Harbors */}
-        <div>
-          <div className="font-medium text-slate-700 mb-1">Harbors</div>
-          <ul className="divide-y border rounded mb-2">
+        {/* ── Pinned "Editing …" panel: the ONE place any existing feature is edited.
+            Always names the exact feature (color-coded type chip + its name) so it's clear
+            what you're changing. Name + shape (+ mooring details) save together. ── */}
+        {editing && (
+          <div ref={editPanelRef}>
+          <Card className="border-2 p-3 space-y-3" style={{ borderColor: editing.color, background: "#f8fafc" }}>
+            <div className="flex items-center gap-2">
+              <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: editing.color }} />
+              <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: editing.color }}>
+                Editing {editing.label}
+              </span>
+            </div>
+            <label className="block text-xs font-medium text-slate-600">{editingMooring ? "Label" : "Name"}
+              <input
+                className="w-full border rounded px-2 py-1 mt-0.5 font-normal text-slate-800"
+                value={editingMooring ? mooringEdit.label : editName}
+                onChange={(e) => editingMooring ? setMooringEdit({ ...mooringEdit, label: e.target.value }) : setEditName(e.target.value)}
+              />
+            </label>
+
+            {editingMooring && (
+              <>
+                <label className="block text-xs font-medium text-slate-600">Status
+                  <select className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.status}
+                    onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
+                    {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs font-medium text-slate-600">Owner
+                  <select className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.ownerUserId}
+                    onChange={(e) => setMooringEdit({ ...mooringEdit, ownerUserId: e.target.value })}>
+                    <option value="">— none —</option>
+                    {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
+                  </select>
+                  <span className="block text-[11px] text-slate-400 mt-0.5 font-normal">To remove an owner, contact support.</span>
+                </label>
+                <label className="block text-xs font-medium text-slate-600">Reserved radius (m, optional)
+                  <input className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
+                    onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
+                </label>
+              </>
+            )}
+
+            <div>
+              <div className="text-[11px] text-slate-500 mb-1">
+                {editingMooring
+                  ? "Drag the point on the map, or set its coordinates here (one lat, lng):"
+                  : "Drag a vertex, pull an orange midpoint to add a point, right-click a vertex to remove it — or paste the boundary here (one lat, lng per line):"}
+              </div>
+              <textarea
+                className={`w-full border rounded px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
+                value={editor.coordText}
+                onChange={(e) => editor.setCoordText(e.target.value)}
+                spellCheck={false}
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button onClick={() => void saveEdit()} className="px-2 py-1 text-xs">Save</Button>
+              <Button variant="secondary" onClick={() => void applyEdit()} className="px-2 py-1 text-xs">Apply coords</Button>
+              <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
+            </div>
+          </Card>
+          </div>
+        )}
+
+        {/* ── Add to the map (hidden while editing, so the edit panel stands alone) ── */}
+        {!editing && (
+          <div className="space-y-3">
+            <div className="font-medium text-slate-700">Add to the map</div>
+            <div className="flex gap-1 items-end">
+              <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
+              <Button onClick={startNewHarbor} className="px-2 py-1">Draw harbor</Button>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500 mb-1">…or draw a zone / mooring:</div>
+              <div className="grid grid-cols-3 gap-2">
+                {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
+                  <button key={t} onClick={() => chooseTarget(t)}
+                    className="rounded border px-2 py-1 capitalize"
+                    style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
+                    {t === "mooring-field" ? "Mooring field" : t}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                {active === "harbor" ? "Click vertices on the map, double-click to finish the boundary."
+                  : active === "mooring" ? "Click the map to place a mooring."
+                  : "Click to add vertices; double-click to finish the polygon."}
+              </p>
+              {active !== "harbor" && (
+                <label className="block mt-2 text-xs text-slate-600">
+                  {active === "mooring" ? "Mooring number (the next one you place)" : "Name (the next one you draw)"}
+                  <input
+                    className="w-full border rounded px-2 py-1 mt-0.5"
+                    value={effectiveDrawName}
+                    onChange={(e) => setDrawNameOverride(e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Mooring placement details — only relevant while placing moorings. */}
+            {active === "mooring" && (
+              <div className="border-t pt-3 space-y-1">
+                <div className="font-medium text-slate-700 mb-1">New mooring details</div>
+                <label className="block mb-1">Status
+                  <select className="w-full border rounded px-2 py-1" value={mooringOpts.status}
+                    onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
+                    {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </label>
+                <label className="block mb-1">Owner
+                  <select className="w-full border rounded px-2 py-1" value={mooringOpts.ownerUserId}
+                    onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
+                    <option value="">— none —</option>
+                    {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
+                  </select>
+                </label>
+                <label className="block">Reserved radius (m, optional)
+                  <input className="w-full border rounded px-2 py-1" value={mooringOpts.reservedRadiusM}
+                    onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
+                </label>
+                <div className="mt-2 flex gap-1 items-end">
+                  <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
+                  <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
+                  <Button onClick={() => void addMooringByLatLng()} className="px-2 py-1">Add</Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Existing features (read-only rows; edit ✎ opens the panel above, with the
+            color matching that feature's type) ── */}
+        <div className="border-t pt-3">
+          <div className="font-medium text-slate-700 mb-1">Harbors ({harbors.length})</div>
+          <ul className="space-y-1">
             {harbors.map((h) => (
-              <li key={h.id} className="px-2 py-1.5 flex items-center justify-between gap-2">
-                <input
-                  className="flex-1 min-w-0 bg-transparent outline-none"
-                  defaultValue={h.name}
-                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== h.name) void renameHarbor(h.id, e.target.value.trim()); }}
-                />
+              <li key={h.id} className="flex justify-between items-center gap-2">
+                <span className="flex-1 min-w-0 truncate text-slate-700">{h.name}</span>
                 <span className="flex gap-2 text-xs shrink-0">
                   <button onClick={() => startEdit(h)} className="hover:underline" style={{ color: brand }}>edit</button>
                   <button onClick={() => void deleteHarbor(h.id)} className="text-red-600 hover:underline">delete</button>
                 </span>
               </li>
             ))}
-            {harbors.length === 0 && <li className="px-2 py-1.5 text-slate-400 text-xs">No harbors yet.</li>}
+            {harbors.length === 0 && <li className="text-slate-400 text-xs">none yet</li>}
           </ul>
-
-          {editor.target && editor.target.kind !== "mooring" && (
-            <Card className="border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
-              <div className="text-xs text-slate-600">
-                Drag vertices / midpoints on the map, then <b>Save boundary</b> — or edit the
-                points below (one <code>lat, lng</code> per line) and <b>Apply</b>.
-              </div>
-              <textarea
-                className="w-full border rounded px-2 py-1 font-mono text-xs h-32"
-                value={editor.coordText}
-                onChange={(e) => editor.setCoordText(e.target.value)}
-                spellCheck={false}
-              />
-              <div className="flex gap-2">
-                <Button onClick={() => void saveDraggedBoundary()} className="px-2 py-1 text-xs">Save boundary</Button>
-                <Button variant="secondary" onClick={() => void applyCoordText()} className="px-2 py-1 text-xs">Apply lat/long</Button>
-                <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
-              </div>
-            </Card>
-          )}
-
-          {/* Mooring edit form — shown ONLY while editing a mooring (its own panel,
-              distinct from the polygon boundary Card above). Drag the point on the map
-              and/or edit the lat/lng box; the geom + these fields save together. */}
-          {editor.target?.kind === "mooring" && (
-            <Card className="border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
-              <div className="text-xs text-slate-600">Editing a mooring — drag the point on the map (or edit the lat/lng below), set its details, then <b>Save</b>.</div>
-              <label className="block text-xs">Status
-                <select className="w-full border rounded px-2 py-1" value={mooringEdit.status}
-                  onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
-                  {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
-                </select>
-              </label>
-              <label className="block text-xs">Owner
-                <select className="w-full border rounded px-2 py-1" value={mooringEdit.ownerUserId}
-                  onChange={(e) => setMooringEdit({ ...mooringEdit, ownerUserId: e.target.value })}>
-                  <option value="">— none —</option>
-                  {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
-                </select>
-                <span className="block text-[11px] text-slate-400 mt-0.5">To remove an owner, contact support.</span>
-              </label>
-              <label className="block text-xs">Reserved radius (m, optional)
-                <input className="w-full border rounded px-2 py-1" value={mooringEdit.reservedRadiusM}
-                  onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
-              </label>
-              <label className="block text-xs">Label
-                <input className="w-full border rounded px-2 py-1" value={mooringEdit.label}
-                  onChange={(e) => setMooringEdit({ ...mooringEdit, label: e.target.value })} />
-              </label>
-              <textarea
-                className="w-full border rounded px-2 py-1 font-mono text-xs h-12"
-                value={editor.coordText}
-                onChange={(e) => editor.setCoordText(e.target.value)}
-                spellCheck={false}
-              />
-              <div className="flex gap-2">
-                <Button onClick={() => void saveMooringEdit()} className="px-2 py-1 text-xs">Save</Button>
-                <Button variant="secondary" onClick={() => void applyMooringCoord()} className="px-2 py-1 text-xs">Apply lat/lng</Button>
-                <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
-              </div>
-            </Card>
-          )}
-          <div className="flex gap-1 items-end">
-            <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
-            <Button onClick={startNewHarbor} className="px-2 py-1">Draw</Button>
-          </div>
-          {active === "harbor" && <p className="text-xs text-slate-500 mt-1">{editHarborId ? "Redrawing a harbor boundary" : "Drawing a new harbor"} — click vertices, double-click to finish.</p>}
         </div>
 
-        {/* The draw/create affordances are hidden while editing an existing feature, so
-            the edit Card/form is the only active panel (no overlapping create fields). */}
-        {!editor.target && <>
-        <div className="border-t pt-3">
-          <div className="font-medium text-slate-700 mb-1">Draw on the map</div>
-          <div className="grid grid-cols-3 gap-2">
-            {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
-              <button key={t} onClick={() => chooseTarget(t)}
-                className="rounded border px-2 py-1 capitalize"
-                style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
-                {t === "mooring-field" ? "Mooring field" : t}
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            {active === "mooring" ? "Click the map to place a mooring." : "Click to add vertices; double-click to finish the polygon."}
-          </p>
-          {active !== "harbor" && (
-            <label className="block mt-2 text-xs text-slate-600">
-              {active === "mooring" ? "Mooring number (the next one you place)" : "Name (the next one you draw)"}
-              <input
-                className="w-full border rounded px-2 py-1 mt-0.5"
-                value={effectiveDrawName}
-                onChange={(e) => setDrawNameOverride(e.target.value)}
-              />
-            </label>
-          )}
-        </div>
-
-        <div className="border-t pt-3">
-          <div className="font-medium text-slate-700 mb-1">New mooring options</div>
-          <label className="block mb-1">Status
-            <select className="w-full border rounded px-2 py-1" value={mooringOpts.status}
-              onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
-              {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
-            </select>
-          </label>
-          <label className="block mb-1">Owner
-            <select className="w-full border rounded px-2 py-1" value={mooringOpts.ownerUserId}
-              onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
-              <option value="">— none —</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
-            </select>
-          </label>
-          <label className="block">Reserved radius (m, optional)
-            <input className="w-full border rounded px-2 py-1" value={mooringOpts.reservedRadiusM}
-              onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
-          </label>
-          <div className="mt-2 flex gap-1 items-end">
-            <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
-            <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
-            <Button onClick={() => void addMooringByLatLng()} className="px-2 py-1">Add</Button>
-          </div>
-        </div>
-        </>}
+        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" editColor={brand}
+          onEdit={(id) => startEditMooring(id)}
+          onDelete={(id) => void del("moorings", id)} />
+        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" editColor={kindMeta("restricted").color}
+          onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
+          onDelete={(id) => void del("restricted-areas", id)} />
+        <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" editColor={kindMeta("mooring-field").color}
+          onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
+          onDelete={(id) => void del("mooring-fields", id)} />
 
         <div className="border-t pt-3">
           <Button onClick={() => void saveSettings()} className="px-2 py-1">
             Save map start view + settings
           </Button>
         </div>
-
-        <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" noun="mooring"
-          onRename={(id, name) => void renameMooring(id, name)}
-          onEdit={(id) => startEditMooring(id)}
-          onDelete={(id) => void del("moorings", id)} />
-        <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" noun="restricted area"
-          onRename={(id, name) => void renameArea("restricted-areas", id, name)}
-          onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
-          onDelete={(id) => void del("restricted-areas", id)} />
-        <FeatureList title={`Mooring fields (${mooringFields.length})`} items={mooringFields} nameKey="name" noun="mooring field"
-          onRename={(id, name) => void renameArea("mooring-fields", id, name)}
-          onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
-          onDelete={(id) => void del("mooring-fields", id)} />
       </aside>
     </div>
   );
@@ -503,12 +497,14 @@ function featuresOf(fc: unknown): Feat[] {
   return ((fc as { features?: Feat[] })?.features) ?? [];
 }
 
-function FeatureList({ title, items, nameKey, noun, onRename, onEdit, onDelete }: {
+// FeatureList renders a read-only list of features (name as text). "edit" opens the
+// pinned edit panel (where the name + shape are changed together); "delete" removes it.
+// `editColor` tints the edit link to match the feature type, echoing the panel's accent.
+function FeatureList({ title, items, nameKey, editColor, onEdit, onDelete }: {
   title: string;
   items: Feat[];
   nameKey?: "name" | "label";
-  noun?: string;
-  onRename?: (id: string, name: string) => void;
+  editColor?: string;
   onEdit?: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -518,23 +514,14 @@ function FeatureList({ title, items, nameKey, noun, onRename, onEdit, onDelete }
       <ul className="space-y-1">
         {items.map((f, i) => {
           const id = String(f.properties?.id ?? "");
-          const current = nameKey ? String(f.properties?.[nameKey] ?? "") : "";
-          const fallback = String(f.properties?.label ?? f.properties?.name ?? id.slice(0, 8));
+          const name = String((nameKey && f.properties?.[nameKey]) || f.properties?.label || f.properties?.name || (id ? `Untitled (${id.slice(0, 8)})` : "Untitled"));
           return (
             <li key={id || i} className="flex justify-between items-center gap-2">
-              {onRename && nameKey ? (
-                <input
-                  key={`${id}:${current}`}
-                  className="flex-1 min-w-0 bg-transparent outline-none border-b border-transparent hover:border-slate-200 focus:border-slate-300"
-                  defaultValue={current}
-                  placeholder={`Name this ${noun ?? "item"}`}
-                  onBlur={(e) => { const v = e.target.value.trim(); if (v !== current) onRename(id, v); }}
-                />
-              ) : (
-                <span className="truncate">{fallback}</span>
-              )}
-              {id && onEdit && <button onClick={() => onEdit(id)} className="text-xs text-slate-500 hover:underline shrink-0">edit</button>}
-              {id && <button onClick={() => onDelete(id)} className="text-red-600 text-xs hover:underline shrink-0">delete</button>}
+              <span className="flex-1 min-w-0 truncate text-slate-700">{name}</span>
+              <span className="flex gap-2 text-xs shrink-0">
+                {id && onEdit && <button onClick={() => onEdit(id)} className="hover:underline" style={editColor ? { color: editColor } : undefined}>edit</button>}
+                {id && <button onClick={() => onDelete(id)} className="text-red-600 hover:underline">delete</button>}
+              </span>
             </li>
           );
         })}
