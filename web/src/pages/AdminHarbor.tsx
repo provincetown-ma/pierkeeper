@@ -230,11 +230,47 @@ export default function AdminHarbor() {
     setHint(`Editing "${label}" — drag a vertex, pull a midpoint to add a point, drag the shape, or edit lat/long below.`);
   }
 
+  // startEditMooring loads a mooring as a draggable point in the shared editor's select
+  // mode and seeds the mooring-edit form with the mooring's current properties, so the
+  // dragged point + the form fields save together via the mooring `onUpdate`.
+  function startEditMooring(id: string) {
+    const f = moorings.find((x) => String(x.properties?.id) === id);
+    if (!f || !f.geometry) return;
+    const p = f.properties ?? {};
+    setMooringEdit({
+      status: String(p.status ?? "available"),
+      ownerUserId: String(p.ownerUserId ?? ""),
+      reservedRadiusM: p.reservedRadiusM != null ? String(p.reservedRadiusM) : "",
+      label: String(p.label ?? ""),
+    });
+    editor.startEdit("mooring", id, f.geometry as Geometry);
+    setActive("mooring");
+    setHint(`Editing mooring "${String(p.label ?? id.slice(0, 8))}" — drag the point on the map, set its details, then Save.`);
+  }
+
   function exitEdit() {
     editor.exitEdit();
     setEditHarborId(null);
     setActive("mooring");
     setHint(""); // the editing instruction no longer applies
+  }
+
+  // Save the mooring edit as dragged on the map (geom + the form fields, via the mooring
+  // onUpdate PUT), then exit. (Reserved-radius circle feedback on the map is deferred — YAGNI.)
+  async function saveMooringEdit() {
+    if (!(await editor.saveDragged())) {
+      flash.error("Nothing to save — drag the mooring first, or use the lat/lng box.");
+      return;
+    }
+    exitEdit();
+  }
+  // Save the mooring edit from the lat/lng box (parse one point → onUpdate), then exit.
+  async function applyMooringCoord() {
+    if (!(await editor.applyCoordText())) {
+      flash.error("Invalid coordinates — enter one 'lat, lng'.");
+      return;
+    }
+    exitEdit();
   }
 
   // Save the boundary as edited on the map (the dragged Terra Draw feature).
@@ -334,6 +370,48 @@ export default function AdminHarbor() {
               </div>
             </Card>
           )}
+
+          {/* Mooring edit form — shown ONLY while editing a mooring (its own panel,
+              distinct from the polygon boundary Card above). Drag the point on the map
+              and/or edit the lat/lng box; the geom + these fields save together. */}
+          {editor.target?.kind === "mooring" && (
+            <Card className="border-sky-300 bg-sky-50 p-2 mb-2 space-y-2">
+              <div className="text-xs text-slate-600">Editing a mooring — drag the point on the map (or edit the lat/lng below), set its details, then <b>Save</b>.</div>
+              <label className="block text-xs">Status
+                <select className="w-full border rounded px-2 py-1" value={mooringEdit.status}
+                  onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
+                  {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs">Owner
+                <select className="w-full border rounded px-2 py-1" value={mooringEdit.ownerUserId}
+                  onChange={(e) => setMooringEdit({ ...mooringEdit, ownerUserId: e.target.value })}>
+                  <option value="">— none —</option>
+                  {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
+                </select>
+                <span className="block text-[11px] text-slate-400 mt-0.5">To remove an owner, contact support.</span>
+              </label>
+              <label className="block text-xs">Reserved radius (m, optional)
+                <input className="w-full border rounded px-2 py-1" value={mooringEdit.reservedRadiusM}
+                  onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
+              </label>
+              <label className="block text-xs">Label
+                <input className="w-full border rounded px-2 py-1" value={mooringEdit.label}
+                  onChange={(e) => setMooringEdit({ ...mooringEdit, label: e.target.value })} />
+              </label>
+              <textarea
+                className="w-full border rounded px-2 py-1 font-mono text-xs h-12"
+                value={editor.coordText}
+                onChange={(e) => editor.setCoordText(e.target.value)}
+                spellCheck={false}
+              />
+              <div className="flex gap-2">
+                <Button onClick={() => void saveMooringEdit()} className="px-2 py-1 text-xs">Save</Button>
+                <Button variant="secondary" onClick={() => void applyMooringCoord()} className="px-2 py-1 text-xs">Apply lat/lng</Button>
+                <Button variant="secondary" onClick={exitEdit} className="px-2 py-1 text-xs">Cancel</Button>
+              </div>
+            </Card>
+          )}
           <div className="flex gap-1 items-end">
             <input className="flex-1 border rounded px-2 py-1" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
             <Button onClick={startNewHarbor} className="px-2 py-1">Draw</Button>
@@ -341,6 +419,9 @@ export default function AdminHarbor() {
           {active === "harbor" && <p className="text-xs text-slate-500 mt-1">{editHarborId ? "Redrawing a harbor boundary" : "Drawing a new harbor"} — click vertices, double-click to finish.</p>}
         </div>
 
+        {/* The draw/create affordances are hidden while editing an existing feature, so
+            the edit Card/form is the only active panel (no overlapping create fields). */}
+        {!editor.target && <>
         <div className="border-t pt-3">
           <div className="font-medium text-slate-700 mb-1">Draw on the map</div>
           <div className="grid grid-cols-3 gap-2">
@@ -392,6 +473,7 @@ export default function AdminHarbor() {
             <Button onClick={() => void addMooringByLatLng()} className="px-2 py-1">Add</Button>
           </div>
         </div>
+        </>}
 
         <div className="border-t pt-3">
           <Button onClick={() => void saveSettings()} className="px-2 py-1">
@@ -400,7 +482,9 @@ export default function AdminHarbor() {
         </div>
 
         <FeatureList title={`Moorings (${moorings.length})`} items={moorings} nameKey="label" noun="mooring"
-          onRename={(id, name) => void renameMooring(id, name)} onDelete={(id) => void del("moorings", id)} />
+          onRename={(id, name) => void renameMooring(id, name)}
+          onEdit={(id) => startEditMooring(id)}
+          onDelete={(id) => void del("moorings", id)} />
         <FeatureList title={`Restricted areas (${restricted.length})`} items={restricted} nameKey="name" noun="restricted area"
           onRename={(id, name) => void renameArea("restricted-areas", id, name)}
           onEdit={(id) => { const f = restricted.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("restricted", f, String(f.properties?.name ?? "restricted area")); }}
