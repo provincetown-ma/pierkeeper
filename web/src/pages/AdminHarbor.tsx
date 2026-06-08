@@ -2,17 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
-import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode, TerraDrawSelectMode } from "terra-draw";
-import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
-import { geo } from "../lib/geojson";
-import { firstRing, ringToText, parseRingText } from "../map/geomText";
+import { geo, type Geometry } from "../lib/geojson";
+import { useMapEditor } from "../map/useMapEditor";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
@@ -30,19 +27,15 @@ export default function AdminHarbor() {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const drawRef = useRef<TerraDraw | null>(null);
-  const targetRef = useRef<Target>("mooring");
   const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const newHarborNameRef = useRef("");
-  const editHarborIdRef = useRef<string | null>(null);
-  const editFeatureIdRef = useRef<string | null>(null);
 
   const [data, setData] = useState<MapData | null>(null);
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
   const [editHarborId, setEditHarborId] = useState<string | null>(null);
-  const [coordText, setCoordText] = useState("");
+  const [mapReady, setMapReady] = useState(false);
   const [active, setActive] = useState<Target>("mooring");
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
   // Stays inline (NOT flashed) so it remains visible while the HM maps.
@@ -69,9 +62,6 @@ export default function AdminHarbor() {
   useEffect(() => {
     newHarborNameRef.current = newHarborName;
   }, [newHarborName]);
-  useEffect(() => {
-    editHarborIdRef.current = editHarborId;
-  }, [editHarborId]);
 
   // Load picker users + initial map data.
   useEffect(() => {
@@ -79,57 +69,69 @@ export default function AdminHarbor() {
     void refetch();
   }, [refetch]);
 
-  // Save a drawn geometry to the right endpoint.
-  const saveGeom = useCallback(async (geom: unknown) => {
-    const t = targetRef.current;
-    try {
-      if (t === "harbor") {
-        const id = editHarborIdRef.current;
-        if (id) {
-          // TerraDraw geometry boundary — see lib/geojson
-          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom } as never });
-        } else {
-          const name = newHarborNameRef.current.trim() || "Harbor";
-          // TerraDraw geometry boundary — see lib/geojson
-          await api.POST("/admin/harbors", { body: { name, geom } as never });
-        }
-        setEditHarborId(null);
-        setNewHarborName("");
-      } else if (t === "restricted") {
-        // TerraDraw geometry boundary — see lib/geojson
-        await api.POST("/admin/restricted-areas", { body: { geom, name: effectiveDrawNameRef.current } as never });
-      } else if (t === "mooring-field") {
-        // TerraDraw geometry boundary — see lib/geojson
-        await api.POST("/admin/mooring-fields", { body: { geom, name: effectiveDrawNameRef.current } as never });
-      } else {
-        const o = mooringOptsRef.current;
-        await api.POST("/admin/moorings", {
-          // TerraDraw geometry boundary — see lib/geojson
-          body: {
-            geom,
-            status: o.status,
-            ownerUserId: o.ownerUserId || undefined,
-            reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined,
-            label: effectiveDrawNameRef.current,
-          } as never,
-        });
-      }
-      flash.success(`Saved ${targetLabel(t)}.`);
-      setDrawNameOverride(null); // revert to the (now incremented) suggested default
-      await refetch();
-    } catch (e) {
-      flash.error(`Failed to save ${targetLabel(t)}.`);
-    }
-  }, [refetch, flash]);
-
-  // Latest data/brand/saveGeom for the map handlers, so the map is created ONCE and
-  // never torn down on data changes (recreating it reset the view to the start position).
+  // Latest data/brand for the map handlers, so the map is created ONCE and never torn
+  // down on data changes (recreating it reset the view to the start position).
   const dataRef = useRef<MapData | null>(null);
   dataRef.current = data;
   const brandRef = useRef(brand);
   brandRef.current = brand;
-  const saveGeomRef = useRef(saveGeom);
-  saveGeomRef.current = saveGeom;
+
+  // The mooring-edit form state + its ref mirror are declared HERE (not Task 5) so the
+  // mooring onUpdate closure below compiles. Task 5 wires the form UI to it; until then
+  // it holds harmless defaults.
+  const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" });
+  const mooringEditRef = useRef(mooringEdit);
+  useEffect(() => { mooringEditRef.current = mooringEdit; }, [mooringEdit]);
+
+  const createHarbor = useCallback(async (geom: Geometry) => {
+    const name = newHarborNameRef.current.trim() || "Harbor";
+    await api.POST("/admin/harbors", { body: { name, geom: geo(geom) } as never });
+    setNewHarborName("");
+    flash.success("Saved harbor.");
+    await refetch();
+  }, [flash, refetch]);
+
+  // One mooring-create path, reused by the mooring `onCreate` (draw-finish) AND the
+  // lat/lng "Add" button (DRY — replaces today's saveGeom-direct call).
+  const createMooringAt = useCallback(async (geom: Geometry) => {
+    const o = mooringOptsRef.current;
+    await api.POST("/admin/moorings", { body: { geom: geo(geom), status: o.status, ownerUserId: o.ownerUserId || undefined, reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined, label: effectiveDrawNameRef.current } as never });
+    setDrawNameOverride(null);
+    flash.success("Saved mooring.");
+    await refetch();
+  }, [flash, refetch]);
+
+  const editor = useMapEditor({
+    mapRef,
+    ready: mapReady,
+    brand,
+    features: {
+      harbor: {
+        kind: "harbor", geometry: "polygon",
+        onCreate: createHarbor,
+        onUpdate: async (id, geom) => {
+          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never });
+          flash.success("Boundary saved.");
+          await refetch();
+        },
+      },
+      restricted: {
+        kind: "restricted", geometry: "polygon",
+        onCreate: async (geom) => { await api.POST("/admin/restricted-areas", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved restricted area."); await refetch(); },
+        onUpdate: async (id, geom) => { await api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never }); flash.success("Saved restricted area."); await refetch(); },
+      },
+      "mooring-field": {
+        kind: "mooring-field", geometry: "polygon",
+        onCreate: async (geom) => { await api.POST("/admin/mooring-fields", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved mooring field."); await refetch(); },
+        onUpdate: async (id, geom) => { await api.PUT("/admin/mooring-fields/{id}", { params: { path: { id } }, body: { geom: geo(geom) } as never }); flash.success("Saved mooring field."); await refetch(); },
+      },
+      mooring: {
+        kind: "mooring", geometry: "point",
+        onCreate: createMooringAt,
+        onUpdate: async (id, geom) => { const m = mooringEditRef.current; await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { geom: geo(geom), status: m.status, ownerUserId: m.ownerUserId || undefined, reservedRadiusM: m.reservedRadiusM ? Number(m.reservedRadiusM) : undefined, label: m.label || undefined } as never }); flash.success("Saved mooring."); await refetch(); },
+      },
+    },
+  });
 
   // Create the map + Terra Draw once, the first time data is available. Keyed on
   // data-readiness (not `data`) so later edits/refetches don't recreate it.
@@ -148,90 +150,18 @@ export default function AdminHarbor() {
     map.on("load", () => {
       addSatelliteToggle(map);
       renderHarborLayers(map, dataRef.current!, brandRef.current);
-      const brandHex = brandRef.current as `#${string}`;
-      const draw = new TerraDraw({
-        adapter: new TerraDrawMapLibreGLAdapter({ map }),
-        modes: [
-          new TerraDrawPolygonMode(),
-          new TerraDrawPointMode(),
-          // Edit existing boundaries. Vertices (white dots) drag to reshape; the
-          // orange midpoint handle on every edge can be dragged OUT to add a node in
-          // one motion ("pull and morph" for complex shapes); right-click a vertex to
-          // delete it. Handles are sized up so they're visible on the satellite basemap.
-          new TerraDrawSelectMode({
-            styles: {
-              selectedPolygonColor: brandHex,
-              selectedPolygonFillOpacity: 0.08,
-              selectedPolygonOutlineColor: brandHex,
-              selectedPolygonOutlineWidth: 2,
-              selectionPointColor: "#ffffff",
-              selectionPointOutlineColor: brandHex,
-              selectionPointOutlineWidth: 2,
-              selectionPointWidth: 7,
-              midPointColor: "#f97316",
-              midPointOutlineColor: "#ffffff",
-              midPointOutlineWidth: 1,
-              midPointWidth: 5,
-            },
-            flags: {
-              polygon: {
-                feature: {
-                  draggable: true,
-                  coordinates: { midpoints: { draggable: true }, draggable: true, deletable: true },
-                },
-              },
-            },
-          }),
-        ],
-      });
-      draw.start();
-      draw.setMode("point");
-      // `finish` fires in TWO situations: (1) a NEW shape is completed in a drawing
-      // mode (polygon/point) — we auto-save it and clear the scratch feature; (2) EVERY
-      // edit in select mode (vertex drag, midpoint insert, whole-shape drag) emits
-      // `finish` too. Select-mode editing is committed explicitly via "Save boundary",
-      // so those events must NOT auto-save or clear — clearing wiped the in-progress
-      // edit, which made vertices appear un-draggable and dropped the polygon out of
-      // edit mode on release.
-      draw.on("finish", (id, context) => {
-        if (context.mode === "select") return;
-        const f = draw.getSnapshot().find((x) => x.id === id);
-        if (f) void saveGeomRef.current(f.geometry);
-        draw.clear();
-      });
-      // While editing in select mode, mirror live vertex/midpoint edits back into the
-      // lat/long textarea so it never goes stale — otherwise "Apply lat/long" would
-      // revert the shape the HM just dragged.
-      draw.on("change", (ids) => {
-        if (draw.getMode() !== "select") return;
-        const fid = editFeatureIdRef.current;
-        if (!fid || !ids.map(String).includes(fid)) return;
-        const f = draw.getSnapshot().find((x) => String(x.id) === fid);
-        if (f && f.geometry.type === "Polygon") {
-          setCoordText(ringToText(firstRing(f.geometry as unknown as Harbor["geom"])));
-        }
-      });
-      drawRef.current = draw;
+      setMapReady(true);
     });
     return () => {
-      drawRef.current?.stop();
       map.remove();
       mapRef.current = null;
-      drawRef.current = null;
     };
   }, [dataReady]);
 
   function chooseTarget(t: Target) {
-    if (editFeatureIdRef.current) {
-      drawRef.current?.clear();
-      editFeatureIdRef.current = null;
-      setEditHarborId(null);
-      setCoordText("");
-    }
-    targetRef.current = t;
+    editor.startDraw(t);
     setActive(t);
     setDrawNameOverride(null); // show the fresh suggested default for the new target
-    drawRef.current?.setMode(t === "mooring" ? "point" : "polygon");
   }
 
   async function renameArea(kind: "restricted-areas" | "mooring-fields", id: string, name: string) {
@@ -254,8 +184,7 @@ export default function AdminHarbor() {
       flash.error("Enter valid lat/lng.");
       return;
     }
-    targetRef.current = "mooring";
-    await saveGeom({ type: "Point", coordinates: [lng, lat] });
+    await createMooringAt({ type: "Point", coordinates: [lng, lat] });
     setLatLng({ lat: "", lng: "" });
   }
 
@@ -279,82 +208,41 @@ export default function AdminHarbor() {
   }
   function startNewHarbor() {
     setEditHarborId(null);
-    chooseTarget("harbor");
+    editor.startDraw("harbor");
     setHint(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
   // startEdit loads a harbor's boundary into Terra Draw's select/edit mode (drag the
   // shape, drag/add/delete vertices) and mirrors it into the lat/long textarea.
   function startEdit(h: Harbor) {
-    const ring = firstRing(h.geom);
+    editor.startEdit("harbor", h.id, h.geom as Geometry);
     setEditHarborId(h.id);
     setActive("harbor");
-    targetRef.current = "harbor";
-    setCoordText(ringToText(ring));
-    const draw = drawRef.current;
-    if (!draw || ring.length < 3) {
-      setHint(ring.length < 3 ? "This harbor has no boundary to edit yet — use the lat/long box or redraw." : "");
-      return;
-    }
-    draw.clear();
-    draw.setMode("select");
-    // TerraDraw geometry boundary — see lib/geojson
-    draw.addFeatures([{ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "polygon" } } as never]);
-    const snap = draw.getSnapshot();
-    const fid = snap.length ? String(snap[snap.length - 1].id) : null;
-    editFeatureIdRef.current = fid;
-    if (fid) draw.selectFeature(fid);
     setHint(`Editing "${h.name}" — drag a vertex, click a midpoint to add a point, drag the shape, or edit lat/long below.`);
   }
 
   function exitEdit() {
-    const draw = drawRef.current;
-    if (draw) {
-      draw.clear();
-      draw.setMode("point");
-    }
-    editFeatureIdRef.current = null;
+    editor.exitEdit();
     setEditHarborId(null);
-    setCoordText("");
     setActive("mooring");
-    targetRef.current = "mooring";
     setHint(""); // the editing instruction no longer applies
   }
 
   // Save the boundary as edited on the map (the dragged Terra Draw feature).
   async function saveDraggedBoundary() {
-    const id = editHarborId;
-    const fid = editFeatureIdRef.current;
-    const f = drawRef.current?.getSnapshot().find((x) => String(x.id) === fid);
-    if (!id || !f) {
+    if (!(await editor.saveDragged())) {
       flash.error("Nothing to save — drag the boundary first, or use the lat/long box.");
       return;
     }
-    // TerraDraw geometry boundary — see lib/geojson
-    await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: f.geometry } as never });
-    flash.success("Boundary saved.");
-    exitEdit();
-    await refetch();
+    exitEdit(); // reset editHarborId + hint + active (hook already exited; idempotent)
   }
 
   // Save the boundary from the lat/long textarea.
   async function applyCoordText() {
-    const id = editHarborId;
-    if (!id) return;
-    const poly = parseRingText(coordText);
-    if (!poly) {
+    if (!(await editor.applyCoordText())) {
       flash.error("Invalid coordinates — one 'lat, lng' per line, at least 3 points.");
       return;
     }
-    // poly is a STRICT source-typed Polygon → the single geo() seam. (This is NOT the
-    // TerraDraw path; saveDraggedBoundary keeps its map-draw cast as-is.)
-    await apiCall(() => api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(poly) } }), {
-      flash,
-      success: "Boundary updated from coordinates.",
-      onSuccess: () => {
-        exitEdit();
-        void refetch();
-      },
-    });
+    exitEdit(); // reset editHarborId + hint + active (hook already exited; idempotent)
   }
 
   async function saveSettings() {
@@ -425,8 +313,8 @@ export default function AdminHarbor() {
               </div>
               <textarea
                 className="w-full border rounded px-2 py-1 font-mono text-xs h-32"
-                value={coordText}
-                onChange={(e) => setCoordText(e.target.value)}
+                value={editor.coordText}
+                onChange={(e) => editor.setCoordText(e.target.value)}
                 spellCheck={false}
               />
               <div className="flex gap-2">

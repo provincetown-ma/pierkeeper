@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import type maplibregl from "maplibre-gl";
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode, TerraDrawSelectMode } from "terra-draw";
+import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
+import type { Geometry, Point } from "../lib/geojson";
+import { firstRing, ringToText, parseRingText, pointToText, parsePointText } from "./geomText";
+import { selectModeStyles, selectModeFlags } from "./featureStyles";
+
+export type EditableFeature = {
+  kind: string;
+  geometry: "polygon" | "point";
+  onCreate: (geom: Geometry) => Promise<void>; // draw-finish → POST
+  onUpdate: (id: string, geom: Geometry) => Promise<void>; // edit → PUT
+};
+
+export type EditTarget = { kind: string; id: string } | null;
+
+// useMapEditor owns ALL Terra Draw behavior in one place (instance, per-geometry select
+// flags, gestures, the "select-finish ignored / draw-finish auto-saves" rule, the live
+// lat/long mirror, and the draw→create / edit→update / exit flow). Per-feature code is
+// just the `features` config (geometry + onCreate/onUpdate closures). The page owns map
+// creation (ONCE) and passes the map ref + a `ready` flag (set in map.on("load")).
+export function useMapEditor(opts: {
+  mapRef: RefObject<maplibregl.Map | null>;
+  ready: boolean;
+  brand: string;
+  features: Record<string, EditableFeature>;
+}) {
+  const { mapRef, ready, brand } = opts;
+  const drawRef = useRef<TerraDraw | null>(null);
+  const editFeatureIdRef = useRef<string | null>(null);
+  const activeKindRef = useRef<string | null>(null); // the kind being DRAWN (draw-finish dispatch)
+
+  const [coordText, setCoordText] = useState("");
+  const [target, setTarget] = useState<EditTarget>(null);
+
+  // Live config + brand for the map handlers (map built once; handlers read via refs).
+  const featuresRef = useRef(opts.features);
+  featuresRef.current = opts.features;
+  const brandRef = useRef(brand);
+  brandRef.current = brand;
+
+  // Build Terra Draw once the page's map is ready. Keyed on `ready` so it isn't rebuilt.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || drawRef.current) return;
+    const draw = new TerraDraw({
+      adapter: new TerraDrawMapLibreGLAdapter({ map }),
+      modes: [
+        new TerraDrawPolygonMode(),
+        new TerraDrawPointMode(),
+        // Brand color + per-geometry flags come from featureStyles; cast to Terra Draw's
+        // strict option types at this seam (the helpers are loosely typed by design).
+        new TerraDrawSelectMode({
+          styles: selectModeStyles(brandRef.current),
+          // Both geometries declared so a point feature (mode:"point") is draggable too.
+          flags: { ...selectModeFlags("polygon"), ...selectModeFlags("point") },
+        } as never),
+      ],
+    });
+    draw.start();
+    draw.setMode("point");
+    // `finish` fires for (1) a NEW shape completed in a drawing mode → auto-save via the
+    // active kind's onCreate, then clear; (2) EVERY select-mode edit → ignored (commit is
+    // explicit via saveDragged). Clearing on a select finish would wipe the in-progress edit.
+    draw.on("finish", (id, context) => {
+      if (context.mode === "select") return;
+      const f = draw.getSnapshot().find((x) => x.id === id);
+      const kind = activeKindRef.current;
+      if (f && kind && featuresRef.current[kind]) {
+        void featuresRef.current[kind].onCreate(f.geometry as unknown as Geometry);
+      }
+      draw.clear();
+    });
+    // Mirror live select-mode edits into coordText so "Apply lat/long" never reverts a drag.
+    draw.on("change", (ids) => {
+      if (draw.getMode() !== "select") return;
+      const fid = editFeatureIdRef.current;
+      if (!fid || !ids.map(String).includes(fid)) return;
+      const f = draw.getSnapshot().find((x) => String(x.id) === fid);
+      if (!f) return;
+      if (f.geometry.type === "Polygon") {
+        setCoordText(ringToText(firstRing(f.geometry as unknown as { type: string; coordinates: unknown })));
+      } else if (f.geometry.type === "Point") {
+        setCoordText(pointToText(f.geometry as unknown as Point));
+      }
+    });
+    drawRef.current = draw;
+    return () => {
+      draw.stop();
+      drawRef.current = null;
+    };
+  }, [ready, mapRef]);
+
+  // Start drawing a new feature of `kind` (clears any active edit first).
+  const startDraw = useCallback((kind: string) => {
+    const draw = drawRef.current;
+    if (editFeatureIdRef.current) {
+      draw?.clear();
+      editFeatureIdRef.current = null;
+      setTarget(null);
+      setCoordText("");
+    }
+    activeKindRef.current = kind;
+    const geometry = featuresRef.current[kind]?.geometry ?? "polygon";
+    draw?.setMode(geometry === "point" ? "point" : "polygon");
+  }, []);
+
+  // Load an existing feature into select mode for editing + mirror it to coordText.
+  const startEdit = useCallback((kind: string, id: string, geom: Geometry) => {
+    const draw = drawRef.current;
+    const feat = featuresRef.current[kind];
+    if (!draw || !feat) return;
+    draw.clear();
+    setTarget({ kind, id });
+    if (feat.geometry === "point") {
+      const pt = geom as Point;
+      setCoordText(pointToText(pt));
+      draw.setMode("select");
+      draw.addFeatures([{ type: "Feature", geometry: { type: "Point", coordinates: pt.coordinates }, properties: { mode: "point" } } as never]);
+    } else {
+      const ring = firstRing(geom as unknown as { type: string; coordinates: unknown });
+      setCoordText(ringToText(ring));
+      if (ring.length < 3) { editFeatureIdRef.current = null; return; }
+      draw.setMode("select");
+      draw.addFeatures([{ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { mode: "polygon" } } as never]);
+    }
+    const snap = draw.getSnapshot();
+    const fid = snap.length ? String(snap[snap.length - 1].id) : null;
+    editFeatureIdRef.current = fid;
+    if (fid) draw.selectFeature(fid);
+  }, []);
+
+  // Exit editing: clear the scratch feature, reset to point-draw mode.
+  const exitEdit = useCallback(() => {
+    const draw = drawRef.current;
+    if (draw) { draw.clear(); draw.setMode("point"); }
+    editFeatureIdRef.current = null;
+    setTarget(null);
+    setCoordText("");
+    activeKindRef.current = null;
+  }, []);
+
+  // The live geometry of the feature currently being edited (the dragged shape), or null.
+  const draggedGeometry = useCallback((): Geometry | null => {
+    const fid = editFeatureIdRef.current;
+    const f = drawRef.current?.getSnapshot().find((x) => String(x.id) === fid);
+    return f ? (f.geometry as unknown as Geometry) : null;
+  }, []);
+
+  // Save the edit as dragged on the map (calls the kind's onUpdate), then exit.
+  const saveDragged = useCallback(async (): Promise<boolean> => {
+    const t = target;
+    const geom = draggedGeometry();
+    if (!t || !geom) return false;
+    await featuresRef.current[t.kind].onUpdate(t.id, geom);
+    exitEdit();
+    return true;
+  }, [target, draggedGeometry, exitEdit]);
+
+  // Save the edit from the coordText box (parse → onUpdate), then exit. Returns false if
+  // the text is invalid (caller flashes) — polygons parse a ring, points parse one coord.
+  const applyCoordText = useCallback(async (): Promise<boolean> => {
+    const t = target;
+    if (!t) return false;
+    const feat = featuresRef.current[t.kind];
+    const geom: Geometry | null = feat.geometry === "point" ? parsePointText(coordText) : parseRingText(coordText);
+    if (!geom) return false;
+    await feat.onUpdate(t.id, geom);
+    exitEdit();
+    return true;
+  }, [target, coordText, exitEdit]);
+
+  return { startDraw, startEdit, exitEdit, saveDragged, applyCoordText, draggedGeometry, coordText, setCoordText, target };
+}
