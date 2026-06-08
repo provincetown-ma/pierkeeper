@@ -1,0 +1,55 @@
+// The ONE place per-feature color/border live. Used by both useMapEditor (Terra Draw
+// draw/edit styling) and MapView.renderHarborLayers (the static layers), so a feature
+// looks the same edited or displayed. Only the STATIC per-kind constants live here;
+// the per-tenant brand color (harbor/approved-waters/occupied moorings) and the
+// data-driven moorings case-expression stay parameters in their call sites.
+
+export type FeatureStyle = {
+  color: string;
+  fillOpacity: number;
+  lineWidth: number;
+  lineDash?: [number, number];
+};
+
+export const FEATURE_STYLES = {
+  restricted: { color: "#dc2626", fillOpacity: 0.3, lineWidth: 1 },
+  "mooring-field": { color: "#16a34a", fillOpacity: 0.08, lineWidth: 2, lineDash: [2, 2] },
+} as const satisfies Record<string, FeatureStyle>;
+
+export type StyledKind = keyof typeof FEATURE_STYLES;
+
+// Terra Draw select-mode handle styling (shared look for every edited polygon). The
+// polygon fill/outline color is the per-tenant brand, passed in.
+export function selectModeStyles(brand: string) {
+  return {
+    selectedPolygonColor: brand,
+    selectedPolygonFillOpacity: 0.08,
+    selectedPolygonOutlineColor: brand,
+    selectedPolygonOutlineWidth: 2,
+    selectionPointColor: "#ffffff",
+    selectionPointOutlineColor: brand,
+    selectionPointOutlineWidth: 2,
+    selectionPointWidth: 7,
+    midPointColor: "#f97316",
+    midPointOutlineColor: "#ffffff",
+    midPointOutlineWidth: 1,
+    midPointWidth: 5,
+  };
+}
+
+// Terra Draw select-mode flags, keyed by feature `mode` (Terra Draw 1.x reads
+// this.flags[feature.mode]). Polygons get vertex drag + pull-and-morph midpoints +
+// vertex delete; points get whole-feature drag (midpoints are inert for a point).
+export function selectModeFlags(geometry: "polygon" | "point") {
+  if (geometry === "point") {
+    return { point: { feature: { draggable: true } } };
+  }
+  return {
+    polygon: {
+      feature: {
+        draggable: true,
+        coordinates: { midpoints: { draggable: true }, draggable: true, deletable: true },
+      },
+    },
+  };
+}

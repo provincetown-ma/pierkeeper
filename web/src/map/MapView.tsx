@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
+import { FEATURE_STYLES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
 function asFeature(geom: unknown) {
@@ -130,15 +131,15 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
   // Restricted areas (red)
   upsertSource(map, "restricted", asFC(data.restrictedAreas));
   if (!map.getLayer("restricted-fill"))
-    map.addLayer({ id: "restricted-fill", type: "fill", source: "restricted", paint: { "fill-color": "#dc2626", "fill-opacity": 0.3 } });
+    map.addLayer({ id: "restricted-fill", type: "fill", source: "restricted", paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
   if (!map.getLayer("restricted-line"))
-    map.addLayer({ id: "restricted-line", type: "line", source: "restricted", paint: { "line-color": "#dc2626", "line-width": 1 } });
+    map.addLayer({ id: "restricted-line", type: "line", source: "restricted", paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
   // Mooring fields (dashed green)
   upsertSource(map, "mooring-field", asFC(data.mooringFields));
   if (!map.getLayer("mooring-field-fill"))
-    map.addLayer({ id: "mooring-field-fill", type: "fill", source: "mooring-field", paint: { "fill-color": "#16a34a", "fill-opacity": 0.08 } });
+    map.addLayer({ id: "mooring-field-fill", type: "fill", source: "mooring-field", paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
   if (!map.getLayer("mooring-field-line"))
-    map.addLayer({ id: "mooring-field-line", type: "line", source: "mooring-field", paint: { "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 2] } });
+    map.addLayer({ id: "mooring-field-line", type: "line", source: "mooring-field", paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
   // Moorings (occupied = brand, available = white)
   upsertSource(map, "moorings", asFC(data.moorings));
   if (!map.getLayer("moorings-pt"))
