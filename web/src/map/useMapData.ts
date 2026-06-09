@@ -7,6 +7,7 @@ export type MapSettings = {
   defaultZoom: number;
   defaultReservedRadiusM: number;
   ownershipVisibility: string;
+  mooringSwingAllowanceM?: number;
 };
 
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).

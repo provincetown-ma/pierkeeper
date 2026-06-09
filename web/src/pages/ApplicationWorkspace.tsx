@@ -11,6 +11,7 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { geo, parsePoint, type Point } from "../lib/geojson";
+import { circlePolygon } from "../lib/circle";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { TextField } from "../ui/TextField";
@@ -115,6 +116,34 @@ export default function ApplicationWorkspace() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // The candidate/proposed swing circle: a preview sized by the application's vessel LOA +
+  // the harbor's swing allowance, recolored by the live placement validity. Preview only —
+  // the server is authoritative at grant. The workspace /moorings/validate carries no
+  // vesselId, so the response has no radiusM; the local compute is the reliable source here.
+  const radiusM =
+    detail?.vessel?.loaFt != null
+      ? detail.vessel.loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5)
+      : null;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const color = validity == null ? brand : validity.valid ? "#16a34a" : "#dc2626";
+    const circle = proposed && radiusM ? circlePolygon(proposed.lng, proposed.lat, radiusM) : null;
+    const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
+
+    const src = map.getSource("proposed-circle") as maplibregl.GeoJSONSource | undefined;
+    if (src) src.setData(fc as GeoJSON.GeoJSON);
+    else map.addSource("proposed-circle", { type: "geojson", data: fc as GeoJSON.GeoJSON });
+
+    if (!map.getLayer("proposed-circle-fill"))
+      map.addLayer({ id: "proposed-circle-fill", type: "fill", source: "proposed-circle", paint: { "fill-color": color, "fill-opacity": 0.15 } });
+    else map.setPaintProperty("proposed-circle-fill", "fill-color", color);
+    if (!map.getLayer("proposed-circle-line"))
+      map.addLayer({ id: "proposed-circle-line", type: "line", source: "proposed-circle", paint: { "line-color": color, "line-width": 2 } });
+    else map.setPaintProperty("proposed-circle-line", "line-color", color);
+  }, [proposed, validity, radiusM, brand]);
 
   // Typed dispatch for the simple, empty-body transitions — each verb maps to its
   // own generated endpoint (no blanket path cast).
