@@ -221,6 +221,99 @@ func TestHarborMapE2E(t *testing.T) {
 	}
 }
 
+// TestValidateMooringWithVesselE2E drives the /moorings/validate endpoint with a chosen
+// vessel: the server resolves the holder-scoped vessel's LOA, sizes the swing circle, and
+// returns radiusM. A request with no vesselId omits radiusM.
+func TestValidateMooringWithVesselE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+
+	// Admin defines a harbor + a mooring field gate enclosing the valid coord.
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
+
+	// A logged-in tenant user owning a 40-ft vessel.
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "skipper@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	var types []struct {
+		Id   string `json:"id"`
+		Slug string `json:"slug"`
+	}
+	decode(t, user.get("/api/v1/vessel-types"), &types)
+	var powerboatID string
+	for _, vt := range types {
+		if vt.Slug == "powerboat" {
+			powerboatID = vt.Id
+		}
+	}
+	if powerboatID == "" {
+		t.Fatalf("powerboat type not found in %+v", types)
+	}
+	var v struct {
+		Id string `json:"id"`
+	}
+	cr := user.post("/api/v1/vessels", obj(
+		"vesselTypeId", powerboatID, "name", "Big Rig", "lengthFt", 40, "commercial", false,
+		"fieldValues", obj("registration_number", "MA9999ZZ"),
+	))
+	if cr.StatusCode != 200 {
+		t.Fatalf("create vessel expected 200, got %d", cr.StatusCode)
+	}
+	decode(t, cr, &v)
+	if v.Id == "" {
+		t.Fatalf("vessel id empty")
+	}
+
+	// --- validate WITH vesselId -> radiusM set (~ SwingRadiusM(40, 5)) ---
+	var withVessel struct {
+		Valid   bool     `json:"valid"`
+		Reasons []string `json:"reasons"`
+		RadiusM *float64 `json:"radiusM"`
+	}
+	decode(t, user.post("/api/v1/moorings/validate", obj("point", point(-70.178, 42.046), "vesselId", v.Id)), &withVessel)
+	if !withVessel.Valid {
+		t.Fatalf("expected valid placement, got %+v", withVessel)
+	}
+	if withVessel.RadiusM == nil {
+		t.Fatalf("expected radiusM to be set when vesselId supplied, got nil")
+	}
+	want := spatial.SwingRadiusM(40, spatial.DefaultSwingAllowanceM)
+	if d := *withVessel.RadiusM - want; d > 0.01 || d < -0.01 {
+		t.Fatalf("radiusM: want ~%v, got %v", want, *withVessel.RadiusM)
+	}
+
+	// --- validate WITHOUT vesselId -> radiusM absent ---
+	var noVessel struct {
+		Valid   bool     `json:"valid"`
+		Reasons []string `json:"reasons"`
+		RadiusM *float64 `json:"radiusM"`
+	}
+	decode(t, user.post("/api/v1/moorings/validate", obj("point", point(-70.178, 42.046))), &noVessel)
+	if !noVessel.Valid {
+		t.Fatalf("expected valid placement, got %+v", noVessel)
+	}
+	if noVessel.RadiusM != nil {
+		t.Fatalf("expected radiusM absent without vesselId, got %v", *noVessel.RadiusM)
+	}
+}
+
 // fieldPoly is the mooring-field gate used across the spatial e2e tests: a sub-rectangle
 // inside the standard harbor poly that encloses the canonical "valid" coords
 // (-70.178,42.046, the seeded mooring at -70.180,42.050, and the claim-existing target at

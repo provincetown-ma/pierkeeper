@@ -64,8 +64,13 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 		return nil, errNoTenant
 	}
 	b := req.Body
-	// TODO(A6): thread b.MooringSwingAllowanceM (with nil-coercion) once the OpenAPI input carries it.
-	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), 5); err != nil {
+	// The upsert is a full overwrite of a NOT NULL column, so a missing allowance must
+	// resolve to the default rather than 0.
+	allowance := spatial.DefaultSwingAllowanceM
+	if b.MooringSwingAllowanceM != nil {
+		allowance = float64(*b.MooringSwingAllowanceM)
+	}
+	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance); err != nil {
 		return nil, err
 	}
 	return PutHarborSettings204Response{}, nil

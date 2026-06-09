@@ -756,6 +756,9 @@ type ApplyRequest struct {
 	// Point GeoJSON Point (point)
 	Point  *map[string]interface{} `json:"point,omitempty"`
 	Vessel *VesselIntake           `json:"vessel,omitempty"`
+
+	// VesselId The applicant's chosen vessel (mooring permit type); sizes the swing circle + links the vessel.
+	VesselId *openapi_types.UUID `json:"vesselId,omitempty"`
 }
 
 // ApplyResult defines model for ApplyResult.
@@ -939,7 +942,10 @@ type MapSettings struct {
 	CenterLng              *float32 `json:"centerLng,omitempty"`
 	DefaultReservedRadiusM float32  `json:"defaultReservedRadiusM"`
 	DefaultZoom            float32  `json:"defaultZoom"`
-	OwnershipVisibility    string   `json:"ownershipVisibility"`
+
+	// MooringSwingAllowanceM Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance.
+	MooringSwingAllowanceM float32 `json:"mooringSwingAllowanceM"`
+	OwnershipVisibility    string  `json:"ownershipVisibility"`
 }
 
 // Me defines model for Me.
@@ -1221,6 +1227,7 @@ type SettingsInput struct {
 	CenterLng              *float32 `json:"centerLng,omitempty"`
 	DefaultReservedRadiusM float32  `json:"defaultReservedRadiusM"`
 	DefaultZoom            float32  `json:"defaultZoom"`
+	MooringSwingAllowanceM *float32 `json:"mooringSwingAllowanceM,omitempty"`
 	OwnershipVisibility    string   `json:"ownershipVisibility"`
 }
 
@@ -1265,10 +1272,16 @@ type UpdateMunicipalityRequest struct {
 type ValidateRequest struct {
 	// Point GeoJSON Point
 	Point map[string]interface{} `json:"point"`
+
+	// VesselId When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
+	VesselId *openapi_types.UUID `json:"vesselId,omitempty"`
 }
 
 // ValidationResult defines model for ValidationResult.
 type ValidationResult struct {
+	// RadiusM Computed swing-circle radius in meters; omitted when the request carried no vessel/radius.
+	RadiusM *float32 `json:"radiusM,omitempty"`
+
 	// Reasons Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`.
 	Reasons []string `json:"reasons"`
 	Valid   bool     `json:"valid"`

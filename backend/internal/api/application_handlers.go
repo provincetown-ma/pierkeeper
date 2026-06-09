@@ -34,6 +34,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	}
 	in.PermitTypeID = (*uuid.UUID)(b.PermitTypeId)
 	in.PermitSpotID = (*uuid.UUID)(b.PermitSpotId)
+	in.VesselID = (*uuid.UUID)(b.VesselId)
 	if b.FieldValues != nil {
 		in.FieldValues = *b.FieldValues
 	}

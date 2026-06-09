@@ -1388,6 +1388,8 @@ export interface components {
             defaultZoom: number;
             defaultReservedRadiusM: number;
             ownershipVisibility: string;
+            /** @description Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance. */
+            mooringSwingAllowanceM: number;
         };
         MapData: {
             settings: components["schemas"]["MapSettings"];
@@ -1413,9 +1415,16 @@ export interface components {
             point: {
                 [key: string]: unknown;
             };
+            /**
+             * Format: uuid
+             * @description When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle.
+             */
+            vesselId?: string | null;
         };
         ValidationResult: {
             valid: boolean;
+            /** @description Computed swing-circle radius in meters; omitted when the request carried no vessel/radius. */
+            radiusM?: number;
             /** @description Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`. */
             reasons: string[];
         };
@@ -1454,6 +1463,7 @@ export interface components {
             centerLng?: number | null;
             centerLat?: number | null;
             defaultZoom: number;
+            mooringSwingAllowanceM?: number;
         };
         Area: {
             /** Format: uuid */
@@ -1822,6 +1832,11 @@ export interface components {
             } | null;
             /** Format: uuid */
             mooringId?: string | null;
+            /**
+             * Format: uuid
+             * @description The applicant's chosen vessel (mooring permit type); sizes the swing circle + links the vessel.
+             */
+            vesselId?: string | null;
             note?: string;
             phone?: string;
             vessel?: components["schemas"]["VesselIntake"];

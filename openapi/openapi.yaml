@@ -999,13 +999,14 @@ components:
         tenantSlug: { type: string, description: "required when called by a super-admin at the apex" }
     MapSettings:
       type: object
-      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility]
+      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM]
       properties:
         centerLng: { type: number, nullable: true }
         centerLat: { type: number, nullable: true }
         defaultZoom: { type: number }
         defaultReservedRadiusM: { type: number }
         ownershipVisibility: { type: string }
+        mooringSwingAllowanceM: { type: number, description: "Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance." }
     MapData:
       type: object
       required: [settings, restrictedAreas, moorings, mooringFields]
@@ -1021,11 +1022,13 @@ components:
       required: [point]
       properties:
         point: { type: object, additionalProperties: true, description: "GeoJSON Point" }
+        vesselId: { type: string, format: uuid, nullable: true, description: "When set, the server resolves this (holder-scoped) vessel's LOA to size the swing circle." }
     ValidationResult:
       type: object
       required: [valid, reasons]
       properties:
         valid: { type: boolean }
+        radiusM: { type: number, description: "Computed swing-circle radius in meters; omitted when the request carried no vessel/radius." }
         reasons:
           type: array
           description: >
@@ -1065,6 +1068,7 @@ components:
         centerLng: { type: number, nullable: true }
         centerLat: { type: number, nullable: true }
         defaultZoom: { type: number }
+        mooringSwingAllowanceM: { type: number }
     Area:
       type: object
       required: [id, name, geom]
@@ -1348,6 +1352,7 @@ components:
         permitSpotId: { type: string, format: uuid, nullable: true, description: "selected spot for a spatial_mode=spots permit type" }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point)" }
         mooringId: { type: string, format: uuid, nullable: true }
+        vesselId: { type: string, format: uuid, nullable: true, description: "The applicant's chosen vessel (mooring permit type); sizes the swing circle + links the vessel." }
         note: { type: string }
         phone: { type: string }
         vessel: { $ref: "#/components/schemas/VesselIntake" }

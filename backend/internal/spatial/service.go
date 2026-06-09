@@ -50,7 +50,7 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		if vesselID != nil && actingUserID != nil {
 			v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *vesselID, UserID: *actingUserID})
 			if e == nil {
-				allowance := 5.0
+				allowance := DefaultSwingAllowanceM
 				if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {
 					allowance = st.MooringSwingAllowanceM
 				} else if !errors.Is(se, pgx.ErrNoRows) {
@@ -127,7 +127,7 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
-		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: 5}
+		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM}
 		if st, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			out.Settings = MapSettings{
 				CenterLng: st.CenterLng, CenterLat: st.CenterLat, DefaultZoom: st.DefaultZoom,

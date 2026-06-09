@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -68,10 +70,20 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
-	// TODO(A6): wire the chosen vessel + acting user to drive the swing radius.
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), nil, nil)
+	// The chosen vessel (holder-scoped) drives the swing radius; the acting tenant user
+	// authorizes reading it. An anonymous/foreign request resolves no radius.
+	var vesselID, actingUser *uuid.UUID
+	if req.Body.VesselId != nil {
+		v := uuid.UUID(*req.Body.VesselId)
+		vesselID = &v
+	}
+	if id, ok := auth.IdentityFrom(ctx); ok && id.Realm == auth.RealmTenant {
+		u := id.SubjectID
+		actingUser = &u
+	}
+	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingUser)
 	if err != nil {
 		return nil, err
 	}
-	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons}, nil
+	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM)}, nil
 }

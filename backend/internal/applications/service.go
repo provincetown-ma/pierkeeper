@@ -121,7 +121,7 @@ type SubmitInput struct {
 func tenantAllowanceM(ctx context.Context, q *gen.Queries, tenantID uuid.UUID) float64 {
 	st, err := q.GetHarborSettings(ctx, tenantID)
 	if err != nil {
-		return 5
+		return spatial.DefaultSwingAllowanceM
 	}
 	return st.MooringSwingAllowanceM
 }
