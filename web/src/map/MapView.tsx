@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
 import { FEATURE_STYLES } from "./featureStyles";
+import { circlePolygon } from "../lib/circle";
 import type { MapData } from "./useMapData";
 
 function asFeature(geom: unknown) {
@@ -154,4 +155,26 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
         "circle-color": ["case", ["==", ["get", "occupied"], true], brand, ["==", ["get", "status"], "assigned"], brand, "#ffffff"],
       },
     });
+  // Swing circles for existing moorings (faint) — so an applying boater sees the field "full".
+  // Inserted beneath moorings-pt (which is added just above) so the clickable points stay on top.
+  const def = data.settings.defaultReservedRadiusM ?? 15;
+  const circleFeatures = asFC(data.moorings)
+    .features.map((mf) => {
+      const c = (mf.geometry as GeoJSON.Point | undefined)?.coordinates;
+      if (!c) return null;
+      const r = (mf.properties?.reservedRadiusM as number | undefined) ?? def;
+      return circlePolygon(c[0], c[1], r);
+    })
+    .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
+  upsertSource(map, "mooring-circles", { type: "FeatureCollection", features: circleFeatures });
+  if (!map.getLayer("mooring-circles-fill"))
+    map.addLayer(
+      { id: "mooring-circles-fill", type: "fill", source: "mooring-circles", paint: { "fill-color": brand, "fill-opacity": 0.08 } },
+      "moorings-pt",
+    );
+  if (!map.getLayer("mooring-circles-line"))
+    map.addLayer(
+      { id: "mooring-circles-line", type: "line", source: "mooring-circles", paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
+      "moorings-pt",
+    );
 }
