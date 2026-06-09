@@ -40,7 +40,7 @@ type ValidationResult struct {
 func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		row, e := q.ValidateMooringPoint(ctx, pointGeoJSON)
+		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: 0})
 		if e != nil {
 			return e
 		}

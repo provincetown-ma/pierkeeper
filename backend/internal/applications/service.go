@@ -253,7 +253,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if in.Point == nil {
 					return ErrBadRequest
 				}
-				row, e := q.ValidateMooringPoint(ctx, *in.Point)
+				row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: *in.Point, CandidateRadius: 0})
 				if e != nil {
 					return e
 				}
@@ -520,7 +520,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		if !CanTransition(app.Status, StatusProposed) {
 			return ErrIllegalTransition
 		}
-		vr, e := q.ValidateMooringPoint(ctx, point)
+		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: 0})
 		if e != nil {
 			return e
 		}
@@ -661,7 +661,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				switch derefStr(app.Kind) {
 				case KindPoint:
 					// The harbor master's placement obeys the same rules as an applicant's.
-					vr, e := q.ValidateMooringPoint(ctx, finalPoint)
+					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: 0})
 					if e != nil {
 						return e
 					}

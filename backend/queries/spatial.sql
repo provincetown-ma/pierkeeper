@@ -103,18 +103,25 @@ DELETE FROM moorings WHERE id = $1;
 SELECT COUNT(*) FROM moorings;
 
 -- name: ValidateMooringPoint :one
--- Authoritative placement check. The MOORING FIELD is the placement gate (replacing the
--- old harbor-boundary test): a point is placeable iff inside some mooring field, outside
--- every restricted area, and not within an existing mooring's reserved radius. Also
--- resolves the containing field id (oldest field wins on overlap) so the caller can store
--- it on the application without a second round-trip. RLS scopes all tables to the tenant.
+-- Authoritative placement check. The MOORING FIELD is the placement gate: a point is
+-- placeable iff inside some field, the block (and, when sized, its swing circle) clears
+-- every restricted area, and the candidate's swing circle doesn't overlap any existing
+-- mooring's circle. candidate_radius is the applicant's swing radius in meters (0 = the
+-- legacy point-only check; passing 0 is bit-identical to the pre-swing-circle behavior —
+-- the restricted check keeps the planar ST_Intersects gate and only OR-s the geography
+-- circle term when radius>0). RLS scopes all tables to the tenant.
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
 SELECT
-  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom))      FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
-  COALESCE((SELECT bool_or(ST_Intersects(r.geom, p.geom))  FROM restricted_areas r, p), false)::boolean AS in_restricted,
+  COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
+  COALESCE((SELECT bool_or(
+      ST_Intersects(r.geom, p.geom)
+      OR (sqlc.arg(candidate_radius)::float8 > 0
+          AND ST_DWithin(r.geom::geography, p.geom::geography, sqlc.arg(candidate_radius)::float8))
+    ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
-            COALESCE(m.reserved_radius_m, (SELECT def FROM s)))) FROM moorings m, p), false)::boolean AS too_close;
+            sqlc.arg(candidate_radius)::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
+            FROM moorings m, p), false)::boolean AS too_close;
 
 -- name: FieldContainingPoint :one
 -- The mooring field that contains the point (oldest wins on overlap), or no row when the
