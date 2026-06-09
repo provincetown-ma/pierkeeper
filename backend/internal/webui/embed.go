@@ -92,6 +92,8 @@ var routeTable = []route{
 	{[]string{"admin", "harbor"}, "Manage harbor", "Harbor administration — {M}."},
 	{[]string{"admin", "permit-types"}, "Permit types", "Harbor administration — {M}."},
 	{[]string{"admin", "permit-types", ":slug"}, "Permit types", "Harbor administration — {M}."},
+	{[]string{"admin", "vessel-types"}, "Vessel types", "Harbor administration — {M}."},
+	{[]string{"admin", "vessel-types", ":slug"}, "Vessel types", "Harbor administration — {M}."},
 	{[]string{"admin", "applications"}, "Review applications", "Harbor administration — {M}."},
 	{[]string{"admin", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
 	{[]string{"admin", "municipalities"}, "Municipalities", "HarborMaster platform administration."},
