@@ -22,12 +22,32 @@ export type MapPick =
 // the map is "apply mode": clicking a placed mooring claims it (claim_existing); any
 // other water click is a candidate point (the server decides validity = inside a
 // mooring field).
-export function MapView({ data, brand, onPick }: { data: MapData; brand: string; onPick?: (p: MapPick) => void }) {
+// A live "candidate" mooring placement: a draggable dot + a swing circle sized by the
+// vessel's LOA (radiusM, server-computed). validity recolors it green/red.
+export type MapCandidate = { lng: number; lat: number; radiusM?: number; valid?: boolean } | null;
+
+export function MapView({
+  data,
+  brand,
+  onPick,
+  candidate,
+  onCandidateMove,
+}: {
+  data: MapData;
+  brand: string;
+  onPick?: (p: MapPick) => void;
+  candidate?: MapCandidate;
+  onCandidateMove?: (lng: number, lat: number) => void;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  // Refs so the create-once map effect never depends on the candidate/callback.
+  const onCandidateMoveRef = useRef(onCandidateMove);
+  onCandidateMoveRef.current = onCandidateMove;
+  const candidateMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   // Create the map once.
   useEffect(() => {
@@ -82,7 +102,60 @@ export function MapView({ data, brand, onPick }: { data: MapData; brand: string;
     if (map && readyRef.current) applyData(map, data, brand);
   }, [data, brand]);
 
+  // Maintain the draggable candidate dot + its swing circle. Keyed on `candidate` (not
+  // the callbacks, which live in refs) so dragging never recreates the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const color = candidateColor(candidate?.valid, brand);
+
+    if (candidate) {
+      // One reused draggable marker; create on first appearance, else reposition.
+      let m = candidateMarkerRef.current;
+      if (!m) {
+        m = new maplibregl.Marker({ draggable: true, color }).setLngLat([candidate.lng, candidate.lat]).addTo(map);
+        m.on("dragend", () => {
+          const ll = m!.getLngLat();
+          onCandidateMoveRef.current?.(ll.lng, ll.lat);
+        });
+        candidateMarkerRef.current = m;
+      } else {
+        m.setLngLat([candidate.lng, candidate.lat]);
+        m.getElement().querySelectorAll("svg path[fill]").forEach((p) => p.setAttribute("fill", color));
+      }
+    } else if (candidateMarkerRef.current) {
+      candidateMarkerRef.current.remove();
+      candidateMarkerRef.current = null;
+    }
+
+    // The swing circle (only when a radius is known).
+    const circle = candidate && candidate.radiusM ? circlePolygon(candidate.lng, candidate.lat, candidate.radiusM) : null;
+    const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
+    upsertSource(map, "candidate-circle", fc);
+    if (!map.getLayer("candidate-circle-fill"))
+      map.addLayer({ id: "candidate-circle-fill", type: "fill", source: "candidate-circle", paint: { "fill-color": color, "fill-opacity": 0.15 } });
+    else map.setPaintProperty("candidate-circle-fill", "fill-color", color);
+    if (!map.getLayer("candidate-circle-line"))
+      map.addLayer({ id: "candidate-circle-line", type: "line", source: "candidate-circle", paint: { "line-color": color, "line-width": 2 } });
+    else map.setPaintProperty("candidate-circle-line", "line-color", color);
+  }, [candidate, brand]);
+
+  // Tidy the candidate marker on unmount (the map's own cleanup drops its sources/layers).
+  useEffect(() => {
+    return () => {
+      candidateMarkerRef.current?.remove();
+      candidateMarkerRef.current = null;
+    };
+  }, []);
+
   return <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />;
+}
+
+// Candidate marker/circle color: green when valid, red when invalid, brand while unknown.
+function candidateColor(valid: boolean | undefined, brand: string): string {
+  if (valid === true) return "#16a34a";
+  if (valid === false) return "#dc2626";
+  return brand;
 }
 
 function presentLayers(map: maplibregl.Map, ids: string[]): string[] {

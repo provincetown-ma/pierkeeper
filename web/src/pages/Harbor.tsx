@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useLocation } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
@@ -7,6 +7,13 @@ import { useMapData } from "../map/useMapData";
 import { MapView, type MapPick } from "../map/MapView";
 import { ApplyPanel } from "../map/ApplyPanel";
 import { api } from "../auth/csrf";
+
+// PointPick is a point pick decorated with the server's validity preview + the swing radius.
+type PointPick = Extract<MapPick, { kind: "point" }> & {
+  valid?: boolean;
+  reasons?: string[];
+  radiusM?: number;
+};
 
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
@@ -22,7 +29,11 @@ export default function Harbor() {
   const location = useLocation();
   // The Apply page hands the built-in Mooring type off here via navigation state.
   const [applyMode, setApplyMode] = useState(() => (location.state as { apply?: boolean } | null)?.apply === true);
-  const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[] }) | null>(null);
+  const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number }) | null>(null);
+  // The picked vessel drives the swing circle: its id is sent to the validator (so the
+  // server computes radiusM) and its LOA gives an instant local circle before the response.
+  const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
+  const [selectedVesselLoaFt, setSelectedVesselLoaFt] = useState<number | null>(null);
   const [openCount, setOpenCount] = useState(0);
   // The action overlay can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
@@ -32,24 +43,78 @@ export default function Harbor() {
     void api.GET("/admin/applications/open-count").then(({ data }) => setOpenCount((data as { count: number })?.count ?? 0));
   }, [isAdmin]);
 
+  // validatePoint previews a candidate placement against the server (placeable iff inside a
+  // mooring field, clear of restricted areas + other moorings). It validates WITH the picked
+  // vessel so the server returns its swing radius (radiusM) — the source of truth on the circle.
+  const validatePoint = useCallback(
+    async (lng: number, lat: number) => {
+      const { data: res } = await api.POST("/moorings/validate", {
+        body: { point: { type: "Point", coordinates: [lng, lat] }, vesselId: selectedVesselId ?? undefined } as never,
+      });
+      const r = res as { valid?: boolean; reasons?: string[]; radiusM?: number } | undefined;
+      setPick((prev) =>
+        prev && prev.kind === "point" && prev.lng === lng && prev.lat === lat
+          ? { ...prev, valid: r?.valid, reasons: r?.reasons, radiusM: r?.radiusM }
+          : prev,
+      );
+    },
+    [selectedVesselId],
+  );
+
   async function onPick(p: MapPick) {
     if (p.kind === "mooring") {
       setPick(p);
       return;
     }
-    // point: preview validity against the server (placeable iff inside a mooring field)
+    // point: preview validity + swing radius against the server.
     setPick({ ...p });
-    const { data: res } = await api.POST("/moorings/validate", {
-      body: { point: { type: "Point", coordinates: [p.lng, p.lat] } } as never,
-    });
-    setPick({ ...p, valid: res?.valid, reasons: res?.reasons });
+    await validatePoint(p.lng, p.lat);
   }
+
+  // When the selected vessel changes while a point pick is active, re-validate so the
+  // radius + validity reflect the new boat.
+  useEffect(() => {
+    if (pick && pick.kind === "point") void validatePoint(pick.lng, pick.lat);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedVesselId]);
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-      {data ? <MapView data={data} brand={brand} onPick={applyMode ? onPick : undefined} /> : null}
+      {data ? (
+        <MapView
+          data={data}
+          brand={brand}
+          onPick={applyMode ? onPick : undefined}
+          candidate={
+            applyMode && pick && pick.kind === "point"
+              ? {
+                  lng: pick.lng,
+                  lat: pick.lat,
+                  // Server radiusM is authoritative; before it lands, preview from the vessel's
+                  // LOA (feet→meters + a small scope/chain allowance, matching the server's intent).
+                  radiusM: pick.radiusM ?? (selectedVesselLoaFt != null ? selectedVesselLoaFt * 0.3048 + 5 : undefined),
+                  valid: pick.valid,
+                }
+              : null
+          }
+          onCandidateMove={(lng, lat) => {
+            setPick((p) => (p ? { ...p, kind: "point", lng, lat } : { kind: "point", lng, lat }));
+            void validatePoint(lng, lat);
+          }}
+        />
+      ) : null}
 
-      {applyMode && pick && <ApplyPanel pick={pick} brand={brand} onClose={() => { setPick(null); setApplyMode(false); }} />}
+      {applyMode && pick && (
+        <ApplyPanel
+          pick={pick}
+          brand={brand}
+          onClose={() => { setPick(null); setApplyMode(false); }}
+          onVesselChange={(id, loa) => {
+            setSelectedVesselId(id);
+            setSelectedVesselLoaFt(loa);
+          }}
+        />
+      )}
       {applyMode && !pick && (
         <div className="absolute top-4 right-4 z-20 rounded-xl bg-white/95 shadow px-4 py-3 text-sm text-slate-600">
           Click inside a green mooring field for a new spot, or a mooring to claim it.

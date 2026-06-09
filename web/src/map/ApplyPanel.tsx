@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -6,17 +7,25 @@ import { useFlash } from "../flash/FlashProvider";
 import { geo, type Point } from "../lib/geojson";
 import type { MapPick } from "./MapView";
 
+type Vessel = components["schemas"]["Vessel"];
+
 // ApplyPanel turns a map pick into a submitted application. Point picks are previewed
 // against the server validator (a point is placeable iff inside a mooring field); the
-// server is the source of truth on submit.
+// server is the source of truth on submit. A logged-in boater picks one of their vessels
+// (which sizes the swing circle, server-side); an anonymous one types vessel details.
 export function ApplyPanel({
   pick,
   brand,
   onClose,
+  onVesselChange,
 }: {
   pick: MapPick & { valid?: boolean; reasons?: string[] };
   brand: string;
   onClose: () => void;
+  // Reports the picked vessel (id + LOA) up to Harbor.tsx, which sizes the live swing
+  // circle and re-validates with the vesselId. For anonymous applicants the id is null
+  // and the LOA is read off the typed length.
+  onVesselChange?: (vesselId: string | null, loaFt: number | null) => void;
 }) {
   const { me } = useAuth();
   const flash = useFlash();
@@ -29,6 +38,21 @@ export function ApplyPanel({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+
+  // Logged-in vessel picker.
+  const [vessels, setVessels] = useState<Vessel[]>([]);
+  const [vesselId, setVesselId] = useState<string>("");
+
+  useEffect(() => {
+    if (!me) return;
+    let cancelled = false;
+    void api.GET("/vessels/mine").then(({ data }) => {
+      if (!cancelled) setVessels((data as Vessel[]) ?? []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [me]);
 
   const blocked = pick.kind === "point" && pick.valid === false;
 
@@ -55,7 +79,13 @@ export function ApplyPanel({
       body.point = geo(point);
     }
     body.phone = phone;
-    body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
+    if (me && vesselId) {
+      // A picked vessel sizes the swing circle + links the vessel; the server snapshots
+      // its name/type/LOA, so the free-text vessel object is omitted.
+      body.vesselId = vesselId;
+    } else {
+      body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
+    }
     if (!me) body.applicant = { email, displayName: name };
 
     const { response } = await api.POST("/applications", { body });
@@ -100,11 +130,65 @@ export function ApplyPanel({
             <p className="text-slate-500">Applying as <span className="font-medium">{me.email}</span></p>
           )}
           <input className="w-full border rounded px-2 py-1" required placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} />
-          <input className="w-full border rounded px-2 py-1" required placeholder="Vessel name" value={vesselName} onChange={(e) => setVesselName(e.target.value)} />
-          <input className="w-full border rounded px-2 py-1" required placeholder="Vessel type (e.g. sailboat)" value={vesselType} onChange={(e) => setVesselType(e.target.value)} />
-          <input className="w-full border rounded px-2 py-1" required type="number" min="1" step="any" placeholder="Length overall (ft)" value={loaFt} onChange={(e) => setLoaFt(e.target.value)} />
+          {me ? (
+            // Logged-in: pick a registered vessel (its LOA sizes the swing circle, server-side).
+            vessels.length > 0 ? (
+              <label className="block">
+                <span className="mb-1 block text-slate-600">Vessel</span>
+                <select
+                  aria-label="Choose a vessel"
+                  required
+                  className="w-full border rounded px-2 py-1"
+                  value={vesselId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setVesselId(id);
+                    const v = vessels.find((x) => x.id === id);
+                    onVesselChange?.(id || null, v ? v.lengthFt : null);
+                  }}
+                >
+                  <option value="">— select a vessel —</option>
+                  {vessels.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} ({v.lengthFt} ft)
+                    </option>
+                  ))}
+                </select>
+                <Link to="/account/vessels" className="mt-1 inline-block text-xs hover:underline" style={{ color: brand }}>
+                  Add a vessel
+                </Link>
+              </label>
+            ) : (
+              <p className="rounded bg-slate-50 px-2 py-1 text-slate-600">
+                You have no registered vessels.{" "}
+                <Link to="/account/vessels" className="hover:underline" style={{ color: brand }}>
+                  Add a vessel
+                </Link>{" "}
+                to apply.
+              </p>
+            )
+          ) : (
+            <>
+              <input className="w-full border rounded px-2 py-1" required placeholder="Vessel name" value={vesselName} onChange={(e) => setVesselName(e.target.value)} />
+              <input className="w-full border rounded px-2 py-1" required placeholder="Vessel type (e.g. sailboat)" value={vesselType} onChange={(e) => setVesselType(e.target.value)} />
+              <input
+                className="w-full border rounded px-2 py-1"
+                required
+                type="number"
+                min="1"
+                step="any"
+                placeholder="Length overall (ft)"
+                value={loaFt}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setLoaFt(v);
+                  onVesselChange?.(null, Number(v) || null);
+                }}
+              />
+            </>
+          )}
           <textarea className="w-full border rounded px-2 py-1" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button disabled={busy || blocked} className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-50" style={{ background: brand }}>
+          <button disabled={busy || blocked || (!!me && !vesselId)} className="w-full rounded-lg px-3 py-2 text-white font-medium disabled:opacity-50" style={{ background: brand }}>
             {busy ? "Submitting…" : "Submit application"}
           </button>
         </form>
