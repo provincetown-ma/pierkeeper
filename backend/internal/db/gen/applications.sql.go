@@ -15,20 +15,24 @@ import (
 const assignExistingMooring = `-- name: AssignExistingMooring :exec
 UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
-       vessel_loa_ft = $7
+       vessel_loa_ft = $7,
+       reserved_radius_m = COALESCE($8, reserved_radius_m)
 WHERE id = $1
 `
 
 type AssignExistingMooringParams struct {
-	ID           uuid.UUID   `json:"id"`
-	OwnerUserID  pgtype.UUID `json:"owner_user_id"`
-	PermitNumber string      `json:"permit_number"`
-	HolderName   string      `json:"holder_name"`
-	VesselName   string      `json:"vessel_name"`
-	VesselType   string      `json:"vessel_type"`
-	VesselLoaFt  *float64    `json:"vessel_loa_ft"`
+	ID              uuid.UUID   `json:"id"`
+	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
+	PermitNumber    string      `json:"permit_number"`
+	HolderName      string      `json:"holder_name"`
+	VesselName      string      `json:"vessel_name"`
+	VesselType      string      `json:"vessel_type"`
+	VesselLoaFt     *float64    `json:"vessel_loa_ft"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
 }
 
+// reserved_radius_m partial-update: COALESCE leaves the existing value when the grant carries
+// no sized radius (nil), else stamps the swing radius sized from the vessel LOA.
 func (q *Queries) AssignExistingMooring(ctx context.Context, arg AssignExistingMooringParams) error {
 	_, err := q.db.Exec(ctx, assignExistingMooring,
 		arg.ID,
@@ -38,6 +42,7 @@ func (q *Queries) AssignExistingMooring(ctx context.Context, arg AssignExistingM
 		arg.VesselName,
 		arg.VesselType,
 		arg.VesselLoaFt,
+		arg.ReservedRadiusM,
 	)
 	return err
 }
@@ -67,14 +72,14 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
-                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_id,
                                   field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN $9::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
         $10, $11, $5,
-        $6, $7, $8, $12,
-        $13, $14, $15, $16)
+        $6, $7, $8, $12, $13,
+        $14, $15, $16, $17)
 RETURNING id, status
 `
 
@@ -91,6 +96,7 @@ type CreateApplicationParams struct {
 	MooringFieldID pgtype.UUID        `json:"mooring_field_id"`
 	MooringID      pgtype.UUID        `json:"mooring_id"`
 	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
+	VesselID       pgtype.UUID        `json:"vessel_id"`
 	FieldValues    []byte             `json:"field_values"`
 	PermitSpotID   pgtype.UUID        `json:"permit_spot_id"`
 	Status         string             `json:"status"`
@@ -116,6 +122,7 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.MooringFieldID,
 		arg.MooringID,
 		arg.VesselLoaFt,
+		arg.VesselID,
 		arg.FieldValues,
 		arg.PermitSpotID,
 		arg.Status,
@@ -128,24 +135,29 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 
 const createAssignedMooring = `-- name: CreateAssignedMooring :one
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
-                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
+                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft,
+                      reserved_radius_m)
 VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($7), 4326), 'assigned', $2, $8,
-        $3, $4, $5, $6, $9)
+        $3, $4, $5, $6, $9,
+        $10)
 RETURNING id
 `
 
 type CreateAssignedMooringParams struct {
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	OwnerUserID  pgtype.UUID `json:"owner_user_id"`
-	PermitNumber string      `json:"permit_number"`
-	HolderName   string      `json:"holder_name"`
-	VesselName   string      `json:"vessel_name"`
-	VesselType   string      `json:"vessel_type"`
-	Geom         interface{} `json:"geom"`
-	Label        string      `json:"label"`
-	VesselLoaFt  *float64    `json:"vessel_loa_ft"`
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
+	PermitNumber    string      `json:"permit_number"`
+	HolderName      string      `json:"holder_name"`
+	VesselName      string      `json:"vessel_name"`
+	VesselType      string      `json:"vessel_type"`
+	Geom            interface{} `json:"geom"`
+	Label           string      `json:"label"`
+	VesselLoaFt     *float64    `json:"vessel_loa_ft"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
 }
 
+// reserved_radius_m: the swing radius sized from the vessel LOA at grant; NULL when the
+// application carries no LOA (preserves the legacy NULL-radius behavior).
 func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedMooringParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createAssignedMooring,
 		arg.TenantID,
@@ -157,6 +169,7 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 		arg.Geom,
 		arg.Label,
 		arg.VesselLoaFt,
+		arg.ReservedRadiusM,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

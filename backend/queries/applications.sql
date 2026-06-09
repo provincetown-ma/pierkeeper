@@ -31,13 +31,13 @@ SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
 
 -- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
-                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft,
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_id,
                                   field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
         sqlc.narg(mooring_field_id), sqlc.narg(mooring_id), $5,
-        $6, $7, $8, sqlc.narg(vessel_loa_ft),
+        $6, $7, $8, sqlc.narg(vessel_loa_ft), sqlc.narg(vessel_id),
         sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at))
 RETURNING id, status;
 
@@ -105,14 +105,21 @@ SET proposed_point = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326),
 WHERE id = $1;
 
 -- name: CreateAssignedMooring :one
+-- reserved_radius_m: the swing radius sized from the vessel LOA at grant; NULL when the
+-- application carries no LOA (preserves the legacy NULL-radius behavior).
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
-                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft)
+                      permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft,
+                      reserved_radius_m)
 VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'assigned', $2, sqlc.arg(label),
-        $3, $4, $5, $6, sqlc.narg(vessel_loa_ft))
+        $3, $4, $5, $6, sqlc.narg(vessel_loa_ft),
+        sqlc.narg(reserved_radius_m))
 RETURNING id;
 
 -- name: AssignExistingMooring :exec
+-- reserved_radius_m partial-update: COALESCE leaves the existing value when the grant carries
+-- no sized radius (nil), else stamps the swing radius sized from the vessel LOA.
 UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
-       vessel_loa_ft = sqlc.narg(vessel_loa_ft)
+       vessel_loa_ft = sqlc.narg(vessel_loa_ft),
+       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m)
 WHERE id = $1;

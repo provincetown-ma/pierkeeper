@@ -109,8 +109,21 @@ type SubmitInput struct {
 	VesselName     string
 	VesselType     string
 	VesselLoaFt    *float64
+	VesselID       *uuid.UUID // optional: a holder-owned vessel to size the swing radius + snapshot
 	AuthedUserID   *uuid.UUID // set when the request is authenticated
 	Host           string     // for the email link
+}
+
+// tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
+// to 5 when there's no harbor_settings row. Used to size swing radii at submit/propose/grant.
+// GetHarborSettings is RLS-scoped but still takes the tenant id explicitly (matches the
+// generated signature); callers pass the tenant they're already operating within.
+func tenantAllowanceM(ctx context.Context, q *gen.Queries, tenantID uuid.UUID) float64 {
+	st, err := q.GetHarborSettings(ctx, tenantID)
+	if err != nil {
+		return 5
+	}
+	return st.MooringSwingAllowanceM
 }
 
 // Submit creates an application atomically: resolve/create the applicant, validate
@@ -206,6 +219,25 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
+		// Resolve a picked vessel (holder-scoped) and snapshot LOA + name from it BEFORE the
+		// intake check, so a picker selection satisfies the mooring intake requirement the same
+		// way free-text does. A foreign/unknown vessel id (no rows) is ignored — the free-text
+		// fields stand. VesselType stays free-text (the vessel row carries a vessel_type_id, not
+		// a name; no lookup here).
+		if in.VesselID != nil && in.AuthedUserID != nil {
+			if v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *in.VesselID, UserID: *in.AuthedUserID}); e == nil {
+				if in.VesselLoaFt == nil {
+					loa := v.LengthFt
+					in.VesselLoaFt = &loa
+				}
+				if in.VesselName == "" {
+					in.VesselName = v.Name
+				}
+			} else if !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+		}
+
 		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
 		if spatialMode == spatialMooring {
 			if in.Phone == "" || in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
@@ -241,6 +273,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		params := gen.CreateApplicationParams{
 			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
+			VesselID:    pgUUID(in.VesselID),
 			FieldValues: fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
 		}
 
@@ -253,7 +286,13 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if in.Point == nil {
 					return ErrBadRequest
 				}
-				row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: *in.Point, CandidateRadius: 0})
+				// Size the candidate swing radius from the (possibly snapshotted) LOA; nil → 0
+				// (legacy point-only behavior). The vessel was resolved + snapshotted above.
+				rc := 0.0
+				if in.VesselLoaFt != nil {
+					rc = spatial.SwingRadiusM(*in.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
+				}
+				row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: *in.Point, CandidateRadius: rc})
 				if e != nil {
 					return e
 				}
@@ -520,7 +559,12 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		if !CanTransition(app.Status, StatusProposed) {
 			return ErrIllegalTransition
 		}
-		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: 0})
+		// Size the proposed location's swing radius from the application's vessel LOA; nil → 0.
+		radius := 0.0
+		if app.VesselLoaFt != nil {
+			radius = spatial.SwingRadiusM(*app.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
+		}
+		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: radius})
 		if e != nil {
 			return e
 		}
@@ -656,12 +700,22 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			var spotID *uuid.UUID
 			switch gi.SpatialMode {
 			case spatialMooring:
+				// Size the swing radius from the application's vessel LOA; nil → 0 (no radius
+				// stored, legacy point-only validation). Used both to re-validate the final
+				// placement and to stamp reserved_radius_m on the granted mooring.
+				radius := 0.0
+				var reservedRadius *float64
+				if app.VesselLoaFt != nil {
+					r := spatial.SwingRadiusM(*app.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
+					radius = r
+					reservedRadius = &r
+				}
 				// Mooring create/assign (unchanged behavior), capturing the mooring id so the
 				// permit can reference it.
 				switch derefStr(app.Kind) {
 				case KindPoint:
 					// The harbor master's placement obeys the same rules as an applicant's.
-					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: 0})
+					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: radius})
 					if e != nil {
 						return e
 					}
@@ -679,6 +733,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 						Label:        fmt.Sprintf("Mooring %d", count+1),
 						PermitNumber: permit, HolderName: holder,
 						VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+						ReservedRadiusM: reservedRadius,
 					})
 					if e != nil {
 						return e
@@ -695,6 +750,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 						ID: uuid.UUID(app.MooringID.Bytes), OwnerUserID: pgUUID(&app.UserID),
 						PermitNumber: permit, HolderName: holder,
 						VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+						ReservedRadiusM: reservedRadius,
 					}); e != nil {
 						return e
 					}
