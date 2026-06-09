@@ -54,6 +54,7 @@ type HarborSetting struct {
 	CenterLat              *float64           `json:"center_lat"`
 	DefaultZoom            float64            `json:"default_zoom"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
 }
 
 type InsurancePolicy struct {
@@ -131,6 +132,7 @@ type PermitApplication struct {
 	FieldValues          []byte             `json:"field_values"`
 	PermitSpotID         pgtype.UUID        `json:"permit_spot_id"`
 	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
+	VesselID             pgtype.UUID        `json:"vessel_id"`
 }
 
 type PermitApplicationEvent struct {

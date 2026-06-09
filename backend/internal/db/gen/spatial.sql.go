@@ -212,7 +212,7 @@ func (q *Queries) GetApprovedWatersGeoJSON(ctx context.Context) (string, error) 
 
 const getHarborSettings = `-- name: GetHarborSettings :one
 
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m
 FROM harbor_settings WHERE tenant_id = $1
 `
 
@@ -222,6 +222,7 @@ type GetHarborSettingsRow struct {
 	CenterLng              *float64 `json:"center_lng"`
 	CenterLat              *float64 `json:"center_lat"`
 	DefaultZoom            float64  `json:"default_zoom"`
+	MooringSwingAllowanceM float64  `json:"mooring_swing_allowance_m"`
 }
 
 // Spatial queries. Geometry NEVER crosses the sqlc boundary as a Go type:
@@ -236,6 +237,7 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 		&i.CenterLng,
 		&i.CenterLat,
 		&i.DefaultZoom,
+		&i.MooringSwingAllowanceM,
 	)
 	return i, err
 }
@@ -506,13 +508,14 @@ func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestricted
 }
 
 const upsertHarborSettings = `-- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
   center_lng = EXCLUDED.center_lng, center_lat = EXCLUDED.center_lat,
-  default_zoom = EXCLUDED.default_zoom, updated_at = now()
+  default_zoom = EXCLUDED.default_zoom,
+  mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m, updated_at = now()
 `
 
 type UpsertHarborSettingsParams struct {
@@ -522,6 +525,7 @@ type UpsertHarborSettingsParams struct {
 	CenterLng              *float64  `json:"center_lng"`
 	CenterLat              *float64  `json:"center_lat"`
 	DefaultZoom            float64   `json:"default_zoom"`
+	MooringSwingAllowanceM float64   `json:"mooring_swing_allowance_m"`
 }
 
 func (q *Queries) UpsertHarborSettings(ctx context.Context, arg UpsertHarborSettingsParams) error {
@@ -532,6 +536,7 @@ func (q *Queries) UpsertHarborSettings(ctx context.Context, arg UpsertHarborSett
 		arg.CenterLng,
 		arg.CenterLat,
 		arg.DefaultZoom,
+		arg.MooringSwingAllowanceM,
 	)
 	return err
 }

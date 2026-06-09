@@ -207,6 +207,47 @@ func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, er
 	return i, err
 }
 
+const getVesselForUser = `-- name: GetVesselForUser :one
+SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
+FROM vessels WHERE id = $1 AND user_id = $2
+`
+
+type GetVesselForUserParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type GetVesselForUserRow struct {
+	ID                uuid.UUID          `json:"id"`
+	UserID            uuid.UUID          `json:"user_id"`
+	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
+	Name              string             `json:"name"`
+	LengthFt          float64            `json:"length_ft"`
+	Commercial        bool               `json:"commercial"`
+	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
+	FieldValues       []byte             `json:"field_values"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// Holder-scoped read: a vessel is readable only by its owner. Used by the apply flow
+// to resolve the chosen vessel's LOA (so one tenant user can't read another's vessel).
+func (q *Queries) GetVesselForUser(ctx context.Context, arg GetVesselForUserParams) (GetVesselForUserRow, error) {
+	row := q.db.QueryRow(ctx, getVesselForUser, arg.ID, arg.UserID)
+	var i GetVesselForUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.VesselTypeID,
+		&i.Name,
+		&i.LengthFt,
+		&i.Commercial,
+		&i.InsurancePolicyID,
+		&i.FieldValues,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getVesselType = `-- name: GetVesselType :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
 FROM vessel_types WHERE id = $1

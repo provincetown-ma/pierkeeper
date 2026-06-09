@@ -31,16 +31,38 @@ type ValidationResult struct {
 	// when the point is outside every field. Carried so the apply flow can store it on the
 	// application without a second round-trip.
 	MooringFieldID *uuid.UUID `json:"-"`
+	// RadiusM is the candidate's swing-circle radius (meters) when a chosen vessel resolved
+	// one, else nil. Computed from the vessel's LOA + the harbor's allowance, and threaded
+	// into the two-sided placement check.
+	RadiusM *float64 `json:"radiusM,omitempty"`
 }
 
 // Validate runs the authoritative server-side placement check for the tenant: a point
 // is valid iff inside some mooring field, outside every restricted area, and not within
 // any existing mooring's reserved radius (meters). The mooring field is the placement
 // gate (it replaced the harbor boundary). Runs under RLS.
-func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string) (ValidationResult, error) {
+func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingUserID *uuid.UUID) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: 0})
+		// Resolve the candidate swing radius from the chosen vessel's LOA (holder-scoped:
+		// only the owner may read the vessel). A foreign/unknown vessel yields no radius.
+		rc := 0.0
+		if vesselID != nil && actingUserID != nil {
+			v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *vesselID, UserID: *actingUserID})
+			if e == nil {
+				allowance := 5.0
+				if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {
+					allowance = st.MooringSwingAllowanceM
+				} else if !errors.Is(se, pgx.ErrNoRows) {
+					return se
+				}
+				rc = SwingRadiusM(v.LengthFt, allowance)
+				res.RadiusM = &rc
+			} else if !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+		}
+		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: rc})
 		if e != nil {
 			return e
 		}
@@ -86,6 +108,7 @@ type MapSettings struct {
 	DefaultZoom            float64  `json:"defaultZoom"`
 	DefaultReservedRadiusM float64  `json:"defaultReservedRadiusM"`
 	OwnershipVisibility    string   `json:"ownershipVisibility"`
+	MooringSwingAllowanceM float64  `json:"mooringSwingAllowanceM"`
 }
 
 type MapData struct {
@@ -104,11 +127,12 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
-		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only"}
+		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: 5}
 		if st, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			out.Settings = MapSettings{
 				CenterLng: st.CenterLng, CenterLat: st.CenterLat, DefaultZoom: st.DefaultZoom,
 				DefaultReservedRadiusM: st.DefaultReservedRadiusM, OwnershipVisibility: st.OwnershipVisibility,
+				MooringSwingAllowanceM: st.MooringSwingAllowanceM,
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -216,11 +240,12 @@ type PickerUser struct {
 	DisplayName *string   `json:"displayName"`
 }
 
-func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64) error {
+func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM float64) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
+			MooringSwingAllowanceM: allowanceM,
 		})
 	})
 }

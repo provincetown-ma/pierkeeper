@@ -3,17 +3,18 @@
 -- All run inside WithTenantTx, so RLS scopes them to the current tenant.
 
 -- name: GetHarborSettings :one
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m
 FROM harbor_settings WHERE tenant_id = $1;
 
 -- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
   center_lng = EXCLUDED.center_lng, center_lat = EXCLUDED.center_lat,
-  default_zoom = EXCLUDED.default_zoom, updated_at = now();
+  default_zoom = EXCLUDED.default_zoom,
+  mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m, updated_at = now();
 
 -- name: ListHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at;

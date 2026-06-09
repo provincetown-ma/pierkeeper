@@ -68,7 +68,8 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON))
+	// TODO(A6): wire the chosen vessel + acting user to drive the swing radius.
+	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -87,25 +87,25 @@ func TestValidateMooringPoint(t *testing.T) {
 	}
 
 	// valid: inside a mooring field, not restricted, far from mooring -> resolves a field
-	if r, err := svc.Validate(ctx, tid, pt(-70.178, 42.046)); err != nil || !r.Valid {
+	if r, err := svc.Validate(ctx, tid, pt(-70.178, 42.046), nil, nil); err != nil || !r.Valid {
 		t.Fatalf("expected valid, got %s err=%v", reasons(r), err)
 	} else if r.MooringFieldID == nil {
 		t.Fatalf("expected a resolved mooring field id for an inside point, got nil")
 	}
 	// inside a restricted area
-	if r, _ := svc.Validate(ctx, tid, pt(-70.185, 42.053)); r.Valid || !has(r, "in_restricted_area") {
+	if r, _ := svc.Validate(ctx, tid, pt(-70.185, 42.053), nil, nil); r.Valid || !has(r, "in_restricted_area") {
 		t.Fatalf("expected in_restricted_area, got %s", reasons(r))
 	}
 	// outside every mooring field (the field is now the placement gate, not the harbor boundary)
-	if r, _ := svc.Validate(ctx, tid, pt(-70.200, 42.050)); r.Valid || !has(r, "outside_mooring_field") {
+	if r, _ := svc.Validate(ctx, tid, pt(-70.200, 42.050), nil, nil); r.Valid || !has(r, "outside_mooring_field") {
 		t.Fatalf("expected outside_mooring_field, got %s", reasons(r))
 	}
 	// ~5 m north of the mooring (radius 15 m) -> too close
-	if r, _ := svc.Validate(ctx, tid, pt(-70.180, 42.050045)); r.Valid || !has(r, "too_close_to_mooring") {
+	if r, _ := svc.Validate(ctx, tid, pt(-70.180, 42.050045), nil, nil); r.Valid || !has(r, "too_close_to_mooring") {
 		t.Fatalf("expected too_close_to_mooring, got %s", reasons(r))
 	}
 	// ~50 m north of the mooring -> NOT too close (and otherwise valid)
-	if r, err := svc.Validate(ctx, tid, pt(-70.180, 42.05045)); err != nil || !r.Valid {
+	if r, err := svc.Validate(ctx, tid, pt(-70.180, 42.05045), nil, nil); err != nil || !r.Valid {
 		t.Fatalf("expected valid at ~50m, got %s err=%v", reasons(r), err)
 	}
 }

@@ -68,6 +68,12 @@ ORDER BY v.created_at DESC;
 SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
 FROM vessels WHERE id = $1;
 
+-- name: GetVesselForUser :one
+-- Holder-scoped read: a vessel is readable only by its owner. Used by the apply flow
+-- to resolve the chosen vessel's LOA (so one tenant user can't read another's vessel).
+SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
+FROM vessels WHERE id = $1 AND user_id = $2;
+
 -- name: CreateVessel :one
 INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(vessel_type_id), sqlc.arg(name), sqlc.arg(length_ft), sqlc.arg(commercial), sqlc.narg(insurance_policy_id), sqlc.arg(field_values))
