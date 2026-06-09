@@ -10,12 +10,8 @@ import { api } from "../auth/csrf";
 import { geo, type Point } from "../lib/geojson";
 import type { components } from "@harbor/core";
 
-// PointPick is a point pick decorated with the server's validity preview + the swing radius.
-type PointPick = Extract<MapPick, { kind: "point" }> & {
-  valid?: boolean;
-  reasons?: string[];
-  radiusM?: number;
-};
+// Pick is a map pick decorated with the server's validity preview + the swing radius.
+type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number };
 
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
@@ -31,7 +27,7 @@ export default function Harbor() {
   const location = useLocation();
   // The Apply page hands the built-in Mooring type off here via navigation state.
   const [applyMode, setApplyMode] = useState(() => (location.state as { apply?: boolean } | null)?.apply === true);
-  const [pick, setPick] = useState<(MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number }) | null>(null);
+  const [pick, setPick] = useState<Pick | null>(null);
   // The picked vessel drives the swing circle: its id is sent to the validator (so the
   // server computes radiusM) and its LOA gives an instant local circle before the response.
   const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
@@ -95,8 +91,12 @@ export default function Harbor() {
                   lng: pick.lng,
                   lat: pick.lat,
                   // Server radiusM is authoritative; before it lands, preview from the vessel's
-                  // LOA (feet→meters + a small scope/chain allowance, matching the server's intent).
-                  radiusM: pick.radiusM ?? (selectedVesselLoaFt != null ? selectedVesselLoaFt * 0.3048 + 5 : undefined),
+                  // LOA (feet→meters) + the harbor's swing allowance (matching the server's formula).
+                  radiusM:
+                    pick.radiusM ??
+                    (selectedVesselLoaFt != null
+                      ? selectedVesselLoaFt * 0.3048 + (data?.settings.mooringSwingAllowanceM ?? 5)
+                      : undefined),
                   valid: pick.valid,
                 }
               : null

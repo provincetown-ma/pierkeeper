@@ -208,8 +208,10 @@ func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, er
 }
 
 const getVesselForUser = `-- name: GetVesselForUser :one
-SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
-FROM vessels WHERE id = $1 AND user_id = $2
+SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
+WHERE v.id = $1 AND v.user_id = $2
 `
 
 type GetVesselForUserParams struct {
@@ -221,6 +223,7 @@ type GetVesselForUserRow struct {
 	ID                uuid.UUID          `json:"id"`
 	UserID            uuid.UUID          `json:"user_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
+	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
 	LengthFt          float64            `json:"length_ft"`
 	Commercial        bool               `json:"commercial"`
@@ -230,7 +233,9 @@ type GetVesselForUserRow struct {
 }
 
 // Holder-scoped read: a vessel is readable only by its owner. Used by the apply flow
-// to resolve the chosen vessel's LOA (so one tenant user can't read another's vessel).
+// to resolve the chosen vessel's LOA + type name (so one tenant user can't read another's
+// vessel). Joins vessel_types for the type name so the application can snapshot it the
+// same way the free-text apply path does.
 func (q *Queries) GetVesselForUser(ctx context.Context, arg GetVesselForUserParams) (GetVesselForUserRow, error) {
 	row := q.db.QueryRow(ctx, getVesselForUser, arg.ID, arg.UserID)
 	var i GetVesselForUserRow
@@ -238,6 +243,7 @@ func (q *Queries) GetVesselForUser(ctx context.Context, arg GetVesselForUserPara
 		&i.ID,
 		&i.UserID,
 		&i.VesselTypeID,
+		&i.TypeName,
 		&i.Name,
 		&i.LengthFt,
 		&i.Commercial,

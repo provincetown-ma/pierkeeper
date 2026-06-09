@@ -104,7 +104,10 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	const mlat = 111054.84518809509
 	offN := func(lat, meters float64) float64 { return lat + meters/mlat }
 
-	// --- 1. Submit with VesselID (no free-text vessel name): LOA + name snapshot from the vessel ---
+	// --- 1. Submit with VesselID and NO free-text vessel (matches the web picker body, which
+	// sends only vesselId): LOA + name + TYPE all snapshot from the vessel, satisfying the
+	// mooring intake gate (which requires a non-empty vessel type). This is the integration
+	// path that a picker selection takes; if the type weren't snapshotted, intake would 400. ---
 	// A point ~555 m from the neighbor mooring, inside the field, clear of restricted.
 	validPoint := swingPt(-70.182, 41.045)
 	subPoint := validPoint
@@ -112,21 +115,20 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 		Kind:         applications.KindPoint,
 		Point:        &subPoint,
 		Phone:        "555-0100",
-		VesselType:   "powerboat",
 		VesselID:     &sc.callerVessel,
 		AuthedUserID: &sc.callerID,
 	})
 	if err != nil {
-		t.Fatalf("Submit with VesselID: %v", err)
+		t.Fatalf("Submit with VesselID (no free-text vessel): %v", err)
 	}
-	// Assert the application snapshotted vessel_id, LOA (40) and name from the vessel.
+	// Assert the application snapshotted vessel_id, LOA (40), name, and type from the vessel.
 	pool := openSuper(t, superDSN)
 	defer pool.Close()
 	var gotVesselID *string
 	var gotLOA *float64
-	var gotName string
-	if e := pool.QueryRow(ctx, `SELECT vessel_id::text, vessel_loa_ft, vessel_name FROM permit_applications WHERE id=$1`, appID).
-		Scan(&gotVesselID, &gotLOA, &gotName); e != nil {
+	var gotName, gotType string
+	if e := pool.QueryRow(ctx, `SELECT vessel_id::text, vessel_loa_ft, vessel_name, vessel_type FROM permit_applications WHERE id=$1`, appID).
+		Scan(&gotVesselID, &gotLOA, &gotName, &gotType); e != nil {
 		t.Fatalf("read application: %v", e)
 	}
 	if gotVesselID == nil || *gotVesselID != sc.callerVessel.String() {
@@ -137,6 +139,9 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	}
 	if gotName != "Caller Boat" {
 		t.Fatalf("vessel_name snapshot: got %q want %q", gotName, "Caller Boat")
+	}
+	if gotType != "Powerboat" {
+		t.Fatalf("vessel_type snapshot: got %q want %q (must come from the vessel's type, not free-text)", gotType, "Powerboat")
 	}
 
 	// --- 2. Grant: reserved_radius_m set from R_c = SwingRadiusM(40, 5) ---

@@ -70,9 +70,13 @@ FROM vessels WHERE id = $1;
 
 -- name: GetVesselForUser :one
 -- Holder-scoped read: a vessel is readable only by its owner. Used by the apply flow
--- to resolve the chosen vessel's LOA (so one tenant user can't read another's vessel).
-SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
-FROM vessels WHERE id = $1 AND user_id = $2;
+-- to resolve the chosen vessel's LOA + type name (so one tenant user can't read another's
+-- vessel). Joins vessel_types for the type name so the application can snapshot it the
+-- same way the free-text apply path does.
+SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
+WHERE v.id = $1 AND v.user_id = $2;
 
 -- name: CreateVessel :one
 INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values)

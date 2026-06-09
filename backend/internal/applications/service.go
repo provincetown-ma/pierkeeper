@@ -219,11 +219,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
-		// Resolve a picked vessel (holder-scoped) and snapshot LOA + name from it BEFORE the
-		// intake check, so a picker selection satisfies the mooring intake requirement the same
-		// way free-text does. A foreign/unknown vessel id (no rows) is ignored — the free-text
-		// fields stand. VesselType stays free-text (the vessel row carries a vessel_type_id, not
-		// a name; no lookup here).
+		// Resolve a picked vessel (holder-scoped) and snapshot LOA + name + type from it BEFORE
+		// the intake check, so a picker selection satisfies the mooring intake requirement the
+		// same way free-text does (the web picker sends only vesselId, no free-text vessel). A
+		// foreign/unknown vessel id (no rows) is ignored — the free-text fields stand.
 		if in.VesselID != nil && in.AuthedUserID != nil {
 			if v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *in.VesselID, UserID: *in.AuthedUserID}); e == nil {
 				if in.VesselLoaFt == nil {
@@ -232,6 +231,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				}
 				if in.VesselName == "" {
 					in.VesselName = v.Name
+				}
+				if in.VesselType == "" {
+					in.VesselType = v.TypeName
 				}
 			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
