@@ -30,6 +30,29 @@ RETURNING id;
 INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_type_id), sqlc.arg(field_key), sqlc.arg(label), sqlc.arg(field_type), sqlc.arg(show), sqlc.arg(requirement), sqlc.arg(options), sqlc.arg(position), sqlc.arg(built_in));
 
+-- name: GetVesselTypeBySlug :one
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
+FROM vessel_types WHERE slug = $1;
+
+-- name: UpdateVesselType :exec
+UPDATE vessel_types SET
+  name               = COALESCE(sqlc.narg(name), name),
+  slug               = COALESCE(sqlc.narg(slug), slug),
+  position           = COALESCE(sqlc.narg(position), position),
+  active             = COALESCE(sqlc.narg(active), active),
+  insurance_show     = COALESCE(sqlc.narg(insurance_show), insurance_show),
+  insurance_required = COALESCE(sqlc.narg(insurance_required), insurance_required)
+WHERE id = sqlc.arg(id);
+
+-- name: DeleteVesselType :exec
+DELETE FROM vessel_types WHERE id = $1;
+
+-- name: DeleteVesselTypeFields :exec
+DELETE FROM vessel_type_fields WHERE vessel_type_id = $1;
+
+-- name: CountVesselsForType :one
+SELECT count(*) FROM vessels WHERE vessel_type_id = $1;
+
 -- name: ListVesselsForUser :many
 SELECT v.id, v.vessel_type_id, t.name AS type_name, v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
 FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
