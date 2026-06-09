@@ -61,20 +61,106 @@ func Handler() http.Handler {
 		// this host (the tenant was resolved by tenancy.Middleware upstream).
 		tenant, _ := tenancy.FromContext(r.Context())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderHead(index, requestOrigin(r), tenant))
+		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant))
 	})
 }
 
-// renderHead makes og:url/og:image absolute for this origin and, on a municipality host,
-// swaps the title + description so a shared link reads as e.g. "Provincetown Harbor — …".
-func renderHead(index []byte, origin string, tenant *tenancy.Tenant) []byte {
-	out := bytes.ReplaceAll(index, []byte(defaultBase), []byte(origin))
+// route is one entry in the per-path link-preview table. pattern is the URL split on
+// "/"; a ":param" segment matches any non-empty segment. desc uses {M} = municipality
+// (tenant host) / "HarborMaster" (apex).
+type route struct {
+	pattern     []string
+	title, desc string
+}
+
+// routeTable mirrors web/src/App.tsx's <Route> list (KEEP IN SYNC when routes change).
+// title = the page's usePageTitle string; dynamic detail routes (:id/:slug) collapse to
+// their list title. The root "/" is intentionally absent (keeps the marketing title).
+var routeTable = []route{
+	{[]string{"apply"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
+	{[]string{"apply", ":slug"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
+	{[]string{"login"}, "Sign in", "Sign in to your {M} harbor account."},
+	{[]string{"register"}, "Create account", "Create a {M} harbor account."},
+	{[]string{"set-password"}, "Set your password", "Set your {M} harbor account password."},
+	{[]string{"reset"}, "Reset password", "Reset your {M} harbor account password."},
+	{[]string{"verify-email"}, "Verify email", "Verify your {M} harbor account email."},
+	{[]string{"applications"}, "My permits & applications", "Your moorings, permits, and applications in {M}."},
+	{[]string{"account", "vessels"}, "My vessels", "Add and manage the vessels on your {M} account."},
+	{[]string{"admin", "users"}, "Users", "Harbor administration — {M}."},
+	{[]string{"admin", "users", ":id"}, "Users", "Harbor administration — {M}."},
+	{[]string{"admin", "vessels"}, "All vessels", "Harbor administration — {M}."},
+	{[]string{"admin", "harbor"}, "Manage harbor", "Harbor administration — {M}."},
+	{[]string{"admin", "permit-types"}, "Permit types", "Harbor administration — {M}."},
+	{[]string{"admin", "permit-types", ":slug"}, "Permit types", "Harbor administration — {M}."},
+	{[]string{"admin", "applications"}, "Review applications", "Harbor administration — {M}."},
+	{[]string{"admin", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
+	{[]string{"admin", "municipalities"}, "Municipalities", "HarborMaster platform administration."},
+	{[]string{"admin", "municipalities", ":slug"}, "Municipalities", "HarborMaster platform administration."},
+}
+
+// routeMeta returns the per-path title + description template for a known route, or
+// ok=false for the root / an unknown path (which keep the per-host default decoration).
+func routeMeta(path string) (title, desc string, ok bool) {
+	if path != "/" {
+		path = strings.TrimSuffix(path, "/")
+	}
+	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for _, rt := range routeTable {
+		if segMatch(rt.pattern, segs) {
+			return rt.title, rt.desc, true
+		}
+	}
+	return "", "", false
+}
+
+func segMatch(pattern, segs []string) bool {
+	if len(pattern) != len(segs) {
+		return false
+	}
+	for i, ps := range pattern {
+		if strings.HasPrefix(ps, ":") {
+			if segs[i] == "" {
+				return false
+			}
+			continue
+		}
+		if ps != segs[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// renderHead rewrites the embedded index.html head for this request: og:url → the actual
+// deep link, og:image/base → this origin, and the title + description → page-specific
+// (known route) or the per-host municipality default (root / unknown path).
+func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant) []byte {
+	// 1. og:url → the actual deep link. MUST precede the base→origin pass (which would
+	//    otherwise consume this anchor and leave og:url at the bare origin). `path` already
+	//    has a leading slash, so it's origin+path (origin has no trailing slash).
+	out := bytes.ReplaceAll(index,
+		[]byte(`content="`+defaultBase+`/"`),
+		[]byte(`content="`+origin+path+`"`))
+	// 2. base → origin (now only rebases og:image).
+	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(origin))
+	// 3+4. title + description.
+	brand := "HarborMaster"
 	if tenant != nil && tenant.Name != "" {
+		brand = tenant.Name
+	}
+	if title, descTpl, ok := routeMeta(path); ok {
+		fullTitle := html.EscapeString(title + " · " + brand)
+		fullDesc := html.EscapeString(strings.ReplaceAll(descTpl, "{M}", brand))
+		out = bytes.ReplaceAll(out, []byte(defaultTitle), []byte(fullTitle))
+		out = bytes.ReplaceAll(out, []byte(defaultDesc), []byte(fullDesc))
+	} else if tenant != nil && tenant.Name != "" {
+		// Root / unknown on a tenant host: the existing marketing decoration.
 		title := html.EscapeString(tenant.Name + " Harbor — moorings & permits")
 		desc := html.EscapeString("Find, apply for, and manage moorings and permits in " + tenant.Name + ".")
 		out = bytes.ReplaceAll(out, []byte(defaultTitle), []byte(title))
 		out = bytes.ReplaceAll(out, []byte(defaultDesc), []byte(desc))
 	}
+	// Root / unknown on the apex: leave the index.html defaults (marketing).
 	return out
 }
 

@@ -8,13 +8,16 @@ import (
 )
 
 const sampleIndex = `<title>HarborMaster — municipal harbor and mooring management</title>` +
+	`<meta name="description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:title" content="HarborMaster — municipal harbor and mooring management" />` +
 	`<meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:url" content="https://www.harbormaster.boats/" />` +
-	`<meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />`
+	`<meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />` +
+	`<meta name="twitter:title" content="HarborMaster — municipal harbor and mooring management" />` +
+	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
 func TestRenderHeadApex(t *testing.T) {
-	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", nil))
+	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/", nil))
 	// no tenant: title/description stay default
 	if !strings.Contains(out, "HarborMaster — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
@@ -26,7 +29,7 @@ func TestRenderHeadApex(t *testing.T) {
 
 func TestRenderHeadTenant(t *testing.T) {
 	tn := &tenancy.Tenant{Name: "Provincetown"}
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", tn))
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/", tn))
 
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("tenant title not injected: %s", out)
@@ -40,5 +43,77 @@ func TestRenderHeadTenant(t *testing.T) {
 	}
 	if strings.Contains(out, "www.harbormaster.boats") {
 		t.Fatalf("default base host should have been replaced: %s", out)
+	}
+}
+
+func TestRenderHeadPerPathTenant(t *testing.T) {
+	tn := &tenancy.Tenant{Name: "Provincetown"}
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels", tn))
+	if !strings.Contains(out, "My vessels · Provincetown") {
+		t.Fatalf("per-path title missing: %s", out)
+	}
+	if !strings.Contains(out, "vessels on your Provincetown account") {
+		t.Fatalf("per-path description missing: %s", out)
+	}
+	// og:url is the actual deep link...
+	if !strings.Contains(out, `content="https://provincetown.harbor.app/account/vessels"`) {
+		t.Fatalf("og:url not the deep link: %s", out)
+	}
+	// ...and og:image is STILL rebased to the tenant origin (the og:url change must not break it).
+	if !strings.Contains(out, `content="https://provincetown.harbor.app/og-image.png"`) {
+		t.Fatalf("og:image rebase broken: %s", out)
+	}
+	// the title appears in <title> + og:title + twitter:title (3 occurrences).
+	if strings.Count(out, "My vessels · Provincetown") < 3 {
+		t.Fatalf("title not applied to all tags: %s", out)
+	}
+}
+
+func TestRenderHeadDynamicAndTrailingSlash(t *testing.T) {
+	tn := &tenancy.Tenant{Name: "Provincetown"}
+	// dynamic route: slug NOT resolved → static "Apply for a permit".
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/apply/kayak-racks", tn))
+	if !strings.Contains(out, "Apply for a permit · Provincetown") {
+		t.Fatalf("dynamic route title: %s", out)
+	}
+	// trailing slash decorates the same as the bare path.
+	out2 := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels/", tn))
+	if !strings.Contains(out2, "My vessels · Provincetown") {
+		t.Fatalf("trailing slash not trimmed: %s", out2)
+	}
+}
+
+func TestRenderHeadUnknownAndApexPath(t *testing.T) {
+	tn := &tenancy.Tenant{Name: "Provincetown"}
+	// unknown path on a tenant host → host default (marketing title).
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/nope", tn))
+	if !strings.Contains(out, "Provincetown Harbor — moorings") {
+		t.Fatalf("unknown path should fall back to host default: %s", out)
+	}
+	// per-path on the APEX (no tenant) → "· HarborMaster".
+	apex := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/account/vessels", nil))
+	if !strings.Contains(apex, "My vessels · HarborMaster") {
+		t.Fatalf("apex per-path title: %s", apex)
+	}
+}
+
+func TestRouteMetaMatcher(t *testing.T) {
+	cases := []struct {
+		path  string
+		title string
+		ok    bool
+	}{
+		{"/admin/users", "Users", true},
+		{"/admin/users/abc-123", "Users", true},
+		{"/admin/users/abc/extra", "", false}, // too many segments
+		{"/account/vessels", "My vessels", true},
+		{"/", "", false},     // root excluded
+		{"/nope", "", false}, // unknown
+	}
+	for _, c := range cases {
+		title, _, ok := routeMeta(c.path)
+		if ok != c.ok || title != c.title {
+			t.Fatalf("routeMeta(%q) = (%q, %v), want (%q, %v)", c.path, title, ok, c.title, c.ok)
+		}
 	}
 }
