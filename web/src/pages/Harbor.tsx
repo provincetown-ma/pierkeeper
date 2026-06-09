@@ -7,6 +7,8 @@ import { useMapData } from "../map/useMapData";
 import { MapView, type MapPick } from "../map/MapView";
 import { ApplyPanel } from "../map/ApplyPanel";
 import { api } from "../auth/csrf";
+import { geo, type Point } from "../lib/geojson";
+import type { components } from "@harbor/core";
 
 // PointPick is a point pick decorated with the server's validity preview + the swing radius.
 type PointPick = Extract<MapPick, { kind: "point" }> & {
@@ -48,13 +50,15 @@ export default function Harbor() {
   // vessel so the server returns its swing radius (radiusM) — the source of truth on the circle.
   const validatePoint = useCallback(
     async (lng: number, lat: number) => {
-      const { data: res } = await api.POST("/moorings/validate", {
-        body: { point: { type: "Point", coordinates: [lng, lat] }, vesselId: selectedVesselId ?? undefined } as never,
-      });
-      const r = res as { valid?: boolean; reasons?: string[]; radiusM?: number } | undefined;
+      const point: Point = { type: "Point", coordinates: [lng, lat] };
+      const body: components["schemas"]["ValidateRequest"] = {
+        point: geo(point),
+        vesselId: selectedVesselId ?? undefined,
+      };
+      const { data: res } = await api.POST("/moorings/validate", { body });
       setPick((prev) =>
         prev && prev.kind === "point" && prev.lng === lng && prev.lat === lat
-          ? { ...prev, valid: r?.valid, reasons: r?.reasons, radiusM: r?.radiusM }
+          ? { ...prev, valid: res?.valid, reasons: res?.reasons, radiusM: res?.radiusM }
           : prev,
       );
     },
