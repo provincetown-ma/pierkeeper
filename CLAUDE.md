@@ -636,7 +636,26 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Web:** the map's **"Get a mooring"** activates apply mode — click inside a **green mooring
   field** to place a new mooring at a validated `point`, or click an existing mooring to
   `claim_existing` it (the old `claim_box` kind was collapsed into `point` in migration 0030;
-  the contract no longer carries `claimBoxId`). `/applications`
+  the contract no longer carries `claimBoxId`). **Swing-circle apply (built):** the public map
+  renders **every existing mooring's faint swing circle** (a `mooring-circles` Turf-polygon layer
+  beneath `moorings-pt` in `MapView.applyData`, sized by each mooring's `reservedRadiusM ??
+  defaultReservedRadiusM`) so the field looks "full of boats." For a `point` pick the placed dot is
+  a **draggable candidate marker + live swing circle** (owned by `MapView` via `candidate` /
+  `onCandidateMove` props — created in an effect separate from the create-once map effect, handlers
+  read through refs so the map is never recreated). `Harbor`'s `validatePoint` posts
+  `/moorings/validate` with the picked `vesselId`; the circle is sized by the server-returned
+  `radiusM` (source of truth; a local `loaFt×0.3048+5` preview shows instantly before the response)
+  and **recolors green/red** from the two-sided `valid`. `ApplyPanel` shows a **vessel picker**
+  (`GET /vessels/mine`) for logged-in boaters — selecting a vessel drives the radius and submits
+  `vesselId` (the server snapshots the vessel + sizes R_c); **anonymous applicants keep the
+  free-text vessel fields** (name/type/LOA, no `vesselId`) so anonymous apply is unchanged. The HM
+  **`ApplicationWorkspace`** proposed pin gains the **same swing circle** (sized from the
+  application's `vessel.loaFt` + `settings.mooringSwingAllowanceM`, recolored by validity); the
+  admin **harbor-settings** panel (`AdminHarbor`) has a **"Swing allowance (m)"** input that
+  round-trips `mooringSwingAllowanceM` through `PUT /admin/harbor/settings`. Circle geometry is a
+  pure `web/src/lib/circle.ts` `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested); the
+  MapLibre drag itself is the jsdom carve-out (manual smoke), the vessel-picker + validate
+  round-trip are MSW-tested (`ApplyPanel.test.tsx`). `/applications`
   (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
   two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
   (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
