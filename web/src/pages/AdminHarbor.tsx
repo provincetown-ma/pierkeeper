@@ -40,6 +40,9 @@ export default function AdminHarbor() {
   const [hint, setHint] = useState("");
   const [mooringOpts, setMooringOpts] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const [latlng, setLatLng] = useState({ lat: "", lng: "" });
+  // Per-harbor rode/chain swing allowance (m), added to each boat's LOA to size its swing
+  // circle. Held locally (seeded from /map once) so the input is controlled; sent on save.
+  const [swingAllowance, setSwingAllowance] = useState("");
   // Name for the next drawn feature. null = use the auto-suggested default (next
   // number); a string = the admin's override. Reset after each save / target switch.
   const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
@@ -53,6 +56,12 @@ export default function AdminHarbor() {
     const { data: hs } = await api.GET("/admin/harbors");
     setHarbors((hs as Harbor[]) ?? []);
   }, [brand]);
+
+  // Seed the swing-allowance input from /map once it arrives (default 5 when absent).
+  const loadedSwing = data?.settings.mooringSwingAllowanceM;
+  useEffect(() => {
+    if (data) setSwingAllowance(String(loadedSwing ?? 5));
+  }, [loadedSwing, data]);
 
   useEffect(() => {
     mooringOptsRef.current = mooringOpts;
@@ -281,6 +290,7 @@ export default function AdminHarbor() {
         defaultZoom: map?.getZoom() ?? data?.settings.defaultZoom ?? 14,
         centerLng: c?.lng ?? data?.settings.centerLng ?? null,
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
+        mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : Number(swingAllowance),
       },
     });
     flash.success("Saved harbor settings (map start view updated).");
@@ -482,7 +492,18 @@ export default function AdminHarbor() {
           onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
           onDelete={(id) => void del("mooring-fields", id)} />
 
-        <div className="border-t pt-3">
+        <div className="border-t pt-3 space-y-2">
+          <label className="block text-xs text-slate-600">Swing allowance (m)
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              className="w-full border rounded px-2 py-1 mt-0.5"
+              value={swingAllowance}
+              onChange={(e) => setSwingAllowance(e.target.value)}
+            />
+            <span className="block text-[11px] text-slate-400 mt-0.5">Rode/chain reach added to each boat's LOA to size its swing circle.</span>
+          </label>
           <Button size="sm" onClick={() => void saveSettings()} className="text-xs">
             Save map start view + settings
           </Button>
