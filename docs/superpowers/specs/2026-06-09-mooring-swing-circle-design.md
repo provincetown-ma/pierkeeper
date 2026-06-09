@@ -42,18 +42,24 @@ A candidate mooring at point **P** with radius **R_c** is placeable iff:
 1. **The block (P) is inside a mooring field** (`ST_Covers(field.geom, P)`) — the gate, unchanged. (The
    *circle* may graze past the field edge; only the block must be inside — matches real fields where
    edge boats overhang.)
-2. **The swing circle clears every restricted area** — `NOT bool_or(ST_DWithin(r.geom::geography,
-   P::geography, R_c))` (the circle, not just the point — stricter than today).
-3. **The swing circle doesn't overlap any existing mooring's circle** — `NOT bool_or(ST_DWithin(
+2. **The block isn't in a restricted area, and (when sized) the swing circle clears them** —
+   `bool_or(ST_Intersects(r.geom, P) OR (R_c > 0 AND ST_DWithin(r.geom::geography, P::geography, R_c)))`.
+   The first term is today's exact point-in-restricted gate (planar `ST_Intersects`); the circle
+   clearance is OR-ed in **only when `R_c > 0`** — so a no-radius call is bit-identical to today.
+3. **The swing circle doesn't overlap any existing mooring's circle** — `bool_or(ST_DWithin(
    m.geom::geography, P::geography, R_c + COALESCE(m.reserved_radius_m, default)))` (the **two-sided**
-   refinement: today's check is one-sided — `R_c` was effectively 0).
+   refinement; this term is already `::geography` `ST_DWithin` today, so `R_c = 0` is exactly today's
+   one-sided check).
 
 Reason codes are unchanged (`outside_mooring_field`, `in_restricted_area`, `too_close_to_mooring`);
-the latter two now account for the candidate's own circle.
+the latter two now also account for the candidate's own circle when `R_c > 0`.
 
-**Back-compat / unification:** `ValidateMooringPoint` gains a `candidate_radius` param. With
-`candidate_radius = 0` it reduces to today's behavior (`ST_DWithin(…, 0)` ≈ point-in-restricted; the
-mooring threshold becomes just `m.reserved_radius_m`). So a bare point preview (no vessel) still works.
+**Back-compat (exact, not approximate):** `ValidateMooringPoint` gains a `candidate_radius` param.
+Because the restricted check **keeps `ST_Intersects` and only adds the circle term when `R_c > 0`** (NOT
+a blanket `ST_DWithin(…, R_c)` that would diverge from the planar test at the boundary), passing
+`candidate_radius = 0` is **bit-identical** to today's validation for the existing no-vessel callers
+(the validate endpoint with no vessel, and any legacy path). The `radius=0` regression-guard test
+asserts this exactly.
 
 ## 4. The apply experience (web)
 
@@ -62,17 +68,34 @@ mooring threshold becomes just `m.reserved_radius_m`). So a bare point preview (
   (saved to their account); that vessel's LOA drives `R_c`. **Anonymous (seamless) applicants keep the
   free-text vessel fields** (name/type/LOA) — `R_c` is computed from the typed LOA, no vessel record —
   so anonymous apply is not regressed. Either path yields an LOA → `R_c`.
-- **Draggable dot + live circle.** Place by click, then **drag** a MapLibre draggable marker; a **Turf
-  circle** (`@turf/turf` — new web dep) of radius `R_c` follows it and **recolors green/red** with
-  debounced server validation (`POST /moorings/validate` with `{ point, vesselId? }`). **Every existing
-  mooring renders with its own swing circle** (a faint `mooring-circles` GeoJSON polygon layer, each a
-  Turf buffer of its `reservedRadiusM` or the default) so the boater sees the field "full of boats" and
-  fits theirs among them.
+- **Server resolves `R_c` (LOA → radius), holder-scoped.** `SubmitInput` gains `VesselID *uuid.UUID`.
+  In `Submit`, **before** `ValidateMooringPoint`: if `VesselID` is set, read the vessel **holder-scoped
+  to the acting applicant** (a `GetVesselForUser(id, user_id)` query — NOT the unscoped `GetVessel`, so
+  one tenant-user can't read another's LOA) → its `length_ft`; else use the free-text `VesselLoaFt`.
+  Compute `R_c = SwingRadiusM(loa, allowance)` and pass it into the (now radius-aware)
+  `ValidateMooringPoint(point, R_c)`. The application snapshots the vessel name/type/LOA (as today) and
+  stores `vessel_id`. **Grant** reads LOA from the application's snapshot `vessel_loa_ft` (already
+  present) — no vessel lookup needed there.
+- **Draggable dot + live circle.** Place by click, then **drag** the candidate. **Architecture:** the
+  candidate marker + its swing circle live in **`MapView`** (which owns the MapLibre map), driven by new
+  props/callbacks (`candidate?: {lng,lat,radiusM,valid}`, `onCandidateMove(lng,lat)`) — `Harbor` keeps
+  the candidate state + the debounced `POST /moorings/validate`, and `ApplyPanel` stays an overlay. The
+  candidate is a `draggable:true` MapLibre marker; a **Turf circle** (`@turf/turf` — new web dep) of
+  radius `radiusM` follows it and **recolors green/red** from the latest validate result. (The
+  `ApplicationWorkspace` already creates its own map with a draggable proposed pin + `dragend → validate`
+  — that half just adds the circle + the two-sided result; only the *public* map needs the new
+  `MapView` candidate wiring.) **Every existing mooring renders with its own swing circle** — a faint
+  `mooring-circles` GeoJSON polygon layer added in `MapView.applyData`, each a Turf buffer of the
+  mooring's `reservedRadiusM ?? defaultReservedRadiusM` — so the boater sees the field "full of boats."
 - **Submit** → `POST /applications` with `{ point, vesselId? }` (+ the free-text vessel for anonymous).
   The server re-validates authoritatively with `R_c`.
 
-The `/moorings/validate` endpoint + `ValidationResult` gain the **computed `radiusM`** so the client
-draws the right circle (server is the source of truth for the radius, not just validity).
+The `/moorings/validate` endpoint + `ValidationResult` gain an **optional computed `radiusM`** so the
+client draws the right circle (server is the source of truth). The validate **request** gains a
+nullable `vesselId`; when present the spatial service resolves the holder-scoped LOA → `radiusM` + the
+two-sided check. **Anonymous** validate (auth-optional endpoint) has no vessel → it omits `vesselId`,
+the server uses `R_c = 0` (today's point check), and the client draws the preview circle from the typed
+LOA locally (the authoritative two-sided re-check happens at submit/grant once an LOA is in hand).
 
 ## 5. Grant + the HM workspace
 
@@ -101,6 +124,20 @@ draws the right circle (server is the source of truth for the radius, not just v
 - **`GET /map`** already exposes each mooring's `reservedRadiusM` + `settings.defaultReservedRadiusM`
   (used to render existing circles); adds `mooringSwingAllowanceM`. No change to the moorings feature
   shape otherwise.
+- **`GetVesselForUser(id, user_id) :one`** — a new holder-scoped vessel query (the existing `GetVessel`
+  is unscoped); `Submit` uses it so a vessel's LOA is read only for its owner.
+- **OpenAPI (all additive):** `ValidationResult.radiusM` (number, **optional** — omitted when no
+  vessel/radius), the validate-request `vesselId` (uuid, nullable), `ApplyRequest.vesselId` (uuid,
+  nullable), `MapSettings.mooringSwingAllowanceM` (number). The `ValidateMooring` handler computes +
+  returns `radiusM` via the spatial service.
+
+**Build sequencing (for the plan):** split into two checkpoints to isolate the high-risk SQL from the
+high-effort map UI — **(A) backend + contract:** the migration pair (harbor allowance + `vessel_id`) +
+backfill, `SwingRadiusM`, the two-sided `ValidateMooringPoint(point, radius)` with the radius=0
+regression guard, the holder-scoped vessel read + `R_c` in `Submit`, grant sets `reserved_radius_m`, the
+validate-handler `radiusM`, and the OpenAPI changes (gate: `go test ./...` + `make generate`); then
+**(B) web:** `@turf/turf`, the `mooring-circles` layer, the `MapView` draggable candidate + live recolor,
+the `ApplyPanel` vessel picker, and the workspace circle.
 
 ## 7. Out of scope / future (Slice 2 and beyond)
 
