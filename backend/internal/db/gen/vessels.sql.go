@@ -23,6 +23,17 @@ func (q *Queries) CountVesselTypes(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countVesselsForType = `-- name: CountVesselsForType :one
+SELECT count(*) FROM vessels WHERE vessel_type_id = $1
+`
+
+func (q *Queries) CountVesselsForType(ctx context.Context, vesselTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countVesselsForType, vesselTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createInsurancePolicy = `-- name: CreateInsurancePolicy :one
 INSERT INTO insurance_policies (tenant_id, user_id, insured_name, provider, policy_number, effective_date, expiry_date)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -115,6 +126,24 @@ func (q *Queries) DeleteVessel(ctx context.Context, arg DeleteVesselParams) erro
 	return err
 }
 
+const deleteVesselType = `-- name: DeleteVesselType :exec
+DELETE FROM vessel_types WHERE id = $1
+`
+
+func (q *Queries) DeleteVesselType(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteVesselType, id)
+	return err
+}
+
+const deleteVesselTypeFields = `-- name: DeleteVesselTypeFields :exec
+DELETE FROM vessel_type_fields WHERE vessel_type_id = $1
+`
+
+func (q *Queries) DeleteVesselTypeFields(ctx context.Context, vesselTypeID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteVesselTypeFields, vesselTypeID)
+	return err
+}
+
 const getInsurancePolicy = `-- name: GetInsurancePolicy :one
 SELECT id, user_id, insured_name, provider, policy_number, effective_date, expiry_date FROM insurance_policies WHERE id = $1
 `
@@ -197,6 +226,38 @@ type GetVesselTypeRow struct {
 func (q *Queries) GetVesselType(ctx context.Context, id uuid.UUID) (GetVesselTypeRow, error) {
 	row := q.db.QueryRow(ctx, getVesselType, id)
 	var i GetVesselTypeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Position,
+		&i.BuiltIn,
+		&i.Active,
+		&i.InsuranceShow,
+		&i.InsuranceRequired,
+	)
+	return i, err
+}
+
+const getVesselTypeBySlug = `-- name: GetVesselTypeBySlug :one
+SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
+FROM vessel_types WHERE slug = $1
+`
+
+type GetVesselTypeBySlugRow struct {
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	Slug              string    `json:"slug"`
+	Position          int32     `json:"position"`
+	BuiltIn           bool      `json:"built_in"`
+	Active            bool      `json:"active"`
+	InsuranceShow     string    `json:"insurance_show"`
+	InsuranceRequired string    `json:"insurance_required"`
+}
+
+func (q *Queries) GetVesselTypeBySlug(ctx context.Context, slug string) (GetVesselTypeBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getVesselTypeBySlug, slug)
+	var i GetVesselTypeBySlugRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -666,6 +727,40 @@ func (q *Queries) UpdateVessel(ctx context.Context, arg UpdateVesselParams) erro
 		arg.FieldValues,
 		arg.ID,
 		arg.UserID,
+	)
+	return err
+}
+
+const updateVesselType = `-- name: UpdateVesselType :exec
+UPDATE vessel_types SET
+  name               = COALESCE($1, name),
+  slug               = COALESCE($2, slug),
+  position           = COALESCE($3, position),
+  active             = COALESCE($4, active),
+  insurance_show     = COALESCE($5, insurance_show),
+  insurance_required = COALESCE($6, insurance_required)
+WHERE id = $7
+`
+
+type UpdateVesselTypeParams struct {
+	Name              *string   `json:"name"`
+	Slug              *string   `json:"slug"`
+	Position          *int32    `json:"position"`
+	Active            *bool     `json:"active"`
+	InsuranceShow     *string   `json:"insurance_show"`
+	InsuranceRequired *string   `json:"insurance_required"`
+	ID                uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateVesselType(ctx context.Context, arg UpdateVesselTypeParams) error {
+	_, err := q.db.Exec(ctx, updateVesselType,
+		arg.Name,
+		arg.Slug,
+		arg.Position,
+		arg.Active,
+		arg.InsuranceShow,
+		arg.InsuranceRequired,
+		arg.ID,
 	)
 	return err
 }

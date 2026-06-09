@@ -764,13 +764,13 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
 
-## Vessels (built — Phase 1a + 1b)
+## Vessels (built — Phase 1a + 1b + 2)
 
 First-class **vessels** owned by tenant users (an admin is a `user`, so admins own vessels
 the same way). A user owns many; each has a **type** (kayak, powerboat, …) that drives an
 **intelligent expanding form** — pick the type + flip a per-vessel **`commercial`** flag and
 the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD +
-the Phase 1b HM reads; configurator = Phase 2).
+the Phase 1b HM reads; the Phase 2 configurator).
 
 - **Tables** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` policy — migration
   **0032**):
@@ -859,11 +859,39 @@ the Phase 1b HM reads; configurator = Phase 2).
     `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the user's vessels as
     read-only cards via `GET /admin/users/{id}/vessels`. The Harbor admin overlay gains an
     **"All vessels"** link and renames "Manage admins" → **"Users"**.
+- **Vessel-type configurator (Phase 2 — no migration; reads/writes Phase-1a's tables):** the HM
+  edits the per-municipality catalog (the per-type field schema + custom fields/types + the
+  insurance policy + per-field Show/Required knobs). Code: `internal/vessels/types_admin.go`
+  (`ListAllTypes`/`GetTypeBySlug`/`BuiltInFields`/`CreateType`/`UpdateType`/`DeleteType`) +
+  `internal/api/vessel_type_handlers.go` + `router.go`. **Endpoints** (`auth.RequireAdmin`,
+  `RealmTenant`+`RoleAdmin`, RLS-scoped): `GET /admin/vessel-types` → an `AdminVesselTypeCatalog`
+  (`{types, builtInFields}` — ALL types incl. inactive as `AdminVesselType` rows [each with its
+  full field schema + `vesselCount`], plus the built-in field menu `builtInFields` as
+  `BuiltInVesselField`s); `GET /admin/vessel-types/by-slug/{slug}` (→ one `AdminVesselType`,
+  unknown → 404); `POST /admin/vessel-types`; `PUT /admin/vessel-types/{id}`;
+  `DELETE /admin/vessel-types/{id}`.
+  - **Atomic field-set replace** mirrors the permit-type builder: `UpdateType` runs
+    `DeleteVesselTypeFields` + `writeTypeFields` in ONE `WithTenantTx` (`Fields != nil` ⇒
+    replace), core columns COALESCE-partial (`sqlc.narg`).
+  - **Server-enforced built-in integrity** (server is the source of truth): `prepareFields`
+    **derives** a built-in field's label/type/options from the catalog (`catalogLookup`),
+    overriding client input; a built-in **type's slug is immutable** (a slug change is silently
+    dropped, not an error) and it **cannot be deleted** (`ErrBuiltInType` → 409); a custom type
+    **in use** by a vessel can't be deleted (`CountVesselsForType > 0` → `ErrTypeInUse` → 409). The
+    per-field Show (`always`/`commercial`) + Required (`optional`/`required`/
+    `required_if_commercial`) knobs and the type-level `insurance_show`/`insurance_required` are all
+    editable. Slug: malformed → `ErrInvalidSlug` (400), per-tenant duplicate → `ErrDuplicateSlug`
+    (409); unknown id/slug → `ErrTypeNotFound` (404). **`builtIn` is additive-optional on the
+    `VesselTypeField` OpenAPI schema** — the boater `GET /vessel-types` read ignores it.
+  - **Web:** `web/src/pages/AdminVesselTypes.tsx` (`/admin/vessel-types` + `/:slug`) — the builder
+    mirroring `AdminPermitTypes`: per-field Show/Required selectors, the type-level insurance
+    settings, "add built-in field" (from the catalog menu) + "add custom field", built-in guards
+    (slug read-only, no delete, built-in field label/type read-only), one atomic Save. The Harbor
+    admin overlay (`Harbor.tsx`) gains a **"Vessel types"** link. **Phase 1a's boater form picks up
+    schema edits automatically** (it renders from `GET /vessel-types`).
 - **Future seam / out of scope:** `length_ft` is captured for a future **mooring-application
-  integration** (vessel picker + auto reserved-radius from LOA — a single
-  `radiusForLength` plug-in point; not built here). **Phase 2** (the `/admin/vessel-types`
-  configurator — editing the per-type field schema + custom fields/types) is the remaining
-  upcoming slice; Phase 1a's schema-driven form picks up Phase 2 edits for free.
+  integration** (vessel picker + auto reserved-radius from LOA — a single `radiusForLength`
+  plug-in point; not built here) — the only remaining vessel-adjacent work.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
@@ -985,11 +1013,13 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   online payment/purchase.)
 - **Vessels** — first-class vessels owned by tenant users, municipality-scoped seeded
   **vessel types** (each a `show`/`requirement` field schema) + reusable `insurance_policies`,
-  driven by a type + `commercial`-flag smart form. **Phase 1a + 1b done** (data model + seed +
-  self-service `/account/vessels` + the shared `internal/fields` validator + `DynamicField`;
-  HM read surfaces — `/admin/vessels` all-vessels table, broadened `/admin/users` directory
-  with `?role` + vessel counts, per-user vessels) — see "Vessels (built — Phase 1a + 1b)"
-  above. **Upcoming:** Phase 2 (the `/admin/vessel-types` configurator); then the
+  driven by a type + `commercial`-flag smart form. **Fully delivered** (Phase 1a + 1b + 2):
+  data model + seed + self-service `/account/vessels` + the shared `internal/fields` validator +
+  `DynamicField`; HM read surfaces (`/admin/vessels` all-vessels table, broadened `/admin/users`
+  directory with `?role` + vessel counts, per-user vessels); **and the Phase 2 vessel-type
+  configurator** (`/admin/vessel-types` — the HM edits the catalog: per-type field schema +
+  custom fields/types + Show/Required knobs + insurance policy, with server-enforced built-in
+  integrity) — see "Vessels (built — Phase 1a + 1b + 2)" above. **Remaining (future):** the
   mooring-application vessel-picker + auto reserved-radius from LOA.
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
