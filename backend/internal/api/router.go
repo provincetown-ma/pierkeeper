@@ -164,6 +164,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types", si.CreatePermitType)
 			r.Put("/admin/permit-types/{id}", si.UpdatePermitType)
 			r.Delete("/admin/permit-types/{id}", si.DeletePermitType)
+
+			// Vessel types: the tenant's vessel-type configurator (admin).
+			r.Get("/admin/vessel-types", si.ListAdminVesselTypes)
+			r.Get("/admin/vessel-types/by-slug/{slug}", si.GetAdminVesselType)
+			r.Post("/admin/vessel-types", si.CreateVesselType)
+			r.Put("/admin/vessel-types/{id}", si.UpdateVesselType)
+			r.Delete("/admin/vessel-types/{id}", si.DeleteVesselType)
 		})
 	})
 
