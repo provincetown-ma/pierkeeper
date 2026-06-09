@@ -96,6 +96,11 @@ export default function Harbor() {
               </Link>
             )}
             {isAdmin && (
+              <Link to="/admin/vessel-types" className="block hover:underline" style={{ color: brand }}>
+                Vessel types
+              </Link>
+            )}
+            {isAdmin && (
               <Link to="/admin/vessels" className="block hover:underline" style={{ color: brand }}>
                 All vessels
               </Link>

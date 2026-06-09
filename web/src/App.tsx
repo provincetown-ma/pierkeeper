@@ -17,6 +17,7 @@ import AdminUserDetail from "./pages/AdminUserDetail";
 import AdminVessels from "./pages/AdminVessels";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
+import AdminVesselTypes from "./pages/AdminVesselTypes";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
 import MyVessels from "./pages/MyVessels";
@@ -95,6 +96,22 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminPermitTypes />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/vessel-types"
+            element={
+              <RequireAdmin>
+                <AdminVesselTypes />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/vessel-types/:slug"
+            element={
+              <RequireAdmin>
+                <AdminVesselTypes />
               </RequireAdmin>
             }
           />
