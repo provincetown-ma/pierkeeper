@@ -484,6 +484,56 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
 
+  /admin/vessel-types:
+    get:
+      operationId: listAdminVesselTypes
+      summary: List all vessel types with field schemas + the built-in field menu (admin)
+      responses:
+        "200": { description: vessel type catalog, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselTypeCatalog" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createVesselType
+      summary: Create a vessel type (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTypeInput" } } } }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: slug already in use }
+  /admin/vessel-types/by-slug/{slug}:
+    get:
+      operationId: getAdminVesselType
+      summary: Vessel type detail by slug (admin)
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: vessel type, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/vessel-types/{id}:
+    put:
+      operationId: updateVesselType
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTypeInput" } } } }
+      responses:
+        "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
+        "400": { description: invalid }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: slug already in use }
+    delete:
+      operationId: deleteVesselType
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: built-in or in use }
+
   /apply/permit-types:
     get:
       operationId: listApplyPermitTypes
@@ -1112,6 +1162,7 @@ components:
         show: { type: string, enum: [always, commercial] }
         requirement: { type: string, enum: [optional, required, required_if_commercial] }
         options: { type: array, items: { type: string } }
+        builtIn: { type: boolean, description: "true for catalog fields (label/type fixed); false for custom fields" }
     VesselType:
       type: object
       required: [id, name, slug, insuranceShow, insuranceRequired, fields]
@@ -1132,6 +1183,56 @@ components:
         commercial: { type: boolean }
         insurancePolicyId: { type: string, format: uuid, nullable: true }
         fieldValues: { type: object, additionalProperties: true }
+    BuiltInVesselField:
+      type: object
+      required: [key, label, type]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean] }
+        options: { type: array, items: { type: string } }
+    AdminVesselType:
+      type: object
+      required: [id, name, slug, position, builtIn, active, insuranceShow, insuranceRequired, vesselCount, fields]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        position: { type: integer }
+        builtIn: { type: boolean }
+        active: { type: boolean }
+        insuranceShow: { type: string, enum: [never, always, commercial] }
+        insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
+        vesselCount: { type: integer, description: "vessels using this type (delete guard)" }
+        fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeField" } }
+    AdminVesselTypeCatalog:
+      type: object
+      required: [types, builtInFields]
+      properties:
+        types: { type: array, items: { $ref: "#/components/schemas/AdminVesselType" } }
+        builtInFields: { type: array, items: { $ref: "#/components/schemas/BuiltInVesselField" } }
+    VesselTypeFieldInput:
+      type: object
+      required: [type, show, requirement, builtIn]
+      properties:
+        key: { type: string, description: "catalog key (built-in) or custom slug (optional; derived from label)" }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean] }
+        show: { type: string, enum: [always, commercial] }
+        requirement: { type: string, enum: [optional, required, required_if_commercial] }
+        options: { type: array, items: { type: string } }
+        builtIn: { type: boolean }
+    VesselTypeInput:
+      type: object
+      required: [name, active, insuranceShow, insuranceRequired, fields]
+      properties:
+        name: { type: string }
+        slug: { type: string, description: "optional; derived from name; ignored for built-in types" }
+        active: { type: boolean }
+        position: { type: integer, description: "optional reorder" }
+        insuranceShow: { type: string, enum: [never, always, commercial] }
+        insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
+        fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeFieldInput" } }
     InsurancePolicy:
       type: object
       required: [id, insuredName]

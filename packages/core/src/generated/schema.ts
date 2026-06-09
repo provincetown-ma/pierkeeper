@@ -659,6 +659,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/vessel-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all vessel types with field schemas + the built-in field menu (admin) */
+        get: operations["listAdminVesselTypes"];
+        put?: never;
+        /** Create a vessel type (admin) */
+        post: operations["createVesselType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessel-types/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vessel type detail by slug (admin) */
+        get: operations["getAdminVesselType"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessel-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateVesselType"];
+        post?: never;
+        delete: operations["deleteVesselType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apply/permit-types": {
         parameters: {
             query?: never;
@@ -1515,6 +1566,8 @@ export interface components {
             /** @enum {string} */
             requirement: "optional" | "required" | "required_if_commercial";
             options?: string[];
+            /** @description true for catalog fields (label/type fixed); false for custom fields */
+            builtIn?: boolean;
         };
         VesselType: {
             /** Format: uuid */
@@ -1538,6 +1591,59 @@ export interface components {
             fieldValues?: {
                 [key: string]: unknown;
             };
+        };
+        BuiltInVesselField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "text" | "number" | "date" | "select" | "boolean";
+            options?: string[];
+        };
+        AdminVesselType: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            position: number;
+            builtIn: boolean;
+            active: boolean;
+            /** @enum {string} */
+            insuranceShow: "never" | "always" | "commercial";
+            /** @enum {string} */
+            insuranceRequired: "optional" | "required" | "required_if_commercial";
+            /** @description vessels using this type (delete guard) */
+            vesselCount: number;
+            fields: components["schemas"]["VesselTypeField"][];
+        };
+        AdminVesselTypeCatalog: {
+            types: components["schemas"]["AdminVesselType"][];
+            builtInFields: components["schemas"]["BuiltInVesselField"][];
+        };
+        VesselTypeFieldInput: {
+            /** @description catalog key (built-in) or custom slug (optional; derived from label) */
+            key?: string;
+            label?: string;
+            /** @enum {string} */
+            type: "text" | "number" | "date" | "select" | "boolean";
+            /** @enum {string} */
+            show: "always" | "commercial";
+            /** @enum {string} */
+            requirement: "optional" | "required" | "required_if_commercial";
+            options?: string[];
+            builtIn: boolean;
+        };
+        VesselTypeInput: {
+            name: string;
+            /** @description optional; derived from name; ignored for built-in types */
+            slug?: string;
+            active: boolean;
+            /** @description optional reorder */
+            position?: number;
+            /** @enum {string} */
+            insuranceShow: "never" | "always" | "commercial";
+            /** @enum {string} */
+            insuranceRequired: "optional" | "required" | "required_if_commercial";
+            fields: components["schemas"]["VesselTypeFieldInput"][];
         };
         InsurancePolicy: {
             /** Format: uuid */
@@ -3634,6 +3740,244 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminVesselTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description vessel type catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselTypeCatalog"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselTypeInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselType"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description vessel type */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselType"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselTypeInput"];
+            };
+        };
+        responses: {
+            /** @description saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVesselType"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description slug already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteVesselType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description built-in or in use */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
