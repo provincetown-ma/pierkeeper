@@ -415,9 +415,13 @@ export default function AdminVesselTypes() {
                 )
               )}
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
-            </label>
+            {/* New types are always created active (server hardcodes it); the Active
+                toggle only applies when editing an existing type. */}
+            {draft.id && (
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
+              </label>
+            )}
           </div>
 
           {/* insurance */}
