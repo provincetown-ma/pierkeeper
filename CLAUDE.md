@@ -81,8 +81,17 @@ need; do not share the UI layer.
     suffixed with the municipality name on a tenant host (else "HarborMaster"). A page
     without a title is unfinished. Link-preview decoration (favicon + Open Graph /
     Twitter `<meta>` + the `og-image.png`) lives in `web/index.html` + `web/public/`;
-    the Go SPA handler (`internal/webui`) rewrites the title/description **per host** so
-    a shared municipality link reads as e.g. "Provincetown Harbor — moorings & permits".
+    the Go SPA handler (`internal/webui`) rewrites the title/description **per host** and
+    **per path** so a shared link previews *where it leads*. It maps `r.URL.Path` to a
+    page title + description via a `routeMeta` table (in `internal/webui/embed.go`)
+    mirroring `web/src/App.tsx`'s routes — titles are the pages' `usePageTitle` strings,
+    and dynamic `:id`/`:slug` detail routes collapse to their list title (static, no DB
+    lookup) — so e.g. `/account/vessels` previews as "My vessels · Provincetown". The
+    **root** `/` keeps the per-host marketing title ("Provincetown Harbor — moorings &
+    permits"); **unknown paths** fall back to it; the **apex** (no tenant) uses
+    `· HarborMaster`; `og:url` is the actual deep link (rebased to the request origin).
+    **Maintenance:** when web routes are added/renamed, update `internal/webui`'s
+    `routeTable` to keep it in sync with `App.tsx` + `usePageTitle`.
     The `og:image` itself is **generated per municipality** (name + brand color) at
     request time by `internal/webui/ogimage.go` (pure-Go `fogleman/gg` + embedded Go
     fonts — works in the distroless image), cached in-memory; the apex serves the static
