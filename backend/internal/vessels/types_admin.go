@@ -1,0 +1,359 @@
+package vessels
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/slug"
+)
+
+var (
+	ErrInvalidSlug   = errors.New("invalid slug")
+	ErrDuplicateSlug = errors.New("vessel type slug already in use")
+	ErrBuiltInType   = errors.New("built-in vessel type cannot be modified that way")
+	ErrTypeInUse     = errors.New("vessel type is in use by a vessel")
+	ErrTypeNotFound  = errors.New("vessel type not found")
+)
+
+// AdminVesselType is the configurator's view of a type (all types incl. inactive, with
+// per-field built_in + a vessel count for the delete guard).
+type AdminVesselType struct {
+	ID                uuid.UUID
+	Name, Slug        string
+	Position          int
+	BuiltIn, Active   bool
+	InsuranceShow     string
+	InsuranceRequired string
+	Fields            []AdminTypeField
+	VesselCount       int
+}
+type AdminTypeField struct {
+	Key, Label, Type, Show, Requirement string
+	Options                             []string
+	BuiltIn                             bool
+}
+
+// BuiltInField is one entry of the catalog menu the configurator offers when adding fields.
+type BuiltInField struct {
+	Key, Label, Type string
+	Options          []string
+}
+
+type TypeFieldInput struct {
+	Key, Label, Type, Show, Requirement string
+	Options                             []string
+	BuiltIn                             bool
+}
+type TypeCreateInput struct {
+	Name, Slug                       string
+	Active                           bool
+	InsuranceShow, InsuranceRequired string
+	Fields                           []TypeFieldInput
+}
+type TypeUpdateInput struct {
+	Name, Slug                       *string
+	Active                           *bool
+	Position                         *int
+	InsuranceShow, InsuranceRequired *string
+	Fields                           *[]TypeFieldInput
+}
+
+// BuiltInFields exposes the catalog menu (the built-in field definitions).
+func (s *Service) BuiltInFields() []BuiltInField {
+	out := make([]BuiltInField, 0, len(builtinFields))
+	for _, f := range builtinFields {
+		out = append(out, BuiltInField{Key: f.Key, Label: f.Label, Type: f.Type, Options: f.Options})
+	}
+	return out
+}
+
+// ListAllTypes returns every type (active + inactive) with its field schema + a vessel count.
+func (s *Service) ListAllTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesselType, error) {
+	var out []AdminVesselType
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		types, e := q.ListVesselTypes(ctx)
+		if e != nil {
+			return e
+		}
+		allFields, e := q.ListVesselTypeFields(ctx)
+		if e != nil {
+			return e
+		}
+		byType := map[uuid.UUID][]AdminTypeField{}
+		for _, f := range allFields {
+			byType[f.VesselTypeID] = append(byType[f.VesselTypeID], AdminTypeField{
+				Key: f.FieldKey, Label: f.Label, Type: f.FieldType, Show: f.Show,
+				Requirement: f.Requirement, Options: fields.DecodeOptions(f.Options), BuiltIn: f.BuiltIn,
+			})
+		}
+		for _, t := range types {
+			cnt, e := q.CountVesselsForType(ctx, t.ID)
+			if e != nil {
+				return e
+			}
+			at := AdminVesselType{
+				ID: t.ID, Name: t.Name, Slug: t.Slug, Position: int(t.Position),
+				BuiltIn: t.BuiltIn, Active: t.Active, InsuranceShow: t.InsuranceShow,
+				InsuranceRequired: t.InsuranceRequired, Fields: byType[t.ID], VesselCount: int(cnt),
+			}
+			if at.Fields == nil {
+				at.Fields = []AdminTypeField{}
+			}
+			out = append(out, at)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// GetTypeBySlug resolves a slug to its full AdminVesselType (RLS-scoped) → ErrTypeNotFound.
+func (s *Service) GetTypeBySlug(ctx context.Context, tid uuid.UUID, sl string) (AdminVesselType, error) {
+	var found AdminVesselType
+	var ok bool
+	all, err := s.ListAllTypes(ctx, tid)
+	if err != nil {
+		return AdminVesselType{}, err
+	}
+	for _, t := range all {
+		if t.Slug == sl {
+			found, ok = t, true
+			break
+		}
+	}
+	if !ok {
+		return AdminVesselType{}, ErrTypeNotFound
+	}
+	return found, nil
+}
+
+func (s *Service) CreateType(ctx context.Context, tid uuid.UUID, in TypeCreateInput) (uuid.UUID, error) {
+	sl := slug.Slugify(in.Name)
+	if in.Slug != "" {
+		sl = strings.ToLower(strings.TrimSpace(in.Slug))
+		if !slug.Valid(sl) {
+			return uuid.Nil, ErrInvalidSlug
+		}
+	}
+	if err := validateTypeCore(in.InsuranceShow, in.InsuranceRequired); err != nil {
+		return uuid.Nil, err
+	}
+	prepared, err := prepareFields(in.Fields)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		return uuid.Nil, ErrBadRequest
+	}
+
+	var id uuid.UUID
+	e := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		n, err := q.CountVesselTypes(ctx)
+		if err != nil {
+			return err
+		}
+		newID, err := q.InsertVesselType(ctx, gen.InsertVesselTypeParams{
+			TenantID: tid, Name: strings.TrimSpace(in.Name), Slug: sl, Position: int32(n),
+			BuiltIn: false, InsuranceShow: in.InsuranceShow, InsuranceRequired: in.InsuranceRequired,
+		})
+		if err != nil {
+			return err
+		}
+		id = newID
+		return writeTypeFields(ctx, q, tid, newID, prepared)
+	})
+	if pgerr.IsUniqueViolation(e) {
+		return uuid.Nil, ErrDuplicateSlug
+	}
+	return id, e
+}
+
+func (s *Service) UpdateType(ctx context.Context, tid, id uuid.UUID, in TypeUpdateInput) error {
+	if in.InsuranceShow != nil || in.InsuranceRequired != nil {
+		show, req := deref(in.InsuranceShow, "always"), deref(in.InsuranceRequired, "optional")
+		if err := validateTypeCore(show, req); err != nil {
+			return err
+		}
+	}
+	var prepared []preparedField
+	if in.Fields != nil {
+		p, err := prepareFields(*in.Fields)
+		if err != nil {
+			return err
+		}
+		prepared = p
+	}
+	var sl *string
+	if in.Slug != nil {
+		v := strings.ToLower(strings.TrimSpace(*in.Slug))
+		if !slug.Valid(v) {
+			return ErrInvalidSlug
+		}
+		sl = &v
+	}
+	e := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, err := q.GetVesselType(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTypeNotFound
+		}
+		if err != nil {
+			return err
+		}
+		// Built-in types: slug immutable — drop a slug change rather than error.
+		slugArg := sl
+		if cur.BuiltIn {
+			slugArg = nil
+		}
+		var pos *int32
+		if in.Position != nil {
+			v := int32(*in.Position)
+			pos = &v
+		}
+		if err := q.UpdateVesselType(ctx, gen.UpdateVesselTypeParams{
+			ID: id, Name: in.Name, Slug: slugArg, Position: pos, Active: in.Active,
+			InsuranceShow: in.InsuranceShow, InsuranceRequired: in.InsuranceRequired,
+		}); err != nil {
+			return err
+		}
+		if in.Fields != nil {
+			if err := q.DeleteVesselTypeFields(ctx, id); err != nil {
+				return err
+			}
+			if err := writeTypeFields(ctx, q, tid, id, prepared); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if pgerr.IsUniqueViolation(e) {
+		return ErrDuplicateSlug
+	}
+	return e
+}
+
+func (s *Service) DeleteType(ctx context.Context, tid, id uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		cur, err := q.GetVesselType(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTypeNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cur.BuiltIn {
+			return ErrBuiltInType
+		}
+		cnt, err := q.CountVesselsForType(ctx, id)
+		if err != nil {
+			return err
+		}
+		if cnt > 0 {
+			return ErrTypeInUse
+		}
+		return q.DeleteVesselType(ctx, id) // fields cascade (FK ON DELETE CASCADE)
+	})
+}
+
+type preparedField struct {
+	Key, Label, Type, Show, Requirement string
+	Options                             []string
+	BuiltIn                             bool
+}
+
+func validateTypeCore(insuranceShow, insuranceRequired string) error {
+	if !in3(insuranceShow, "never", "always", "commercial") {
+		return ErrBadRequest
+	}
+	if !in3(insuranceRequired, "optional", "required", "required_if_commercial") {
+		return ErrBadRequest
+	}
+	return nil
+}
+
+// prepareFields validates + normalizes the field set. Built-in fields derive label/type/
+// options from the catalog (server integrity); custom fields use the input + a slug key.
+// Rejects duplicate keys, invalid types/show/requirement, and select-without-options.
+func prepareFields(in []TypeFieldInput) ([]preparedField, error) {
+	out := make([]preparedField, 0, len(in))
+	seen := map[string]bool{}
+	for _, f := range in {
+		if !in2(f.Show, "always", "commercial") {
+			return nil, ErrBadRequest
+		}
+		if !in3(f.Requirement, "optional", "required", "required_if_commercial") {
+			return nil, ErrBadRequest
+		}
+		pf := preparedField{Show: f.Show, Requirement: f.Requirement, BuiltIn: f.BuiltIn}
+		if f.BuiltIn {
+			cf, ok := catalogLookup(f.Key)
+			if !ok {
+				return nil, ErrBadRequest // built-in key must be in the catalog
+			}
+			pf.Key, pf.Label, pf.Type, pf.Options = cf.Key, cf.Label, cf.Type, cf.Options
+		} else {
+			label := strings.TrimSpace(f.Label)
+			if label == "" {
+				return nil, ErrBadRequest
+			}
+			ft := f.Type
+			if !in5(ft, "text", "number", "date", "select", "boolean") {
+				return nil, ErrBadRequest
+			}
+			key := strings.ToLower(strings.TrimSpace(f.Key))
+			if key == "" || !slug.Valid(key) {
+				key = slug.Slugify(label)
+			}
+			opts := f.Options
+			if ft == "select" && len(opts) == 0 {
+				return nil, ErrBadRequest
+			}
+			if ft != "select" {
+				opts = nil
+			}
+			pf.Key, pf.Label, pf.Type, pf.Options = key, label, ft, opts
+		}
+		if seen[pf.Key] {
+			return nil, ErrBadRequest // duplicate field key in the type
+		}
+		seen[pf.Key] = true
+		out = append(out, pf)
+	}
+	return out, nil
+}
+
+func writeTypeFields(ctx context.Context, q *gen.Queries, tid, typeID uuid.UUID, fs []preparedField) error {
+	for i, f := range fs {
+		if err := q.InsertVesselTypeField(ctx, gen.InsertVesselTypeFieldParams{
+			TenantID: tid, VesselTypeID: typeID, FieldKey: f.Key, Label: f.Label, FieldType: f.Type,
+			Show: f.Show, Requirement: f.Requirement, Options: encodeOptions(f.Options),
+			Position: int32(i), BuiltIn: f.BuiltIn,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func encodeOptions(opts []string) []byte {
+	if opts == nil {
+		opts = []string{}
+	}
+	b, _ := json.Marshal(opts)
+	return b
+}
+func in2(v, a, b string) bool          { return v == a || v == b }
+func in3(v, a, b, c string) bool       { return v == a || v == b || v == c }
+func in5(v, a, b, c, d, e string) bool { return v == a || v == b || v == c || v == d || v == e }
+func deref(p *string, d string) string {
+	if p != nil {
+		return *p
+	}
+	return d
+}
