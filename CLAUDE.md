@@ -262,7 +262,8 @@ later platform-console deliverable.)
 PostGIS spatial domain + interactive maps.
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
-  (per-tenant: default reserved radius, `ownership_visibility`, map center/zoom),
+  (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
+  default 5 — migration 0034], `ownership_visibility`, map center/zoom),
   **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
   migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
   `moorings` (Point + reserved radius + status + optional `owner_user_id`), `mooring_fields`
@@ -284,6 +285,37 @@ PostGIS spatial domain + interactive maps.
   of truth; the client only previews (`POST /api/v1/moorings/validate`). **Admin mooring CRUD
   (`spatial.CreateMooring`/`UpdateMooring`, the `/admin/moorings` path) is EXEMPT** — the HM may
   place a mooring anywhere; the field gate governs only the applicant/HM apply→grant flow.
+- **Swing-circle placement (Slice 1, built):** a boat on a mooring swings in a circle of
+  **radius** `R_m = LOA_m + swing_allowance_m` (`spatial.SwingRadiusM(loaFt, allowanceM)`, the
+  pure server source of truth; `LOA_m = length_ft × 0.3048`, `swing_allowance_m` =
+  `harbor_settings.mooring_swing_allowance_m`). Placement is **two-sided**: `ValidateMooringPoint`
+  takes a `candidate_radius` param and a candidate at point P with radius R_c is placeable iff
+  (1) the block P is inside a mooring field (`ST_Covers`, the gate — the circle may graze the
+  edge), (2) P isn't in a restricted area **and**, when sized, its circle clears them
+  (`ST_Intersects(r.geom,P) OR (R_c>0 AND ST_DWithin(r.geom::geography,P::geography,R_c))`), and
+  (3) its circle doesn't overlap any existing mooring's circle
+  (`ST_DWithin(m.geom,P, R_c + COALESCE(m.reserved_radius_m, default))`). **`candidate_radius=0`
+  is bit-identical to the legacy point-only check** — the restricted term keeps the planar
+  `ST_Intersects` gate and only OR-s the geography circle when `R_c>0` (NOT a blanket
+  `ST_DWithin(…,0)`); reason codes are unchanged. R_c is resolved server-side: `Submit` reads the
+  chosen vessel **holder-scoped** (`GetVesselForUser(id, user_id)` — NOT the unscoped `GetVessel`,
+  so one user can't read another's LOA), snapshots its LOA + name onto the application, and stores
+  `permit_applications.vessel_id` (nullable FK, ON DELETE SET NULL — the **seam for the Slice-2
+  depth/draft check**, which will read the vessel's `draft_ft`). Submit/propose/grant all size R_c
+  the same way (nil LOA → R_c 0, not the bare allowance) via the shared `tenantAllowanceM` helper +
+  `spatial.DefaultSwingAllowanceM`. **Grant sets the mooring's `reserved_radius_m`** from the
+  application's snapshotted LOA (`CreateAssignedMooring`/`AssignExistingMooring`; nil LOA → left
+  NULL → renders at the tenant default). Migration 0034 **backfills** existing assigned moorings'
+  `reserved_radius_m` from their snapshotted `vessel_loa_ft` at the default-5 allowance (the ALTER
+  adds the column at default 5 before the in-migration backfill reads it, so the one-time backfill
+  always uses 5; null-LOA moorings stay null). **Depth-aware swing** (`√(rode²−depth²)+LOA`) is the
+  Slice-2 extension once a depth data source exists.
+- **`POST /api/v1/moorings/validate`** (`ValidateRequest`) now takes an optional nullable
+  `vesselId`; when present (and the caller is the authenticated owner) the server resolves the
+  holder-scoped LOA → R_c and returns the computed `radiusM` on `ValidationResult` (optional —
+  omitted when no vessel) plus the two-sided `valid`/`reasons`. Anonymous/no-vessel validate uses
+  R_c=0 (today's point check); the client previews the circle from the typed LOA locally and the
+  authoritative two-sided re-check runs at submit/grant once an LOA is in hand.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
   restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON.
