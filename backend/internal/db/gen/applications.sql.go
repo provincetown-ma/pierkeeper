@@ -72,14 +72,14 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
-                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_id,
+                                  applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_draft_ft, vessel_id,
                                   field_values, permit_spot_id, status, waitlisted_at)
 VALUES ($1, $2, $3, $4,
         CASE WHEN $9::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
         $10, $11, $5,
-        $6, $7, $8, $12, $13,
-        $14, $15, $16, $17)
+        $6, $7, $8, $12, $13, $14,
+        $15, $16, $17, $18)
 RETURNING id, status
 `
 
@@ -96,6 +96,7 @@ type CreateApplicationParams struct {
 	MooringFieldID pgtype.UUID        `json:"mooring_field_id"`
 	MooringID      pgtype.UUID        `json:"mooring_id"`
 	VesselLoaFt    *float64           `json:"vessel_loa_ft"`
+	VesselDraftFt  *float64           `json:"vessel_draft_ft"`
 	VesselID       pgtype.UUID        `json:"vessel_id"`
 	FieldValues    []byte             `json:"field_values"`
 	PermitSpotID   pgtype.UUID        `json:"permit_spot_id"`
@@ -122,6 +123,7 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.MooringFieldID,
 		arg.MooringID,
 		arg.VesselLoaFt,
+		arg.VesselDraftFt,
 		arg.VesselID,
 		arg.FieldValues,
 		arg.PermitSpotID,
@@ -246,7 +248,7 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
-       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
+       a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
        u.email AS applicant_email, u.display_name AS applicant_name
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
@@ -273,6 +275,7 @@ type GetApplicationForAdminRow struct {
 	VesselName           string      `json:"vessel_name"`
 	VesselType           string      `json:"vessel_type"`
 	VesselLoaFt          *float64    `json:"vessel_loa_ft"`
+	VesselDraftFt        *float64    `json:"vessel_draft_ft"`
 	ApplicantEmail       string      `json:"applicant_email"`
 	ApplicantName        *string     `json:"applicant_name"`
 }
@@ -299,6 +302,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,
+		&i.VesselDraftFt,
 		&i.ApplicantEmail,
 		&i.ApplicantName,
 	)

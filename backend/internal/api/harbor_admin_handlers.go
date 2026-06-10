@@ -70,7 +70,10 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 	if b.MooringSwingAllowanceM != nil {
 		allowance = float64(*b.MooringSwingAllowanceM)
 	}
-	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance); err != nil {
+	// TODO(C1): thread b.DepthSafetyMarginM once the OpenAPI settings shape carries it; for
+	// now write the default so the NOT NULL column stays valid (Phase C wires the real value).
+	margin := spatial.DefaultDepthSafetyMarginM
+	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin); err != nil {
 		return nil, err
 	}
 	return PutHarborSettings204Response{}, nil

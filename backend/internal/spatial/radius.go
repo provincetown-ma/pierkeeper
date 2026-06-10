@@ -1,11 +1,82 @@
 package spatial
 
+import (
+	"encoding/json"
+	"strconv"
+)
+
 // feetToMeters is the international-foot conversion (exact).
 const feetToMeters = 0.3048
+
+// DraftMetersFromFieldValues reads a vessel's "draft_ft" out of its field_values jsonb and
+// returns it in METERS (draft_ft × 0.3048). The value is stored keyed by field_key (the
+// vessel form keys by field_key, not a UUID). draft_ft may arrive as a JSON number, a
+// json.Number, or a string. Absent / 0 / negative / unparseable → 0 (no draft check),
+// which keeps the draft term off for vessels that never recorded a draft. This is the
+// server source of truth for the draft used in the too-shallow placement check.
+func DraftMetersFromFieldValues(fv []byte) float64 {
+	if len(fv) == 0 {
+		return 0
+	}
+	var m map[string]any
+	if err := json.Unmarshal(fv, &m); err != nil {
+		return 0
+	}
+	ft := coerceFloat(m["draft_ft"])
+	if ft <= 0 {
+		return 0
+	}
+	return ft * feetToMeters
+}
+
+// DraftFeetFromFieldValues reads a vessel's "draft_ft" out of its field_values jsonb in
+// FEET (the unit the application snapshots, mirroring vessel_loa_ft). Absent / 0 /
+// negative / unparseable → 0. Use DraftMetersFromFieldValues for the placement check.
+func DraftFeetFromFieldValues(fv []byte) float64 {
+	if len(fv) == 0 {
+		return 0
+	}
+	var m map[string]any
+	if err := json.Unmarshal(fv, &m); err != nil {
+		return 0
+	}
+	if ft := coerceFloat(m["draft_ft"]); ft > 0 {
+		return ft
+	}
+	return 0
+}
+
+// coerceFloat best-effort-coerces a decoded JSON value (number, json.Number, or numeric
+// string) to a float64; anything else → 0.
+func coerceFloat(v any) float64 {
+	switch t := v.(type) {
+	case float64:
+		return t
+	case json.Number:
+		f, err := t.Float64()
+		if err != nil {
+			return 0
+		}
+		return f
+	case string:
+		f, err := strconv.ParseFloat(t, 64)
+		if err != nil {
+			return 0
+		}
+		return f
+	default:
+		return 0
+	}
+}
 
 // DefaultSwingAllowanceM is the fallback per-harbor rode/chain swing allowance (meters)
 // used when a tenant has no harbor_settings row yet. R = LOA_m + allowance.
 const DefaultSwingAllowanceM = 5.0
+
+// DefaultDepthSafetyMarginM is the fallback under-keel safety clearance (meters) used when
+// a tenant has no harbor_settings row yet (mirrors the harbor_settings column default). A
+// placement is too shallow iff draft + this margin exceeds the conservative low-water depth.
+const DefaultDepthSafetyMarginM = 0.5
 
 // SwingRadiusM computes a vessel's mooring swing-circle radius in meters:
 // R = LOA(m) + swing_allowance(m). The block is the circle center, the boat's far

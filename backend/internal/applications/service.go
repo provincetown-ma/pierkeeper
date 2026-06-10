@@ -223,6 +223,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// the intake check, so a picker selection satisfies the mooring intake requirement the
 		// same way free-text does (the web picker sends only vesselId, no free-text vessel). A
 		// foreign/unknown vessel id (no rows) is ignored — the free-text fields stand.
+		// vesselDraftFt is the candidate's draft in FEET, snapshotted onto the application
+		// (frozen-at-submit, mirroring VesselLoaFt). Resolved from the picked vessel below; 0
+		// when no vessel / no recorded draft (→ no depth check).
+		var vesselDraftFt float64
 		if in.VesselID != nil && in.AuthedUserID != nil {
 			if v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *in.VesselID, UserID: *in.AuthedUserID}); e == nil {
 				if in.VesselLoaFt == nil {
@@ -235,6 +239,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if in.VesselType == "" {
 					in.VesselType = v.TypeName
 				}
+				vesselDraftFt = spatial.DraftFeetFromFieldValues(v.FieldValues)
 			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
@@ -272,11 +277,19 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			waitlistedAt = pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
 		}
 
+		// Snapshot the draft (feet) onto the application when one was resolved (>0); nil
+		// preserves the legacy NULL (no draft recorded → no depth check at propose/grant).
+		var draftFtPtr *float64
+		if vesselDraftFt > 0 {
+			d := vesselDraftFt
+			draftFtPtr = &d
+		}
 		params := gen.CreateApplicationParams{
 			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
-			VesselID:    pgUUID(in.VesselID),
-			FieldValues: fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
+			VesselDraftFt: draftFtPtr,
+			VesselID:      pgUUID(in.VesselID),
+			FieldValues:   fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
 		}
 
 		// 4. spatial validation by the resolved type's spatial mode.
@@ -294,11 +307,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if in.VesselLoaFt != nil {
 					rc = spatial.SwingRadiusM(*in.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
 				}
-				row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: *in.Point, CandidateRadius: rc})
+				// candidate_draft_m sizes the too-shallow depth check (feet → meters); 0 = no
+				// draft check (legacy behavior, bit-identical when no draft was recorded).
+				draftM := vesselDraftFt * 0.3048
+				row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: *in.Point, CandidateRadius: rc, CandidateDraftM: draftM})
 				if e != nil {
 					return e
 				}
-				if reasons := spatial.ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose); len(reasons) > 0 {
+				if reasons := spatial.ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose, row.TooShallow); len(reasons) > 0 {
 					return ErrInvalidPlacement{Reasons: reasons}
 				}
 				params.Point = in.Point
@@ -566,11 +582,17 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		if app.VesselLoaFt != nil {
 			radius = spatial.SwingRadiusM(*app.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
 		}
-		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: radius})
+		// Re-validate depth at the proposed location using the snapshotted draft (frozen at
+		// submit, consistent with VesselLoaFt — no live vessel read); nil → 0 (no depth check).
+		draftM := 0.0
+		if app.VesselDraftFt != nil {
+			draftM = *app.VesselDraftFt * 0.3048
+		}
+		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: radius, CandidateDraftM: draftM})
 		if e != nil {
 			return e
 		}
-		if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+		if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose, vr.TooShallow); len(reasons) > 0 {
 			return ErrInvalidPlacement{Reasons: reasons}
 		}
 		if e := q.SetApplicationProposal(ctx, gen.SetApplicationProposalParams{ID: appID, Point: point, ProposedPermitNumber: permitNumber}); e != nil {
@@ -712,16 +734,22 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					radius = r
 					reservedRadius = &r
 				}
+				// Re-validate depth at the final placement with the snapshotted draft (feet →
+				// meters); nil → 0 (no depth check). Frozen at submit, consistent with LOA.
+				draftM := 0.0
+				if app.VesselDraftFt != nil {
+					draftM = *app.VesselDraftFt * 0.3048
+				}
 				// Mooring create/assign (unchanged behavior), capturing the mooring id so the
 				// permit can reference it.
 				switch derefStr(app.Kind) {
 				case KindPoint:
 					// The harbor master's placement obeys the same rules as an applicant's.
-					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: radius})
+					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: radius, CandidateDraftM: draftM})
 					if e != nil {
 						return e
 					}
-					if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose); len(reasons) > 0 {
+					if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose, vr.TooShallow); len(reasons) > 0 {
 						return ErrInvalidPlacement{Reasons: reasons}
 					}
 					// Give the new mooring a default name so nothing is ever unnamed; the

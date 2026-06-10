@@ -3,18 +3,19 @@
 -- All run inside WithTenantTx, so RLS scopes them to the current tenant.
 
 -- name: GetHarborSettings :one
-SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m
+SELECT default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m
 FROM harbor_settings WHERE tenant_id = $1;
 
 -- name: UpsertHarborSettings :exec
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), now())
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, mooring_swing_allowance_m, depth_safety_margin_m, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(mooring_swing_allowance_m), sqlc.arg(depth_safety_margin_m), now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   default_reserved_radius_m = EXCLUDED.default_reserved_radius_m,
   ownership_visibility      = EXCLUDED.ownership_visibility,
   center_lng = EXCLUDED.center_lng, center_lat = EXCLUDED.center_lat,
   default_zoom = EXCLUDED.default_zoom,
-  mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m, updated_at = now();
+  mooring_swing_allowance_m = EXCLUDED.mooring_swing_allowance_m,
+  depth_safety_margin_m = EXCLUDED.depth_safety_margin_m, updated_at = now();
 
 -- name: ListHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at;
@@ -106,13 +107,39 @@ SELECT COUNT(*) FROM moorings;
 -- name: ValidateMooringPoint :one
 -- Authoritative placement check. The MOORING FIELD is the placement gate: a point is
 -- placeable iff inside some field, the block (and, when sized, its swing circle) clears
--- every restricted area, and the candidate's swing circle doesn't overlap any existing
--- mooring's circle. candidate_radius is the applicant's swing radius in meters (0 = the
--- legacy point-only check; passing 0 is bit-identical to the pre-swing-circle behavior —
--- the restricted check keeps the planar ST_Intersects gate and only OR-s the geography
--- circle term when radius>0). RLS scopes all tables to the tenant.
+-- every restricted area, the candidate's swing circle doesn't overlap any existing
+-- mooring's circle, and the swing circle isn't too shallow for the candidate's draft.
+-- candidate_radius is the applicant's swing radius in meters (0 = the legacy point-only
+-- check; passing 0 is bit-identical to the pre-swing-circle behavior — the restricted
+-- check keeps the planar ST_Intersects gate and only OR-s the geography circle term when
+-- radius>0). candidate_draft_m is the candidate vessel's draft in meters (0 = no draft
+-- check). RLS scopes all tables to the tenant.
+--
+-- DEPTH (safety-critical): the raster stores NAVD88 elevations (negative-down).
+-- Conservative low-water depth = low_water_offset_m − elevation. The boat sweeps a swing
+-- circle of radius candidate_radius; the SHALLOWEST water it sweeps = the MAX elevation
+-- over the circle, so min_depth_m = low_water_offset_m − max_elevation_over_circle and
+-- too_shallow := (candidate_draft_m + depth_safety_margin_m) > min_depth_m. INVARIANT: at
+-- candidate_radius=0 OR no survey, the `shallow` CTE yields no rows ⇒ max_elev NULL ⇒
+-- too_shallow=false + min_depth_m=NULL with NO raster work, so existing draft-0 callers are
+-- bit-identical and the other 3 booleans are unchanged.
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
-     s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def FROM harbor_settings)
+     s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def,
+                  COALESCE(MAX(depth_safety_margin_m), 0.5) AS def_margin FROM harbor_settings),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     shallow AS (
+       SELECT (ST_SummaryStats(ST_Union(ST_Clip(t.rast,
+                 ST_Buffer(ST_Transform(p.geom, (SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))))).max AS max_elev
+       FROM depth_raster_tiles t, p
+       WHERE EXISTS (SELECT 1 FROM sv)
+         AND sqlc.arg(candidate_radius)::float8 > 0
+         AND t.survey_id = (SELECT id FROM sv)
+         AND ST_Intersects(t.rast, ST_Buffer(ST_Transform(p.geom, (SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))
+     ),
+     depth AS (
+       SELECT (sv.low_water_offset_m - shallow.max_elev)::float8 AS min_depth_m
+       FROM sv, shallow WHERE shallow.max_elev IS NOT NULL
+     )
 SELECT
   COALESCE((SELECT bool_or(ST_Covers(f.geom, p.geom)) FROM mooring_fields f, p), false)::boolean AS in_mooring_field,
   COALESCE((SELECT bool_or(
@@ -122,7 +149,13 @@ SELECT
     ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             sqlc.arg(candidate_radius)::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
-            FROM moorings m, p), false)::boolean AS too_close;
+            FROM moorings m, p), false)::boolean AS too_close,
+  CASE WHEN sqlc.arg(candidate_draft_m)::float8 > 0 AND depth.min_depth_m IS NOT NULL
+      THEN ((SELECT def_margin FROM s) + sqlc.arg(candidate_draft_m)::float8) > depth.min_depth_m
+      ELSE false END::boolean AS too_shallow,
+  depth.min_depth_m AS min_depth_m
+FROM (SELECT 1) AS _one
+LEFT JOIN depth ON true;
 
 -- name: FieldContainingPoint :one
 -- The mooring field that contains the point (oldest wins on overlap), or no row when the

@@ -36,6 +36,10 @@ type ValidationResult struct {
 	// one, else nil. Computed from the vessel's LOA + the harbor's allowance, and threaded
 	// into the two-sided placement check.
 	RadiusM *float64 `json:"radiusM,omitempty"`
+	// MinDepthM is the conservative low-water depth (meters) of the SHALLOWEST water the
+	// candidate's swing circle sweeps (low_water_offset − max elevation over the circle), or
+	// nil when there's no depth survey / no radius / the circle sweeps no surveyed cells.
+	MinDepthM *float64 `json:"minDepthM,omitempty"`
 }
 
 // Validate runs the authoritative server-side placement check for the tenant: a point
@@ -48,6 +52,7 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		// Resolve the candidate swing radius from the chosen vessel's LOA (holder-scoped:
 		// only the owner may read the vessel). A foreign/unknown vessel yields no radius.
 		rc := 0.0
+		draftM := 0.0
 		if vesselID != nil && actingUserID != nil {
 			v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *vesselID, UserID: *actingUserID})
 			if e == nil {
@@ -59,15 +64,18 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 				}
 				rc = SwingRadiusM(v.LengthFt, allowance)
 				res.RadiusM = &rc
+				// Resolve the vessel's draft (meters) for the too-shallow depth check.
+				draftM = DraftMetersFromFieldValues(v.FieldValues)
 			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
 		}
-		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: rc})
+		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: rc, CandidateDraftM: draftM})
 		if e != nil {
 			return e
 		}
-		res.Reasons = ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose)
+		res.Reasons = ReasonsFor(row.InMooringField, row.InRestricted, row.TooClose, row.TooShallow)
+		res.MinDepthM = row.MinDepthM
 		res.Valid = len(res.Reasons) == 0
 		// Resolve the containing field (oldest wins). Only needed when inside a field.
 		if row.InMooringField {
@@ -86,8 +94,9 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 
 // ReasonsFor maps the placement-validation booleans to reason codes. Shared by the
 // validate endpoint and the apply flow so the codes live in exactly one place. The first
-// boolean is now "inside a mooring field" — the field is the placement gate.
-func ReasonsFor(inMooringField, inRestricted, tooClose bool) []string {
+// boolean is "inside a mooring field" (the placement gate); the last is "too shallow for
+// the candidate's draft" (depth, safety-critical).
+func ReasonsFor(inMooringField, inRestricted, tooClose, tooShallow bool) []string {
 	reasons := []string{}
 	if !inMooringField {
 		reasons = append(reasons, "outside_mooring_field")
@@ -97,6 +106,9 @@ func ReasonsFor(inMooringField, inRestricted, tooClose bool) []string {
 	}
 	if tooClose {
 		reasons = append(reasons, "too_close_to_mooring")
+	}
+	if tooShallow {
+		reasons = append(reasons, "too_shallow")
 	}
 	return reasons
 }
@@ -241,12 +253,12 @@ type PickerUser struct {
 	DisplayName *string   `json:"displayName"`
 }
 
-func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM float64) error {
+func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
-			MooringSwingAllowanceM: allowanceM,
+			MooringSwingAllowanceM: allowanceM, DepthSafetyMarginM: marginM,
 		})
 	})
 }
