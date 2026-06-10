@@ -125,12 +125,20 @@ blocks, eelgrass boundaries) are **out of scope** here (future features).
     heavy raster work happens in the DB.
 - **Vector layers — `POST /admin/survey-layer/{kind}`** (`auth.RequireAdmin`, `kind ∈ {eelgrass,
   mooring_block}`, JSON body = a **GeoJSON FeatureCollection**). No GDAL/multipart: a normal JSON handler.
-  In one `WithTenantTx`: validate `kind`; for each feature `ST_SetSRID(ST_GeomFromGeoJSON(geom),4326)`
-  (the body is expected in 4326 — the standard GeoJSON CRS; the HM exports the survey shapefile → GeoJSON,
-  which reprojects to 4326); store `properties` as jsonb; **replace** the tenant's existing rows of that
-  `kind`. Returns `{kind, featureCount}`. **`GET /admin/survey-layer/{kind}`** → the stored
-  FeatureCollection (or empty); **`DELETE /admin/survey-layer/{kind}`** clears it. (Distinct from the
-  bathy raster endpoint; both live under the admin "Survey data" UI.)
+  In one `WithTenantTx`: validate `kind`; for each feature ingest the geometry **CRS-safely** — a naive
+  `ST_SetSRID(ST_GeomFromGeoJSON(geom),4326)` is WRONG here because the input is an operator-supplied GIS
+  export: `ST_GeomFromGeoJSON` *honors a `crs` member* if present (QGIS shapefile→GeoJSON exports often
+  emit the native `EPSG:6348`), and a blind `ST_SetSRID(…,4326)` would *relabel* UTM metres as degrees
+  (silently dumping the features near 0,0). Instead branch on the parsed SRID:
+  `g := ST_GeomFromGeoJSON(geom)` → if `ST_SRID(g) = 0` (no `crs` — the standard mandated case) use
+  `ST_SetSRID(g,4326)`; if `= 4326` use as-is; **any other SRID ⇒ `ST_Transform(g,4326)`** (reproject, do
+  NOT relabel). Store `properties` as jsonb; **replace** the tenant's existing rows of that `kind` (an
+  empty FeatureCollection ⇒ delete-all-of-kind, `featureCount: 0` — not an error). Returns
+  `{kind, featureCount}`. **`GET /admin/survey-layer/{kind}`** → the stored FeatureCollection (or empty),
+  decoding the `properties` jsonb (`[]byte`) → `map[string]any` before `feat(geomJSON, props)`;
+  **`DELETE /admin/survey-layer/{kind}`** clears it. (Distinct from the bathy raster endpoint; both live
+  under the admin "Survey data" UI. The vector table is plain sqlc — geometry via GeoJSON, jsonb via
+  `[]byte`, no raster/GDAL special-casing.)
 
 ## 5. The check (extends the Slice-1 two-sided validation)
 
@@ -258,10 +266,13 @@ stays out of git. Dev: upload to the local DB; prod: upload once to the live Pro
   no-survey regression (bit-identical to Slice 1). RLS isolation stays green (a tenant can't read another's
   raster). Replace-on-upload (second upload supersedes the first).
 - **Vector layers (Go, real PostGIS):** `POST /admin/survey-layer/{kind}` ingests a GeoJSON
-  FeatureCollection (eelgrass LineStrings, block Points) → stored 4326 rows + properties; replace-per-kind
-  (second upload supersedes); `GET` round-trips the FeatureCollection; bad `kind` → 400; RLS isolation
-  (a tenant can't read another's layers); `GET /map` includes `eelgrass` + `mooringBlocks`. Admin-only (403
-  for non-admin).
+  FeatureCollection (eelgrass LineStrings, block Points) → stored 4326 rows + properties; **a
+  FeatureCollection whose geometry/`crs` declares a non-4326 SRID is reprojected to 4326** — assert the
+  stored coordinates land in the harbor extent, NOT at ~0,0 (the latent relabel-vs-reproject bug);
+  replace-per-kind (second upload supersedes); empty FeatureCollection clears the kind; `GET` round-trips
+  the FeatureCollection (incl. block `properties` for the popup); bad `kind` → 400; RLS isolation (a tenant
+  can't read another's layers); `GET /map` includes `eelgrass` + `mooringBlocks`. Admin-only (403 for
+  non-admin).
 - **Frontend (Vitest+RTL+MSW):** the admin "Survey data" uploads (mock the bathy multipart POST → summary
   renders + error states; the eelgrass/blocks GeoJSON POST → feature count); the boater panel reflects
   `too_shallow` + `minDepthM` (the validate round-trip recolors red and shows the depth readout). MapLibre
