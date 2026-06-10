@@ -219,3 +219,30 @@ SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
 FROM depth_surveys WHERE tenant_id = $1
 ORDER BY created_at DESC LIMIT 1;
+
+-- ---------- survey vector display layers (eelgrass / mooring blocks) ----------
+-- Display-only GeoJSON imported from a GIS survey (NOT placement gates). A FeatureCollection
+-- from a GIS export may carry a native CRS (e.g. EPSG:6348 UTM metres); ST_GeomFromGeoJSON sets
+-- the SRID from the crs member, so the ingest reprojects to 4326 rather than RELABELING UTM
+-- metres as degrees (which would dump features near 0,0). When no crs member is present,
+-- ST_GeomFromGeoJSON defaults to 4326 (GeoJSON is WGS84 by spec); a raw geometry with no SRID
+-- (srid 0) is labeled 4326 as-is.
+
+-- name: InsertSurveyFeature :exec
+INSERT INTO survey_vector_features (tenant_id, kind, geom, properties)
+VALUES ($1, sqlc.arg(kind),
+  CASE ST_SRID(ST_GeomFromGeoJSON(sqlc.arg(geom)))
+    WHEN 0    THEN ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)
+    WHEN 4326 THEN ST_GeomFromGeoJSON(sqlc.arg(geom))
+    ELSE           ST_Transform(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326)
+  END,
+  sqlc.arg(properties)::jsonb);
+
+-- name: DeleteSurveyFeaturesByKind :exec
+DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = sqlc.arg(kind);
+
+-- name: ListSurveyFeaturesByKind :many
+SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
+FROM survey_vector_features
+WHERE kind = sqlc.arg(kind)
+ORDER BY created_at;

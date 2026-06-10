@@ -386,6 +386,35 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "413": { description: file too large }
+  /admin/survey-layer/{kind}:
+    post:
+      operationId: importSurveyLayer
+      summary: Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
+      parameters: [{ in: path, name: kind, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SurveyLayerInput" } } } }
+      responses:
+        "200": { description: imported, content: { application/json: { schema: { $ref: "#/components/schemas/SurveyLayerResult" } } } }
+        "400": { description: bad kind or payload }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    get:
+      operationId: getSurveyLayer
+      summary: The tenant's survey display layer as a FeatureCollection (admin)
+      parameters: [{ in: path, name: kind, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: layer, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        "400": { description: bad kind }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    delete:
+      operationId: deleteSurveyLayer
+      summary: Remove the tenant's survey display layer of a kind (admin)
+      parameters: [{ in: path, name: kind, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: deleted }
+        "400": { description: bad kind }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/harbors:
     get:
       operationId: listHarbors
@@ -1057,6 +1086,18 @@ components:
         restrictedAreas: { type: object, additionalProperties: true }
         moorings: { type: object, additionalProperties: true }
         mooringFields: { type: object, additionalProperties: true }
+        eelgrass: { type: object, additionalProperties: true, description: "FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate)" }
+        mooringBlocks: { type: object, additionalProperties: true, description: "FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)" }
+    SurveyLayerInput:
+      type: object
+      additionalProperties: true
+      description: "A GeoJSON FeatureCollection of survey display features (may carry a native CRS)."
+    SurveyLayerResult:
+      type: object
+      required: [kind, featureCount]
+      properties:
+        kind: { type: string }
+        featureCount: { type: integer }
     DepthSurvey:
       type: object
       required: [id, name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, createdAt]

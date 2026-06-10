@@ -17,6 +17,10 @@ type FeatureCollection struct {
 
 func newFC() FeatureCollection { return FeatureCollection{Type: "FeatureCollection", Features: []Feature{}} }
 
+// AsMap renders the FeatureCollection into the loosely-typed object the generated API
+// response expects (geometry carried as nested JSON objects).
+func (fc FeatureCollection) AsMap() map[string]any { return asMap(fc) }
+
 func feat(geomJSON string, props map[string]any) Feature {
 	return Feature{Type: "Feature", Geometry: json.RawMessage(geomJSON), Properties: props}
 }

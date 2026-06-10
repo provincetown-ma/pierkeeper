@@ -138,13 +138,17 @@ type MapData struct {
 	RestrictedAreas FeatureCollection `json:"restrictedAreas"`
 	Moorings        FeatureCollection `json:"moorings"`
 	MooringFields   FeatureCollection `json:"mooringFields"`
+	// Display-only survey vector layers imported from a GIS survey (NOT placement gates):
+	// eelgrass beds (LineStrings) + mooring blocks (Points), each with popup properties.
+	Eelgrass      FeatureCollection `json:"eelgrass"`
+	MooringBlocks FeatureCollection `json:"mooringBlocks"`
 }
 
 // GetMap assembles the full harbor render payload for the tenant. asAdmin controls
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM}
@@ -238,6 +242,27 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				props["ownerEmail"] = *m.OwnerEmail
 			}
 			out.Moorings.Features = append(out.Moorings.Features, feat(m.GeomJson, props))
+		}
+
+		// Survey display layers (eelgrass beds + mooring blocks): display-only, with popup
+		// properties decoded from the stored jsonb. Mirror the restricted/mooring-field loops.
+		eg, e := q.ListSurveyFeaturesByKind(ctx, "eelgrass")
+		if e != nil {
+			return e
+		}
+		for _, r := range eg {
+			props := decodeProps(r.Properties)
+			props["id"] = r.ID.String()
+			out.Eelgrass.Features = append(out.Eelgrass.Features, feat(r.GeomJson, props))
+		}
+		mb, e := q.ListSurveyFeaturesByKind(ctx, "mooring_block")
+		if e != nil {
+			return e
+		}
+		for _, r := range mb {
+			props := decodeProps(r.Properties)
+			props["id"] = r.ID.String()
+			out.MooringBlocks.Features = append(out.MooringBlocks.Features, feat(r.GeomJson, props))
 		}
 		return nil
 	})

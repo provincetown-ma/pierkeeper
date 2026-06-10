@@ -150,6 +150,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/depth-survey", si.GetDepthSurvey)
 			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
 			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
+			// Survey display layers (eelgrass / mooring blocks): import/read/remove a GeoJSON layer.
+			r.Post("/admin/survey-layer/{kind}", si.ImportSurveyLayer)
+			r.Get("/admin/survey-layer/{kind}", si.GetSurveyLayer)
+			r.Delete("/admin/survey-layer/{kind}", si.DeleteSurveyLayer)
 			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
 			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)
 			r.Put("/admin/restricted-areas/{id}", si.UpdateRestrictedArea)

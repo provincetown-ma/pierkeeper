@@ -189,6 +189,20 @@ func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error 
 	return err
 }
 
+const deleteSurveyFeaturesByKind = `-- name: DeleteSurveyFeaturesByKind :exec
+DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = $2
+`
+
+type DeleteSurveyFeaturesByKindParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	Kind     string    `json:"kind"`
+}
+
+func (q *Queries) DeleteSurveyFeaturesByKind(ctx context.Context, arg DeleteSurveyFeaturesByKindParams) error {
+	_, err := q.db.Exec(ctx, deleteSurveyFeaturesByKind, arg.TenantID, arg.Kind)
+	return err
+}
+
 const fieldContainingPoint = `-- name: FieldContainingPoint :one
 SELECT id FROM mooring_fields
 WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
@@ -397,6 +411,42 @@ func (q *Queries) InsertDepthSurvey(ctx context.Context, arg InsertDepthSurveyPa
 	return i, err
 }
 
+const insertSurveyFeature = `-- name: InsertSurveyFeature :exec
+
+INSERT INTO survey_vector_features (tenant_id, kind, geom, properties)
+VALUES ($1, $2,
+  CASE ST_SRID(ST_GeomFromGeoJSON($3))
+    WHEN 0    THEN ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)
+    WHEN 4326 THEN ST_GeomFromGeoJSON($3)
+    ELSE           ST_Transform(ST_GeomFromGeoJSON($3), 4326)
+  END,
+  $4::jsonb)
+`
+
+type InsertSurveyFeatureParams struct {
+	TenantID   uuid.UUID   `json:"tenant_id"`
+	Kind       string      `json:"kind"`
+	Geom       interface{} `json:"geom"`
+	Properties []byte      `json:"properties"`
+}
+
+// ---------- survey vector display layers (eelgrass / mooring blocks) ----------
+// Display-only GeoJSON imported from a GIS survey (NOT placement gates). A FeatureCollection
+// from a GIS export may carry a native CRS (e.g. EPSG:6348 UTM metres); ST_GeomFromGeoJSON sets
+// the SRID from the crs member, so the ingest reprojects to 4326 rather than RELABELING UTM
+// metres as degrees (which would dump features near 0,0). When no crs member is present,
+// ST_GeomFromGeoJSON defaults to 4326 (GeoJSON is WGS84 by spec); a raw geometry with no SRID
+// (srid 0) is labeled 4326 as-is.
+func (q *Queries) InsertSurveyFeature(ctx context.Context, arg InsertSurveyFeatureParams) error {
+	_, err := q.db.Exec(ctx, insertSurveyFeature,
+		arg.TenantID,
+		arg.Kind,
+		arg.Geom,
+		arg.Properties,
+	)
+	return err
+}
+
 const listHarbors = `-- name: ListHarbors :many
 SELECT id, name, ST_AsGeoJSON(geom)::text AS geom_json FROM harbors ORDER BY created_at
 `
@@ -536,6 +586,39 @@ func (q *Queries) ListRestrictedAreas(ctx context.Context) ([]ListRestrictedArea
 	for rows.Next() {
 		var i ListRestrictedAreasRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.GeomJson); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSurveyFeaturesByKind = `-- name: ListSurveyFeaturesByKind :many
+SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
+FROM survey_vector_features
+WHERE kind = $1
+ORDER BY created_at
+`
+
+type ListSurveyFeaturesByKindRow struct {
+	ID         uuid.UUID `json:"id"`
+	GeomJson   string    `json:"geom_json"`
+	Properties []byte    `json:"properties"`
+}
+
+func (q *Queries) ListSurveyFeaturesByKind(ctx context.Context, kind string) ([]ListSurveyFeaturesByKindRow, error) {
+	rows, err := q.db.Query(ctx, listSurveyFeaturesByKind, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSurveyFeaturesByKindRow
+	for rows.Next() {
+		var i ListSurveyFeaturesByKindRow
+		if err := rows.Scan(&i.ID, &i.GeomJson, &i.Properties); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

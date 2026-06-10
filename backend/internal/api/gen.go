@@ -955,8 +955,14 @@ type LoginRequest struct {
 type MapData struct {
 	ApprovedWaters *map[string]interface{} `json:"approvedWaters,omitempty"`
 
+	// Eelgrass FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate)
+	Eelgrass *map[string]interface{} `json:"eelgrass,omitempty"`
+
 	// Harbors FeatureCollection of named harbor boundary polygons
-	Harbors         *map[string]interface{} `json:"harbors,omitempty"`
+	Harbors *map[string]interface{} `json:"harbors,omitempty"`
+
+	// MooringBlocks FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)
+	MooringBlocks   *map[string]interface{} `json:"mooringBlocks,omitempty"`
 	MooringFields   map[string]interface{}  `json:"mooringFields"`
 	Moorings        map[string]interface{}  `json:"moorings"`
 	RestrictedAreas map[string]interface{}  `json:"restrictedAreas"`
@@ -1270,6 +1276,15 @@ type SettingsInput struct {
 	OwnershipVisibility    string   `json:"ownershipVisibility"`
 }
 
+// SurveyLayerInput A GeoJSON FeatureCollection of survey display features (may carry a native CRS).
+type SurveyLayerInput map[string]interface{}
+
+// SurveyLayerResult defines model for SurveyLayerResult.
+type SurveyLayerResult struct {
+	FeatureCount int    `json:"featureCount"`
+	Kind         string `json:"kind"`
+}
+
 // Tenant defines model for Tenant.
 type Tenant struct {
 	Name  string `json:"name"`
@@ -1549,6 +1564,9 @@ type CreateRestrictedAreaJSONRequestBody = AreaInput
 // UpdateRestrictedAreaJSONRequestBody defines body for UpdateRestrictedArea for application/json ContentType.
 type UpdateRestrictedAreaJSONRequestBody = AreaUpdate
 
+// ImportSurveyLayerJSONRequestBody defines body for ImportSurveyLayer for application/json ContentType.
+type ImportSurveyLayerJSONRequestBody = SurveyLayerInput
+
 // CreateTenantJSONRequestBody defines body for CreateTenant for application/json ContentType.
 type CreateTenantJSONRequestBody = CreateMunicipalityRequest
 
@@ -1737,6 +1755,15 @@ type ServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Remove the tenant's survey display layer of a kind (admin)
+	// (DELETE /admin/survey-layer/{kind})
+	DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
+	// The tenant's survey display layer as a FeatureCollection (admin)
+	// (GET /admin/survey-layer/{kind})
+	GetSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
+	// Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
+	// (POST /admin/survey-layer/{kind})
+	ImportSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
 	// List municipalities (super-admin only)
 	// (GET /admin/tenants)
 	ListTenants(w http.ResponseWriter, r *http.Request)
@@ -2141,6 +2168,24 @@ func (_ Unimplemented) DeleteRestrictedArea(w http.ResponseWriter, r *http.Reque
 
 // (PUT /admin/restricted-areas/{id})
 func (_ Unimplemented) UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove the tenant's survey display layer of a kind (admin)
+// (DELETE /admin/survey-layer/{kind})
+func (_ Unimplemented) DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's survey display layer as a FeatureCollection (admin)
+// (GET /admin/survey-layer/{kind})
+func (_ Unimplemented) GetSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
+// (POST /admin/survey-layer/{kind})
+func (_ Unimplemented) ImportSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3355,6 +3400,84 @@ func (siw *ServerInterfaceWrapper) UpdateRestrictedArea(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateRestrictedArea(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSurveyLayer operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSurveyLayer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSurveyLayer(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSurveyLayer operation middleware
+func (siw *ServerInterfaceWrapper) GetSurveyLayer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSurveyLayer(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportSurveyLayer operation middleware
+func (siw *ServerInterfaceWrapper) ImportSurveyLayer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportSurveyLayer(w, r, kind)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4755,6 +4878,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/restricted-areas/{id}", wrapper.UpdateRestrictedArea)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.DeleteSurveyLayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.GetSurveyLayer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.ImportSurveyLayer)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
@@ -6330,6 +6462,139 @@ type UpdateRestrictedArea204Response struct {
 
 func (response UpdateRestrictedArea204Response) VisitUpdateRestrictedAreaResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSurveyLayerRequestObject struct {
+	Kind string `json:"kind"`
+}
+
+type DeleteSurveyLayerResponseObject interface {
+	VisitDeleteSurveyLayerResponse(w http.ResponseWriter) error
+}
+
+type DeleteSurveyLayer204Response struct {
+}
+
+func (response DeleteSurveyLayer204Response) VisitDeleteSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSurveyLayer400Response struct {
+}
+
+func (response DeleteSurveyLayer400Response) VisitDeleteSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type DeleteSurveyLayer401Response struct {
+}
+
+func (response DeleteSurveyLayer401Response) VisitDeleteSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteSurveyLayer403Response struct {
+}
+
+func (response DeleteSurveyLayer403Response) VisitDeleteSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetSurveyLayerRequestObject struct {
+	Kind string `json:"kind"`
+}
+
+type GetSurveyLayerResponseObject interface {
+	VisitGetSurveyLayerResponse(w http.ResponseWriter) error
+}
+
+type GetSurveyLayer200JSONResponse map[string]interface{}
+
+func (response GetSurveyLayer200JSONResponse) VisitGetSurveyLayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSurveyLayer400Response struct {
+}
+
+func (response GetSurveyLayer400Response) VisitGetSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type GetSurveyLayer401Response struct {
+}
+
+func (response GetSurveyLayer401Response) VisitGetSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetSurveyLayer403Response struct {
+}
+
+func (response GetSurveyLayer403Response) VisitGetSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ImportSurveyLayerRequestObject struct {
+	Kind string `json:"kind"`
+	Body *ImportSurveyLayerJSONRequestBody
+}
+
+type ImportSurveyLayerResponseObject interface {
+	VisitImportSurveyLayerResponse(w http.ResponseWriter) error
+}
+
+type ImportSurveyLayer200JSONResponse SurveyLayerResult
+
+func (response ImportSurveyLayer200JSONResponse) VisitImportSurveyLayerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportSurveyLayer400Response struct {
+}
+
+func (response ImportSurveyLayer400Response) VisitImportSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type ImportSurveyLayer401Response struct {
+}
+
+func (response ImportSurveyLayer401Response) VisitImportSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ImportSurveyLayer403Response struct {
+}
+
+func (response ImportSurveyLayer403Response) VisitImportSurveyLayerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -8616,6 +8881,15 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(ctx context.Context, request UpdateRestrictedAreaRequestObject) (UpdateRestrictedAreaResponseObject, error)
+	// Remove the tenant's survey display layer of a kind (admin)
+	// (DELETE /admin/survey-layer/{kind})
+	DeleteSurveyLayer(ctx context.Context, request DeleteSurveyLayerRequestObject) (DeleteSurveyLayerResponseObject, error)
+	// The tenant's survey display layer as a FeatureCollection (admin)
+	// (GET /admin/survey-layer/{kind})
+	GetSurveyLayer(ctx context.Context, request GetSurveyLayerRequestObject) (GetSurveyLayerResponseObject, error)
+	// Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin)
+	// (POST /admin/survey-layer/{kind})
+	ImportSurveyLayer(ctx context.Context, request ImportSurveyLayerRequestObject) (ImportSurveyLayerResponseObject, error)
 	// List municipalities (super-admin only)
 	// (GET /admin/tenants)
 	ListTenants(ctx context.Context, request ListTenantsRequestObject) (ListTenantsResponseObject, error)
@@ -10012,6 +10286,91 @@ func (sh *strictHandler) UpdateRestrictedArea(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRestrictedAreaResponseObject); ok {
 		if err := validResponse.VisitUpdateRestrictedAreaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSurveyLayer operation middleware
+func (sh *strictHandler) DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	var request DeleteSurveyLayerRequestObject
+
+	request.Kind = kind
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteSurveyLayer(ctx, request.(DeleteSurveyLayerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSurveyLayer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSurveyLayerResponseObject); ok {
+		if err := validResponse.VisitDeleteSurveyLayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSurveyLayer operation middleware
+func (sh *strictHandler) GetSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	var request GetSurveyLayerRequestObject
+
+	request.Kind = kind
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSurveyLayer(ctx, request.(GetSurveyLayerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSurveyLayer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSurveyLayerResponseObject); ok {
+		if err := validResponse.VisitGetSurveyLayerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportSurveyLayer operation middleware
+func (sh *strictHandler) ImportSurveyLayer(w http.ResponseWriter, r *http.Request, kind string) {
+	var request ImportSurveyLayerRequestObject
+
+	request.Kind = kind
+
+	var body ImportSurveyLayerJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ImportSurveyLayer(ctx, request.(ImportSurveyLayerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportSurveyLayer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportSurveyLayerResponseObject); ok {
+		if err := validResponse.VisitImportSurveyLayerResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

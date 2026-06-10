@@ -479,6 +479,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/survey-layer/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's survey display layer as a FeatureCollection (admin) */
+        get: operations["getSurveyLayer"];
+        put?: never;
+        /** Import a GeoJSON display layer (eelgrass / mooring blocks), replacing the kind (admin) */
+        post: operations["importSurveyLayer"];
+        /** Remove the tenant's survey display layer of a kind (admin) */
+        delete: operations["deleteSurveyLayer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/harbors": {
         parameters: {
             query?: never;
@@ -1436,6 +1455,22 @@ export interface components {
             mooringFields: {
                 [key: string]: unknown;
             };
+            /** @description FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate) */
+            eelgrass?: {
+                [key: string]: unknown;
+            };
+            /** @description FeatureCollection of survey mooring blocks (display-only, NOT a placement gate) */
+            mooringBlocks?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description A GeoJSON FeatureCollection of survey display features (may carry a native CRS). */
+        SurveyLayerInput: {
+            [key: string]: unknown;
+        };
+        SurveyLayerResult: {
+            kind: string;
+            featureCount: number;
         };
         DepthSurvey: {
             /** Format: uuid */
@@ -3262,6 +3297,139 @@ export interface operations {
         responses: {
             /** @description deleted */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSurveyLayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description layer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description bad kind */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importSurveyLayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SurveyLayerInput"];
+            };
+        };
+        responses: {
+            /** @description imported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SurveyLayerResult"];
+                };
+            };
+            /** @description bad kind or payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSurveyLayer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad kind */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
