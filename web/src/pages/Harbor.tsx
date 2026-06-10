@@ -11,7 +11,7 @@ import { geo, type Point } from "../lib/geojson";
 import type { components } from "@harbor/core";
 
 // Pick is a map pick decorated with the server's validity preview + the swing radius.
-type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number };
+type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number; minDepthM?: number };
 
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
@@ -54,7 +54,7 @@ export default function Harbor() {
       const { data: res } = await api.POST("/moorings/validate", { body });
       setPick((prev) =>
         prev && prev.kind === "point" && prev.lng === lng && prev.lat === lat
-          ? { ...prev, valid: res?.valid, reasons: res?.reasons, radiusM: res?.radiusM }
+          ? { ...prev, valid: res?.valid, reasons: res?.reasons, radiusM: res?.radiusM, minDepthM: res?.minDepthM }
           : prev,
       );
     },

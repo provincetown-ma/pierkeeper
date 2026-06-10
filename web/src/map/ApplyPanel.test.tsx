@@ -73,4 +73,23 @@ describe("ApplyPanel", () => {
     expect(body).not.toHaveProperty("vesselId");
     expect(body).toMatchObject({ vessel: { name: "Wanderer", type: "sailboat", loaFt: 30 } });
   });
+
+  it("too-shallow point: shows the blocking reason and the depth readout", async () => {
+    server.use(loggedOutMeHandler);
+    const shallowPick = {
+      kind: "point" as const,
+      lng: -70.18,
+      lat: 41.05,
+      valid: false,
+      reasons: ["too_shallow"],
+      minDepthM: 1.9,
+    };
+
+    renderWithProviders(
+      <ApplyPanel pick={shallowPick} brand="#0ea5e9" onClose={() => {}} onVesselChange={vi.fn()} />,
+    );
+
+    await screen.findByText(/Too shallow for your boat's draft/i);
+    expect(screen.getByText(/Shallowest in your swing: 1\.9 m at low tide/i)).toBeInTheDocument();
+  });
 });

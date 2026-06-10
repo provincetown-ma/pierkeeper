@@ -19,7 +19,7 @@ export function ApplyPanel({
   onClose,
   onVesselChange,
 }: {
-  pick: MapPick & { valid?: boolean; reasons?: string[] };
+  pick: MapPick & { valid?: boolean; reasons?: string[]; minDepthM?: number };
   brand: string;
   onClose: () => void;
   // Reports the picked vessel (id + LOA) up to Harbor.tsx, which sizes the live swing
@@ -62,6 +62,7 @@ export function ApplyPanel({
       outside_mooring_field: "Pick a spot inside a mooring field",
       in_restricted_area: "That spot is in a restricted area",
       too_close_to_mooring: "That spot is too close to an existing mooring",
+      too_shallow: "Too shallow for your boat's draft",
     }[r] ?? r);
 
   async function submit(e: FormEvent) {
@@ -116,6 +117,11 @@ export function ApplyPanel({
           {blocked && (
             <div className="rounded bg-red-50 text-red-700 px-2 py-1">
               {pick.reasons?.length ? pick.reasons.map(reasonText).join(". ") : "This location isn't allowed"}.
+            </div>
+          )}
+          {pick.kind === "point" && pick.minDepthM != null && (
+            <div className="text-xs text-slate-500">
+              Shallowest in your swing: {pick.minDepthM.toFixed(1)} m at low tide
             </div>
           )}
           {pick.kind === "mooring" && pick.status !== "available" && (

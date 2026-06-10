@@ -6,8 +6,9 @@ import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
 import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
-import { api } from "../auth/csrf";
+import { api, csrfToken_ } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
+import type { components } from "@harbor/core";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
 import { FEATURE_STYLES } from "../map/featureStyles";
@@ -15,6 +16,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
+type DepthSurvey = components["schemas"]["DepthSurvey"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -43,6 +45,16 @@ export default function AdminHarbor() {
   // Per-harbor rode/chain swing allowance (m), added to each boat's LOA to size its swing
   // circle. Held locally (seeded from /map once) so the input is controlled; sent on save.
   const [swingAllowance, setSwingAllowance] = useState("");
+  // Under-keel safety margin (m) added to a boat's draft for the too-shallow check.
+  // Seeded from /map (default 0.5), sent on save like swingAllowance.
+  const [keelClearance, setKeelClearance] = useState("");
+  // Current bathymetry survey (null = none), the upload form fields, and busy state.
+  const [survey, setSurvey] = useState<DepthSurvey | null>(null);
+  const [surveyFile, setSurveyFile] = useState<File | null>(null);
+  const [surveyName, setSurveyName] = useState("");
+  const [lowWaterOffsetM, setLowWaterOffsetM] = useState("");
+  const [verticalDatum, setVerticalDatum] = useState("NAVD88");
+  const [uploading, setUploading] = useState(false);
   // Name for the next drawn feature. null = use the auto-suggested default (next
   // number); a string = the admin's override. Reset after each save / target switch.
   const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
@@ -62,6 +74,21 @@ export default function AdminHarbor() {
   useEffect(() => {
     if (data) setSwingAllowance(String(loadedSwing ?? 5));
   }, [loadedSwing, data]);
+
+  // Seed the keel-clearance input from /map once it arrives (default 0.5 when absent).
+  const loadedKeel = data?.settings.depthSafetyMarginM;
+  useEffect(() => {
+    if (data) setKeelClearance(String(loadedKeel ?? 0.5));
+  }, [loadedKeel, data]);
+
+  // Load the current bathymetry survey on mount (404 = none).
+  const loadSurvey = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/depth-survey");
+    setSurvey(response.status === 200 ? ((data as DepthSurvey) ?? null) : null);
+  }, []);
+  useEffect(() => {
+    void loadSurvey();
+  }, [loadSurvey]);
 
   useEffect(() => {
     mooringOptsRef.current = mooringOpts;
@@ -280,6 +307,59 @@ export default function AdminHarbor() {
     exitEdit();
   }
 
+  // Upload a bathymetry GeoTIFF as multipart/form-data. The openapi-fetch client doesn't
+  // model FormData bodies, so this uses plain fetch — same-origin "/api/v1", credentials
+  // for the session cookie, and the session CSRF token (csrfToken_, the same token the
+  // client's onRequest middleware attaches on unsafe methods).
+  async function uploadSurvey() {
+    if (!surveyFile) {
+      flash.error("Choose a GeoTIFF file first.");
+      return;
+    }
+    const offset = Number(lowWaterOffsetM);
+    if (Number.isNaN(offset)) {
+      flash.error("Enter a numeric low-water offset (m).");
+      return;
+    }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", surveyFile);
+      if (surveyName.trim()) fd.append("name", surveyName.trim());
+      fd.append("lowWaterOffsetM", String(offset));
+      fd.append("verticalDatum", verticalDatum.trim() || "NAVD88");
+      const res = await fetch(`${window.location.origin}/api/v1/admin/depth-survey`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-CSRF-Token": await csrfToken_() },
+        body: fd,
+      });
+      if (res.status === 200) {
+        setSurvey((await res.json()) as DepthSurvey);
+        setSurveyFile(null);
+        flash.success("Depth survey uploaded.");
+        await refetch();
+      } else if (res.status === 400) {
+        flash.error("Couldn't read that survey — the GeoTIFF must use a projected (metric) CRS.");
+      } else if (res.status === 413) {
+        flash.error("That file is too large to upload.");
+      } else {
+        flash.error("Couldn't upload the survey.");
+      }
+    } catch {
+      flash.error("Couldn't upload the survey.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function removeSurvey() {
+    await api.DELETE("/admin/depth-survey");
+    setSurvey(null);
+    flash.success("Depth survey removed.");
+    await refetch();
+  }
+
   async function saveSettings() {
     const map = mapRef.current;
     const c = map?.getCenter();
@@ -291,6 +371,7 @@ export default function AdminHarbor() {
         centerLng: c?.lng ?? data?.settings.centerLng ?? null,
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
         mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : Number(swingAllowance),
+        depthSafetyMarginM: keelClearance.trim() === "" ? (data?.settings.depthSafetyMarginM ?? 0.5) : Number(keelClearance),
       },
     });
     flash.success("Saved harbor settings (map start view updated).");
@@ -492,6 +573,54 @@ export default function AdminHarbor() {
           onEdit={(id) => { const f = mooringFields.find((x) => String(x.properties?.id) === id); if (f) startEditFeature("mooring-field", f, String(f.properties?.name ?? "mooring field")); }}
           onDelete={(id) => void del("mooring-fields", id)} />
 
+        {/* ── Survey data: the bathymetry GeoTIFF that drives depth validation ── */}
+        <div className="border-t pt-3 space-y-2">
+          <div className="font-medium text-slate-700">Survey data</div>
+          {survey ? (
+            <Card className="p-3 space-y-1 text-xs text-slate-600">
+              <div className="font-medium text-slate-800">{survey.name}</div>
+              <div>SRID: {survey.srid}</div>
+              <div>Depth range: {survey.minDepthM.toFixed(1)}–{survey.maxDepthM.toFixed(1)} m (MLLW)</div>
+              <div>Pixel size: {survey.pixelSizeM} m</div>
+              <div>Datum: {survey.verticalDatum}</div>
+              <div>Low-water offset: {survey.lowWaterOffsetM} m</div>
+              <Button size="sm" variant="secondary" onClick={() => void removeSurvey()} className="text-xs mt-1">
+                Remove survey
+              </Button>
+            </Card>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-xs text-slate-600">Bathymetry GeoTIFF
+                <input
+                  type="file"
+                  accept=".tif,.tiff,image/tiff"
+                  className="w-full text-xs mt-0.5"
+                  onChange={(e) => setSurveyFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
+              <label className="block text-xs text-slate-600">Survey name
+                <input className="w-full border rounded px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
+              </label>
+              <label className="block text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
+                <input
+                  type="number"
+                  step="any"
+                  className="w-full border rounded px-2 py-1 mt-0.5"
+                  value={lowWaterOffsetM}
+                  onChange={(e) => setLowWaterOffsetM(e.target.value)}
+                />
+                <span className="block text-[11px] text-slate-400 mt-0.5">From NOAA VDatum for your harbor — e.g. Provincetown ≈ −1.45</span>
+              </label>
+              <label className="block text-xs text-slate-600">Vertical datum
+                <input className="w-full border rounded px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
+              </label>
+              <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs">
+                {uploading ? "Uploading…" : "Upload"}
+              </Button>
+            </div>
+          )}
+        </div>
+
         <div className="border-t pt-3 space-y-2">
           <label className="block text-xs text-slate-600">Swing allowance (m)
             <input
@@ -503,6 +632,17 @@ export default function AdminHarbor() {
               onChange={(e) => setSwingAllowance(e.target.value)}
             />
             <span className="block text-[11px] text-slate-400 mt-0.5">Rode/chain reach added to each boat's LOA to size its swing circle.</span>
+          </label>
+          <label className="block text-xs text-slate-600">Keel clearance (m)
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              className="w-full border rounded px-2 py-1 mt-0.5"
+              value={keelClearance}
+              onChange={(e) => setKeelClearance(e.target.value)}
+            />
+            <span className="block text-[11px] text-slate-400 mt-0.5">Under-keel safety margin added to a boat's draft for the too-shallow check.</span>
           </label>
           <Button size="sm" onClick={() => void saveSettings()} className="text-xs">
             Save map start view + settings

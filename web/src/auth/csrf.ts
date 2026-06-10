@@ -18,6 +18,13 @@ export function resetCsrf() {
   csrfToken = null;
 }
 
+// Exposes the session's CSRF token for requests the openapi-fetch client can't model
+// (e.g. multipart FormData uploads, which must be sent via plain fetch). Fetches/caches
+// it the same way the client's onRequest middleware does.
+export function csrfToken_(): Promise<string> {
+  return ensureCsrf();
+}
+
 api.use({
   async onRequest({ request }) {
     const method = request.method.toUpperCase();

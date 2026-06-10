@@ -8,6 +8,12 @@ export type MapSettings = {
   defaultReservedRadiusM: number;
   ownershipVisibility: string;
   mooringSwingAllowanceM?: number;
+  // Under-keel safety margin (m) added to a vessel's draft for the too-shallow check.
+  depthSafetyMarginM?: number;
+  // Whether the tenant has an active bathymetry survey driving depth validation.
+  hasDepthSurvey?: boolean;
+  // GeoJSON geometry of the active depth survey's extent, or null when none.
+  depthCoverage?: unknown;
 };
 
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).

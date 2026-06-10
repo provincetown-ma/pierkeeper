@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import type { components } from "@harbor/core";
+import AdminHarbor from "./AdminHarbor";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+// MapLibre can't render in jsdom (convention #17's documented carve-out), so we stub the
+// module to a no-op map. The "Survey data" card lives in the sidebar (plain DOM) and is the
+// testable surface here.
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    on() {}
+    addControl() {}
+    remove() {}
+    getCenter() { return { lng: 0, lat: 0 }; }
+    getZoom() { return 12; }
+    isStyleLoaded() { return false; }
+  }
+  return { default: { Map: FakeMap, NavigationControl: class {} } };
+});
+vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
+vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
+vi.mock("../map/useMapEditor", () => ({
+  useMapEditor: () => ({
+    target: null,
+    coordText: "",
+    setCoordText: () => {},
+    startDraw: () => {},
+    startEdit: () => {},
+    exitEdit: () => {},
+    saveDragged: async () => true,
+    applyCoordText: async () => true,
+  }),
+}));
+
+const mapData = {
+  settings: {
+    centerLng: -70.2,
+    centerLat: 41.05,
+    defaultZoom: 13,
+    defaultReservedRadiusM: 15,
+    ownershipVisibility: "occupancy_only",
+    mooringSwingAllowanceM: 5,
+    depthSafetyMarginM: 0.5,
+    hasDepthSurvey: false,
+  },
+  harbors: { type: "FeatureCollection", features: [] },
+  restrictedAreas: { type: "FeatureCollection", features: [] },
+  moorings: { type: "FeatureCollection", features: [] },
+  mooringFields: { type: "FeatureCollection", features: [] },
+};
+
+const survey: components["schemas"]["DepthSurvey"] = {
+  id: "s1",
+  name: "Provincetown 2024",
+  srid: 26919,
+  verticalDatum: "NAVD88",
+  lowWaterOffsetM: -1.45,
+  pixelSizeM: 1,
+  minDepthM: 0.8,
+  maxDepthM: 12.3,
+  createdAt: "2024-01-01T00:00:00Z",
+};
+
+function baseHandlers() {
+  server.use(
+    http.get("*/api/v1/map", () => HttpResponse.json(mapData)),
+    http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json([])),
+    http.get("*/api/v1/admin/harbors", () => HttpResponse.json([])),
+  );
+}
+
+describe("AdminHarbor — Survey data", () => {
+  beforeEach(() => baseHandlers());
+
+  it("uploads a bathymetry GeoTIFF (multipart) and renders the survey summary", async () => {
+    server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
+
+    // The multipart upload goes through plain `fetch` with a File body. undici's fetch (MSW's
+    // node interceptor) hangs streaming a File body under jsdom — a documented environment
+    // carve-out (same family as MapLibre). So we spy on the multipart POST at the fetch
+    // boundary (asserting the exact FormData + CSRF header the component built) and delegate
+    // every other request back to MSW's patched fetch.
+    let uploaded: { hasFile: boolean; name: string | null; offset: string | null; datum: string | null; csrf: string | null } | null = null;
+    const realFetch = global.fetch;
+    const fetchSpy = vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/admin/depth-survey") && (init?.method ?? "GET").toUpperCase() === "POST") {
+        const fd = init!.body as FormData;
+        const file = fd.get("file");
+        uploaded = {
+          hasFile: file instanceof File,
+          name: fd.get("name") as string | null,
+          offset: fd.get("lowWaterOffsetM") as string | null,
+          datum: fd.get("verticalDatum") as string | null,
+          csrf: new Headers(init!.headers).get("X-CSRF-Token"),
+        };
+        return new Response(JSON.stringify(survey), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return realFetch(input, init);
+    });
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    // The Survey-data card renders once /map + /admin/depth-survey resolve.
+    await screen.findByText("Survey data");
+
+    const fileInput = screen.getByLabelText(/bathymetry geotiff/i) as HTMLInputElement;
+    const file = new File([new Uint8Array([1, 2, 3])], "harbor.tif", { type: "image/tiff" });
+    await user.upload(fileInput, file);
+    await user.clear(screen.getByLabelText(/survey name/i));
+    await user.type(screen.getByLabelText(/survey name/i), "Provincetown 2024");
+    await user.clear(screen.getByLabelText(/low-water offset/i));
+    await user.type(screen.getByLabelText(/low-water offset/i), "-1.45");
+
+    await user.click(screen.getByRole("button", { name: /^upload$/i }));
+
+    // The returned summary renders.
+    await screen.findByText(/Provincetown 2024/);
+    expect(screen.getByText(/26919/)).toBeInTheDocument();
+    expect(screen.getByText(/NAVD88/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /remove survey/i })).toBeInTheDocument();
+
+    expect(uploaded).toMatchObject({
+      hasFile: true,
+      name: "Provincetown 2024",
+      offset: "-1.45",
+      datum: "NAVD88",
+      csrf: "test-csrf",
+    });
+    fetchSpy.mockRestore();
+  });
+
+  it("shows an existing survey on mount", async () => {
+    server.use(http.get("*/api/v1/admin/depth-survey", () => HttpResponse.json(survey)));
+
+    renderWithProviders(<AdminHarbor />);
+
+    await screen.findByText(/Provincetown 2024/);
+    await waitFor(() => expect(screen.getByRole("button", { name: /remove survey/i })).toBeInTheDocument());
+  });
+});
