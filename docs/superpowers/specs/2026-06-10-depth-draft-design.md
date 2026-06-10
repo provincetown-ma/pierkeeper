@@ -110,7 +110,7 @@ blocks, eelgrass boundaries) are **out of scope** here (future features).
 
 ## 5. The check (extends the Slice-1 two-sided validation)
 
-`ValidateMooringPoint` gains a third independent term, `too_shallow boolean`, computed only when a
+`ValidateMooringPoint` gains a fourth independent term, `too_shallow boolean`, computed only when a
 `candidate_draft_m > 0` is supplied (else `false` — no draft ⇒ check N/A):
 
 - Build the swing circle in the **survey's CRS**: `circle := ST_Buffer(ST_Transform(P_4326, srid), R_c)`
