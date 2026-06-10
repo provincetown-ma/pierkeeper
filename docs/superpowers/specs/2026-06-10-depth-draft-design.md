@@ -24,51 +24,89 @@ This is **exact-depth** (sample the real raster), not banded zones — the chose
 
 The CCS 2025 survey (`/Users/arelenglish/Downloads/2025 CCS Harbor Survey Full Data/QGIS/Raster/
 2025_PtownH_bathy_50cm_rev0.tif`, ~90 MB, **not committed to git**): a 50 cm bathymetric surface,
-**EPSG:6348** (NAD83(2011)/UTM 19N — projected, metric), Float32, **values are elevation in meters,
-negative below datum** (so `depth_m = −value`), NoData `−99999`, ~47% valid (only surveyed water). A
-de-risk spike confirmed: `postgis_raster` loads + tiles it; `ST_Value` at the harbor center reads
-−6.18 m (≈ 6 m depth); `ST_FromGDALRaster(pg_read_binary_file(...))` ingests it in-DB at SRID 6348; the
-min-over-circle query works. The ~6 m MLLW reading matches NOAA chart 13249 → datum is **assumed MLLW**
-(conservative low-water); **confirm with CCS before relying on it** (if MLLW, no tide modeling is needed
-— the surveyed depth is already the worst case at any tide). Other survey assets (`Mooring_field_rev0.shp`
-= 796 real mooring blocks, eelgrass boundaries) are **out of scope** here (future features).
+**horizontal EPSG:6348** (NAD83(2011)/UTM 19N — projected, metric), **vertical datum NAVD88**
+(confirmed by the data owner), Float32, **values are elevation in meters relative to NAVD88, negative
+below the datum**, NoData `−99999`, ~47% valid (only surveyed water). A de-risk spike confirmed:
+`postgis_raster` loads + tiles it; `ST_Value` at the harbor center reads −6.18 m NAVD88;
+`ST_FromGDALRaster(pg_read_binary_file(...))` ingests it in-DB at SRID 6348; the min-over-circle query
+works.
+
+**Vertical datum matters for safety (this drove a design change).** NAVD88 is a *geodetic* datum, **not**
+a tidal one — so the raw `−elevation` is NOT the low-tide depth. A grounding check must use depth at
+**MLLW** (mean lower low water, the conservative worst case). In Provincetown MLLW sits well below NAVD88
+(~1.4–1.5 m), so `−elevation` would **overestimate** low-water depth by that offset and could clear a boat
+that grounds at low tide. The fix is a **single per-survey datum offset** — `low_water_offset_m` = the
+elevation of MLLW in the survey's vertical datum (negative; e.g. Provincetown ≈ −1.45 m NAVD88, from NOAA
+**VDatum** / tide station **8446121 Provincetown**, **confirm exact value at load**). Conservative
+low-water depth is then `depth_below_MLLW = low_water_offset_m − elevation` (both NAVD88 meters). No
+per-timestamp tide modeling — MLLW is the static worst case. (A survey already delivered *in* MLLW would
+just use `low_water_offset_m = 0`.) Other survey assets (`Mooring_field_rev0.shp` = 796 real mooring
+blocks, eelgrass boundaries) are **out of scope** here (future features).
 
 ## 3. Data model (tenant-scoped, RLS forced — the spatial spine)
 
-- **`depth_surveys`** — one row per uploaded survey: `id, tenant_id, name, source_srid int, pixel_size_m,
-  min_depth_m, max_depth_m, extent geometry(Polygon,4326), created_at`. **One active survey per tenant**
-  (a new upload replaces the prior one — delete-then-insert in one tx). RLS `ENABLE`+`FORCE`,
-  `tenant_isolation` policy (the standard `current_setting('app.current_tenant_id', true)::uuid` pattern).
+- **`depth_surveys`** — one row per uploaded survey: `id, tenant_id, name, source_srid int,
+  vertical_datum text (e.g. 'NAVD88'), low_water_offset_m double precision NOT NULL DEFAULT 0` (MLLW
+  elevation in the survey's vertical datum — the §2 datum offset; 0 ⇒ the survey is already in MLLW),
+  `pixel_size_m, min_depth_m, max_depth_m` (depths below MLLW, i.e. `low_water_offset_m − elevation`),
+  `extent geometry(Polygon,4326), created_at`. **One active survey per tenant** (a new upload replaces the
+  prior one — delete-then-insert in one tx). RLS `ENABLE`+`FORCE`, `tenant_isolation` policy (the standard
+  `current_setting('app.current_tenant_id', true)::uuid` pattern).
 - **`depth_raster_tiles`** — `id, tenant_id, survey_id uuid REFERENCES depth_surveys(id) ON DELETE CASCADE,
   rast raster`. Tiled (`ST_Tile`, e.g. 128×128) and **stored in the survey's native projected CRS**
   (6348 for CCS) — no resampling, exact values. GiST index on `ST_ConvexHull(rast)` + an index on
   `tenant_id`. RLS forced (same policy).
 - **`harbor_settings.depth_safety_margin_m double precision NOT NULL DEFAULT 0.5`** — the keel-clearance
   margin (meters), tunable per harbor (mirrors `mooring_swing_allowance_m` from Slice 1).
-- **Extension + GUC (superuser migration):** `CREATE EXTENSION IF NOT EXISTS postgis_raster;` and
-  `ALTER DATABASE … SET postgis.gdal_enabled_drivers = 'GTiff';` + `… SET postgis.enable_outdb_rasters = false;`
-  so `ST_FromGDALRaster` can read uploaded GeoTIFF bytes. The migrate step runs as the DATABASE_URL
-  **superuser**, which can `ALTER DATABASE`; the runtime `harbor_app` role inherits the DB-level GUC.
-  (golang-migrate runs each migration in a tx; `ALTER DATABASE … SET` and `CREATE EXTENSION` are
-  tx-safe. `ALTER SYSTEM` is NOT used — it can't run in a tx and needs a reload.)
+- **Extension + GUC (superuser migration):** `CREATE EXTENSION IF NOT EXISTS postgis_raster;` and set
+  the GDAL driver GUC at the **database** level so `ST_FromGDALRaster` can read uploaded GeoTIFF bytes.
+  Because `ALTER DATABASE` needs a literal db name (which differs per env — prod's `DATABASE_URL` db, and
+  a uniquely-named throwaway db per integration test), the migration MUST resolve the name dynamically:
+  ```sql
+  DO $$ BEGIN
+    EXECUTE format('ALTER DATABASE %I SET postgis.gdal_enabled_drivers = %L', current_database(), 'GTiff');
+    EXECUTE format('ALTER DATABASE %I SET postgis.enable_outdb_rasters = %L', current_database(), 'false');
+  END $$;
+  ```
+  The migrate step runs as the DATABASE_URL **superuser**, which can `ALTER DATABASE`; the GUC is
+  **DB-level**, so it takes effect only on **sessions opened after** the migration — fine in prod
+  (`preDeployCommand=/migrate` runs, then the server opens its `harbor_app` pool) and in tests (open the
+  app pool AFTER `RunMigrations`; the existing test pattern already does — see `validate_radius_test.go`).
+  **Empirically verified** (against the CI image `imresamu/postgis:16-3.4` and local pg17/PostGIS 3.6):
+  a non-superuser NOBYPASSRLS role inherits the DB-level GUC and runs `ST_FromGDALRaster(...,'GTiff')`
+  successfully — no superuser-only restriction remains. **Migration mechanics:** golang-migrate (v4,
+  MultiStatement off, `&postgres.Config{}`) runs each migration file as a single implicit transaction;
+  `CREATE EXTENSION` and `ALTER DATABASE … SET` are valid there (verified). `ALTER SYSTEM` /
+  `CREATE INDEX CONCURRENTLY` are NOT valid in that mode and are not used.
 
 ## 4. Ingest — the HM upload flow (in-DB GDAL, server just shuttles bytes)
 
-- **`POST /admin/depth-survey`** (`auth.RequireAdmin`, multipart `file` = GeoTIFF + a `name`). The
-  **distroless server image is untouched** — it does NOT run GDAL/raster2pgsql. It reads the upload
-  (capped at a configurable **max ~256 MB**; reject larger → 413) and, in **one `WithTenantTx`**:
+- **`POST /admin/depth-survey`** (`auth.RequireAdmin`, multipart `file` = GeoTIFF + `name` +
+  `lowWaterOffsetM` + optional `verticalDatum`). **Implementation note (reviewer):** routes are hand-mounted
+  onto chi (the router does NOT use `HandlerFromMux`), and oapi-codegen strict-server multipart/binary
+  binding is clunky — so this endpoint is a **hand-written chi handler** (`r.ParseMultipartForm` /
+  `r.FormFile("file")`) mounted under the existing `auth.RequireAdmin` group; the `DepthSurvey` response
+  schema + the other JSON shapes still live in `openapi.yaml` (the multipart *request body* is the
+  documented exception to the generated-contract rule). The **distroless server image is untouched** — it
+  does NOT run GDAL/raster2pgsql. It reads the upload (capped at a configurable **max ~256 MB**; reject
+  larger → 413) and, in **one `WithTenantTx`** (with `SET LOCAL statement_timeout` so a pathological raster
+  can't hang a connection):
   1. `rast := ST_FromGDALRaster($bytes)` — GDAL (in the DB image) parses the GeoTIFF, embedded CRS + values.
-  2. Validate: SRID must be set + **projected/metric** (geographic-degrees CRS → 400 with a clear message;
-     a metric CRS is required so `ST_Buffer(point, R_c_meters)` is a true circle). Single band, numeric.
-  3. Compute summary: pixel size, min/max depth (`= −max/−min elevation` over valid pixels via
-     `ST_SummaryStats`/`ST_BandMetaData`), coverage extent (`ST_Envelope` → transform to 4326).
-  4. Replace: delete the tenant's existing `depth_surveys` (+ cascade tiles), insert the new survey row,
-     then `INSERT … SELECT (ST_Tile(rast,128,128)) …` into `depth_raster_tiles` (native SRID).
-  - Returns a **summary** (`DepthSurvey`: name, srid, pixelSizeM, minDepthM, maxDepthM, coverage extent,
-    createdAt) the HM confirms. **`GET /admin/depth-survey`** returns the active survey (or 404/empty);
-    **`DELETE /admin/depth-survey`** clears it.
+  2. Validate: SRID must be set + **projected/metric** — concretely, the SRID must exist in
+     `spatial_ref_sys` and **not** be geographic (reject when its `proj4text LIKE '%+proj=longlat%'`) → 400
+     with a clear message; metric is required so `ST_Buffer(point, R_c_meters)` (done in the survey CRS) is
+     a true circle. Single band, numeric.
+  3. Compute summary: pixel size, **min/max depth below MLLW** (`low_water_offset_m − {max,min} elevation`
+     over valid pixels via `ST_SummaryStats`), coverage extent (`ST_Envelope` → transform to 4326).
+  4. Replace: delete the tenant's existing `depth_surveys` (+ cascade tiles), insert the new survey row
+     (incl. `vertical_datum` + `low_water_offset_m`), then `INSERT … SELECT (ST_Tile(rast,128,128)) …` into
+     `depth_raster_tiles` (native SRID).
+  - Returns a **summary** (`DepthSurvey`: name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM,
+    maxDepthM, coverage extent, createdAt) the HM confirms. **`GET /admin/depth-survey`** returns the active
+    survey (or 404/empty); **`DELETE /admin/depth-survey`** clears it.
   - **Memory note:** a ~90 MB upload is held briefly in the server then passed as one `bytea` param;
-    acceptable on a standard instance. The heavy raster work happens in the DB.
+    acceptable on a standard instance (admin-only, rare — single-flight is fine, no streaming needed). The
+    heavy raster work happens in the DB.
 
 ## 5. The check (extends the Slice-1 two-sided validation)
 
@@ -78,16 +116,21 @@ min-over-circle query works. The ~6 m MLLW reading matches NOAA chart 13249 → 
 - Build the swing circle in the **survey's CRS**: `circle := ST_Buffer(ST_Transform(P_4326, srid), R_c)`
   where `R_c = candidate_radius` (Slice-1 swing radius, meters) and `srid` = the active survey's
   `source_srid`. (Buffer in a metric CRS ⇒ true metric circle. If `R_c = 0`, fall back to the point.)
-- **Shallowest depth across the circle** = the **least-negative elevation** the boat sweeps:
-  `shallow_elev := (ST_SummaryStats(ST_Union(ST_Clip(t.rast, circle)))).max` over the tenant's tiles
-  intersecting `circle`. `min_depth_m := −shallow_elev`. (Per §2, depth = −elevation, so the shallowest
-  water = the MAX elevation. The spike confirmed `.max` is the right stat.)
-- `too_shallow := (min_depth_m IS NOT NULL) AND ((candidate_draft_m + margin) > min_depth_m)` where
-  `margin = harbor_settings.depth_safety_margin_m`. **No survey, no coverage under the circle, or NULL
-  stats ⇒ `too_shallow = false`** (allow-on-unknown, §1).
-- **Reason code `too_shallow`** added to `ReasonsFor`. The `radius=0` / no-draft / no-survey paths are all
-  **bit-identical to today** (the term is gated on a positive draft + an existing survey), preserving the
-  Slice-1 invariant.
+- **Shallowest depth-below-MLLW across the circle.** Let `shallow_elev :=
+  (ST_SummaryStats(ST_Union(ST_Clip(t.rast, circle)))).max` over the tenant's tiles intersecting `circle`
+  (the **least-negative NAVD88 elevation** the boat sweeps = the shallowest water; spike-confirmed `.max`
+  is the right stat). Convert to depth below the conservative low-water datum (§2):
+  `min_depth_m := low_water_offset_m − shallow_elev` (e.g. Ptown: `−1.45 − (−5.90) = 4.45 m` below MLLW).
+  Compute the composite-field access in a CTE and **cast** (`SELECT (stats).max::float8 …`) for sqlc.
+- `too_shallow := (shallow_elev IS NOT NULL) AND ((candidate_draft_m + margin) > min_depth_m)` where
+  `margin = harbor_settings.depth_safety_margin_m`. (Intertidal cells where `elevation > low_water_offset`
+  give a negative `min_depth_m` → correctly too-shallow for any boat.) **No survey, no coverage under the
+  circle, or NULL stats ⇒ `too_shallow = false`** (allow-on-unknown, §1).
+- **Reason code `too_shallow`** added to `ReasonsFor` as an independent fourth boolean. It does NOT touch
+  `in_mooring_field`/`in_restricted`/`too_close`, and is gated on `candidate_draft_m > 0 AND an active
+  survey exists` — so the `radius=0` / no-draft / no-survey paths are **bit-identical to today**, preserving
+  the Slice-1 invariant (the existing `validate_radius_test.go` regression guard stays valid). The clip/min
+  cost is paid only when a draft + survey are present.
 
 Because this needs a per-tenant survey + the candidate draft + the margin, the **service layer** resolves
 those and passes `candidate_draft_m` into the (now depth-aware) query — analogous to how Slice 1 resolves
@@ -109,14 +152,24 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
   circle; omitted when unknown) — so the web shows a real number. Reason codes gain `too_shallow`.
 - `ValidateRequest` already carries `vesselId` (Slice 1); the server resolves the draft from it. (Anonymous
   preview with no vessel ⇒ no draft ⇒ no depth term.)
-- New **`DepthSurvey`** schema (the upload summary + `GET` response). `POST /admin/depth-survey` is
-  `multipart/form-data` (`file` + `name`); `GET`/`DELETE /admin/depth-survey`.
+- New **`DepthSurvey`** schema (the upload summary + `GET` response: name, srid, verticalDatum,
+  lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, coverage extent, createdAt). `POST /admin/depth-survey`
+  is `multipart/form-data` (`file` + `name` + `lowWaterOffsetM` + optional `verticalDatum`) — a hand-mounted
+  chi handler (§4), not strict-server-generated; `GET`/`DELETE /admin/depth-survey`.
 - `MapSettings` / `SettingsInput` gain **`depthSafetyMarginM`** (number; output always-present, input
   optional with the 0.5 default — exactly like `mooringSwingAllowanceM`). `GET /map` settings also expose
   **`hasDepthSurvey` (bool)** + the survey's coverage extent (so the web can hint where depth is known).
-- sqlc note: a `raster` column never crosses the sqlc boundary as a Go type. All raster work is in raw
-  SQL returning scalars (the `too_shallow` boolean, `min_depth_m`, summary numbers) or `bytea` in
-  (`ST_FromGDALRaster($1)`), mirroring the geometry-as-GeoJSON house rule.
+- **sqlc handling of the `raster` column (reviewer):** a `raster` column never crosses the sqlc boundary
+  as a Go type — all raster work is raw SQL returning **scalars** (the `too_shallow` boolean, `min_depth_m`,
+  summary numbers) or taking `bytea` in (`ST_FromGDALRaster($1)`), mirroring the geometry-as-GeoJSON house
+  rule. Concretely: (1) **add the new migration to `sqlc.yaml`'s `schema:` list** in dependency order so
+  sqlc knows the tables exist (`make generate` won't see them otherwise); sqlc tolerates the `raster`
+  column as an opaque type the same way it already tolerates `geometry` (0012–0014). (2) **Every returned
+  scalar must be explicitly cast** (`(…)::boolean AS too_shallow`, `(stats).max::float8 AS …`) — sqlc infers
+  types only from casts on opaque-function results (the existing `ValidateMooringPoint` proves this). (3)
+  **Fallback:** if sqlc's parser rejects the `raster` typmod or the `GiST ON ST_ConvexHull(rast)` index
+  expression in the schema file, move that raster DDL into a migration file **excluded from `sqlc.yaml`'s
+  schema list** (the existing `0005` exclusion is the precedent) and verify `make generate` is clean.
 
 ## 7. Web
 
@@ -126,10 +179,12 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
   the Slice-1 swing-allowance input). Upload progress + clear error states (bad CRS, too large, not a
   raster).
 - **Boater (the Slice-1 swing circle):** the candidate circle now also recolors **red for `too_shallow`**,
-  and the panel shows the depth readout from `minDepthM` (e.g. *"Shallowest in your swing: 1.9 m — your
-  1.8 m draft + 0.5 m clearance needs 2.3 m"*). When the vessel has no draft, a nudge ("add your boat's
-  draft to check depth"). The HM `ApplicationWorkspace` proposed pin shows the same. No bathy basemap layer
-  in v1 (see §8).
+  and the panel shows the depth readout from `minDepthM` (e.g. *"Shallowest in your swing: 1.9 m at low
+  tide — your 1.8 m draft + 0.5 m clearance needs 2.3 m"*). When the vessel has no draft, a nudge ("add
+  your boat's draft to check depth"); when the candidate is **outside the survey coverage** (`minDepthM`
+  null but a survey exists), a neutral "depth unsurveyed here" note rather than implying it's been
+  validated (reviewer: partial/zero coverage must not read as a pass). The HM `ApplicationWorkspace`
+  proposed pin shows the same. No bathy basemap layer in v1 (see §8).
 
 ## 8. Out of scope / future
 
@@ -148,8 +203,10 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
 
 The Provincetown survey is loaded via the **same upload endpoint** once the feature ships: an operator (or
 the HM) uploads `2025_PtownH_bathy_50cm_rev0.tif` through `POST /admin/depth-survey` on the Provincetown
-host. (The 90 MB GeoTIFF stays out of git.) Dev: upload to the local DB; prod: upload once to the live
-Provincetown tenant. **Confirm the MLLW datum with CCS as part of this step.**
+host, supplying `verticalDatum = NAVD88` and the **`lowWaterOffsetM`** = the MLLW elevation in NAVD88 for
+Provincetown (from NOAA **VDatum** / tide station **8446121**, ≈ −1.45 m — **look up + confirm the exact
+value at load**; it directly scales every depth, so it's the one number to get right). The 90 MB GeoTIFF
+stays out of git. Dev: upload to the local DB; prod: upload once to the live Provincetown tenant.
 
 ## 10. Testing (convention #17)
 
@@ -164,26 +221,34 @@ Provincetown tenant. **Confirm the MLLW datum with CCS as part of this step.**
 - **Frontend (Vitest+RTL+MSW):** the admin upload card (mock the multipart POST → summary renders; error
   states); the boater panel reflects `too_shallow` + `minDepthM` (the validate round-trip recolors red and
   shows the depth readout). MapLibre drag stays the jsdom carve-out.
+- **Datum/formula test (safety-critical):** assert `min_depth_m = low_water_offset_m − shallow_elev` with
+  a non-zero offset (e.g. offset −1.45, a fixture cell at elevation −2.0 → depth 0.55 m → too-shallow for a
+  2 m boat; a cell at −6.0 → depth 4.55 m → OK), so a future sign/offset regression is caught.
 - **Gate:** `go test ./...` (incl. a `postgis_raster`-enabled test DB) + `pnpm --filter web test` +
   `pnpm --filter web build` + clean `make generate`. Test DB note: the dual-mode `internal/testutil`
-  PostGIS must have `postgis_raster` available (the local pg17 + the Railway image both do).
+  PostGIS must have `postgis_raster` available — **verified present in the CI testcontainer image
+  `imresamu/postgis:16-3.4`** and local pg17/PostGIS 3.6 (incl. non-superuser `ST_FromGDALRaster` via the
+  DB-level GUC); no pg17-specific dependency.
 
 ## 11. Definition of done
 
 A harbormaster uploads a bathymetric GeoTIFF and sees its coverage + depth-range summary; a boater dragging
 a mooring candidate over water too shallow for their vessel's draft (+ keel clearance) sees the swing circle
 turn red with a depth readout, and the shallowest depth across the **whole swing circle** governs (not just
-the point); submit + grant re-check authoritatively; unknown depth (no survey coverage) or no draft never
-blocks; the keel-clearance margin is tunable per harbor; the Provincetown CCS survey is loaded and the MLLW
-datum confirmed; tests cover the migration (+ extension/GUC + down), ingest, the `too_shallow` query (incl.
-shallowest-in-circle + the no-draft/no-survey/radius=0 regressions), draft resolution, and the web upload +
-boater UX; the full gate passes; CLAUDE.md documents the depth model + the datum assumption + the upload
-flow.
+the point); submit + grant re-check authoritatively; depths are referenced to **MLLW via the survey's
+NAVD88→MLLW `low_water_offset_m`** so the check is conservative at low tide; unknown depth (no survey
+coverage) or no draft never blocks; the keel-clearance margin is tunable per harbor; the Provincetown CCS
+survey is loaded with its confirmed `lowWaterOffsetM`; tests cover the migration (+ extension/GUC + down),
+ingest, the `too_shallow` query (incl. the datum-offset formula, shallowest-in-circle, + the
+no-draft/no-survey/radius=0 regressions), draft resolution, and the web upload + boater UX; the full gate
+passes; CLAUDE.md documents the depth model + the NAVD88→MLLW datum conversion + the upload flow.
 
 ---
 
-**Spike evidence (2026-06-10, local pg17 + PostGIS 3.6.3 / GDAL 3.13):** `postgis_raster` installs;
-`raster2pgsql -s 6348` + `ST_FromGDALRaster(pg_read_binary_file(...))` (with `postgis.gdal_enabled_drivers='GTiff'`)
-both ingest the CCS bathy (SRID 6348); `ST_Value` at the harbor center = −6.18 m; min-over-15 m-circle
-`ST_SummaryStats(...).max` (shallowest) = −5.90 m; sampled center = `−70.182, 42.046` (central Provincetown
-Harbor); ~6 m ≈ NOAA chart 13249 → datum assumed MLLW (to confirm with CCS).
+**Spike evidence (2026-06-10, local pg17 + PostGIS 3.6.3 / GDAL 3.13; ingest + non-superuser GUC also
+verified on the CI image `imresamu/postgis:16-3.4`):** `postgis_raster` installs; `raster2pgsql -s 6348` +
+`ST_FromGDALRaster(pg_read_binary_file(...))` (with `postgis.gdal_enabled_drivers='GTiff'`) both ingest the
+CCS bathy (SRID 6348); `ST_Value` at the harbor center = −6.18 m NAVD88; min-over-15 m-circle
+`ST_SummaryStats(...).max` (shallowest) = −5.90 m NAVD88; sampled center = `−70.182, 42.046` (central
+Provincetown Harbor). **Vertical datum NAVD88** (data-owner confirmed) — depths converted to MLLW via the
+per-survey `low_water_offset_m` (Ptown ≈ −1.45 m NAVD88, confirm via NOAA VDatum / station 8446121).
