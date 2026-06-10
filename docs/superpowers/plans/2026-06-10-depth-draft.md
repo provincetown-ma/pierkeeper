@@ -69,6 +69,11 @@ END $$;
 ALTER TABLE harbor_settings
   ADD COLUMN depth_safety_margin_m double precision NOT NULL DEFAULT 0.5;
 
+-- Snapshot the applicant's draft at submit (mirrors vessel_loa_ft), so propose/grant size the
+-- depth check from a frozen value — consistent with how LOA is snapshotted, not a live vessel read.
+ALTER TABLE permit_applications
+  ADD COLUMN vessel_draft_ft double precision;
+
 -- One active survey per tenant (replace on re-upload).
 CREATE TABLE depth_surveys (
     id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -128,6 +133,7 @@ CREATE POLICY tenant_isolation ON survey_vector_features
 DROP TABLE IF EXISTS survey_vector_features;
 DROP TABLE IF EXISTS depth_raster_tiles;
 DROP TABLE IF EXISTS depth_surveys;
+ALTER TABLE permit_applications DROP COLUMN IF EXISTS vessel_draft_ft;
 ALTER TABLE harbor_settings DROP COLUMN IF EXISTS depth_safety_margin_m;
 DO $$ BEGIN
   EXECUTE format('ALTER DATABASE %I RESET postgis.gdal_enabled_drivers', current_database());
@@ -182,32 +188,44 @@ The ingest runs in one `WithTenantTx` with `SET LOCAL statement_timeout`. Becaus
   - **datum formula:** assert `min_depth_m = low_water_offset_m − max_elevation` exactly (e.g. offset −1.45, shallowest cell −2.0 → 0.55 within 1e-6);
   - **regression:** a `CandidateRadius=…, CandidateDraftM=0` call equals the pre-change `in_mooring_field/in_restricted/too_close` (the swing-circle behavior unchanged).
 
-- [ ] **Step 2: Extend `ValidateMooringPoint`** — add `sqlc.arg(candidate_draft_m)::float8` param; add to the `s` CTE `MAX(depth_safety_margin_m)` (default 0.5); add a `too_shallow` + `min_depth_m` output computed ONLY when `candidate_draft_m > 0` and a survey exists (AND/CASE short-circuits the raster work otherwise). Sketch:
+- [ ] **Step 2: Extend `ValidateMooringPoint`** — add a `sqlc.arg(candidate_draft_m)::float8` param. **Extend the existing `s` CTE** to also carry the margin so the names are consistent:
+  `s AS (SELECT COALESCE(MAX(default_reserved_radius_m),15) AS def, COALESCE(MAX(depth_safety_margin_m),0.5) AS def_margin FROM harbor_settings)`.
+  Add `sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1)` (one active survey per tenant). **Factor the shallowest-elevation lookup into a CTE so it's computed ONCE** (sqlc needs the `(stats).max::float8` cast, and the clip references the lateral point `p` — the CTE must `CROSS JOIN p` / reference `p`, not be independent):
 
 ```sql
--- add to the WITH:  sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1)
+-- WITH … , p AS (…), s AS (… def, def_margin …), sv AS (SELECT id,source_srid,low_water_offset_m FROM depth_surveys LIMIT 1),
+-- circle (in the survey CRS; radius 0 → 0.5 m so a point still clips a cell — only built when radius>0, see gating),
+-- shallow AS (
+--   SELECT ((ST_SummaryStats(ST_Union(ST_Clip(t.rast,
+--             ST_Buffer(ST_Transform(p.geom,(SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))))).max)::float8 AS max_elev
+--   FROM depth_raster_tiles t, p
+--   WHERE EXISTS (SELECT 1 FROM sv)
+--     AND t.survey_id=(SELECT id FROM sv)
+--     AND ST_Intersects(t.rast, ST_Buffer(ST_Transform(p.geom,(SELECT source_srid FROM sv)), sqlc.arg(candidate_radius)::float8))
+-- )
 -- new outputs (after too_close):
-  , CASE WHEN sqlc.arg(candidate_draft_m)::float8 > 0 AND EXISTS (SELECT 1 FROM sv)
-      THEN (SELECT (SELECT def_margin FROM s) + sqlc.arg(candidate_draft_m)::float8 >
-                   ( (SELECT low_water_offset_m FROM sv)
-                     - (ST_SummaryStats(ST_Union(ST_Clip(t.rast,
-                          ST_Buffer(ST_Transform(p.geom,(SELECT source_srid FROM sv)),
-                                    GREATEST(sqlc.arg(candidate_radius)::float8, 0.5))))) ).max )
-              FROM depth_raster_tiles t, p
-              WHERE t.survey_id=(SELECT id FROM sv)
-                AND ST_Intersects(t.rast, ST_Buffer(ST_Transform(p.geom,(SELECT source_srid FROM sv)), GREATEST(sqlc.arg(candidate_radius)::float8,0.5))))
+  , CASE WHEN sqlc.arg(candidate_draft_m)::float8 > 0
+              AND (SELECT max_elev FROM shallow) IS NOT NULL
+      THEN ((SELECT def_margin FROM s) + sqlc.arg(candidate_draft_m)::float8) >
+           ((SELECT low_water_offset_m FROM sv) - (SELECT max_elev FROM shallow))
       ELSE false END::boolean AS too_shallow
-  , CASE WHEN EXISTS (SELECT 1 FROM sv)
-      THEN ( (SELECT low_water_offset_m FROM sv) - (SELECT (ST_SummaryStats(ST_Union(ST_Clip(...same circle...)))).max FROM depth_raster_tiles t, p WHERE ...) )
+  , CASE WHEN (SELECT max_elev FROM shallow) IS NOT NULL
+      THEN (SELECT low_water_offset_m FROM sv) - (SELECT max_elev FROM shallow)
       ELSE NULL END::float8 AS min_depth_m
 ```
-  (Implementer: factor the clip/circle into a CTE to avoid duplication + satisfy sqlc's scalar-cast needs — `(stats).max` MUST be cast `::float8`. `min_depth_m` is NULL when no survey OR no coverage — `ST_SummaryStats` over zero tiles → NULL → too_shallow CASE yields false. Add `depth_safety_margin_m` to `GetHarborSettings`+`UpsertHarborSettings` like `mooring_swing_allowance_m`.)
+  - **Bit-identical invariant + cost gating (load-bearing):** the `shallow` CTE's `WHERE` is gated on `EXISTS(sv)` AND its `ST_Buffer` uses `candidate_radius` directly — so when **`candidate_radius = 0`** the buffer is empty, the join matches no tiles, `max_elev` is NULL, and BOTH `too_shallow` and `min_depth_m` do **zero raster work** (matching the swing-circle radius=0 = pre-feature behavior). When **no survey** exists, `sv` is empty → `max_elev` NULL → both null/false. `min_depth_m` is therefore returned whenever **radius>0 AND a survey covers the circle** (so the boater sees the readout even with no draft — informational), and `too_shallow` additionally requires `draft>0`. **Test (Step 1) MUST assert the `candidate_radius=0` path returns `min_depth_m=NULL` and is bit-identical to the shipped swing-circle result** (no raster dependence).
+  - Add `depth_safety_margin_m` to `GetHarborSettings` + `UpsertHarborSettings` (mirror `mooring_swing_allowance_m`).
 
 - [ ] **Step 3: Regenerate sqlc.** `ValidateMooringPointParams` gains `CandidateDraftM float64`; Row gains `TooShallow bool` + `MinDepthM *float64` (interface/pointer). The existing `validate_radius_test.go` calls (no CandidateDraftM → 0) still compile + pass.
 
-- [ ] **Step 4: Wire callers.** Add `too_shallow` to `spatial.ReasonsFor` (append `"too_shallow"` when true — extend its signature, update all callers). Add `ValidationResult.MinDepthM *float64`. In `spatial.Validate`: resolve the vessel's **draft** alongside LOA — `decodeFieldValues(v.FieldValues)["draft_ft"]` → `draftM = draft_ft*0.3048` (0 if absent/unparseable); pass `CandidateDraftM`; set `res.MinDepthM`. In `applications/service.go` submit/propose/grant: resolve the app's draft (the application snapshots LOA today; for draft, read from the vessel via `GetVesselForUser` at submit like LOA, store… **decision:** the applications callers compute `candidate_draft_m` from the vessel `field_values.draft_ft` when `VesselID`+user are set [submit], and from the stored application for propose/grant — if draft isn't snapshotted on the application, resolve from `vessel_id` via a holder-agnostic read in those admin-side flows; simplest: snapshot `draft_ft` into a new `permit_applications` column OR resolve from `vessel_id`. **Choose:** resolve from `vessel_id` (already on the application) with an admin read `GetVesselDraft(vessel_id)` — no new column). Append the `too_shallow` reason.
+- [ ] **Step 4: Draft parsing helper.** `field_values` is jsonb keyed by field key; `draft_ft` may serialize as a JSON number OR a string (intake number fields can round-trip as strings). Add a shared helper `draftMetersFromFieldValues(fv []byte) float64` (in `internal/spatial` or `internal/fields`): `decodeFieldValues` → read `"draft_ft"` → coerce `float64` / `json.Number` / `string`(strconv) → ×0.3048; **absent/zero/unparseable → 0** (check N/A, never blocks). Unit-test it incl. a **string-typed** `draft_ft` and a missing key.
 
-- [ ] **Step 5–6:** full backend gate green; commit (`feat(spatial): too_shallow term on ValidateMooringPoint (NAVD88→MLLW, shallowest-in-circle)`).
+- [ ] **Step 5: Wire callers.** Add `too_shallow` to `spatial.ReasonsFor` (append `"too_shallow"` when true — extend its signature; update ALL callers: `spatial.Validate` + the 3 in `applications/service.go`). Add `ValidationResult.MinDepthM *float64`.
+  - **`spatial.Validate`:** resolve the vessel's draft alongside LOA via `draftMetersFromFieldValues(v.FieldValues)`; pass `CandidateDraftM`; set `res.MinDepthM` from the row.
+  - **`applications.Submit`:** when `VesselID`+`AuthedUserID` resolve a vessel, **snapshot `vessel_draft_ft`** onto the application (mirror the `vessel_loa_ft` snapshot, lines ~228–231) — add `vessel_draft_ft` to the apply INSERT (`sqlc.narg`). Compute `candidate_draft_m` from it; pass to `ValidateMooringPoint`.
+  - **propose/grant:** read the snapshotted `app.VesselDraftFt` (frozen at submit, consistent with `app.VesselLoaFt` — no live vessel read, no behavior drift if the boater later edits the vessel); compute `candidate_draft_m`; pass it. Append the `too_shallow` reason where reasons are checked.
+
+- [ ] **Step 6:** regenerate sqlc (Row gains `TooShallow bool` + `MinDepthM *float64`, Params gains `CandidateDraftM float64`; existing `validate_radius_test.go` named-field calls still compile/pass); full backend gate green; commit (`feat(spatial): too_shallow term on ValidateMooringPoint (NAVD88→MLLW, shallowest-in-circle)`).
 
 ---
 
@@ -216,8 +234,8 @@ The ingest runs in one `WithTenantTx` with `SET LOCAL statement_timeout`. Becaus
 **Gate:** `go test ./...` + `pnpm --filter web test` + `pnpm --filter web build` + clean `make generate`.
 
 ### Task C1: OpenAPI + JSON handler wiring
-- [ ] OpenAPI additive: `ValidationResult.minDepthM` (number, optional); `MapSettings`+`SettingsInput.depthSafetyMarginM` (output required / input optional, like `mooringSwingAllowanceM`); `MapSettings.hasDepthSurvey` (bool) + coverage extent; `DepthSurvey` schema (name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, extent, createdAt). `make generate` both ends.
-- [ ] Wire `ValidateMooring` handler → set `RadiusM`+`MinDepthM` from `res`. `PutHarborSettings` → coerce nil `depthSafetyMarginM`→0.5 (mirror the allowance). `GetMap`/`MapSettings` → `DepthSafetyMarginM`, `HasDepthSurvey`, coverage from `GetDepthSurvey`.
+- [ ] OpenAPI additive: `ValidationResult.minDepthM` (number, optional); `MapSettings`+`SettingsInput.depthSafetyMarginM` (output required / input optional, like `mooringSwingAllowanceM`); `MapSettings.hasDepthSurvey` (bool) + `depthCoverage` (a GeoJSON object, nullable — the survey extent); `DepthSurvey` schema (name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, extent[GeoJSON], createdAt). `make generate` both ends.
+- [ ] Wire `ValidateMooring` handler → set `RadiusM`+`MinDepthM` from `res`. `PutHarborSettings` → coerce nil `depthSafetyMarginM`→0.5 (mirror the allowance). `GetMap`/`MapSettings` struct → add `DepthSafetyMarginM float64`, `HasDepthSurvey bool`, `DepthCoverage json.RawMessage` (`json:"depthCoverage,omitempty"`) populated from `GetDepthSurvey()` (its `extent` via `ST_AsGeoJSON`; `hasDepthSurvey=true` + coverage when a survey row exists, else false/null).
 - [ ] Test (api): `/moorings/validate` with a vessel that has a draft + a tenant survey → 200 with `minDepthM`; no survey → `minDepthM` absent. Commit.
 
 ### Task C2: Depth-survey upload handler (hand-mounted multipart)
