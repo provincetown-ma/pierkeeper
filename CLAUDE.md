@@ -263,7 +263,12 @@ PostGIS spatial domain + interactive maps.
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
-  default 5 — migration 0034], `ownership_visibility`, map center/zoom),
+  default 5 — migration 0034], **`depth_safety_margin_m`** [under-keel margin, default 0.5 —
+  migration 0035], `ownership_visibility`, map center/zoom), **depth survey** tables (migration 0035,
+  `postgis_raster`): `depth_surveys` (one active per tenant: source_srid, vertical_datum,
+  `low_water_offset_m`, depth range, extent), `depth_raster_tiles` (`rast raster`, tiled, native CRS,
+  GiST on `ST_ConvexHull(rast)`), and `survey_vector_features` (kind-tagged eelgrass/mooring-block
+  display layers, `geom geometry(Geometry,4326)` + `properties jsonb`),
   **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
   migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
   `moorings` (Point + reserved radius + status + optional `owner_user_id`), `mooring_fields`
@@ -318,7 +323,8 @@ PostGIS spatial domain + interactive maps.
   authoritative two-sided re-check runs at submit/grant once an LOA is in hand.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
-  restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON. The `settings` block
+  restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
+  [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. The `settings` block
   also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
   (bool), and **`depthCoverage`** (the active survey's extent GeoJSON, null when none).
   **Mooring visibility (server-side):** for **assigned** moorings, the vessel
@@ -340,10 +346,42 @@ PostGIS spatial domain + interactive maps.
   generated strict multipart handler is intentionally NOT mounted), `GET /admin/depth-survey`
   (the `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, cascades raster tiles).
   Backed by `spatial.IngestDepthSurvey`/`GetDepthSurvey`/`DeleteDepthSurvey` (migration 0035,
-  postgis_raster). The survey drives the **`too_shallow`** placement reason + `minDepthM` on
-  `POST /moorings/validate` (`ValidationResult.minDepthM`, present only with a survey + a drafted
-  vessel/radius; depth = `low_water_offset_m − elevation`, MLLW-relative; `too_shallow` iff
-  `draft_m + depth_safety_margin_m > min_depth_m` over the swing circle).
+  `postgis_raster`). **In-DB GDAL ingest:** the distroless server has no GDAL — the handler shuttles
+  the GeoTIFF bytes to the DB, which parses them with `ST_FromGDALRaster` (the `postgis/postgis`
+  image bundles GDAL; migration 0035 enables the `GTiff` driver via a dynamic
+  `ALTER DATABASE … SET postgis.gdal_enabled_drivers` so it works in prod + each throwaway test DB).
+  The raster is stored tiled in its **native projected CRS** (`depth_raster_tiles`, `ST_Tile`); the
+  query point is transformed to that CRS (no resampling). **One active survey per tenant** (re-upload
+  replaces). **Datum (safety-critical):** survey elevations are referenced to a geodetic datum
+  (Provincetown is **NAVD88**), NOT a tidal one, so depth-below-MLLW = **`low_water_offset_m −
+  elevation`** where `low_water_offset_m` = MLLW's elevation in the survey datum (per-survey, from
+  NOAA VDatum; Ptown ≈ −1.45 m NAVD88) — using `−elevation` directly would overestimate low-tide
+  depth and could ground a boat. The survey drives the **`too_shallow`** placement reason + `minDepthM`
+  on `POST /moorings/validate` (`ValidationResult.minDepthM`): `ValidateMooringPoint` takes a
+  `candidate_draft_m` and computes the **shallowest** depth the boat sweeps over its swing circle
+  (`min_depth_m = low_water_offset_m − MAX(elevation)` via `ST_SummaryStats(ST_Union(ST_Clip(rast,
+  circle))).max`); `too_shallow` iff `draft_m + depth_safety_margin_m > min_depth_m`. **Gated** on
+  `candidate_draft_m > 0 AND candidate_radius > 0 AND a survey exists` — so radius=0 / no-draft /
+  no-survey is **bit-identical** to the pre-depth behavior (zero raster work, the other three
+  placement booleans untouched). **Allow-on-unknown:** no draft / outside coverage ⇒ `too_shallow`
+  false (never blocks; the HM still reviews at grant). Draft comes from the vessel's
+  `field_values.draft_ft` (`DraftMetersFromFieldValues`, coerces number/string, absent→0); `Submit`
+  snapshots it onto `permit_applications.vessel_draft_ft` (FEET, like `vessel_loa_ft`), and
+  propose/grant size the check from that frozen value (no live vessel read).
+- **Survey display layers (eelgrass + mooring blocks; `auth.RequireAdmin`):** the same survey
+  package imports two **display-only** vector layers (NOT placement gates; distinct from the managed
+  `moorings`): **eelgrass** beds (LineStrings) + **mooring blocks** (the survey's detected seafloor
+  targets — Points carrying dimensions + a classification in `properties`). `survey_vector_features`
+  (tenant-scoped, RLS, kind-tagged `eelgrass|mooring_block`, `geom geometry(Geometry,4326)`,
+  `properties jsonb` — migration 0035). Endpoints `POST/GET/DELETE /admin/survey-layer/{kind}`
+  (`spatial.IngestSurveyLayer`/`GetSurveyLayer`/`DeleteSurveyLayer`; JSON GeoJSON FeatureCollection
+  body, replace-per-kind, empty FC clears, bad kind → 400). **CRS-safe ingest:** `ST_GeomFromGeoJSON`
+  honors an embedded `crs` member (GIS exports often tag the native UTM), so the write branches on the
+  parsed SRID — `0`→label 4326, `4326`→as-is, **else `ST_Transform(…,4326)`** (reproject, never
+  relabel; verified a 6348 UTM point lands in-harbor, not at 0,0). `GET /map` exposes them as the
+  **`eelgrass`** + **`mooringBlocks`** FeatureCollections; the web renders eelgrass as teal lines and
+  blocks as slate markers (click → a dimensions/classification popup; blocks are never apply targets).
+  *(Future: eelgrass as a placement restriction; promoting a surveyed block into a managed mooring.)*
 - **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
   prefills the next sequential default — "Restricted area N" / "Mooring field N" / "Mooring N" —
