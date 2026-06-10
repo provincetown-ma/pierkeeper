@@ -37,6 +37,7 @@ sql:
       - "migrations/0031_permit_type_slugs.up.sql"
       - "migrations/0032_vessels.up.sql"
       - "migrations/0034_swing_circle.up.sql"
+      - "migrations/0035_depth_surveys.up.sql"
     queries: "queries"
     gen:
       go:

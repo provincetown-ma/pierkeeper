@@ -38,6 +38,27 @@ type Charge struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type DepthRasterTile struct {
+	ID       uuid.UUID   `json:"id"`
+	TenantID uuid.UUID   `json:"tenant_id"`
+	SurveyID uuid.UUID   `json:"survey_id"`
+	Rast     interface{} `json:"rast"`
+}
+
+type DepthSurvey struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	Name            string             `json:"name"`
+	SourceSrid      int32              `json:"source_srid"`
+	VerticalDatum   string             `json:"vertical_datum"`
+	LowWaterOffsetM float64            `json:"low_water_offset_m"`
+	PixelSizeM      *float64           `json:"pixel_size_m"`
+	MinDepthM       *float64           `json:"min_depth_m"`
+	MaxDepthM       *float64           `json:"max_depth_m"`
+	Extent          interface{}        `json:"extent"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type Harbor struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
@@ -55,6 +76,7 @@ type HarborSetting struct {
 	DefaultZoom            float64            `json:"default_zoom"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
+	DepthSafetyMarginM     float64            `json:"depth_safety_margin_m"`
 }
 
 type InsurancePolicy struct {
@@ -133,6 +155,7 @@ type PermitApplication struct {
 	PermitSpotID         pgtype.UUID        `json:"permit_spot_id"`
 	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
 	VesselID             pgtype.UUID        `json:"vessel_id"`
+	VesselDraftFt        *float64           `json:"vessel_draft_ft"`
 }
 
 type PermitApplicationEvent struct {
@@ -230,6 +253,15 @@ type Session struct {
 	Token  string             `json:"token"`
 	Data   []byte             `json:"data"`
 	Expiry pgtype.Timestamptz `json:"expiry"`
+}
+
+type SurveyVectorFeature struct {
+	ID         uuid.UUID          `json:"id"`
+	TenantID   uuid.UUID          `json:"tenant_id"`
+	Kind       string             `json:"kind"`
+	Geom       interface{}        `json:"geom"`
+	Properties []byte             `json:"properties"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type Tenant struct {
