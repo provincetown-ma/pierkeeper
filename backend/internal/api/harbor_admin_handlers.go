@@ -70,9 +70,15 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 	if b.MooringSwingAllowanceM != nil {
 		allowance = float64(*b.MooringSwingAllowanceM)
 	}
-	// TODO(C1): thread b.DepthSafetyMarginM once the OpenAPI settings shape carries it; for
-	// now write the default so the NOT NULL column stays valid (Phase C wires the real value).
-	margin := spatial.DefaultDepthSafetyMarginM
+	// The upsert is a full overwrite, so an omitted margin must keep the existing tuned value
+	// (read it first, mirroring platform.SetLocation) rather than reset to the default.
+	margin, err := s.spatial.GetDepthSafetyMargin(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	if b.DepthSafetyMarginM != nil {
+		margin = float64(*b.DepthSafetyMarginM)
+	}
 	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin); err != nil {
 		return nil, err
 	}

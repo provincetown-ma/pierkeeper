@@ -122,6 +122,13 @@ type MapSettings struct {
 	DefaultReservedRadiusM float64  `json:"defaultReservedRadiusM"`
 	OwnershipVisibility    string   `json:"ownershipVisibility"`
 	MooringSwingAllowanceM float64  `json:"mooringSwingAllowanceM"`
+	// DepthSafetyMarginM is the under-keel safety margin (m) added to a vessel's draft for
+	// the too-shallow check (default DefaultDepthSafetyMarginM).
+	DepthSafetyMarginM float64 `json:"depthSafetyMarginM"`
+	// HasDepthSurvey reports whether the tenant has an active bathymetry survey driving the
+	// depth term; DepthCoverage carries its extent as GeoJSON when present (else null).
+	HasDepthSurvey bool            `json:"hasDepthSurvey"`
+	DepthCoverage  json.RawMessage `json:"depthCoverage,omitempty"`
 }
 
 type MapData struct {
@@ -140,17 +147,28 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
-		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM}
+		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM}
 		if st, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			out.Settings = MapSettings{
 				CenterLng: st.CenterLng, CenterLat: st.CenterLat, DefaultZoom: st.DefaultZoom,
 				DefaultReservedRadiusM: st.DefaultReservedRadiusM, OwnershipVisibility: st.OwnershipVisibility,
-				MooringSwingAllowanceM: st.MooringSwingAllowanceM,
+				MooringSwingAllowanceM: st.MooringSwingAllowanceM, DepthSafetyMarginM: st.DepthSafetyMarginM,
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
 		policy := out.Settings.OwnershipVisibility
+
+		// depth survey presence + coverage extent (drives the too-shallow term + the rendered
+		// coverage layer). No survey → hasDepthSurvey stays false, depthCoverage stays null.
+		if ds, e := q.GetDepthSurveyForTenant(ctx, tenantID); e == nil {
+			out.Settings.HasDepthSurvey = true
+			if ds.ExtentJson != "" {
+				out.Settings.DepthCoverage = json.RawMessage(ds.ExtentJson)
+			}
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
 
 		// harbors (named boundary polygons) + approved waters (union − restricted)
 		hs, e := q.ListHarbors(ctx)
@@ -251,6 +269,25 @@ type PickerUser struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
 	DisplayName *string   `json:"displayName"`
+}
+
+// GetDepthSafetyMargin returns the tenant's current under-keel safety margin (m), or
+// DefaultDepthSafetyMarginM when no settings row exists. Used by the settings PUT to
+// preserve a tuned margin when the input omits it (a full-overwrite upsert otherwise zeroes
+// the NOT NULL column).
+func (s *Service) GetDepthSafetyMargin(ctx context.Context, tid uuid.UUID) (float64, error) {
+	margin := DefaultDepthSafetyMarginM
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		st, e := q.GetHarborSettings(ctx, tid)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		} else if e != nil {
+			return e
+		}
+		margin = st.DepthSafetyMarginM
+		return nil
+	})
+	return margin, err
 }
 
 func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64) error {

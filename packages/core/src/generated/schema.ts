@@ -460,6 +460,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/depth-survey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's active bathymetry survey metadata (admin) */
+        get: operations["getDepthSurvey"];
+        put?: never;
+        /** Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin) */
+        post: operations["uploadDepthSurvey"];
+        /** Remove the tenant's depth survey (admin) */
+        delete: operations["deleteDepthSurvey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/harbors": {
         parameters: {
             query?: never;
@@ -1390,6 +1409,14 @@ export interface components {
             ownershipVisibility: string;
             /** @description Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance. */
             mooringSwingAllowanceM: number;
+            /** @description Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5). */
+            depthSafetyMarginM: number;
+            /** @description Whether the tenant has an active bathymetry survey driving depth validation. */
+            hasDepthSurvey: boolean;
+            /** @description GeoJSON geometry of the active depth survey's extent, or null when none. */
+            depthCoverage?: {
+                [key: string]: unknown;
+            } | null;
         };
         MapData: {
             settings: components["schemas"]["MapSettings"];
@@ -1410,6 +1437,28 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        DepthSurvey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Source CRS SRID of the uploaded raster (must be projected/metric). */
+            srid: number;
+            /** @description Vertical datum of the raster elevations (e.g. NAVD88). */
+            verticalDatum: string;
+            /** @description MLLW elevation in the vertical datum; depth = lowWaterOffsetM − elevation. */
+            lowWaterOffsetM: number;
+            pixelSizeM: number;
+            /** @description Shallowest MLLW-relative depth (m) in the survey. */
+            minDepthM: number;
+            /** @description Deepest MLLW-relative depth (m) in the survey. */
+            maxDepthM: number;
+            /** @description GeoJSON geometry of the survey extent. */
+            extent?: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ValidateRequest: {
             /** @description GeoJSON Point */
             point: {
@@ -1425,7 +1474,9 @@ export interface components {
             valid: boolean;
             /** @description Computed swing-circle radius in meters; omitted when the request carried no vessel/radius. */
             radiusM?: number;
-            /** @description Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`. */
+            /** @description Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius. */
+            minDepthM?: number;
+            /** @description Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`, `too_shallow` (draft + safety margin exceeds the shallowest depth the swing circle sweeps). */
             reasons: string[];
         };
         GeomInput: {
@@ -1464,6 +1515,8 @@ export interface components {
             centerLat?: number | null;
             defaultZoom: number;
             mooringSwingAllowanceM?: number;
+            /** @description Under-keel safety margin in meters (default 0.5); omit to keep the current value. */
+            depthSafetyMarginM?: number;
         };
         Area: {
             /** Format: uuid */
@@ -3074,6 +3127,140 @@ export interface operations {
         };
         responses: {
             /** @description saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getDepthSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description survey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthSurvey"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no survey */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadDepthSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The bathymetry GeoTIFF.
+                     */
+                    file: string;
+                    name?: string;
+                    lowWaterOffsetM: number;
+                    verticalDatum: string;
+                };
+            };
+        };
+        responses: {
+            /** @description ingested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthSurvey"];
+                };
+            };
+            /** @description invalid raster */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteDepthSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -318,7 +318,9 @@ PostGIS spatial domain + interactive maps.
   authoritative two-sided re-check runs at submit/grant once an LOA is in hand.
 - **`GET /api/v1/map`** returns the whole harbor (settings + **`harbors`** FeatureCollection
   of named boundaries + approved-waters [`ST_Union(harbors) − ST_Union(restricted)`] +
-  restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON.
+  restricted + moorings + mooring fields [`mooringFields`]) as GeoJSON. The `settings` block
+  also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
+  (bool), and **`depthCoverage`** (the active survey's extent GeoJSON, null when none).
   **Mooring visibility (server-side):** for **assigned** moorings, the vessel
   (name/type/LOA), **permit-holder name, and permit number are public** to everyone
   (Slice 3 — clicking a mooring shows them; this overrides the `ownership_visibility`
@@ -328,6 +330,20 @@ PostGIS spatial domain + interactive maps.
 - **Admin editing** (`auth.RequireAdmin`): `PUT /admin/harbor/settings`, **CRUD
   `/admin/harbors`** (list/create/update[name+geom]/delete named harbors), CRUD
   `/admin/{restricted-areas,mooring-fields,moorings}`, `GET /admin/harbor/users` (owner picker).
+  `PUT /admin/harbor/settings` now also threads **`depthSafetyMarginM`** (optional): the upsert
+  is a full overwrite, so an omitted margin is **read-existing-first** (mirrors
+  `platform.SetLocation`) via `spatial.GetDepthSafetyMargin` — a settings save never zeroes a
+  tuned margin.
+- **Depth surveys (bathymetry; `auth.RequireAdmin`):** `POST /admin/depth-survey` ingests a
+  GeoTIFF (multipart `file`+`name`+`lowWaterOffsetM`+`verticalDatum`, ≤256 MB → 413, bad/
+  geographic-CRS raster → 400; **hand-mounted plain chi handler** `handleDepthSurveyUpload` — the
+  generated strict multipart handler is intentionally NOT mounted), `GET /admin/depth-survey`
+  (the `DepthSurvey` summary or 404), `DELETE /admin/depth-survey` (204, cascades raster tiles).
+  Backed by `spatial.IngestDepthSurvey`/`GetDepthSurvey`/`DeleteDepthSurvey` (migration 0035,
+  postgis_raster). The survey drives the **`too_shallow`** placement reason + `minDepthM` on
+  `POST /moorings/validate` (`ValidationResult.minDepthM`, present only with a survey + a drafted
+  vessel/radius; depth = `low_water_offset_m − elevation`, MLLW-relative; `too_shallow` iff
+  `draft_m + depth_safety_margin_m > min_depth_m` over the swing circle).
 - **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
   prefills the next sequential default — "Restricted area N" / "Mooring field N" / "Mooring N" —

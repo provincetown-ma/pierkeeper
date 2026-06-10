@@ -1,0 +1,310 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+)
+
+// buildDepthGeoTIFF renders a small single-band GeoTIFF in the DB (superuser, so the GDAL
+// drivers are available) and returns its raw bytes. Mirrors the spatial-package depth test's
+// fixture: w×h cells of `pixel` m, 32BF filled `fill`, anchored at (originX,originY), SRID
+// `srid`. A non-nil shallow block overwrites a rectangular patch with `val` (1-based cells).
+func buildDepthGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, originY, pixel, fill float64, srid int, sb *struct{ x0, y0, nx, ny int; val float64 }) []byte {
+	t.Helper()
+	ctx := context.Background()
+	rast := `ST_AddBand(ST_MakeEmptyRaster($1::int,$2::int,$3::float8,$4::float8,$5::float8,-$5::float8,0,0,$6::int),'32BF'::text,$7::float8,NULL)`
+	args := []any{w, h, originX, originY, pixel, srid, fill}
+	if sb != nil {
+		for dy := 0; dy < sb.ny; dy++ {
+			for dx := 0; dx < sb.nx; dx++ {
+				rast = "ST_SetValue(" + rast + ",1,$" + itoaDepth(len(args)+1) + "::int,$" + itoaDepth(len(args)+2) + "::int,$" + itoaDepth(len(args)+3) + "::float8)"
+				args = append(args, sb.x0+dx, sb.y0+dy, sb.val)
+			}
+		}
+	}
+	var out []byte
+	if err := pool.QueryRow(ctx, "SELECT ST_AsGDALRaster("+rast+",'GTiff')", args...).Scan(&out); err != nil {
+		t.Fatalf("build GeoTIFF: %v", err)
+	}
+	if len(out) == 0 {
+		t.Fatal("build GeoTIFF: empty bytes")
+	}
+	return out
+}
+
+func itoaDepth(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+// utm6348ToGeoJSON transforms a SRID-6348 (UTM, meters) point to a 4326 GeoJSON Point in the
+// DB, so it matches exactly what ValidateMooringPoint reverses.
+func utm6348ToGeoJSON(t *testing.T, pool *pgxpool.Pool, x, y float64) map[string]any {
+	t.Helper()
+	var gj string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_MakePoint($1,$2),6348),4326))`, x, y).Scan(&gj); err != nil {
+		t.Fatalf("utm6348ToGeoJSON: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(gj), &m); err != nil {
+		t.Fatalf("utm6348ToGeoJSON unmarshal: %v", err)
+	}
+	return m
+}
+
+// postMultipart issues a multipart/form-data POST with the client's CSRF token + session
+// cookie (the client helper only does JSON POST). The "file" part carries `fileBytes`.
+func postMultipart(c *client, path string, fileBytes []byte, fields map[string]string) *http.Response {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", "survey.tif")
+	if err != nil {
+		c.t.Fatalf("create form file: %v", err)
+	}
+	if _, err := fw.Write(fileBytes); err != nil {
+		c.t.Fatalf("write file part: %v", err)
+	}
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			c.t.Fatalf("write field %s: %v", k, err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		c.t.Fatalf("close multipart: %v", err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, c.base+path, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("POST(multipart) %s: %v", path, err)
+	}
+	return resp
+}
+
+// TestDepthSurveyUploadE2E drives Task C2: the admin uploads a bathymetry GeoTIFF (multipart),
+// then GETs + DELETEs it; non-admin → 403; a geographic-CRS raster → 400.
+func TestDepthSurveyUploadE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// A 20×20 0.5 m SRID-6348 raster (NAVD88 elevations), deep fill, with a shallow block.
+	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
+		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+
+	type depthSurvey struct {
+		ID              string  `json:"id"`
+		Name            string  `json:"name"`
+		Srid            int     `json:"srid"`
+		VerticalDatum   string  `json:"verticalDatum"`
+		LowWaterOffsetM float64 `json:"lowWaterOffsetM"`
+		PixelSizeM      float64 `json:"pixelSizeM"`
+		MinDepthM       float64 `json:"minDepthM"`
+		MaxDepthM       float64 `json:"maxDepthM"`
+		Extent          map[string]any `json:"extent"`
+	}
+
+	// --- upload (admin) → 200 + summary ---
+	var ds depthSurvey
+	r := postMultipart(admin, "/api/v1/admin/depth-survey", tif, map[string]string{
+		"name": "Survey A", "verticalDatum": "NAVD88", "lowWaterOffsetM": "-1.45",
+	})
+	if r.StatusCode != 200 {
+		body, _ := io.ReadAll(r.Body)
+		t.Fatalf("upload: want 200, got %d (%s)", r.StatusCode, body)
+	}
+	decode(t, r, &ds)
+	if ds.ID == "" || ds.Srid != 6348 || ds.VerticalDatum != "NAVD88" || ds.Name != "Survey A" {
+		t.Fatalf("upload summary: %+v", ds)
+	}
+	if ds.LowWaterOffsetM != -1.45 {
+		t.Fatalf("lowWaterOffsetM: want -1.45, got %v", ds.LowWaterOffsetM)
+	}
+	// min_depth = offset - max_elev = -1.45 - (-2.0) = 0.55; max_depth = -1.45 - (-6.0) = 4.55.
+	if d := ds.MinDepthM - 0.55; d > 1e-3 || d < -1e-3 {
+		t.Fatalf("minDepthM: want ~0.55, got %v", ds.MinDepthM)
+	}
+	if d := ds.MaxDepthM - 4.55; d > 1e-3 || d < -1e-3 {
+		t.Fatalf("maxDepthM: want ~4.55, got %v", ds.MaxDepthM)
+	}
+	if ds.Extent == nil {
+		t.Fatalf("extent should be a GeoJSON object, got nil")
+	}
+
+	// --- GET (admin) returns it ---
+	var got depthSurvey
+	gr := admin.get("/api/v1/admin/depth-survey")
+	if gr.StatusCode != 200 {
+		t.Fatalf("GET depth-survey: want 200, got %d", gr.StatusCode)
+	}
+	decode(t, gr, &got)
+	if got.ID != ds.ID {
+		t.Fatalf("GET id = %q, want %q", got.ID, ds.ID)
+	}
+
+	// --- non-admin → 403 on all three verbs ---
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "boater-depth@x.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	if r := user.get("/api/v1/admin/depth-survey"); r.StatusCode != 403 {
+		t.Fatalf("non-admin GET: want 403, got %d", r.StatusCode)
+	}
+	if r := postMultipart(user, "/api/v1/admin/depth-survey", tif, map[string]string{"verticalDatum": "NAVD88", "lowWaterOffsetM": "-1.45"}); r.StatusCode != 403 {
+		t.Fatalf("non-admin upload: want 403, got %d", r.StatusCode)
+	}
+
+	// --- geographic-CRS raster → 400 ---
+	geoTif := buildDepthGeoTIFF(t, e.superPool, 10, 10, -70.18, 41.05, 0.0001, -6.0, 4326, nil)
+	if r := postMultipart(admin, "/api/v1/admin/depth-survey", geoTif, map[string]string{"verticalDatum": "NAVD88", "lowWaterOffsetM": "-1.45"}); r.StatusCode != 400 {
+		t.Fatalf("geographic-CRS upload: want 400, got %d", r.StatusCode)
+	}
+
+	// --- DELETE (admin) → 204, then GET → 404 ---
+	dr := deleteReq(admin, "/api/v1/admin/depth-survey")
+	if dr.StatusCode != 204 {
+		t.Fatalf("DELETE: want 204, got %d", dr.StatusCode)
+	}
+	if r := admin.get("/api/v1/admin/depth-survey"); r.StatusCode != 404 {
+		t.Fatalf("GET after delete: want 404, got %d", r.StatusCode)
+	}
+}
+
+// deleteReq issues a DELETE with CSRF (the client helper has only GET/POST).
+func deleteReq(c *client, path string) *http.Response {
+	req, _ := http.NewRequest(http.MethodDelete, c.base+path, nil)
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("DELETE %s: %v", path, err)
+	}
+	return resp
+}
+
+// TestValidateMinDepthAndSettingsE2E drives Task C1's JSON wiring: with an ingested survey +
+// a drafted vessel, POST /moorings/validate returns minDepthM; GET /map settings carries
+// depthSafetyMarginM + hasDepthSurvey.
+func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	ctx := context.Background()
+
+	// Ingest a depth survey directly via the spatial service (the C2 endpoint is exercised
+	// separately above; here we just need a survey in place).
+	svc := spatial.NewService(e.store)
+	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
+		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+	if _, err := svc.IngestDepthSurvey(ctx, e.tenantID, tif, "Survey", "NAVD88", -1.45); err != nil {
+		t.Fatalf("IngestDepthSurvey: %v", err)
+	}
+
+	// A mooring field covering the raster's transformed extent so points are in-field.
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO mooring_fields (tenant_id, name, geom)
+		 SELECT $1, 'Field', ST_Transform(ST_Envelope(ST_Union(rast)::geometry), 4326)
+		 FROM depth_raster_tiles WHERE tenant_id = $1`, e.tenantID); err != nil {
+		t.Fatalf("seed mooring field: %v", err)
+	}
+
+	// A logged-in tenant user owning a powerboat with a draft_ft.
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "drafter@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	var types []struct{ Id, Slug string }
+	decode(t, user.get("/api/v1/vessel-types"), &types)
+	var powerboatID string
+	for _, vt := range types {
+		if vt.Slug == "powerboat" {
+			powerboatID = vt.Id
+		}
+	}
+	if powerboatID == "" {
+		t.Fatalf("powerboat type not found in %+v", types)
+	}
+	var v struct{ Id string }
+	cr := user.post("/api/v1/vessels", obj(
+		"vesselTypeId", powerboatID, "name", "Deep Draft", "lengthFt", 20, "commercial", false,
+		"fieldValues", obj("registration_number", "MA1234ZZ", "draft_ft", 7), // 7 ft ≈ 2.13 m
+	))
+	if cr.StatusCode != 200 {
+		body, _ := io.ReadAll(cr.Body)
+		t.Fatalf("create vessel: want 200, got %d (%s)", cr.StatusCode, body)
+	}
+	decode(t, cr, &v)
+
+	type vresult struct {
+		Valid     bool     `json:"valid"`
+		Reasons   []string `json:"reasons"`
+		MinDepthM *float64 `json:"minDepthM"`
+	}
+
+	// --- validate WITH the drafted vessel at the shallow centroid → minDepthM present ---
+	shallow := utm6348ToGeoJSON(t, e.superPool, 402001.5, 4655598.5)
+	var res vresult
+	decode(t, user.post("/api/v1/moorings/validate", obj("point", shallow, "vesselId", v.Id)), &res)
+	if res.MinDepthM == nil {
+		t.Fatalf("expected minDepthM present with a survey + drafted vessel, got nil (%+v)", res)
+	}
+	// 7 ft draft + 0.5 margin = ~2.63 m > shallow depth 0.55 → too_shallow.
+	if !contains(res.Reasons, "too_shallow") {
+		t.Fatalf("expected too_shallow over the shallow block, got %+v", res)
+	}
+
+	// --- validate WITHOUT a vessel (no radius) → minDepthM absent ---
+	var noVessel vresult
+	decode(t, user.post("/api/v1/moorings/validate", obj("point", shallow)), &noVessel)
+	if noVessel.MinDepthM != nil {
+		t.Fatalf("expected minDepthM absent without a vessel/radius, got %v", *noVessel.MinDepthM)
+	}
+
+	// --- GET /map settings carries depthSafetyMarginM + hasDepthSurvey ---
+	var m struct {
+		Settings struct {
+			DepthSafetyMarginM float64        `json:"depthSafetyMarginM"`
+			HasDepthSurvey     bool           `json:"hasDepthSurvey"`
+			DepthCoverage      map[string]any `json:"depthCoverage"`
+		} `json:"settings"`
+	}
+	decode(t, user.get("/api/v1/map"), &m)
+	if m.Settings.DepthSafetyMarginM != spatial.DefaultDepthSafetyMarginM {
+		t.Fatalf("map settings depthSafetyMarginM: want %v, got %v", spatial.DefaultDepthSafetyMarginM, m.Settings.DepthSafetyMarginM)
+	}
+	if !m.Settings.HasDepthSurvey {
+		t.Fatalf("map settings hasDepthSurvey: want true (survey ingested), got false")
+	}
+	if m.Settings.DepthCoverage == nil {
+		t.Fatalf("map settings depthCoverage: want a GeoJSON object, got nil")
+	}
+}

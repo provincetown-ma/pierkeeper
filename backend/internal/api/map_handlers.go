@@ -85,5 +85,5 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 	if err != nil {
 		return nil, err
 	}
-	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM)}, nil
+	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM), MinDepthM: f32p(res.MinDepthM)}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"time"
 
@@ -857,6 +858,32 @@ type DeclineOfferRequest struct {
 	Stay bool `json:"stay"`
 }
 
+// DepthSurvey defines model for DepthSurvey.
+type DepthSurvey struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Extent GeoJSON geometry of the survey extent.
+	Extent *map[string]interface{} `json:"extent,omitempty"`
+	Id     openapi_types.UUID      `json:"id"`
+
+	// LowWaterOffsetM MLLW elevation in the vertical datum; depth = lowWaterOffsetM − elevation.
+	LowWaterOffsetM float32 `json:"lowWaterOffsetM"`
+
+	// MaxDepthM Deepest MLLW-relative depth (m) in the survey.
+	MaxDepthM float32 `json:"maxDepthM"`
+
+	// MinDepthM Shallowest MLLW-relative depth (m) in the survey.
+	MinDepthM  float32 `json:"minDepthM"`
+	Name       string  `json:"name"`
+	PixelSizeM float32 `json:"pixelSizeM"`
+
+	// Srid Source CRS SRID of the uploaded raster (must be projected/metric).
+	Srid int `json:"srid"`
+
+	// VerticalDatum Vertical datum of the raster elevations (e.g. NAVD88).
+	VerticalDatum string `json:"verticalDatum"`
+}
+
 // EmailRequest defines model for EmailRequest.
 type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
@@ -942,6 +969,15 @@ type MapSettings struct {
 	CenterLng              *float32 `json:"centerLng,omitempty"`
 	DefaultReservedRadiusM float32  `json:"defaultReservedRadiusM"`
 	DefaultZoom            float32  `json:"defaultZoom"`
+
+	// DepthCoverage GeoJSON geometry of the active depth survey's extent, or null when none.
+	DepthCoverage *map[string]interface{} `json:"depthCoverage,omitempty"`
+
+	// DepthSafetyMarginM Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5).
+	DepthSafetyMarginM float32 `json:"depthSafetyMarginM"`
+
+	// HasDepthSurvey Whether the tenant has an active bathymetry survey driving depth validation.
+	HasDepthSurvey bool `json:"hasDepthSurvey"`
 
 	// MooringSwingAllowanceM Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance.
 	MooringSwingAllowanceM float32 `json:"mooringSwingAllowanceM"`
@@ -1227,6 +1263,9 @@ type SettingsInput struct {
 	CenterLng              *float32 `json:"centerLng,omitempty"`
 	DefaultReservedRadiusM float32  `json:"defaultReservedRadiusM"`
 	DefaultZoom            float32  `json:"defaultZoom"`
+
+	// DepthSafetyMarginM Under-keel safety margin in meters (default 0.5); omit to keep the current value.
+	DepthSafetyMarginM     *float32 `json:"depthSafetyMarginM,omitempty"`
 	MooringSwingAllowanceM *float32 `json:"mooringSwingAllowanceM,omitempty"`
 	OwnershipVisibility    string   `json:"ownershipVisibility"`
 }
@@ -1279,10 +1318,13 @@ type ValidateRequest struct {
 
 // ValidationResult defines model for ValidationResult.
 type ValidationResult struct {
+	// MinDepthM Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius.
+	MinDepthM *float32 `json:"minDepthM,omitempty"`
+
 	// RadiusM Computed swing-circle radius in meters; omitted when the request carried no vessel/radius.
 	RadiusM *float32 `json:"radiusM,omitempty"`
 
-	// Reasons Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`.
+	// Reasons Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`, `too_shallow` (draft + safety margin exceeds the shallowest depth the swing circle sweeps).
 	Reasons []string `json:"reasons"`
 	Valid   bool     `json:"valid"`
 }
@@ -1425,6 +1467,15 @@ type RecordChargePaymentJSONBody struct {
 	Reference *string `json:"reference,omitempty"`
 }
 
+// UploadDepthSurveyMultipartBody defines parameters for UploadDepthSurvey.
+type UploadDepthSurveyMultipartBody struct {
+	// File The bathymetry GeoTIFF.
+	File            openapi_types.File `json:"file"`
+	LowWaterOffsetM float32            `json:"lowWaterOffsetM"`
+	Name            *string            `json:"name,omitempty"`
+	VerticalDatum   string             `json:"verticalDatum"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -1461,6 +1512,9 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
+
+// UploadDepthSurveyMultipartRequestBody defines body for UploadDepthSurvey for multipart/form-data ContentType.
+type UploadDepthSurveyMultipartRequestBody UploadDepthSurveyMultipartBody
 
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
@@ -1596,6 +1650,15 @@ type ServerInterface interface {
 	// Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Remove the tenant's depth survey (admin)
+	// (DELETE /admin/depth-survey)
+	DeleteDepthSurvey(w http.ResponseWriter, r *http.Request)
+	// The tenant's active bathymetry survey metadata (admin)
+	// (GET /admin/depth-survey)
+	GetDepthSurvey(w http.ResponseWriter, r *http.Request)
+	// Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
+	// (POST /admin/depth-survey)
+	UploadDepthSurvey(w http.ResponseWriter, r *http.Request)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(w http.ResponseWriter, r *http.Request)
@@ -1920,6 +1983,24 @@ func (_ Unimplemented) RecordChargePayment(w http.ResponseWriter, r *http.Reques
 // Void an owed charge (admin)
 // (POST /admin/charges/{id}/void)
 func (_ Unimplemented) VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove the tenant's depth survey (admin)
+// (DELETE /admin/depth-survey)
+func (_ Unimplemented) DeleteDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's active bathymetry survey metadata (admin)
+// (GET /admin/depth-survey)
+func (_ Unimplemented) GetDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
+// (POST /admin/depth-survey)
+func (_ Unimplemented) UploadDepthSurvey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2712,6 +2793,48 @@ func (siw *ServerInterfaceWrapper) VoidCharge(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.VoidCharge(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteDepthSurvey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteDepthSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteDepthSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDepthSurvey operation middleware
+func (siw *ServerInterfaceWrapper) GetDepthSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDepthSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadDepthSurvey operation middleware
+func (siw *ServerInterfaceWrapper) UploadDepthSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadDepthSurvey(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4547,6 +4670,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/charges/{id}/void", wrapper.VoidCharge)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/depth-survey", wrapper.DeleteDepthSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/depth-survey", wrapper.GetDepthSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/depth-survey", wrapper.UploadDepthSurvey)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -5290,6 +5422,136 @@ type VoidCharge403Response struct {
 
 func (response VoidCharge403Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteDepthSurveyRequestObject struct {
+}
+
+type DeleteDepthSurveyResponseObject interface {
+	VisitDeleteDepthSurveyResponse(w http.ResponseWriter) error
+}
+
+type DeleteDepthSurvey204Response struct {
+}
+
+func (response DeleteDepthSurvey204Response) VisitDeleteDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteDepthSurvey401Response struct {
+}
+
+func (response DeleteDepthSurvey401Response) VisitDeleteDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteDepthSurvey403Response struct {
+}
+
+func (response DeleteDepthSurvey403Response) VisitDeleteDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetDepthSurveyRequestObject struct {
+}
+
+type GetDepthSurveyResponseObject interface {
+	VisitGetDepthSurveyResponse(w http.ResponseWriter) error
+}
+
+type GetDepthSurvey200JSONResponse DepthSurvey
+
+func (response GetDepthSurvey200JSONResponse) VisitGetDepthSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDepthSurvey401Response struct {
+}
+
+func (response GetDepthSurvey401Response) VisitGetDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetDepthSurvey403Response struct {
+}
+
+func (response GetDepthSurvey403Response) VisitGetDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetDepthSurvey404Response struct {
+}
+
+func (response GetDepthSurvey404Response) VisitGetDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UploadDepthSurveyRequestObject struct {
+	Body *multipart.Reader
+}
+
+type UploadDepthSurveyResponseObject interface {
+	VisitUploadDepthSurveyResponse(w http.ResponseWriter) error
+}
+
+type UploadDepthSurvey200JSONResponse DepthSurvey
+
+func (response UploadDepthSurvey200JSONResponse) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadDepthSurvey400Response struct {
+}
+
+func (response UploadDepthSurvey400Response) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type UploadDepthSurvey401Response struct {
+}
+
+func (response UploadDepthSurvey401Response) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UploadDepthSurvey403Response struct {
+}
+
+func (response UploadDepthSurvey403Response) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UploadDepthSurvey413Response struct {
+}
+
+func (response UploadDepthSurvey413Response) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(413)
 	return nil
 }
 
@@ -8267,6 +8529,15 @@ type StrictServerInterface interface {
 	// Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(ctx context.Context, request VoidChargeRequestObject) (VoidChargeResponseObject, error)
+	// Remove the tenant's depth survey (admin)
+	// (DELETE /admin/depth-survey)
+	DeleteDepthSurvey(ctx context.Context, request DeleteDepthSurveyRequestObject) (DeleteDepthSurveyResponseObject, error)
+	// The tenant's active bathymetry survey metadata (admin)
+	// (GET /admin/depth-survey)
+	GetDepthSurvey(ctx context.Context, request GetDepthSurveyRequestObject) (GetDepthSurveyResponseObject, error)
+	// Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
+	// (POST /admin/depth-survey)
+	UploadDepthSurvey(ctx context.Context, request UploadDepthSurveyRequestObject) (UploadDepthSurveyResponseObject, error)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(ctx context.Context, request PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error)
@@ -8935,6 +9206,85 @@ func (sh *strictHandler) VoidCharge(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VoidChargeResponseObject); ok {
 		if err := validResponse.VisitVoidChargeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteDepthSurvey operation middleware
+func (sh *strictHandler) DeleteDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	var request DeleteDepthSurveyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteDepthSurvey(ctx, request.(DeleteDepthSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteDepthSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteDepthSurveyResponseObject); ok {
+		if err := validResponse.VisitDeleteDepthSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDepthSurvey operation middleware
+func (sh *strictHandler) GetDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	var request GetDepthSurveyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDepthSurvey(ctx, request.(GetDepthSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDepthSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDepthSurveyResponseObject); ok {
+		if err := validResponse.VisitGetDepthSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadDepthSurvey operation middleware
+func (sh *strictHandler) UploadDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	var request UploadDepthSurveyRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadDepthSurvey(ctx, request.(UploadDepthSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadDepthSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadDepthSurveyResponseObject); ok {
+		if err := validResponse.VisitUploadDepthSurveyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -349,6 +349,43 @@ paths:
       operationId: putHarborSettings
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SettingsInput" } } } }
       responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+  /admin/depth-survey:
+    get:
+      operationId: getDepthSurvey
+      summary: The tenant's active bathymetry survey metadata (admin)
+      responses:
+        "200": { description: survey, content: { application/json: { schema: { $ref: "#/components/schemas/DepthSurvey" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no survey }
+    delete:
+      operationId: deleteDepthSurvey
+      summary: Remove the tenant's depth survey (admin)
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: uploadDepthSurvey
+      summary: Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, lowWaterOffsetM, verticalDatum]
+              properties:
+                file: { type: string, format: binary, description: "The bathymetry GeoTIFF." }
+                name: { type: string }
+                lowWaterOffsetM: { type: number }
+                verticalDatum: { type: string }
+      responses:
+        "200": { description: ingested, content: { application/json: { schema: { $ref: "#/components/schemas/DepthSurvey" } } } }
+        "400": { description: invalid raster }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "413": { description: file too large }
   /admin/harbors:
     get:
       operationId: listHarbors
@@ -999,7 +1036,7 @@ components:
         tenantSlug: { type: string, description: "required when called by a super-admin at the apex" }
     MapSettings:
       type: object
-      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM]
+      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM, depthSafetyMarginM, hasDepthSurvey]
       properties:
         centerLng: { type: number, nullable: true }
         centerLat: { type: number, nullable: true }
@@ -1007,6 +1044,9 @@ components:
         defaultReservedRadiusM: { type: number }
         ownershipVisibility: { type: string }
         mooringSwingAllowanceM: { type: number, description: "Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance." }
+        depthSafetyMarginM: { type: number, description: "Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5)." }
+        hasDepthSurvey: { type: boolean, description: "Whether the tenant has an active bathymetry survey driving depth validation." }
+        depthCoverage: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the active depth survey's extent, or null when none." }
     MapData:
       type: object
       required: [settings, restrictedAreas, moorings, mooringFields]
@@ -1017,6 +1057,20 @@ components:
         restrictedAreas: { type: object, additionalProperties: true }
         moorings: { type: object, additionalProperties: true }
         mooringFields: { type: object, additionalProperties: true }
+    DepthSurvey:
+      type: object
+      required: [id, name, srid, verticalDatum, lowWaterOffsetM, pixelSizeM, minDepthM, maxDepthM, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        srid: { type: integer, description: "Source CRS SRID of the uploaded raster (must be projected/metric)." }
+        verticalDatum: { type: string, description: "Vertical datum of the raster elevations (e.g. NAVD88)." }
+        lowWaterOffsetM: { type: number, description: "MLLW elevation in the vertical datum; depth = lowWaterOffsetM − elevation." }
+        pixelSizeM: { type: number }
+        minDepthM: { type: number, description: "Shallowest MLLW-relative depth (m) in the survey." }
+        maxDepthM: { type: number, description: "Deepest MLLW-relative depth (m) in the survey." }
+        extent: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
+        createdAt: { type: string, format: date-time }
     ValidateRequest:
       type: object
       required: [point]
@@ -1029,12 +1083,14 @@ components:
       properties:
         valid: { type: boolean }
         radiusM: { type: number, description: "Computed swing-circle radius in meters; omitted when the request carried no vessel/radius." }
+        minDepthM: { type: number, description: "Conservative low-water depth (m) of the shallowest water the swing circle sweeps; omitted when there's no depth survey / no radius." }
         reasons:
           type: array
           description: >
             Placement-failure reason codes (empty when valid): `outside_mooring_field`
             (the point is not inside any mooring field — the field is the placement gate),
-            `in_restricted_area`, `too_close_to_mooring`.
+            `in_restricted_area`, `too_close_to_mooring`, `too_shallow` (draft + safety
+            margin exceeds the shallowest depth the swing circle sweeps).
           items: { type: string }
     GeomInput:
       type: object
@@ -1069,6 +1125,7 @@ components:
         centerLat: { type: number, nullable: true }
         defaultZoom: { type: number }
         mooringSwingAllowanceM: { type: number }
+        depthSafetyMarginM: { type: number, description: "Under-keel safety margin in meters (default 0.5); omit to keep the current value." }
     Area:
       type: object
       required: [id, name, geom]

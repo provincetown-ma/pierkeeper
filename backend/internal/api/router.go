@@ -145,6 +145,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/harbors/{id}", si.UpdateHarbor)
 			r.Delete("/admin/harbors/{id}", si.DeleteHarbor)
 			r.Get("/admin/harbor/users", si.ListHarborUsers)
+			// Depth survey: GET/DELETE via the strict handlers; the POST upload is hand-mounted
+			// (multipart) — the generated strict UploadDepthSurvey is intentionally NOT mounted.
+			r.Get("/admin/depth-survey", si.GetDepthSurvey)
+			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
+			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
 			r.Get("/admin/restricted-areas", si.ListRestrictedAreas)
 			r.Post("/admin/restricted-areas", si.CreateRestrictedArea)
 			r.Put("/admin/restricted-areas/{id}", si.UpdateRestrictedArea)
