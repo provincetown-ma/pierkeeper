@@ -67,17 +67,34 @@ export function MapView({
       applyData(map, data, brand);
     });
     map.on("click", (ev) => {
-      const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt"]) });
+      // moorings-pt is the only apply/pick target; mooring-blocks are display-only and
+      // only ever produce an info popup (never feed the apply/place path).
+      const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt", "mooring-blocks-pt"]) });
       const mooring = hits.find((h) => h.layer.id === "moorings-pt");
+      const block = hits.find((h) => h.layer.id === "mooring-blocks-pt");
       const pick = onPickRef.current;
       if (!pick) {
-        // Info mode: clicking a mooring shows its vessel/permit details.
+        // Info mode: clicking a mooring shows its vessel/permit details; clicking a survey
+        // mooring-block shows its block attributes.
         if (mooring) {
           new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
             .setLngLat(ev.lngLat)
             .setHTML(mooringPopupHTML(mooring.properties ?? {}))
             .addTo(map);
+        } else if (block) {
+          new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+            .setLngLat(ev.lngLat)
+            .setHTML(blockPopupHTML(block.properties ?? {}))
+            .addTo(map);
         }
+        return;
+      }
+      // Apply mode: a survey mooring-block click is still informational (never a placement).
+      if (!mooring && block) {
+        new maplibregl.Popup({ closeButton: true, maxWidth: "260px" })
+          .setLngLat(ev.lngLat)
+          .setHTML(blockPopupHTML(block.properties ?? {}))
+          .addTo(map);
         return;
       }
       if (mooring) {
@@ -179,6 +196,20 @@ function mooringPopupHTML(p: Record<string, unknown>): string {
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
+// blockPopupHTML renders a survey mooring-block card from its GeoJSON properties:
+// name + classification (uclass) + dimensions (tlength × twidth, when present). All
+// values are escaped. Display-only — these never participate in the apply/place flow.
+function blockPopupHTML(p: Record<string, unknown>): string {
+  const rows: string[] = [];
+  if (p.name) rows.push(`<div><b>${esc(p.name)}</b></div>`);
+  if (p.uclass) rows.push(`<div>Classification: ${esc(p.uclass)}</div>`);
+  if (p.tlength != null && p.twidth != null) rows.push(`<div>Dimensions: ${esc(p.tlength)} × ${esc(p.twidth)}</div>`);
+  else if (p.tlength != null) rows.push(`<div>Length: ${esc(p.tlength)}</div>`);
+  else if (p.twidth != null) rows.push(`<div>Width: ${esc(p.twidth)}</div>`);
+  const header = rows.length ? "" : `<div><b>Mooring block</b></div>`;
+  return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
+}
+
 function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
   const src = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(geojson as GeoJSON.GeoJSON);
@@ -250,4 +281,17 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       { id: "mooring-circles-line", type: "line", source: "mooring-circles", paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
       "moorings-pt",
     );
+  // Survey display-only layers (NOT apply/pick targets): eelgrass beds (teal lines) +
+  // mooring blocks (slate markers, click-for-attributes popup wired in the map click handler).
+  upsertSource(map, "eelgrass", asFC(data.eelgrass));
+  if (!map.getLayer("eelgrass-line"))
+    map.addLayer({ id: "eelgrass-line", type: "line", source: "eelgrass", paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
+  upsertSource(map, "mooring-blocks", asFC(data.mooringBlocks));
+  if (!map.getLayer("mooring-blocks-pt"))
+    map.addLayer({
+      id: "mooring-blocks-pt",
+      type: "circle",
+      source: "mooring-blocks",
+      paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
+    });
 }

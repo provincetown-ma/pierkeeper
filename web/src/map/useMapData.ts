@@ -24,6 +24,9 @@ export type MapData = {
   restrictedAreas: unknown;
   moorings: unknown;
   mooringFields: unknown;
+  // Survey display-only layers (FeatureCollections, loosely typed by the contract).
+  eelgrass?: unknown; // FeatureCollection of LineStrings (eelgrass beds)
+  mooringBlocks?: unknown; // FeatureCollection of Points (mooring blocks, w/ properties)
 };
 
 export function useMapData() {

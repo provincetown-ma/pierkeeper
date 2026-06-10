@@ -14,6 +14,10 @@ export type FeatureStyle = {
 export const FEATURE_STYLES = {
   restricted: { color: "#dc2626", fillOpacity: 0.3, lineWidth: 1 },
   "mooring-field": { color: "#16a34a", fillOpacity: 0.08, lineWidth: 2, lineDash: [2, 2] },
+  // Survey display-only layers (NOT placement gates): eelgrass beds (solid teal lines,
+  // distinct from the dashed-green mooring fields) + mooring blocks (small slate markers).
+  eelgrass: { color: "#0d9488", fillOpacity: 0, lineWidth: 2 },
+  "mooring-block": { color: "#64748b", fillOpacity: 0, lineWidth: 4 },
 } as const satisfies Record<string, FeatureStyle>;
 
 export type StyledKind = keyof typeof FEATURE_STYLES;

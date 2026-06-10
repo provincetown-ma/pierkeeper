@@ -68,6 +68,8 @@ function baseHandlers() {
     http.get("*/api/v1/map", () => HttpResponse.json(mapData)),
     http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/harbors", () => HttpResponse.json([])),
+    // Survey display layers default to "none" (404); individual tests override.
+    http.get("*/api/v1/admin/survey-layer/:kind", () => new HttpResponse(null, { status: 404 })),
   );
 }
 
@@ -139,5 +141,38 @@ describe("AdminHarbor — Survey data", () => {
 
     await screen.findByText(/Provincetown 2024/);
     await waitFor(() => expect(screen.getByRole("button", { name: /remove survey/i })).toBeInTheDocument());
+  });
+
+  it("imports an eelgrass GeoJSON layer via the JSON api client", async () => {
+    server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
+
+    // JSON FC body goes through the openapi-fetch `api` client (a JSON string body), so —
+    // unlike the multipart File upload — it works under MSW's node interceptor with no hang.
+    const fc = {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] }, properties: {} }],
+    };
+    let postedBody: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/survey-layer/eelgrass", async ({ request }) => {
+        postedBody = await request.json();
+        return HttpResponse.json({ kind: "eelgrass", featureCount: 9 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    await screen.findByText("Survey data");
+
+    const input = screen.getByLabelText(/eelgrass beds geojson/i) as HTMLInputElement;
+    const file = new File([JSON.stringify(fc)], "eelgrass.geojson", { type: "application/geo+json" });
+    await user.upload(input, file);
+
+    // The success flash + the post-import count both render "9".
+    await waitFor(() => expect(screen.getByText(/Imported 9 eelgrass features/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/9 eelgrass features imported/i)).toBeInTheDocument());
+
+    // The POST body is the parsed FeatureCollection (not a string).
+    expect(postedBody).toEqual(fc);
   });
 });

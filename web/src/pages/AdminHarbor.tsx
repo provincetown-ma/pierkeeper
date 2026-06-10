@@ -55,6 +55,9 @@ export default function AdminHarbor() {
   const [lowWaterOffsetM, setLowWaterOffsetM] = useState("");
   const [verticalDatum, setVerticalDatum] = useState("NAVD88");
   const [uploading, setUploading] = useState(false);
+  // Current feature counts for the two GeoJSON survey display layers (null = none / not loaded).
+  const [eelgrassCount, setEelgrassCount] = useState<number | null>(null);
+  const [blockCount, setBlockCount] = useState<number | null>(null);
   // Name for the next drawn feature. null = use the auto-suggested default (next
   // number); a string = the admin's override. Reset after each save / target switch.
   const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
@@ -360,6 +363,57 @@ export default function AdminHarbor() {
     await refetch();
   }
 
+  // ── Survey display layers (eelgrass / mooring blocks) — GeoJSON FeatureCollection uploads.
+  // Unlike the bathymetry GeoTIFF (multipart), these are JSON so they go through the typed
+  // openapi-fetch `api` client. fcCount reads the current layer's feature count (null = none).
+  type SurveyKind = "eelgrass" | "mooring_block";
+  const setCount = useCallback((kind: SurveyKind, n: number | null) => {
+    if (kind === "eelgrass") setEelgrassCount(n);
+    else setBlockCount(n);
+  }, []);
+
+  const loadSurveyLayer = useCallback(async (kind: SurveyKind) => {
+    const { data, response } = await api.GET("/admin/survey-layer/{kind}", { params: { path: { kind } } });
+    const fc = response.status === 200 ? (data as { features?: unknown[] } | undefined) : undefined;
+    setCount(kind, Array.isArray(fc?.features) ? fc!.features!.length : null);
+  }, [setCount]);
+  useEffect(() => {
+    void loadSurveyLayer("eelgrass");
+    void loadSurveyLayer("mooring_block");
+  }, [loadSurveyLayer]);
+
+  // Read a chosen GeoJSON file, parse it, and import it (replacing the kind). On success
+  // flash the returned featureCount and refresh the map so the new layer renders.
+  async function uploadSurveyLayer(kind: SurveyKind, file: File, label: string) {
+    let fc: unknown;
+    try {
+      fc = JSON.parse(await file.text());
+    } catch {
+      flash.error("Not valid GeoJSON.");
+      return;
+    }
+    const { data, error } = await api.POST("/admin/survey-layer/{kind}", {
+      params: { path: { kind } },
+      // The contract types SurveyLayerInput as a loose object (additionalProperties); the
+      // parsed FeatureCollection satisfies it. Cast to the generated input type, not `any`.
+      body: fc as components["schemas"]["SurveyLayerInput"],
+    });
+    if (error || !data) {
+      flash.error(`Couldn't import the ${label}.`);
+      return;
+    }
+    setCount(kind, data.featureCount);
+    flash.success(`Imported ${data.featureCount} ${label} features.`);
+    await refetch();
+  }
+
+  async function removeSurveyLayer(kind: SurveyKind, label: string) {
+    await api.DELETE("/admin/survey-layer/{kind}", { params: { path: { kind } } });
+    setCount(kind, null);
+    flash.success(`Removed ${label}.`);
+    await refetch();
+  }
+
   async function saveSettings() {
     const map = mapRef.current;
     const c = map?.getCenter();
@@ -619,6 +673,22 @@ export default function AdminHarbor() {
               </Button>
             </div>
           )}
+
+          {/* GeoJSON display layers (display-only — not placement gates). */}
+          <SurveyLayerControl
+            label="Eelgrass beds"
+            featureLabel="eelgrass"
+            count={eelgrassCount}
+            onUpload={(f) => void uploadSurveyLayer("eelgrass", f, "eelgrass")}
+            onRemove={() => void removeSurveyLayer("eelgrass", "eelgrass")}
+          />
+          <SurveyLayerControl
+            label="Mooring blocks"
+            featureLabel="mooring block"
+            count={blockCount}
+            onUpload={(f) => void uploadSurveyLayer("mooring_block", f, "mooring block")}
+            onRemove={() => void removeSurveyLayer("mooring_block", "mooring blocks")}
+          />
         </div>
 
         <div className="border-t pt-3 space-y-2">
@@ -649,6 +719,43 @@ export default function AdminHarbor() {
           </Button>
         </div>
       </aside>
+    </div>
+  );
+}
+
+// SurveyLayerControl is one GeoJSON display-layer uploader (eelgrass / mooring blocks):
+// a file picker that reads + imports the FeatureCollection, plus a Remove button + the
+// current feature count when a layer is present. Mirrors the bathymetry sub-form's styling.
+function SurveyLayerControl({ label, featureLabel, count, onUpload, onRemove }: {
+  label: string;
+  featureLabel: string;
+  count: number | null;
+  onUpload: (file: File) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="border-t pt-2 space-y-1">
+      <div className="flex justify-between items-center">
+        <div className="text-xs font-medium text-slate-700">{label}</div>
+        {count != null && (
+          <button onClick={onRemove} className="text-[11px] text-red-600 hover:underline">Remove</button>
+        )}
+      </div>
+      {count != null && (
+        <div className="text-[11px] text-slate-500">{count} {featureLabel} feature{count === 1 ? "" : "s"} imported.</div>
+      )}
+      <label className="block text-xs text-slate-600">{label} GeoJSON
+        <input
+          type="file"
+          accept=".geojson,.json,application/geo+json,application/json"
+          className="w-full text-xs mt-0.5"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onUpload(f);
+            e.target.value = ""; // allow re-selecting the same file
+          }}
+        />
+      </label>
     </div>
   );
 }
