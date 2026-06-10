@@ -134,3 +134,55 @@ ORDER BY created_at LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
 SELECT id, email, display_name FROM users WHERE status = 'active' ORDER BY email;
+
+-- ---------- depth surveys (in-DB GeoTIFF ingest via postgis_raster / GDAL) ----------
+-- The raster never crosses the sqlc boundary as a Go type: uploaded GeoTIFF bytes go IN as
+-- bytea, and only scalars/text come OUT (every returned column is explicitly cast). All
+-- ST_FromGDALRaster work happens in the DB (GDAL lives in the DB, not the Go server).
+
+-- name: SetDepthIngestTimeout :exec
+SET LOCAL statement_timeout = '120s';
+
+-- name: GdalRasterMeta :one
+-- Metadata of the uploaded raster: SRID, dimensions, and (square) pixel size in CRS units.
+SELECT ST_SRID(r)::int                          AS srid,
+       ST_Width(r)::int                          AS width,
+       ST_Height(r)::int                         AS height,
+       abs((ST_MetaData(r)).scalex)::float8      AS pixel_size
+FROM ST_FromGDALRaster(sqlc.arg(data)::bytea) r;
+
+-- name: GdalRasterSummary :one
+-- Min/max valid-pixel value (NAVD88 elevations, negative-down) of the uploaded raster.
+SELECT (ss).min::float8 AS min_elev, (ss).max::float8 AS max_elev
+FROM (SELECT ST_SummaryStats(r) ss FROM ST_FromGDALRaster(sqlc.arg(data)::bytea) r) t;
+
+-- name: GdalRasterExtentGeoJSON :one
+-- Extent of the uploaded raster as a 4326 GeoJSON polygon.
+SELECT ST_AsGeoJSON(ST_Transform(ST_Envelope(r), 4326))::text AS geom_json
+FROM ST_FromGDALRaster(sqlc.arg(data)::bytea) r;
+
+-- name: DeleteDepthSurveysForTenant :exec
+-- One active survey per tenant: drop any existing one (cascades depth_raster_tiles).
+DELETE FROM depth_surveys WHERE tenant_id = $1;
+
+-- name: InsertDepthSurvey :one
+INSERT INTO depth_surveys (
+  tenant_id, name, source_srid, vertical_datum, low_water_offset_m,
+  pixel_size_m, min_depth_m, max_depth_m, extent
+) VALUES (
+  $1, $2, $3, $4, $5, $6, $7, $8,
+  ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326)
+)
+RETURNING id, created_at;
+
+-- name: TileDepthSurvey :exec
+-- Tile the uploaded raster into 128x128 chunks under the survey (all in the DB).
+INSERT INTO depth_raster_tiles (tenant_id, survey_id, rast)
+SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128);
+
+-- name: GetDepthSurveyForTenant :one
+SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
+       pixel_size_m, min_depth_m, max_depth_m,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+FROM depth_surveys WHERE tenant_id = $1
+ORDER BY created_at DESC LIMIT 1;

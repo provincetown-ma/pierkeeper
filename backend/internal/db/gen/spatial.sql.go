@@ -143,6 +143,16 @@ func (q *Queries) CreateRestrictedArea(ctx context.Context, arg CreateRestricted
 	return i, err
 }
 
+const deleteDepthSurveysForTenant = `-- name: DeleteDepthSurveysForTenant :exec
+DELETE FROM depth_surveys WHERE tenant_id = $1
+`
+
+// One active survey per tenant: drop any existing one (cascades depth_raster_tiles).
+func (q *Queries) DeleteDepthSurveysForTenant(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteDepthSurveysForTenant, tenantID)
+	return err
+}
+
 const deleteHarbor = `-- name: DeleteHarbor :exec
 DELETE FROM harbors WHERE id = $1
 `
@@ -195,6 +205,65 @@ func (q *Queries) FieldContainingPoint(ctx context.Context, point interface{}) (
 	return id, err
 }
 
+const gdalRasterExtentGeoJSON = `-- name: GdalRasterExtentGeoJSON :one
+SELECT ST_AsGeoJSON(ST_Transform(ST_Envelope(r), 4326))::text AS geom_json
+FROM ST_FromGDALRaster($1::bytea) r
+`
+
+// Extent of the uploaded raster as a 4326 GeoJSON polygon.
+func (q *Queries) GdalRasterExtentGeoJSON(ctx context.Context, data []byte) (string, error) {
+	row := q.db.QueryRow(ctx, gdalRasterExtentGeoJSON, data)
+	var geom_json string
+	err := row.Scan(&geom_json)
+	return geom_json, err
+}
+
+const gdalRasterMeta = `-- name: GdalRasterMeta :one
+SELECT ST_SRID(r)::int                          AS srid,
+       ST_Width(r)::int                          AS width,
+       ST_Height(r)::int                         AS height,
+       abs((ST_MetaData(r)).scalex)::float8      AS pixel_size
+FROM ST_FromGDALRaster($1::bytea) r
+`
+
+type GdalRasterMetaRow struct {
+	Srid      int32   `json:"srid"`
+	Width     int32   `json:"width"`
+	Height    int32   `json:"height"`
+	PixelSize float64 `json:"pixel_size"`
+}
+
+// Metadata of the uploaded raster: SRID, dimensions, and (square) pixel size in CRS units.
+func (q *Queries) GdalRasterMeta(ctx context.Context, data []byte) (GdalRasterMetaRow, error) {
+	row := q.db.QueryRow(ctx, gdalRasterMeta, data)
+	var i GdalRasterMetaRow
+	err := row.Scan(
+		&i.Srid,
+		&i.Width,
+		&i.Height,
+		&i.PixelSize,
+	)
+	return i, err
+}
+
+const gdalRasterSummary = `-- name: GdalRasterSummary :one
+SELECT (ss).min::float8 AS min_elev, (ss).max::float8 AS max_elev
+FROM (SELECT ST_SummaryStats(r) ss FROM ST_FromGDALRaster($1::bytea) r) t
+`
+
+type GdalRasterSummaryRow struct {
+	MinElev float64 `json:"min_elev"`
+	MaxElev float64 `json:"max_elev"`
+}
+
+// Min/max valid-pixel value (NAVD88 elevations, negative-down) of the uploaded raster.
+func (q *Queries) GdalRasterSummary(ctx context.Context, data []byte) (GdalRasterSummaryRow, error) {
+	row := q.db.QueryRow(ctx, gdalRasterSummary, data)
+	var i GdalRasterSummaryRow
+	err := row.Scan(&i.MinElev, &i.MaxElev)
+	return i, err
+}
+
 const getApprovedWatersGeoJSON = `-- name: GetApprovedWatersGeoJSON :one
 SELECT COALESCE(ST_AsGeoJSON(
   CASE WHEN (SELECT count(*) FROM restricted_areas) = 0
@@ -208,6 +277,45 @@ func (q *Queries) GetApprovedWatersGeoJSON(ctx context.Context) (string, error) 
 	var geom_json string
 	err := row.Scan(&geom_json)
 	return geom_json, err
+}
+
+const getDepthSurveyForTenant = `-- name: GetDepthSurveyForTenant :one
+SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
+       pixel_size_m, min_depth_m, max_depth_m,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+FROM depth_surveys WHERE tenant_id = $1
+ORDER BY created_at DESC LIMIT 1
+`
+
+type GetDepthSurveyForTenantRow struct {
+	ID              uuid.UUID          `json:"id"`
+	Name            string             `json:"name"`
+	SourceSrid      int32              `json:"source_srid"`
+	VerticalDatum   string             `json:"vertical_datum"`
+	LowWaterOffsetM float64            `json:"low_water_offset_m"`
+	PixelSizeM      *float64           `json:"pixel_size_m"`
+	MinDepthM       *float64           `json:"min_depth_m"`
+	MaxDepthM       *float64           `json:"max_depth_m"`
+	ExtentJson      string             `json:"extent_json"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetDepthSurveyForTenant(ctx context.Context, tenantID uuid.UUID) (GetDepthSurveyForTenantRow, error) {
+	row := q.db.QueryRow(ctx, getDepthSurveyForTenant, tenantID)
+	var i GetDepthSurveyForTenantRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.SourceSrid,
+		&i.VerticalDatum,
+		&i.LowWaterOffsetM,
+		&i.PixelSizeM,
+		&i.MinDepthM,
+		&i.MaxDepthM,
+		&i.ExtentJson,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getHarborSettings = `-- name: GetHarborSettings :one
@@ -239,6 +347,51 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 		&i.DefaultZoom,
 		&i.MooringSwingAllowanceM,
 	)
+	return i, err
+}
+
+const insertDepthSurvey = `-- name: InsertDepthSurvey :one
+INSERT INTO depth_surveys (
+  tenant_id, name, source_srid, vertical_datum, low_water_offset_m,
+  pixel_size_m, min_depth_m, max_depth_m, extent
+) VALUES (
+  $1, $2, $3, $4, $5, $6, $7, $8,
+  ST_SetSRID(ST_GeomFromGeoJSON($9), 4326)
+)
+RETURNING id, created_at
+`
+
+type InsertDepthSurveyParams struct {
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	Name            string      `json:"name"`
+	SourceSrid      int32       `json:"source_srid"`
+	VerticalDatum   string      `json:"vertical_datum"`
+	LowWaterOffsetM float64     `json:"low_water_offset_m"`
+	PixelSizeM      *float64    `json:"pixel_size_m"`
+	MinDepthM       *float64    `json:"min_depth_m"`
+	MaxDepthM       *float64    `json:"max_depth_m"`
+	Extent          interface{} `json:"extent"`
+}
+
+type InsertDepthSurveyRow struct {
+	ID        uuid.UUID          `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertDepthSurvey(ctx context.Context, arg InsertDepthSurveyParams) (InsertDepthSurveyRow, error) {
+	row := q.db.QueryRow(ctx, insertDepthSurvey,
+		arg.TenantID,
+		arg.Name,
+		arg.SourceSrid,
+		arg.VerticalDatum,
+		arg.LowWaterOffsetM,
+		arg.PixelSizeM,
+		arg.MinDepthM,
+		arg.MaxDepthM,
+		arg.Extent,
+	)
+	var i InsertDepthSurveyRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
 
@@ -419,6 +572,37 @@ func (q *Queries) ListTenantUsersForPicker(ctx context.Context) ([]ListTenantUse
 		return nil, err
 	}
 	return items, nil
+}
+
+const setDepthIngestTimeout = `-- name: SetDepthIngestTimeout :exec
+
+SET LOCAL statement_timeout = '120s'
+`
+
+// ---------- depth surveys (in-DB GeoTIFF ingest via postgis_raster / GDAL) ----------
+// The raster never crosses the sqlc boundary as a Go type: uploaded GeoTIFF bytes go IN as
+// bytea, and only scalars/text come OUT (every returned column is explicitly cast). All
+// ST_FromGDALRaster work happens in the DB (GDAL lives in the DB, not the Go server).
+func (q *Queries) SetDepthIngestTimeout(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setDepthIngestTimeout)
+	return err
+}
+
+const tileDepthSurvey = `-- name: TileDepthSurvey :exec
+INSERT INTO depth_raster_tiles (tenant_id, survey_id, rast)
+SELECT $1, $2, ST_Tile(ST_FromGDALRaster($3::bytea), 128, 128)
+`
+
+type TileDepthSurveyParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	SurveyID uuid.UUID `json:"survey_id"`
+	Data     []byte    `json:"data"`
+}
+
+// Tile the uploaded raster into 128x128 chunks under the survey (all in the DB).
+func (q *Queries) TileDepthSurvey(ctx context.Context, arg TileDepthSurveyParams) error {
+	_, err := q.db.Exec(ctx, tileDepthSurvey, arg.TenantID, arg.SurveyID, arg.Data)
+	return err
 }
 
 const updateHarbor = `-- name: UpdateHarbor :exec

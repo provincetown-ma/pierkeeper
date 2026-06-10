@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -433,6 +434,151 @@ func (s *Service) ListUsersForPicker(ctx context.Context, tid uuid.UUID) ([]Pick
 		return e
 	})
 	return out, err
+}
+
+// ---------- depth surveys ----------
+
+// ErrBadSurvey is returned when an uploaded bathymetry raster is unusable: it has no SRID
+// (srid 0) or its CRS is geographic rather than projected/metric (depth math is in meters,
+// so the survey must be in a metric CRS).
+var ErrBadSurvey = errors.New("bad depth survey")
+
+// DepthSurvey is the metadata of a tenant's active bathymetry survey. Depths are MLLW-relative
+// meters (positive-down): depth = low_water_offset_m − elevation, where the raster stores
+// NAVD88 elevations (negative-down). MinDepthM (shallowest, from the max elevation) and
+// MaxDepthM (deepest, from the min elevation) are derived at ingest.
+type DepthSurvey struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	SourceSrid      int       `json:"sourceSrid"`
+	VerticalDatum   string    `json:"verticalDatum"`
+	LowWaterOffsetM float64   `json:"lowWaterOffsetM"`
+	PixelSizeM      float64   `json:"pixelSizeM"`
+	MinDepthM       float64   `json:"minDepthM"`
+	MaxDepthM       float64   `json:"maxDepthM"`
+	ExtentGeoJSON   string    `json:"extentGeoJson"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+// IngestDepthSurvey ingests an uploaded bathymetry GeoTIFF (raw bytes) into the depth tables,
+// entirely in the DB (GDAL lives in the DB). It reads metadata + a valid-pixel summary via
+// ST_FromGDALRaster, validates the CRS is projected/metric (else ErrBadSurvey), derives the
+// MLLW-relative depth range from low_water_offset_m and the elevation extremes, replaces the
+// tenant's prior survey, and tiles the raster into depth_raster_tiles. All in one tenant tx.
+func (s *Service) IngestDepthSurvey(ctx context.Context, tenantID uuid.UUID, data []byte, name, verticalDatum string, lowWaterOffsetM float64) (DepthSurvey, error) {
+	var out DepthSurvey
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		if e := q.SetDepthIngestTimeout(ctx); e != nil {
+			return e
+		}
+
+		// 1. Metadata + CRS validation.
+		meta, e := q.GdalRasterMeta(ctx, data)
+		if e != nil {
+			return e
+		}
+		if meta.Srid == 0 {
+			return ErrBadSurvey
+		}
+		metric, e := s.sridIsMetric(ctx, int(meta.Srid))
+		if e != nil {
+			return e
+		}
+		if !metric {
+			return ErrBadSurvey
+		}
+
+		// 2. Elevation summary → MLLW-relative depth range.
+		ss, e := q.GdalRasterSummary(ctx, data)
+		if e != nil {
+			return e
+		}
+		minDepth := lowWaterOffsetM - ss.MaxElev // shallowest, from the max elevation
+		maxDepth := lowWaterOffsetM - ss.MinElev // deepest, from the min elevation
+		pixel := meta.PixelSize
+
+		extent, e := q.GdalRasterExtentGeoJSON(ctx, data)
+		if e != nil {
+			return e
+		}
+
+		// 3–4. Replace the tenant's prior survey, insert the new one.
+		if e := q.DeleteDepthSurveysForTenant(ctx, tenantID); e != nil {
+			return e
+		}
+		row, e := q.InsertDepthSurvey(ctx, gen.InsertDepthSurveyParams{
+			TenantID: tenantID, Name: name, SourceSrid: meta.Srid, VerticalDatum: verticalDatum,
+			LowWaterOffsetM: lowWaterOffsetM, PixelSizeM: &pixel, MinDepthM: &minDepth, MaxDepthM: &maxDepth,
+			Extent: extent,
+		})
+		if e != nil {
+			return e
+		}
+
+		// 5. Tile the raster under the new survey.
+		if e := q.TileDepthSurvey(ctx, gen.TileDepthSurveyParams{TenantID: tenantID, SurveyID: row.ID, Data: data}); e != nil {
+			return e
+		}
+
+		out = DepthSurvey{
+			ID: row.ID, Name: name, SourceSrid: int(meta.Srid), VerticalDatum: verticalDatum,
+			LowWaterOffsetM: lowWaterOffsetM, PixelSizeM: pixel, MinDepthM: minDepth, MaxDepthM: maxDepth,
+			ExtentGeoJSON: extent, CreatedAt: row.CreatedAt.Time,
+		}
+		return nil
+	})
+	return out, err
+}
+
+// GetDepthSurvey returns the tenant's active survey (exists=false when none).
+func (s *Service) GetDepthSurvey(ctx context.Context, tenantID uuid.UUID) (DepthSurvey, bool, error) {
+	var out DepthSurvey
+	exists := false
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.GetDepthSurveyForTenant(ctx, tenantID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		} else if e != nil {
+			return e
+		}
+		exists = true
+		out = DepthSurvey{
+			ID: r.ID, Name: r.Name, SourceSrid: int(r.SourceSrid), VerticalDatum: r.VerticalDatum,
+			LowWaterOffsetM: r.LowWaterOffsetM, ExtentGeoJSON: r.ExtentJson, CreatedAt: r.CreatedAt.Time,
+		}
+		if r.PixelSizeM != nil {
+			out.PixelSizeM = *r.PixelSizeM
+		}
+		if r.MinDepthM != nil {
+			out.MinDepthM = *r.MinDepthM
+		}
+		if r.MaxDepthM != nil {
+			out.MaxDepthM = *r.MaxDepthM
+		}
+		return nil
+	})
+	return out, exists, err
+}
+
+// DeleteDepthSurvey removes the tenant's survey (cascades its raster tiles).
+func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		return q.DeleteDepthSurveysForTenant(ctx, tenantID)
+	})
+}
+
+// sridIsMetric reports whether the SRID is a projected/metric CRS. spatial_ref_sys is global
+// PostGIS reference data (not tenant-scoped), and sqlc can't model the extension-created table,
+// so this runs as a plain pooled read rather than a generated query.
+func (s *Service) sridIsMetric(ctx context.Context, srid int) (bool, error) {
+	var metric bool
+	err := s.store.Pool().QueryRow(ctx,
+		`SELECT (srtext NOT ILIKE '%longlat%' AND proj4text NOT ILIKE '%+proj=longlat%')
+		 FROM spatial_ref_sys WHERE srid = $1`, srid).Scan(&metric)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return metric, err
 }
 
 // ---------- helpers ----------
