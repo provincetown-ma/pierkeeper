@@ -20,6 +20,15 @@ still reviews at grant).
 
 This is **exact-depth** (sample the real raster), not banded zones — the chosen architecture.
 
+**The same upload UI also imports two display layers from the survey** (the survey package is more than
+bathymetry): **eelgrass beds** (the `2025_Ptown_Eelgrass_rev0` boundaries — 9 LineStrings) as an
+environmental overlay, and **mooring blocks** (the `Mooring_field_rev0` targets — 796 detected seafloor
+objects with measured dimensions + a classification) as a reference layer. Both are **display-only in this
+slice** (rendered on the map; not placement gates) and are **distinct from the app's managed `moorings`**
+(which carry owners/permits/status). Vectors are uploaded as **GeoJSON** (`ST_GeomFromGeoJSON`, the house
+pattern — no GDAL needed, unlike the raster). Making eelgrass a placement restriction, or promoting a
+surveyed block into a managed mooring, are future follow-ups (§8).
+
 ## 2. The data (Provincetown, the first survey)
 
 The CCS 2025 survey (`/Users/arelenglish/Downloads/2025 CCS Harbor Survey Full Data/QGIS/Raster/
@@ -58,6 +67,13 @@ blocks, eelgrass boundaries) are **out of scope** here (future features).
   `tenant_id`. RLS forced (same policy).
 - **`harbor_settings.depth_safety_margin_m double precision NOT NULL DEFAULT 0.5`** — the keel-clearance
   margin (meters), tunable per harbor (mirrors `mooring_swing_allowance_m` from Slice 1).
+- **`survey_vector_features`** (the two display layers — tenant-scoped, RLS forced): `id, tenant_id,
+  kind text CHECK (kind IN ('eelgrass','mooring_block')), geom geometry(Geometry,4326)` (mixed
+  line/point — eelgrass is LineString, blocks are Point), `properties jsonb` (the source attributes:
+  eelgrass `name`; block `name`/dimensions/`uclass`/etc.), `created_at`. GiST index on `geom` + index on
+  `(tenant_id, kind)`. **Replace-per-kind** on re-upload (delete the tenant's rows of that kind, insert
+  the new set, in one tx). This is a pure-vector table — no raster, no GDAL — so it follows the existing
+  `restricted_areas`/`mooring_fields` pattern exactly.
 - **Extension + GUC (superuser migration):** `CREATE EXTENSION IF NOT EXISTS postgis_raster;` and set
   the GDAL driver GUC at the **database** level so `ST_FromGDALRaster` can read uploaded GeoTIFF bytes.
   Because `ALTER DATABASE` needs a literal db name (which differs per env — prod's `DATABASE_URL` db, and
@@ -107,6 +123,14 @@ blocks, eelgrass boundaries) are **out of scope** here (future features).
   - **Memory note:** a ~90 MB upload is held briefly in the server then passed as one `bytea` param;
     acceptable on a standard instance (admin-only, rare — single-flight is fine, no streaming needed). The
     heavy raster work happens in the DB.
+- **Vector layers — `POST /admin/survey-layer/{kind}`** (`auth.RequireAdmin`, `kind ∈ {eelgrass,
+  mooring_block}`, JSON body = a **GeoJSON FeatureCollection**). No GDAL/multipart: a normal JSON handler.
+  In one `WithTenantTx`: validate `kind`; for each feature `ST_SetSRID(ST_GeomFromGeoJSON(geom),4326)`
+  (the body is expected in 4326 — the standard GeoJSON CRS; the HM exports the survey shapefile → GeoJSON,
+  which reprojects to 4326); store `properties` as jsonb; **replace** the tenant's existing rows of that
+  `kind`. Returns `{kind, featureCount}`. **`GET /admin/survey-layer/{kind}`** → the stored
+  FeatureCollection (or empty); **`DELETE /admin/survey-layer/{kind}`** clears it. (Distinct from the
+  bathy raster endpoint; both live under the admin "Survey data" UI.)
 
 ## 5. The check (extends the Slice-1 two-sided validation)
 
@@ -159,6 +183,11 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
 - `MapSettings` / `SettingsInput` gain **`depthSafetyMarginM`** (number; output always-present, input
   optional with the 0.5 default — exactly like `mooringSwingAllowanceM`). `GET /map` settings also expose
   **`hasDepthSurvey` (bool)** + the survey's coverage extent (so the web can hint where depth is known).
+- **`GET /map` gains two FeatureCollection layers** — **`eelgrass`** (LineStrings) and **`mooringBlocks`**
+  (Points, with `properties` carrying dimensions + classification for a click popup) — assembled from
+  `survey_vector_features` exactly like `restrictedAreas`/`mooringFields` (`ST_AsGeoJSON` per row). Public
+  (tenant-required, no auth) so visitors see them too. The `SurveyLayerInput` (POST body) is a GeoJSON
+  FeatureCollection; the per-kind GET returns one.
 - **sqlc handling of the `raster` column (reviewer):** a `raster` column never crosses the sqlc boundary
   as a Go type — all raster work is raw SQL returning **scalars** (the `too_shallow` boolean, `min_depth_m`,
   summary numbers) or taking `bytea` in (`ST_FromGDALRaster($1)`), mirroring the geometry-as-GeoJSON house
@@ -173,11 +202,14 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
 
 ## 7. Web
 
-- **Admin (`AdminHarbor`):** a **"Depth survey"** card — upload a GeoTIFF (with a name), see the returned
-  summary (coverage, depth range min/max, pixel size, CRS), a "this replaces the current survey" confirm,
-  and a remove button. Plus a **"Keel clearance (m)"** input round-tripping `depthSafetyMarginM` (mirrors
-  the Slice-1 swing-allowance input). Upload progress + clear error states (bad CRS, too large, not a
-  raster).
+- **Admin (`AdminHarbor`):** a **"Survey data"** section with three independent uploads:
+  1. **Bathymetry** — upload a GeoTIFF (name + `verticalDatum` + `lowWaterOffsetM`), see the returned
+     summary (coverage, depth range min/max, pixel size, CRS, datum), a "this replaces the current survey"
+     confirm, and a remove button. Upload progress + clear error states (bad CRS, too large, not a raster).
+  2. **Eelgrass beds** — upload a GeoJSON, see the feature count, replace/remove.
+  3. **Mooring blocks** — upload a GeoJSON, see the feature count, replace/remove.
+  Plus a **"Keel clearance (m)"** input round-tripping `depthSafetyMarginM` (mirrors the Slice-1
+  swing-allowance input).
 - **Boater (the Slice-1 swing circle):** the candidate circle now also recolors **red for `too_shallow`**,
   and the panel shows the depth readout from `minDepthM` (e.g. *"Shallowest in your swing: 1.9 m at low
   tide — your 1.8 m draft + 0.5 m clearance needs 2.3 m"*). When the vessel has no draft, a nudge ("add
@@ -185,6 +217,12 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
   null but a survey exists), a neutral "depth unsurveyed here" note rather than implying it's been
   validated (reviewer: partial/zero coverage must not read as a pass). The HM `ApplicationWorkspace`
   proposed pin shows the same. No bathy basemap layer in v1 (see §8).
+- **New map layers (everyone, public):** `MapView.applyData` renders **eelgrass** (a distinct green line
+  layer, styled via `FEATURE_STYLES`) and **mooring blocks** (small reference markers; click → a popup of
+  the block's dimensions + classification from `properties`), driven by the new `GET /map` `eelgrass` /
+  `mooringBlocks` FeatureCollections — same upsert-source/add-layer pattern as restricted/mooring-fields.
+  These are reference/display only (not clickable apply targets — the boater still places against mooring
+  fields + depth + restricted, unchanged).
 
 ## 8. Out of scope / future
 
@@ -193,8 +231,9 @@ proposed pin too), so the boater sees it while dragging and the server re-checks
   red/too-shallow recolor only.
 - **Tide-aware depth** — if the datum is confirmed MLLW, unnecessary (conservative already); a real-time
   tide offset is a future refinement.
-- **Importing the 796 real mooring blocks** (`Mooring_field_rev0.shp`) and **eelgrass → restricted areas**
-  — separate features using other layers from the same survey.
+- **Eelgrass as a placement restriction** (gating moorings out of eelgrass, e.g. MA DEP rules) and
+  **promoting a surveyed mooring block into a managed `moorings` row** (owner/permit workflow) — deeper
+  uses of the two display layers this slice *imports*; here they are display-only.
 - **Multi-survey history / versioning** — v1 keeps one active survey per tenant (replace on upload).
 - **Whole-circle-inside-coverage strictness** — v1 takes the min over whatever coverage the circle
   overlaps; partial coverage still yields a value (conservative — it samples the shallowest known pixel).
@@ -218,9 +257,15 @@ stays out of git. Dev: upload to the local DB; prod: upload once to the live Pro
   (shallowest = max-elevation) is correct; draft resolved from `field_values.draft_ft`; the `radius=0` /
   no-survey regression (bit-identical to Slice 1). RLS isolation stays green (a tenant can't read another's
   raster). Replace-on-upload (second upload supersedes the first).
-- **Frontend (Vitest+RTL+MSW):** the admin upload card (mock the multipart POST → summary renders; error
-  states); the boater panel reflects `too_shallow` + `minDepthM` (the validate round-trip recolors red and
-  shows the depth readout). MapLibre drag stays the jsdom carve-out.
+- **Vector layers (Go, real PostGIS):** `POST /admin/survey-layer/{kind}` ingests a GeoJSON
+  FeatureCollection (eelgrass LineStrings, block Points) → stored 4326 rows + properties; replace-per-kind
+  (second upload supersedes); `GET` round-trips the FeatureCollection; bad `kind` → 400; RLS isolation
+  (a tenant can't read another's layers); `GET /map` includes `eelgrass` + `mooringBlocks`. Admin-only (403
+  for non-admin).
+- **Frontend (Vitest+RTL+MSW):** the admin "Survey data" uploads (mock the bathy multipart POST → summary
+  renders + error states; the eelgrass/blocks GeoJSON POST → feature count); the boater panel reflects
+  `too_shallow` + `minDepthM` (the validate round-trip recolors red and shows the depth readout). MapLibre
+  drag + the new map layers stay the jsdom carve-out (manual smoke).
 - **Datum/formula test (safety-critical):** assert `min_depth_m = low_water_offset_m − shallow_elev` with
   a non-zero offset (e.g. offset −1.45, a fixture cell at elevation −2.0 → depth 0.55 m → too-shallow for a
   2 m boat; a cell at −6.0 → depth 4.55 m → OK), so a future sign/offset regression is caught.
@@ -240,8 +285,10 @@ NAVD88→MLLW `low_water_offset_m`** so the check is conservative at low tide; u
 coverage) or no draft never blocks; the keel-clearance margin is tunable per harbor; the Provincetown CCS
 survey is loaded with its confirmed `lowWaterOffsetM`; tests cover the migration (+ extension/GUC + down),
 ingest, the `too_shallow` query (incl. the datum-offset formula, shallowest-in-circle, + the
-no-draft/no-survey/radius=0 regressions), draft resolution, and the web upload + boater UX; the full gate
-passes; CLAUDE.md documents the depth model + the NAVD88→MLLW datum conversion + the upload flow.
+no-draft/no-survey/radius=0 regressions), draft resolution, and the web upload + boater UX; the survey's
+**eelgrass beds + mooring blocks** also import via the same "Survey data" UI and render as map layers
+(display-only); the full gate passes; CLAUDE.md documents the depth model + the NAVD88→MLLW datum
+conversion + the upload flow + the two display layers.
 
 ---
 
