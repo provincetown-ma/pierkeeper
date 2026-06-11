@@ -74,9 +74,10 @@ export function MapView({
       readyRef.current = true;
       addSatelliteToggle(map);
       applyData(map, dataRef.current, brand);
-      // Layer-toggle control (Depth / Eelgrass / Mooring blocks) — only rows for layers
-      // that have data. Depth starts visible when a survey exists ⇒ show the legend.
-      addLayerToggles(map, { data: dataRef.current, onDepthToggle: setDepthOn });
+      // "Map layers" panel — a row (checkbox + color swatch) per data-bearing layer group
+      // (harbor, restricted, mooring fields, moorings, depth, eelgrass, mooring blocks).
+      // Depth starts visible when a survey exists ⇒ show the legend.
+      addLayerToggles(map, { data: dataRef.current, brand, onDepthToggle: setDepthOn });
       if (dataRef.current.settings.hasDepthSurvey === true) setDepthOn(true);
     });
     map.on("click", (ev) => {

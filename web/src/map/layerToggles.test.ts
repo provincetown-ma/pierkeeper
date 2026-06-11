@@ -18,6 +18,28 @@ describe("presentToggleGroups", () => {
     expect(presentToggleGroups(data)).toEqual([]);
   });
 
+  it("includes the core harbor layers (harbor/restricted/mooring-fields/moorings) when present, in order", () => {
+    const data: MapData = {
+      settings: baseSettings,
+      harbors: fc(2),
+      restrictedAreas: fc(1),
+      mooringFields: fc(1),
+      moorings: fc(5),
+    };
+    expect(presentToggleGroups(data).map((g) => g.key)).toEqual(["harbor", "restricted", "mooring-fields", "moorings"]);
+  });
+
+  it("includes every layer group, in catalog order, when all have data", () => {
+    const data: MapData = {
+      settings: { ...baseSettings, hasDepthSurvey: true },
+      harbors: fc(1), restrictedAreas: fc(1), mooringFields: fc(1), moorings: fc(1),
+      eelgrass: fc(1), mooringBlocks: fc(1),
+    };
+    expect(presentToggleGroups(data).map((g) => g.key)).toEqual([
+      "harbor", "restricted", "mooring-fields", "moorings", "depth", "eelgrass", "mooring-blocks",
+    ]);
+  });
+
   it("includes Depth only when hasDepthSurvey", () => {
     const data: MapData = { settings: { ...baseSettings, hasDepthSurvey: true }, restrictedAreas: {}, moorings: {}, mooringFields: {} };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual(["depth"]);
