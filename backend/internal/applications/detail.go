@@ -15,8 +15,8 @@ import (
 // ---------- detail DTOs (the rich admin application read) ----------
 
 // AdminApplicationDetail is the consolidated HM application view: the application + the
-// applicant account + the FULL linked vessel (incl. insurance) + the event/audit history.
-// (The message thread is Phase 2 — Messages is always empty for now.)
+// applicant account + the FULL linked vessel (incl. insurance) + the event/audit history +
+// the HM↔applicant message thread.
 type AdminApplicationDetail struct {
 	Application
 	PermitNumber   string
@@ -25,7 +25,7 @@ type AdminApplicationDetail struct {
 	Vessel         *VesselDetail // nil when the application has no linked vessel_id
 	VesselSnapshot VesselSnapshot
 	Events         []ApplicationEventDTO
-	Messages       []ApplicationMessageDTO // empty in Phase 1
+	Messages       []ApplicationMessageDTO
 }
 
 type ApplicantSummary struct {
@@ -164,7 +164,7 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 			})
 		}
 
-		// HM↔applicant message thread (Phase 2).
+		// HM↔applicant message thread.
 		msgs, e := loadMessages(ctx, q, appID)
 		if e != nil {
 			return e
