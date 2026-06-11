@@ -110,6 +110,49 @@ func TestAdminVesselsE2E(t *testing.T) {
 		}
 	})
 
+	// --- the boater records one insurance policy (for the admin-insurance read) ---
+	t.Run("user_insurance", func(t *testing.T) {
+		boater.ensureCSRF()
+		if r := boater.post("/api/v1/insurance-policies", obj(
+			"insuredName", "Ahab Fisheries LLC",
+			"provider", "Nantucket Mutual",
+			"policyNumber", "POL-42",
+		)); r.StatusCode != 200 {
+			t.Fatalf("create policy: %d", r.StatusCode)
+		}
+
+		// As the ADMIN: GET /admin/users/{boaterId}/insurance -> 200 with the policy.
+		type pol struct {
+			Id          string `json:"id"`
+			InsuredName string `json:"insuredName"`
+		}
+		var ps []pol
+		decode(t, admin.get("/api/v1/admin/users/"+boaterID+"/insurance"), &ps)
+		if len(ps) != 1 || ps[0].InsuredName != "Ahab Fisheries LLC" {
+			t.Fatalf("admin user insurance: want the policy, got %+v", ps)
+		}
+	})
+
+	// --- a NON-admin -> 403; unauthenticated -> 401 on the insurance read ---
+	t.Run("insurance_403_401", func(t *testing.T) {
+		other := e.client(t, ptown)
+		other.ensureCSRF()
+		if r := other.post("/api/v1/auth/register", obj("email", "plain2@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+			t.Fatalf("register plain user: %d", r.StatusCode)
+		}
+		if r := other.get("/api/v1/admin/users/" + boaterID + "/insurance"); r.StatusCode != 403 {
+			t.Fatalf("non-admin GET /admin/users/{id}/insurance: want 403, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+		anon := e.client(t, ptown)
+		if r := anon.get("/api/v1/admin/users/" + boaterID + "/insurance"); r.StatusCode != 401 {
+			t.Fatalf("unauth GET /admin/users/{id}/insurance: want 401, got %d", r.StatusCode)
+		} else {
+			r.Body.Close()
+		}
+	})
+
 	// --- GET /admin/vessels: every vessel + ownerEmail ---
 	t.Run("all_vessels", func(t *testing.T) {
 		type av struct {

@@ -210,6 +210,20 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
 
+  /admin/users/{id}/insurance:
+    get:
+      operationId: getAdminUserInsurance
+      summary: One user's insurance policies (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: insurance policies, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InsurancePolicy" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+
   /admin/tenants:
     get:
       operationId: listTenants

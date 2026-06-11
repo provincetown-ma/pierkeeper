@@ -1812,6 +1812,9 @@ type ServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// One user's insurance policies (admin)
+	// (GET /admin/users/{id}/insurance)
+	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2275,6 +2278,12 @@ func (_ Unimplemented) GetAdminUser(w http.ResponseWriter, r *http.Request, id o
 
 // (POST /admin/users/{id}/deactivate)
 func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One user's insurance policies (admin)
+// (GET /admin/users/{id}/insurance)
+func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3845,6 +3854,32 @@ func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminUserInsurance operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUserInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ReactivateAdmin operation middleware
 func (siw *ServerInterfaceWrapper) ReactivateAdmin(w http.ResponseWriter, r *http.Request) {
 
@@ -4988,6 +5023,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/insurance", wrapper.GetAdminUserInsurance)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/reactivate", wrapper.ReactivateAdmin)
@@ -7257,6 +7295,44 @@ func (response DeactivateAdmin403Response) VisitDeactivateAdminResponse(w http.R
 	return nil
 }
 
+type GetAdminUserInsuranceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserInsuranceResponseObject interface {
+	VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUserInsurance200JSONResponse []InsurancePolicy
+
+func (response GetAdminUserInsurance200JSONResponse) VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserInsurance401Response struct {
+}
+
+func (response GetAdminUserInsurance401Response) VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminUserInsurance403Response struct {
+}
+
+func (response GetAdminUserInsurance403Response) VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ReactivateAdminRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -9040,6 +9116,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
+	// One user's insurance policies (admin)
+	// (GET /admin/users/{id}/insurance)
+	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
@@ -10854,6 +10933,32 @@ func (sh *strictHandler) DeactivateAdmin(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeactivateAdminResponseObject); ok {
 		if err := validResponse.VisitDeactivateAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminUserInsurance operation middleware
+func (sh *strictHandler) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserInsuranceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminUserInsurance(ctx, request.(GetAdminUserInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUserInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserInsuranceResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserInsuranceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

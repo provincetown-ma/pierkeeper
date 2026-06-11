@@ -161,3 +161,24 @@ func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVessel
 	}
 	return GetAdminUserVessels200JSONResponse(out), nil
 }
+
+// GetAdminUserInsurance lists one tenant user's insurance policies for the HM
+// (tenant admin only; read-only).
+func (s *Server) GetAdminUserInsurance(ctx context.Context, req GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUserInsurance401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return GetAdminUserInsurance403Response{}, nil
+	}
+	ps, err := s.vessels.ListPoliciesForUser(ctx, id.TenantID, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InsurancePolicy, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, policyToAPI(p))
+	}
+	return GetAdminUserInsurance200JSONResponse(out), nil
+}

@@ -11,6 +11,17 @@ import { Button } from "../ui/Button";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type Vessel = components["schemas"]["Vessel"];
+type InsurancePolicy = components["schemas"]["InsurancePolicy"];
+
+const TODAY = () => new Date().toISOString().slice(0, 10);
+
+/** A range string like "2024-01-01 – 2025-01-01", or "—" when neither date is set. */
+function dateRange(p: InsurancePolicy): string {
+  const f = p.effectiveDate ?? "";
+  const e = p.expiryDate ?? "";
+  if (!f && !e) return "—";
+  return `${f || "?"} – ${e || "?"}`;
+}
 
 // Surface the registration / town-permit identifiers when present (mirrors AdminVessels).
 function permitRef(v: Vessel): string | null {
@@ -29,6 +40,7 @@ export default function AdminUserDetail() {
   const flash = useFlash();
   const [user, setUser] = useState<AdminUser | null>(null);
   const [vessels, setVessels] = useState<Vessel[] | null>(null);
+  const [policies, setPolicies] = useState<InsurancePolicy[] | null>(null);
   // Terminal not-found flag: drives the body when `user` is null (NOT flash —
   // that would leave the body stuck on "Loading…").
   const [notFound, setNotFound] = useState(false);
@@ -42,6 +54,8 @@ export default function AdminUserDetail() {
     setUser(data);
     const { data: vs } = await api.GET("/admin/users/{id}/vessels", { params: { path: { id } } });
     setVessels((vs as Vessel[]) ?? []);
+    const { data: ps } = await api.GET("/admin/users/{id}/insurance", { params: { path: { id } } });
+    setPolicies((ps as InsurancePolicy[]) ?? []);
   }, [id]);
 
   useEffect(() => {
@@ -108,6 +122,11 @@ export default function AdminUserDetail() {
         ) : (
           vessels.map((v) => {
             const ref = permitRef(v);
+            // Cross-reference the linked policy against the (separately fetched)
+            // insurance list. Null while policies still load → show nothing yet.
+            const linked = v.insurancePolicyId
+              ? (policies ?? []).find((p) => p.id === v.insurancePolicyId)
+              : null;
             return (
               <Card key={v.id} className="p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -121,11 +140,50 @@ export default function AdminUserDetail() {
                       )}
                     </div>
                     {ref && <div className="mt-1 text-xs text-slate-400">{ref}</div>}
+                    {v.insurancePolicyId ? (
+                      linked && (
+                        <div className="mt-1 text-xs text-slate-500">
+                          Insurance: {linked.insuredName}
+                        </div>
+                      )
+                    ) : (
+                      <div className="mt-1 text-xs text-slate-300">No insurance</div>
+                    )}
                   </div>
                   <div className="shrink-0 text-right text-sm">
                     <div className="text-slate-700">{v.typeName}</div>
                     <div className="text-slate-400">{v.lengthFt} ft</div>
                   </div>
+                </div>
+              </Card>
+            );
+          })
+        )}
+      </section>
+
+      <section className="mt-6 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-500">Insurance policies</h2>
+        {policies === null ? (
+          <p className="text-sm text-slate-400">Loading…</p>
+        ) : policies.length === 0 ? (
+          <p className="text-sm text-slate-400">No insurance policies.</p>
+        ) : (
+          policies.map((p) => {
+            const expired = !!p.expiryDate && p.expiryDate < TODAY();
+            const detail = [p.provider, p.policyNumber].filter(Boolean).join(" · ");
+            return (
+              <Card key={p.id} className="p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-slate-800 truncate">{p.insuredName}</span>
+                    {expired && (
+                      <span className="rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
+                        Expired
+                      </span>
+                    )}
+                  </div>
+                  {detail && <div className="mt-1 text-sm text-slate-500">{detail}</div>}
+                  <div className="mt-1 text-xs text-slate-400">{dateRange(p)}</div>
                 </div>
               </Card>
             );

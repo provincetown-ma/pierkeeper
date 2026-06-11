@@ -349,6 +349,13 @@ func (s *Service) Delete(ctx context.Context, tid, userID, id uuid.UUID) error {
 
 // --- insurance policy CRUD (holder-scoped) ---
 
+// ListPoliciesForUser lists one user's insurance policies for the HM (any user in the
+// tenant; RLS-scoped). Same query as ListPolicies, named for the admin-view caller (the
+// route guards admin).
+func (s *Service) ListPoliciesForUser(ctx context.Context, tid, userID uuid.UUID) ([]Policy, error) {
+	return s.ListPolicies(ctx, tid, userID)
+}
+
 func (s *Service) ListPolicies(ctx context.Context, tid, userID uuid.UUID) ([]Policy, error) {
 	var out []Policy
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {

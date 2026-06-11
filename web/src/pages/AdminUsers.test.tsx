@@ -116,6 +116,7 @@ describe("AdminUsers", () => {
         HttpResponse.json({ ...deactivated, status: u2Status }),
       ),
       http.get("*/api/v1/admin/users/u2/vessels", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/users/u2/insurance", () => HttpResponse.json([])),
       http.post("*/api/v1/admin/users/u2/reactivate", () => {
         reactivateCalled = true;
         u2Status = "active";
@@ -191,6 +192,7 @@ describe("AdminUsers", () => {
     server.use(
       http.get("*/api/v1/admin/users/u3", () => HttpResponse.json(aBoater)),
       http.get("*/api/v1/admin/users/u3/vessels", () => HttpResponse.json([vessel])),
+      http.get("*/api/v1/admin/users/u3/insurance", () => HttpResponse.json([])),
     );
 
     renderWithProviders(<AdminUserDetail />, {

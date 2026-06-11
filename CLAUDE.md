@@ -1004,17 +1004,23 @@ the Phase 1b HM reads; the Phase 2 configurator).
     uses the admins-only read.
   - **`GET /admin/users/{id}/vessels`** (`vessels.Service.ListForUser` — same query as
     `ListMine`, admin caller) — any tenant user's vessels.
-  - All three are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
+  - **`GET /admin/users/{id}/insurance`** (`vessels.Service.ListPoliciesForUser` — thin
+    delegate to the holder-scoped `ListPolicies`, admin caller) — any tenant user's insurance
+    policies, read-only.
+  - All four are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
     Handlers in `internal/api/{admin_handlers,vessel_handlers}.go`; routes wired under the
     `RequireAdmin` group (`router.go`). Gate: `admin_vessels_e2e_test.go` (directory + counts +
-    all-vessels + role filter + 403/401).
+    all-vessels + role filter + per-user insurance + 403/401).
   - **Web:** `pages/AdminVessels.tsx` (`/admin/vessels`) — a flat all-vessels table (owner ·
     type · name · LOA · commercial badge · registration/town-permit). `AdminUsers.tsx`
     broadened from "Manage admins" to a **users directory** (heading/title "Users";
     All/Admins/Boaters filter via `?role` + per-row vessel counts; re-pointed to the generated
     `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the user's vessels as
-    read-only cards via `GET /admin/users/{id}/vessels`. The Harbor admin overlay gains an
-    **"All vessels"** link and renames "Manage admins" → **"Users"**.
+    read-only cards via `GET /admin/users/{id}/vessels` (each card cross-references its linked
+    policy → "Insurance: {insuredName}" / "No insurance") plus a read-only **"Insurance
+    policies"** section via `GET /admin/users/{id}/insurance` (insuredName, provider ·
+    policyNumber, effective–expiry range, red "Expired" pill when past expiry). The Harbor
+    admin overlay gains an **"All vessels"** link and renames "Manage admins" → **"Users"**.
 - **Vessel-type configurator (Phase 2 — no migration; reads/writes Phase-1a's tables):** the HM
   edits the per-municipality catalog (the per-type field schema + custom fields/types + the
   insurance policy + per-field Show/Required knobs). Code: `internal/vessels/types_admin.go`
