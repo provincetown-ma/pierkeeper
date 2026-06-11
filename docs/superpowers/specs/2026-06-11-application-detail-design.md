@@ -56,7 +56,11 @@ lighter `QueueApplication`). Assembled in one `Service.GetDetail(tenantID, appID
 - **applicant:** userId, displayName, email, phone, accountStatus, emailVerified, account createdAt
   (JOIN `users`; phone is the application's `applicant_phone`).
 - **vessel:** when `vessel_id` is set, the full vessel via a holder-agnostic admin read
-  (`GetVesselForAdmin(vesselId)` — RLS-scoped to the tenant, no user filter since the HM is viewing it):
+  (`GetVesselForAdmin(vesselId)` — **mirrors `GetVesselForUser`'s `JOIN vessel_types` for the type name
+  but DROPS the `AND v.user_id = $2` clause**; safe because `vessels` + `insurance_policies` are
+  `FORCE ROW LEVEL SECURITY` with the `tenant_isolation` policy and the app runs as non-superuser
+  `harbor_app`, so `WithTenantTx` scopes the read to the tenant — an intra-tenant admin read of another
+  user's vessel is the intended behavior, no user filter needed):
   name, typeName, lengthFt, commercial, fieldValues (registration/town-permit/draft/beam/etc.),
   insurancePolicyId → the linked **insurance policy** (insuredName, provider, policyNumber, effective,
   expiry). `vesselSnapshot` (name/type/loaFt/draftFt from the application columns) always included as the
@@ -79,17 +83,28 @@ events + messages). New queries in `queries/applications.sql` (+ a `GetVesselFor
 - **Applicant posts:** `POST /applications/{id}/messages {body}` (`RequireTenant`+`RequireAuth`, owner-only
   → 403 otherwise) → inserts (`author_role='applicant'`), **emails the tenant's active admins**, and if the
   application is `awaiting_applicant`, **auto-transitions it back to `under_review`** (writes an event).
-- **Read:** embedded in the admin detail (§3) and in the applicant's view (§8); `GET
-  /applications/{id}/messages` (owner) + the embed cover both. A message is plain text (server escapes on
-  render); no attachments in v1.
+- **Read:** embedded in the admin detail (§3) and — owner-scoped — in the applicant's view. For the
+  applicant, **embed messages in the existing `ListMyApplications` assembly** (already `WHERE a.user_id =
+  $1`, owner-scoped by construction — avoids an N+1 of per-application fetches); a standalone owner-scoped
+  `GET /applications/{id}/messages` exists only for post-reply refetch and **also runs `requireOwner` →
+  403** (a boater must not read another applicant's thread by id, mirroring the `Withdraw`/`Decline`
+  service-layer `requireOwner` check). A message is plain text (server escapes on render); no attachments in v1.
 
 ## 5. "Request info" + the `awaiting_applicant` status
 
-- **New status `awaiting_applicant`** added to the state machine (`statemachine.go`, the single source of
-  truth). Transitions (additive; don't disturb the existing graph): `submitted`/`under_review` →
-  `awaiting_applicant`; `awaiting_applicant` → `under_review` (applicant reply, system actor) /
-  `approved` / `rejected` / `waitlisted` / `withdrawn` (the HM can still act directly). Every transition
-  writes a `permit_application_events` row (as today).
+- **New status `awaiting_applicant`** added to the state machine (`statemachine.go` — the `allowed`
+  transition map is the single Go-side source of truth; there is **no Go status enum/whitelist and no
+  OpenAPI status enum** — `status` is free-form `type: string` in the contract, validated only by (a) the
+  `allowed` map and (b) the Postgres CHECK constraint, so 0037 + `statemachine.go` are the COMPLETE set of
+  edits). Transitions (additive; a new const + two map entries, don't disturb the existing graph):
+  `submitted`/`under_review` → `awaiting_applicant`; `awaiting_applicant` → `under_review` (applicant
+  reply) / `approved` / `rejected` / `waitlisted` / `withdrawn` (the HM can still act directly). Every
+  transition writes a `permit_application_events` row (as today).
+- **Actor on the applicant-reply auto-transition:** the `awaiting_applicant → under_review` bounce-back
+  (triggered when the applicant posts a message) is recorded with **`actor_kind='system'`** (NULL actor) —
+  the *status change* is automatic (the boater posted a message, didn't click a transition), consistent
+  with how the offer auto-advance is recorded (`waitlist.go`/`revoke.go` use the system actor). (The
+  `transition` helper already takes `actorKind` as a param — a one-line call, no refactor.)
 - **Request info action:** `POST /admin/applications/{id}/request-info {body}` (`auth.RequireAdmin`) →
   in one tx: insert an `application_messages` row (author=hm, the request text), transition the application
   to `awaiting_applicant` (event), and **email the applicant** ("The harbormaster needs more information: …
@@ -97,9 +112,11 @@ events + messages). New queries in `queries/applications.sql` (+ a `GetVesselFor
   (which doesn't change status).
 - **Applicant reply clears it:** an applicant message (§4) on an `awaiting_applicant` application
   auto-returns it to `under_review` + notifies admins (so it re-enters the actionable queue).
-- **Queue visibility:** `awaiting_applicant` gets its own `StatusBadge` (amber/"Awaiting applicant") and is
-  EXCLUDED from the open-count "needs action" badge (`CountOpenApplications` currently counts
-  submitted/under_review/proposed — leave it; awaiting_applicant is "blocked on boater," not "needs me").
+- **Queue visibility:** `awaiting_applicant` gets its own `StatusBadge` (amber/"Awaiting applicant").
+  **Product choice:** it is NOT added to the open-count "needs action" badge (`CountOpenApplications`
+  counts submitted/under_review/proposed — leave that query unchanged). (Note `proposed` is also
+  boater-blocked yet counted; we simply choose not to grow the needs-action count here — `awaiting_applicant`
+  reads as "waiting on the boater." No change to `CountOpenApplications`.)
 
 ## 6. Field-answer labeling (fix the raw-UUID gap)
 
@@ -134,23 +151,32 @@ The mooring path now renders field answers too (it didn't before).
 ## 10. Data model / migrations (next: 0037)
 
 - **`application_messages`** table (§4) — tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` policy.
-- The `awaiting_applicant` status is a string in the existing `status` column — **check the
-  `permit_applications` status CHECK constraint**: if there is one, migration 0037 must `DROP`/recreate it
-  to include `awaiting_applicant` (mirror how 0026 added `waitlisted`/`offered`). If status is unconstrained
-  text, no DDL needed for it.
+- The `awaiting_applicant` status goes in the existing `status` column, which HAS a
+  `permit_applications_status_check` CHECK constraint. **Migration 0037 (UP)** DROPs + recreates it to
+  include `awaiting_applicant` (exactly mirroring 0026, which added `waitlisted`/`offered`). **Migration
+  0037 (DOWN)** must, BEFORE recreating the narrower CHECK, **rewrite any orphaned rows out of the removed
+  status** — `UPDATE permit_applications SET status='under_review' WHERE status='awaiting_applicant'` AND
+  the same for `permit_application_events.from_status`/`to_status` (mirroring `0026_*.down.sql` exactly) —
+  or the down migration fails under real data. The down also drops `application_messages` (its FK is
+  `ON DELETE CASCADE` on application delete, unrelated to status).
 - No change to `permit_applications` columns (all the data already exists); the work is read-layer + the
-  messages table + the new status.
+  messages table + the new status. **Latest migration is 0036 → this is 0037.**
 
 ## 11. Contract (OpenAPI, additive)
 
 - New **`AdminApplicationDetail`** schema (application + applicant + vessel + insurance + events[] +
-  messages[]) for `GET /admin/applications/{id}` (the queue list keeps `QueueApplication`).
+  messages[]) for `GET /admin/applications/{id}`. **This is a BREAKING response-shape change** to that
+  existing path (it currently returns `QueueApplication`, same as the list) — intentional + absorbed by the
+  simultaneous web detail-page rewrite (a new `Service.GetDetail` backs it; the queue list keeps
+  `Service.Queue`/`QueueApplication` unchanged). The new message/request-info *paths* below are purely
+  additive.
 - **`ApplicationMessage`** schema (id, authorRole, authorName, body, createdAt) + **`ApplicationEvent`**
   (fromStatus, toStatus, actorName, actorKind, note, createdAt).
 - New paths: `POST /admin/applications/{id}/messages`, `POST /admin/applications/{id}/request-info`,
   `POST /applications/{id}/messages`, `GET /applications/{id}/messages`. Bodies: `{ body: string }`.
-- `awaiting_applicant` is a new value of the application `status` string (document it in the status enum
-  description). Regenerate both ends.
+- `awaiting_applicant` is a new value of the free-form `status` string — there is **no OpenAPI status enum
+  to update** (status is `type: string`); the only enumerated validation is the DB CHECK (§10). Regenerate
+  both ends.
 
 ## 12. Out of scope / future
 
