@@ -1668,7 +1668,7 @@ components:
       required: [authorRole, authorName, body, createdAt]
       properties:
         id: { type: string, format: uuid }
-        authorRole: { type: string, description: "applicant | admin" }
+        authorRole: { type: string, description: "hm | applicant | system" }
         authorName: { type: string }
         body: { type: string }
         createdAt: { type: string, description: "RFC3339 timestamp" }

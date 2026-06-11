@@ -485,14 +485,14 @@ export default function ApplicationDetail() {
                 <div className="mb-1 flex items-center gap-2 text-xs">
                   <span
                     className={`rounded-full px-2 py-0.5 font-medium ${
-                      m.authorRole === "admin"
+                      m.authorRole === "hm"
                         ? "bg-blue-100 text-blue-800"
                         : m.authorRole === "system"
                         ? "bg-slate-200 text-slate-600"
                         : "bg-emerald-100 text-emerald-800"
                     }`}
                   >
-                    {m.authorRole === "admin" ? "HM" : m.authorRole === "system" ? "System" : "Applicant"}
+                    {m.authorRole === "hm" ? "HM" : m.authorRole === "system" ? "System" : "Applicant"}
                   </span>
                   <span className="text-slate-500">{m.authorName}</span>
                   <span className="text-slate-300">·</span>

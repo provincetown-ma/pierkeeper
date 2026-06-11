@@ -2179,7 +2179,7 @@ export interface components {
         ApplicationMessage: {
             /** Format: uuid */
             id?: string;
-            /** @description applicant | admin */
+            /** @description hm | applicant | system */
             authorRole: string;
             authorName: string;
             body: string;

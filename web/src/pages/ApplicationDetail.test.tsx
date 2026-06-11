@@ -48,7 +48,7 @@ const detail = {
     { fromStatus: "submitted", toStatus: "under_review", actorKind: "admin", actorName: "Test Admin", createdAt: "2026-05-02T09:00:00Z" },
   ],
   messages: [
-    { id: "m1", authorRole: "admin", authorName: "Test Admin", body: "Welcome aboard.", createdAt: "2026-05-02T10:00:00Z" },
+    { id: "m1", authorRole: "hm", authorName: "Test Admin", body: "Welcome aboard.", createdAt: "2026-05-02T10:00:00Z" },
   ],
 };
 
@@ -96,8 +96,9 @@ describe("ApplicationDetail", () => {
     // The raw field id must never be shown as a label.
     expect(screen.queryByText("f1")).not.toBeInTheDocument();
 
-    // Message thread + history.
+    // Message thread + history. The HM message must be badged "HM" (authorRole "hm").
     expect(screen.getByText("Welcome aboard.")).toBeInTheDocument();
+    expect(screen.getByText("HM")).toBeInTheDocument();
     expect(screen.getByText(/submitted → under review/)).toBeInTheDocument();
   });
 

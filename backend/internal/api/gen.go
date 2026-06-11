@@ -752,7 +752,7 @@ type ApplicationEvent struct {
 type ApplicationMessage struct {
 	AuthorName string `json:"authorName"`
 
-	// AuthorRole applicant | admin
+	// AuthorRole hm | applicant | system
 	AuthorRole string `json:"authorRole"`
 	Body       string `json:"body"`
 
