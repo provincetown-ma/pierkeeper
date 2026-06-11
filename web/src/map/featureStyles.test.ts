@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -23,5 +23,17 @@ describe("selectModeFlags", () => {
   it("point flags allow whole-feature drag (keyed under 'point')", () => {
     const f = selectModeFlags("point");
     expect(f.point?.feature?.draggable).toBe(true);
+  });
+});
+
+describe("depth ramp", () => {
+  it("runs warm (shallow) → blue (deep)", () => {
+    expect(DEPTH_RAMP[0]).toBe("#b91c1c"); // shallow = warm red
+    expect(DEPTH_RAMP[DEPTH_RAMP.length - 1]).toBe("#1e3a8a"); // deep = blue
+  });
+  it("builds a left-to-right CSS gradient from the ramp stops", () => {
+    const g = depthRampGradient();
+    expect(g).toMatch(/^linear-gradient\(to right,/);
+    for (const stop of DEPTH_RAMP) expect(g).toContain(stop);
   });
 });

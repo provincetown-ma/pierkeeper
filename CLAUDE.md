@@ -400,6 +400,11 @@ PostGIS spatial domain + interactive maps.
   relabel; verified a 6348 UTM point lands in-harbor, not at 0,0). `GET /map` exposes them as the
   **`eelgrass`** + **`mooringBlocks`** FeatureCollections; the web renders eelgrass as teal lines and
   blocks as slate markers (click → a dimensions/classification popup; blocks are never apply targets).
+  **Upload feedback (`AdminHarbor` Survey data):** each uploader shows an in-flight affordance so
+  the long POSTs never look frozen — the bathymetry GeoTIFF button reads "Uploading…" + disables
+  (the `uploading` state; the ~90 MB POST), and each GeoJSON `SurveyLayerControl` tracks its own
+  `busy` boolean → disables the file input + shows "Importing…" while parsing + POSTing, resetting
+  on success/error (the existing flashes stay).
   *(Future: eelgrass as a placement restriction; promoting a surveyed block into a managed mooring.)*
 - **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
@@ -415,6 +420,23 @@ PostGIS spatial domain + interactive maps.
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
+- **Depth raster + survey layer toggles + legend (`map/MapView.tsx`):** when
+  `settings.hasDepthSurvey`, `applyData` adds a MapLibre raster source `depth-tiles`
+  (pointing at `${origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`, `tileSize:256`) +
+  layer `depth-raster` (`raster-opacity:0.6`) inserted **below** the lowest vector overlay
+  via `beforeId` (`addDepthRaster`) so harbor/restricted/mooring markers stay on top;
+  guarded so it's added once. A **layer-toggle control** (`map/layerToggles.ts`,
+  `addLayerToggles`, mounted top-right like `addSatelliteToggle`) renders a checkbox per
+  data-bearing group — **Depth** / **Eelgrass** / **Mooring blocks** (`presentToggleGroups`
+  is the pure, unit-tested core: only groups with data render); toggling flips every layer
+  in the group via `setLayoutProperty(id,"visibility",…)`, all visible by default. The
+  **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
+  (`DEPTH_RAMP`/`depthRampGradient` in `featureStyles.ts`, roughly matching the server
+  `ST_ColorMap`) + the `depthRange.minM/maxM` labels ("m shallow → m deep, depth at low
+  tide"); shown only when a survey exists AND Depth is on — the imperative control bridges
+  to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer
+  rendering is the jsdom carve-out (the legend + toggle-checkbox rendering + toggle logic
+  are RTL/unit-tested; tile loading is manual-smoke).
 - **Reusable map editor — one Terra Draw controller for every feature
   (`web/src/map/useMapEditor.ts`).** ALL draw/edit behavior lives in **one** hook so improving
   it improves every feature at once: the Terra Draw instance, the **per-geometry select-mode

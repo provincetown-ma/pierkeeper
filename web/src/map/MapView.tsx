@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
-import { FEATURE_STYLES } from "./featureStyles";
+import { FEATURE_STYLES, depthRampGradient } from "./featureStyles";
+import { addLayerToggles } from "./layerToggles";
 import { circlePolygon } from "../lib/circle";
 import type { MapData } from "./useMapData";
 
@@ -42,12 +43,20 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
+  // Whether the Depth layer is toggled on — drives the depth legend. The imperative
+  // toggle control updates this via its onDepthToggle callback. Seeded true (the control
+  // defaults all layers visible) only when a survey exists.
+  const [depthOn, setDepthOn] = useState(false);
+  const hasDepth = data.settings.hasDepthSurvey === true;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   // Refs so the create-once map effect never depends on the candidate/callback.
   const onCandidateMoveRef = useRef(onCandidateMove);
   onCandidateMoveRef.current = onCandidateMove;
   const candidateMarkerRef = useRef<maplibregl.Marker | null>(null);
+  // Latest data for the create-once load handler (which can't depend on `data`).
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   // Create the map once.
   useEffect(() => {
@@ -64,7 +73,11 @@ export function MapView({
     map.on("load", () => {
       readyRef.current = true;
       addSatelliteToggle(map);
-      applyData(map, data, brand);
+      applyData(map, dataRef.current, brand);
+      // Layer-toggle control (Depth / Eelgrass / Mooring blocks) — only rows for layers
+      // that have data. Depth starts visible when a survey exists ⇒ show the legend.
+      addLayerToggles(map, { data: dataRef.current, onDepthToggle: setDepthOn });
+      if (dataRef.current.settings.hasDepthSurvey === true) setDepthOn(true);
     });
     map.on("click", (ev) => {
       // moorings-pt is the only apply/pick target; mooring-blocks are display-only and
@@ -165,7 +178,30 @@ export function MapView({
     };
   }, []);
 
-  return <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />;
+  return (
+    <div style={{ position: "absolute", inset: 0 }}>
+      <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+      {hasDepth && depthOn && <DepthLegend range={data.settings.depthRange ?? null} />}
+    </div>
+  );
+}
+
+// DepthLegend shows the color-by-depth ramp (warm shallow → blue deep) with the survey's
+// min/max depth labels (m below low tide). Rendered only when a survey exists AND the
+// Depth layer is toggled on. Bottom-right so it doesn't collide with the harbor legend.
+function DepthLegend({ range }: { range: { minM: number; maxM: number } | null }) {
+  const min = range ? range.minM.toFixed(1) : "shallow";
+  const max = range ? range.maxM.toFixed(1) : "deep";
+  return (
+    <div className="absolute bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow px-4 py-3 text-xs text-slate-600">
+      <div className="font-medium text-slate-700 mb-1">Depth at low tide</div>
+      <div className="h-2 w-40 rounded" style={{ background: depthRampGradient() }} />
+      <div className="flex justify-between mt-1">
+        <span>{min} m shallow</span>
+        <span>{max} m deep</span>
+      </div>
+    </div>
+  );
 }
 
 // Candidate marker/circle color: green when valid, red when invalid, brand while unknown.
@@ -220,6 +256,25 @@ function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
 // the admin editor can render existing geometry on its own (Terra-Draw-equipped) map.
 export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string) {
   applyData(map, data, brand);
+}
+
+// addDepthRaster adds the server-rendered color-by-depth raster tile layer when the
+// tenant has a survey. Inserted BELOW the lowest vector overlay (via beforeId) so the
+// harbor/restricted/mooring markers stay on top; opacity ~0.6 lets the basemap show
+// through. Added once (guarded). No survey → no layer.
+function addDepthRaster(map: maplibregl.Map, data: MapData) {
+  if (!data.settings.hasDepthSurvey) return;
+  if (!map.getSource("depth-tiles"))
+    map.addSource("depth-tiles", {
+      type: "raster",
+      tiles: [`${window.location.origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`],
+      tileSize: 256,
+    });
+  if (!map.getLayer("depth-raster")) {
+    // Sit beneath the lowest existing vector overlay so markers/lines render on top.
+    const below = ["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "moorings-pt"].find((id) => map.getLayer(id));
+    map.addLayer({ id: "depth-raster", type: "raster", source: "depth-tiles", paint: { "raster-opacity": 0.6 } }, below);
+  }
 }
 
 function applyData(map: maplibregl.Map, data: MapData, brand: string) {
@@ -294,4 +349,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       source: "mooring-blocks",
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
+  // Color-by-depth raster (below the vector overlays). Added last so its beforeId target
+  // (the lowest overlay) already exists; guarded so it's added once.
+  addDepthRaster(map, data);
 }

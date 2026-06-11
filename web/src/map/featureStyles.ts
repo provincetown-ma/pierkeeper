@@ -22,6 +22,17 @@ export const FEATURE_STYLES = {
 
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
+// The depth color ramp (shallow → deep), defined ONCE so the legend gradient roughly
+// matches the server-rendered ST_ColorMap (shallow = warm red/orange = caution, deep =
+// blue). Ordered shallow→deep; used as the legend's CSS gradient stops.
+export const DEPTH_RAMP = ["#b91c1c", "#f97316", "#fde047", "#22c55e", "#0ea5e9", "#1e3a8a"] as const;
+
+// depthRampGradient builds the CSS `linear-gradient(...)` string (left = shallow) for the
+// depth legend bar.
+export function depthRampGradient(): string {
+  return `linear-gradient(to right, ${DEPTH_RAMP.join(", ")})`;
+}
+
 // Terra Draw select-mode handle styling (shared look for every edited polygon). The
 // polygon fill/outline color is the per-tenant brand, passed in.
 export function selectModeStyles(brand: string) {

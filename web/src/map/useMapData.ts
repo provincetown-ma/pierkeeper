@@ -14,6 +14,9 @@ export type MapSettings = {
   hasDepthSurvey?: boolean;
   // GeoJSON geometry of the active depth survey's extent, or null when none.
   depthCoverage?: unknown;
+  // The active survey's MLLW-relative depth range (m, positive-down) for the depth
+  // legend, or null/absent when there's no survey.
+  depthRange?: { minM: number; maxM: number } | null;
 };
 
 // Geometry/collection fields are GeoJSON objects (loosely typed by the contract).

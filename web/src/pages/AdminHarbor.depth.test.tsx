@@ -175,4 +175,73 @@ describe("AdminHarbor — Survey data", () => {
     // The POST body is the parsed FeatureCollection (not a string).
     expect(postedBody).toEqual(fc);
   });
+
+  it("shows in-flight 'Importing…' + disables the input while a GeoJSON import is pending", async () => {
+    server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
+
+    // A deferred handler: the POST won't resolve until we call release(), so we can assert
+    // the in-flight affordance while it's pending.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    server.use(
+      http.post("*/api/v1/admin/survey-layer/eelgrass", async () => {
+        await gate;
+        return HttpResponse.json({ kind: "eelgrass", featureCount: 4 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    const input = screen.getByLabelText(/eelgrass beds geojson/i) as HTMLInputElement;
+    const file = new File([JSON.stringify({ type: "FeatureCollection", features: [] })], "e.geojson", { type: "application/geo+json" });
+    await user.upload(input, file);
+
+    // In-flight: the control shows "Importing…" and the file input is disabled.
+    await waitFor(() => expect(screen.getByText(/Importing…/i)).toBeInTheDocument());
+    expect((screen.getByLabelText(/eelgrass beds geojson/i) as HTMLInputElement).disabled).toBe(true);
+
+    // Resolve the import → the count renders, the in-flight affordance clears.
+    release();
+    await waitFor(() => expect(screen.getByText(/4 eelgrass features imported/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Importing…/i)).not.toBeInTheDocument());
+    expect((screen.getByLabelText(/eelgrass beds geojson/i) as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it("shows in-flight 'Uploading…' + disables the button while the bathymetry POST is pending", async () => {
+    server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
+
+    // The multipart POST goes through plain fetch (undici hangs streaming a File under
+    // jsdom — the documented carve-out), so we spy at the fetch boundary and gate the
+    // response on a deferred promise to observe the in-flight state.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const realFetch = global.fetch;
+    const fetchSpy = vi.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/admin/depth-survey") && (init?.method ?? "GET").toUpperCase() === "POST") {
+        await gate;
+        return new Response(JSON.stringify(survey), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return realFetch(input, init);
+    });
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    await screen.findByText("Survey data");
+
+    const fileInput = screen.getByLabelText(/bathymetry geotiff/i) as HTMLInputElement;
+    await user.upload(fileInput, new File([new Uint8Array([1, 2, 3])], "h.tif", { type: "image/tiff" }));
+    await user.clear(screen.getByLabelText(/low-water offset/i));
+    await user.type(screen.getByLabelText(/low-water offset/i), "-1.45");
+    await user.click(screen.getByRole("button", { name: /^upload$/i }));
+
+    // In-flight: the button reads "Uploading…" and is disabled.
+    const btn = await screen.findByRole("button", { name: /uploading…/i });
+    expect(btn).toBeDisabled();
+
+    // Resolve → the survey summary renders, the in-flight button is gone.
+    release();
+    await screen.findByText(/Provincetown 2024/);
+    fetchSpy.mockRestore();
+  });
 });

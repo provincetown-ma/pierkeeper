@@ -679,14 +679,14 @@ export default function AdminHarbor() {
             label="Eelgrass beds"
             featureLabel="eelgrass"
             count={eelgrassCount}
-            onUpload={(f) => void uploadSurveyLayer("eelgrass", f, "eelgrass")}
+            onUpload={(f) => uploadSurveyLayer("eelgrass", f, "eelgrass")}
             onRemove={() => void removeSurveyLayer("eelgrass", "eelgrass")}
           />
           <SurveyLayerControl
             label="Mooring blocks"
             featureLabel="mooring block"
             count={blockCount}
-            onUpload={(f) => void uploadSurveyLayer("mooring_block", f, "mooring block")}
+            onUpload={(f) => uploadSurveyLayer("mooring_block", f, "mooring block")}
             onRemove={() => void removeSurveyLayer("mooring_block", "mooring blocks")}
           />
         </div>
@@ -726,18 +726,21 @@ export default function AdminHarbor() {
 // SurveyLayerControl is one GeoJSON display-layer uploader (eelgrass / mooring blocks):
 // a file picker that reads + imports the FeatureCollection, plus a Remove button + the
 // current feature count when a layer is present. Mirrors the bathymetry sub-form's styling.
+// While an import is in flight it disables the file input + shows an "Importing…"
+// affordance (the GeoJSON parse + POST), so the control never looks frozen.
 function SurveyLayerControl({ label, featureLabel, count, onUpload, onRemove }: {
   label: string;
   featureLabel: string;
   count: number | null;
-  onUpload: (file: File) => void;
+  onUpload: (file: File) => Promise<void>;
   onRemove: () => void;
 }) {
+  const [busy, setBusy] = useState(false);
   return (
     <div className="border-t pt-2 space-y-1">
       <div className="flex justify-between items-center">
         <div className="text-xs font-medium text-slate-700">{label}</div>
-        {count != null && (
+        {count != null && !busy && (
           <button onClick={onRemove} className="text-[11px] text-red-600 hover:underline">Remove</button>
         )}
       </div>
@@ -747,15 +750,19 @@ function SurveyLayerControl({ label, featureLabel, count, onUpload, onRemove }: 
       <label className="block text-xs text-slate-600">{label} GeoJSON
         <input
           type="file"
+          disabled={busy}
           accept=".geojson,.json,application/geo+json,application/json"
-          className="w-full text-xs mt-0.5"
+          className="w-full text-xs mt-0.5 disabled:opacity-50"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) onUpload(f);
             e.target.value = ""; // allow re-selecting the same file
+            if (!f) return;
+            setBusy(true);
+            void onUpload(f).finally(() => setBusy(false));
           }}
         />
       </label>
+      {busy && <div className="text-[11px] text-slate-500">Importing…</div>}
     </div>
   );
 }
