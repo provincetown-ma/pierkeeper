@@ -326,7 +326,26 @@ PostGIS spatial domain + interactive maps.
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
   [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. The `settings` block
   also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
-  (bool), and **`depthCoverage`** (the active survey's extent GeoJSON, null when none).
+  (bool), **`depthCoverage`** (the active survey's extent GeoJSON, null when none), and
+  **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null when no
+  survey).
+  **Depth tiles (server-rendered bathymetry):** public **`GET /map/depth-tiles/{z}/{x}/{y}`**
+  (tenant-required, no auth; `.png` suffix on `y` allowed) serves a 256×256 web-mercator
+  color-by-depth PNG for a MapLibre raster layer — rendered entirely in PostGIS
+  (`spatial.RenderDepthTile`): clip the tenant's `depth_raster_tiles` to the tile envelope (the
+  3857 envelope transformed to the survey's native CRS), reproject to 3857, `ST_Resample` onto a
+  256×256 grid aligned to the tile, `ST_MapAlgebra` onto a full-tile empty reference
+  (extenttype='FIRST', so uncovered cells = NODATA), then `ST_ColorMap` (a Go-built warm→cool
+  **elevation-space** ramp from the survey's depth range — `depthColorMap`) + `ST_AsPNG`.
+  Requires the **GDAL PNG output driver**, enabled at the DB level by **migration 0036**
+  (`postgis.gdal_enabled_drivers='GTiff PNG'`, extending 0035's GTiff-only ingest setting — a
+  GUC-only migration, EXCLUDED from `sqlc.yaml` like 0005/0033). A tile outside the survey
+  coverage → **204** (a cheap `DepthTileHasContent` intersect-EXISTS guards the NULL-clip case
+  before `ST_AsPNG`); apex/no-survey → 404/204. Rendered PNGs are memoized in a bounded
+  in-process **`tileCache`** keyed `tenantID|z|x|y`, **cleared per-tenant on depth-survey
+  ingest/delete** (`clearDepthTileCache` from the upload/delete handlers). The endpoint is
+  hand-mounted (binary `image/png`); the generated strict `GetDepthTile` is NOT wired (a stub
+  satisfies the interface).
   **Mooring visibility (server-side):** for **assigned** moorings, the vessel
   (name/type/LOA), **permit-holder name, and permit number are public** to everyone
   (Slice 3 — clicking a mooring shows them; this overrides the `ownership_visibility`

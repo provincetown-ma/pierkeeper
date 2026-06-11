@@ -979,6 +979,15 @@ type MapSettings struct {
 	// DepthCoverage GeoJSON geometry of the active depth survey's extent, or null when none.
 	DepthCoverage *map[string]interface{} `json:"depthCoverage,omitempty"`
 
+	// DepthRange The active survey's MLLW-relative depth range (meters, positive-down) for the depth-tile legend, or null when no survey.
+	DepthRange *struct {
+		// MaxM Deepest charted depth (m).
+		MaxM float32 `json:"maxM"`
+
+		// MinM Shallowest charted depth (m).
+		MinM float32 `json:"minM"`
+	} `json:"depthRange,omitempty"`
+
 	// DepthSafetyMarginM Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5).
 	DepthSafetyMarginM float32 `json:"depthSafetyMarginM"`
 
@@ -1905,6 +1914,9 @@ type ServerInterface interface {
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
+	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
+	// (GET /map/depth-tiles/{z}/{x}/{y})
+	GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(w http.ResponseWriter, r *http.Request)
@@ -2460,6 +2472,12 @@ func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, i
 // The full harbor render payload (public; tenant required)
 // (GET /map)
 func (_ Unimplemented) GetMap(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
+// (GET /map/depth-tiles/{z}/{x}/{y})
+func (_ Unimplemented) GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4478,6 +4496,50 @@ func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// GetDepthTile operation middleware
+func (siw *ServerInterfaceWrapper) GetDepthTile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "z" -------------
+	var z int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "z", chi.URLParam(r, "z"), &z, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "z", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "x" -------------
+	var x int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "x", chi.URLParam(r, "x"), &x, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "y" -------------
+	var y string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "y", chi.URLParam(r, "y"), &y, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "y", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDepthTile(w, r, z, x, y)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ValidateMooring operation middleware
 func (siw *ServerInterfaceWrapper) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 
@@ -5028,6 +5090,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/map/depth-tiles/{z}/{x}/{y}", wrapper.GetDepthTile)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/moorings/validate", wrapper.ValidateMooring)
@@ -8436,6 +8501,52 @@ func (response GetMap404Response) VisitGetMapResponse(w http.ResponseWriter) err
 	return nil
 }
 
+type GetDepthTileRequestObject struct {
+	Z int    `json:"z"`
+	X int    `json:"x"`
+	Y string `json:"y"`
+}
+
+type GetDepthTileResponseObject interface {
+	VisitGetDepthTileResponse(w http.ResponseWriter) error
+}
+
+type GetDepthTile200ImagepngResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetDepthTile200ImagepngResponse) VisitGetDepthTileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/png")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetDepthTile204Response struct {
+}
+
+func (response GetDepthTile204Response) VisitGetDepthTileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type GetDepthTile404Response struct {
+}
+
+func (response GetDepthTile404Response) VisitGetDepthTileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ValidateMooringRequestObject struct {
 	Body *ValidateMooringJSONRequestBody
 }
@@ -9031,6 +9142,9 @@ type StrictServerInterface interface {
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
+	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
+	// (GET /map/depth-tiles/{z}/{x}/{y})
+	GetDepthTile(ctx context.Context, request GetDepthTileRequestObject) (GetDepthTileResponseObject, error)
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(ctx context.Context, request ValidateMooringRequestObject) (ValidateMooringResponseObject, error)
@@ -11668,6 +11782,34 @@ func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMapResponseObject); ok {
 		if err := validResponse.VisitGetMapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDepthTile operation middleware
+func (sh *strictHandler) GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
+	var request GetDepthTileRequestObject
+
+	request.Z = z
+	request.X = x
+	request.Y = y
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDepthTile(ctx, request.(GetDepthTileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDepthTile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDepthTileResponseObject); ok {
+		if err := validResponse.VisitGetDepthTileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

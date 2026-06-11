@@ -427,6 +427,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/map/depth-tiles/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
+         * @description Server-rendered (PostGIS ST_ColorMap + ST_AsPNG) 256×256 web-mercator PNG tile for a MapLibre raster layer. Hand-mounted (binary image/png); not wired through the generated strict handler. Returns 204 (no content) for a tile outside the survey coverage, and 404 in platform context (no tenant) or when the tenant has no survey.
+         */
+        get: operations["getDepthTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moorings/validate": {
         parameters: {
             query?: never;
@@ -1435,6 +1455,13 @@ export interface components {
             /** @description GeoJSON geometry of the active depth survey's extent, or null when none. */
             depthCoverage?: {
                 [key: string]: unknown;
+            } | null;
+            /** @description The active survey's MLLW-relative depth range (meters, positive-down) for the depth-tile legend, or null when no survey. */
+            depthRange?: {
+                /** @description Shallowest charted depth (m). */
+                minM: number;
+                /** @description Deepest charted depth (m). */
+                maxM: number;
             } | null;
         };
         MapData: {
@@ -3116,6 +3143,47 @@ export interface operations {
                 };
             };
             /** @description platform context (no tenant) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getDepthTile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zoom level. */
+                z: number;
+                /** @description Tile column. */
+                x: number;
+                /** @description Tile row (an optional .png suffix is stripped). */
+                y: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description tile outside the survey coverage */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no tenant / no survey */
             404: {
                 headers: {
                     [name: string]: unknown;

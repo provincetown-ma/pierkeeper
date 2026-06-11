@@ -203,6 +203,37 @@ func (q *Queries) DeleteSurveyFeaturesByKind(ctx context.Context, arg DeleteSurv
 	return err
 }
 
+const depthTileHasContent = `-- name: DepthTileHasContent :one
+WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)
+SELECT EXISTS(
+         SELECT 1 FROM depth_raster_tiles t
+         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       )::bool AS has_content
+`
+
+type DepthTileHasContentParams struct {
+	Z    int32 `json:"z"`
+	X    int32 `json:"x"`
+	Y    int32 `json:"y"`
+	Srid int32 `json:"srid"`
+}
+
+// Cheap guard: does ANY of the tenant's raster tiles intersect this 3857 tile envelope (after
+// transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the
+// clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
+func (q *Queries) DepthTileHasContent(ctx context.Context, arg DepthTileHasContentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, depthTileHasContent,
+		arg.Z,
+		arg.X,
+		arg.Y,
+		arg.Srid,
+	)
+	var has_content bool
+	err := row.Scan(&has_content)
+	return has_content, err
+}
+
 const fieldContainingPoint = `-- name: FieldContainingPoint :one
 SELECT id FROM mooring_fields
 WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))
@@ -657,6 +688,74 @@ func (q *Queries) ListTenantUsersForPicker(ctx context.Context) ([]ListTenantUse
 		return nil, err
 	}
 	return items, nil
+}
+
+const renderDepthTile = `-- name: RenderDepthTile :one
+WITH env AS (
+       SELECT ST_TileEnvelope($2::int, $3::int, $4::int) AS e3857
+     ),
+     bounds AS (
+       SELECT ST_XMin(e3857) AS xmin, ST_YMin(e3857) AS ymin,
+              ST_XMax(e3857) AS xmax, ST_YMax(e3857) AS ymax,
+              e3857
+       FROM env
+     ),
+     ref AS (
+       SELECT ST_AddBand(
+                ST_MakeEmptyRaster(256, 256, b.xmin, b.ymax,
+                                   (b.xmax - b.xmin) / 256.0, -((b.ymax - b.ymin) / 256.0),
+                                   0, 0, 3857),
+                '32BF'::text, NULL::float8, NULL) AS rast
+       FROM bounds b
+     ),
+     env_native AS (
+       SELECT ST_Transform((SELECT e3857 FROM bounds), $5::int) AS en
+     ),
+     clipped AS (
+       SELECT ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) AS rast
+       FROM depth_raster_tiles t
+       WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       HAVING ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) IS NOT NULL
+     ),
+     aligned AS (
+       SELECT ST_Resample(ST_Transform((SELECT rast FROM clipped), 3857), (SELECT rast FROM ref)) AS rast
+     ),
+     merged AS (
+       SELECT ST_MapAlgebra((SELECT rast FROM ref), 1, (SELECT rast FROM aligned), 1,
+                            '[rast2]'::text, '32BF'::text, 'FIRST'::text,
+                            '[rast2]'::text, NULL::text, NULL::float8) AS rast
+     )
+SELECT ST_AsPNG(ST_ColorMap(merged.rast, 1, $1::text))::bytea AS png
+FROM merged
+`
+
+type RenderDepthTileParams struct {
+	Colormap string `json:"colormap"`
+	Z        int32  `json:"z"`
+	X        int32  `json:"x"`
+	Y        int32  `json:"y"`
+	Srid     int32  `json:"srid"`
+}
+
+// Render one color-by-depth XYZ PNG tile (z/x/y, web-mercator) from the tenant's raster tiles.
+// Pipeline (all in the DB): transform the 3857 tile envelope into the survey's native CRS,
+// clip + union the intersecting tiles, reproject the clip to 3857, RESAMPLE it onto a 256×256
+// grid aligned to the tile's 3857 envelope, then map-algebra it onto a full-tile empty
+// reference (extenttype='FIRST') so the output spans the WHOLE 256×256 tile (uncovered cells =
+// NODATA), and finally ST_ColorMap (Go-built elevation ramp) + ST_AsPNG. The clip is NULL when
+// no tiles intersect (far-away/empty tile); ST_AsPNG would error on NULL, so the service guards
+// that case BEFORE calling this query (the WHERE on the clip CTE returns 0 rows → pgx.ErrNoRows).
+func (q *Queries) RenderDepthTile(ctx context.Context, arg RenderDepthTileParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, renderDepthTile,
+		arg.Colormap,
+		arg.Z,
+		arg.X,
+		arg.Y,
+		arg.Srid,
+	)
+	var png []byte
+	err := row.Scan(&png)
+	return png, err
 }
 
 const setDepthIngestTimeout = `-- name: SetDepthIngestTimeout :exec

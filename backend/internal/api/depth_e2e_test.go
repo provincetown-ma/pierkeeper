@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"testing"
@@ -195,6 +196,94 @@ func TestDepthSurveyUploadE2E(t *testing.T) {
 	}
 	if r := admin.get("/api/v1/admin/depth-survey"); r.StatusCode != 404 {
 		t.Fatalf("GET after delete: want 404, got %d", r.StatusCode)
+	}
+}
+
+// tileForLngLatDepth computes the XYZ (web-mercator) tile column/row for a lng/lat at zoom z.
+func tileForLngLatDepth(lng, lat float64, z int) (x, y int) {
+	n := math.Exp2(float64(z))
+	x = int((lng + 180.0) / 360.0 * n)
+	latRad := lat * math.Pi / 180.0
+	y = int((1.0 - math.Asinh(math.Tan(latRad))/math.Pi) / 2.0 * n)
+	return x, y
+}
+
+// TestDepthTilesE2E drives GET /map/depth-tiles/{z}/{x}/{y}: with an ingested survey a covering
+// tile renders 200 image/png; a far tile is 204; the apex (no tenant) is 404; a tenant with no
+// survey is 204.
+func TestDepthTilesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	const apex = "harbor.app"
+	ctx := context.Background()
+
+	// Ingest a fixture survey directly via the spatial service.
+	svc := spatial.NewService(e.store)
+	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
+		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+	if _, err := svc.IngestDepthSurvey(ctx, e.tenantID, tif, "Survey", "NAVD88", -1.45); err != nil {
+		t.Fatalf("IngestDepthSurvey: %v", err)
+	}
+
+	// Centroid of the survey extent (4326) → the covering XYZ tile at z=16.
+	var clng, clat float64
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT ST_X(c), ST_Y(c) FROM (
+		   SELECT ST_Transform(ST_Centroid(ST_Envelope(ST_Union(rast))),4326) c
+		   FROM depth_raster_tiles WHERE tenant_id=$1) t`, e.tenantID).Scan(&clng, &clat); err != nil {
+		t.Fatalf("centroid: %v", err)
+	}
+	const z = 16
+	tx, ty := tileForLngLatDepth(clng, clat, z)
+
+	tileURL := func(z, x, y int) string {
+		return "/api/v1/map/depth-tiles/" + itoaDepth(z) + "/" + itoaDepth(x) + "/" + itoaDepth(y) + ".png"
+	}
+
+	// --- public covering tile (no auth) → 200 image/png ---
+	pub := e.client(t, ptown)
+	r := pub.get(tileURL(z, tx, ty))
+	if r.StatusCode != 200 {
+		body, _ := io.ReadAll(r.Body)
+		t.Fatalf("covering tile: want 200, got %d (%s)", r.StatusCode, body)
+	}
+	if ct := r.Header.Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("covering tile Content-Type = %q, want image/png", ct)
+	}
+	png, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	wantSig := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	if len(png) < len(wantSig) {
+		t.Fatalf("tile PNG too short: %d bytes", len(png))
+	}
+	for i, b := range wantSig {
+		if png[i] != b {
+			t.Fatalf("tile PNG signature byte %d = %#x, want %#x", i, png[i], b)
+		}
+	}
+
+	// --- far tile → 204 ---
+	if r := pub.get(tileURL(z, tx+50, ty+50)); r.StatusCode != 204 {
+		t.Fatalf("far tile: want 204, got %d", r.StatusCode)
+	}
+
+	// --- apex (no tenant) → 404 ---
+	if r := e.client(t, apex).get(tileURL(z, tx, ty)); r.StatusCode != 404 {
+		t.Fatalf("apex tile: want 404, got %d", r.StatusCode)
+	}
+
+	// --- delete the survey via the admin endpoint (clears the tile cache), then the SAME
+	// covering tile must now be 204 — proving cache invalidation on survey delete. ---
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if dr := deleteReq(admin, "/api/v1/admin/depth-survey"); dr.StatusCode != 204 {
+		t.Fatalf("DELETE depth-survey: want 204, got %d", dr.StatusCode)
+	}
+	if r := pub.get(tileURL(z, tx, ty)); r.StatusCode != 204 {
+		t.Fatalf("after delete, covering tile: want 204 (cache cleared), got %d", r.StatusCode)
 	}
 }
 

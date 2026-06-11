@@ -101,6 +101,10 @@ func (s *Server) handleDepthSurveyUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// A new survey replaces the prior raster — drop any cached tiles so the next request
+	// re-renders against the fresh bathymetry.
+	s.clearDepthTileCache(tid)
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(depthSurveyToAPI(ds))
@@ -131,6 +135,8 @@ func (s *Server) DeleteDepthSurvey(ctx context.Context, _ DeleteDepthSurveyReque
 	if err := s.spatial.DeleteDepthSurvey(ctx, tid); err != nil {
 		return nil, err
 	}
+	// Drop the tenant's cached tiles — the survey (and its rasters) are gone.
+	s.clearDepthTileCache(tid)
 	return DeleteDepthSurvey204Response{}, nil
 }
 

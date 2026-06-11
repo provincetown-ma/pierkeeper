@@ -220,6 +220,63 @@ SELECT id, name, source_srid, vertical_datum, low_water_offset_m,
 FROM depth_surveys WHERE tenant_id = $1
 ORDER BY created_at DESC LIMIT 1;
 
+-- name: DepthTileHasContent :one
+-- Cheap guard: does ANY of the tenant's raster tiles intersect this 3857 tile envelope (after
+-- transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the
+-- clip would be NULL ⇒ ST_AsPNG errors), returning a 204.
+WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
+SELECT EXISTS(
+         SELECT 1 FROM depth_raster_tiles t
+         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       )::bool AS has_content;
+
+-- name: RenderDepthTile :one
+-- Render one color-by-depth XYZ PNG tile (z/x/y, web-mercator) from the tenant's raster tiles.
+-- Pipeline (all in the DB): transform the 3857 tile envelope into the survey's native CRS,
+-- clip + union the intersecting tiles, reproject the clip to 3857, RESAMPLE it onto a 256×256
+-- grid aligned to the tile's 3857 envelope, then map-algebra it onto a full-tile empty
+-- reference (extenttype='FIRST') so the output spans the WHOLE 256×256 tile (uncovered cells =
+-- NODATA), and finally ST_ColorMap (Go-built elevation ramp) + ST_AsPNG. The clip is NULL when
+-- no tiles intersect (far-away/empty tile); ST_AsPNG would error on NULL, so the service guards
+-- that case BEFORE calling this query (the WHERE on the clip CTE returns 0 rows → pgx.ErrNoRows).
+WITH env AS (
+       SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857
+     ),
+     bounds AS (
+       SELECT ST_XMin(e3857) AS xmin, ST_YMin(e3857) AS ymin,
+              ST_XMax(e3857) AS xmax, ST_YMax(e3857) AS ymax,
+              e3857
+       FROM env
+     ),
+     ref AS (
+       SELECT ST_AddBand(
+                ST_MakeEmptyRaster(256, 256, b.xmin, b.ymax,
+                                   (b.xmax - b.xmin) / 256.0, -((b.ymax - b.ymin) / 256.0),
+                                   0, 0, 3857),
+                '32BF'::text, NULL::float8, NULL) AS rast
+       FROM bounds b
+     ),
+     env_native AS (
+       SELECT ST_Transform((SELECT e3857 FROM bounds), sqlc.arg(srid)::int) AS en
+     ),
+     clipped AS (
+       SELECT ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) AS rast
+       FROM depth_raster_tiles t
+       WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       HAVING ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) IS NOT NULL
+     ),
+     aligned AS (
+       SELECT ST_Resample(ST_Transform((SELECT rast FROM clipped), 3857), (SELECT rast FROM ref)) AS rast
+     ),
+     merged AS (
+       SELECT ST_MapAlgebra((SELECT rast FROM ref), 1, (SELECT rast FROM aligned), 1,
+                            '[rast2]'::text, '32BF'::text, 'FIRST'::text,
+                            '[rast2]'::text, NULL::text, NULL::float8) AS rast
+     )
+SELECT ST_AsPNG(ST_ColorMap(merged.rast, 1, sqlc.arg(colormap)::text))::bytea AS png
+FROM merged;
+
 -- ---------- survey vector display layers (eelgrass / mooring blocks) ----------
 -- Display-only GeoJSON imported from a GIS survey (NOT placement gates). A FeatureCollection
 -- from a GIS export may carry a native CRS (e.g. EPSG:6348 UTM metres); ST_GeomFromGeoJSON sets

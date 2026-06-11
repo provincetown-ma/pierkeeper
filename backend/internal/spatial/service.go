@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -129,6 +131,15 @@ type MapSettings struct {
 	// depth term; DepthCoverage carries its extent as GeoJSON when present (else null).
 	HasDepthSurvey bool            `json:"hasDepthSurvey"`
 	DepthCoverage  json.RawMessage `json:"depthCoverage,omitempty"`
+	// DepthRange is the active survey's MLLW-relative depth range (positive-down meters),
+	// driving the depth-tile legend; nil when no survey.
+	DepthRange *DepthRange `json:"depthRange,omitempty"`
+}
+
+// DepthRange is the shallow→deep span (meters, positive-down below MLLW) of the active survey.
+type DepthRange struct {
+	MinM float64 `json:"minM"`
+	MaxM float64 `json:"maxM"`
 }
 
 type MapData struct {
@@ -169,6 +180,9 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			out.Settings.HasDepthSurvey = true
 			if ds.ExtentJson != "" {
 				out.Settings.DepthCoverage = json.RawMessage(ds.ExtentJson)
+			}
+			if ds.MinDepthM != nil && ds.MaxDepthM != nil {
+				out.Settings.DepthRange = &DepthRange{MinM: *ds.MinDepthM, MaxM: *ds.MaxDepthM}
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -639,6 +653,92 @@ func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) err
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		return q.DeleteDepthSurveysForTenant(ctx, tenantID)
 	})
+}
+
+// depthColorMap builds the PostGIS ST_ColorMap string (in ELEVATION space) for the depth-tile
+// ramp from a survey's MLLW-relative depth range. The raster band stores NAVD88 elevations
+// (negative-down); depth = lowWaterOffsetM − elevation, so the shallowest charted depth
+// (minDepthM) maps to the HIGHEST elevation (eShallow = offset − minDepth) and the deepest
+// (maxDepthM) to the LOWEST (eDeep = offset − maxDepth). ST_ColorMap wants stops in DESCENDING
+// value order, so we emit eShallow → eDeep. Colors go warm (shallow = red/orange) → cool (deep =
+// blue), and a trailing "nv 0 0 0 0" makes NODATA fully transparent. Degenerate (min==max)
+// ranges still yield a valid ramp.
+func depthColorMap(lowWaterOffsetM, minDepthM, maxDepthM float64) string {
+	eShallow := lowWaterOffsetM - minDepthM // highest elevation (shallow)
+	eDeep := lowWaterOffsetM - maxDepthM    // lowest elevation (deep)
+
+	// 5-stop warm→cool ramp (shallow first). RGB picked so red dominates at the shallow end and
+	// blue dominates at the deep end (asserted by the unit test).
+	colors := [][3]int{
+		{215, 48, 39},  // shallow: red
+		{252, 141, 89}, // orange
+		{255, 255, 191}, // pale yellow (mid)
+		{145, 191, 219}, // light blue
+		{49, 54, 149},   // deep: dark blue
+	}
+	n := len(colors)
+	var b strings.Builder
+	if eShallow == eDeep {
+		// Flat survey: a single opaque stop + nodata.
+		fmt.Fprintf(&b, "%g %d %d %d 255\n", eShallow, colors[0][0], colors[0][1], colors[0][2])
+		b.WriteString("nv 0 0 0 0")
+		return b.String()
+	}
+	for i := 0; i < n; i++ {
+		// t = 0 at shallow → 1 at deep; elevation descends from eShallow to eDeep.
+		frac := float64(i) / float64(n-1)
+		elev := eShallow + (eDeep-eShallow)*frac
+		c := colors[i]
+		fmt.Fprintf(&b, "%g %d %d %d 255\n", elev, c[0], c[1], c[2])
+	}
+	b.WriteString("nv 0 0 0 0")
+	return b.String()
+}
+
+// RenderDepthTile renders one color-by-depth XYZ PNG tile (z/x/y, web-mercator) for the
+// tenant's bathymetry survey. The returned hasContent is false (with png nil) when the tenant
+// has no survey OR the tile is outside the survey coverage (no raster tiles intersect) — the
+// caller serves a 204 in that case. The colormap is built in Go (elevation space) from the
+// survey's depth range; everything else (clip/reproject/resample/colormap/PNG) runs in the DB.
+func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x, y int) (png []byte, hasContent bool, err error) {
+	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		ds, e := q.GetDepthSurveyForTenant(ctx, tenantID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil // no survey → no content
+		} else if e != nil {
+			return e
+		}
+		// Need the depth range + native SRID to build the colormap and clip the tiles.
+		if ds.MinDepthM == nil || ds.MaxDepthM == nil {
+			return nil // survey has no derived range → nothing to color
+		}
+
+		// Cheap guard: skip the (expensive, NULL-clip-fragile) render when no tiles intersect.
+		has, e := q.DepthTileHasContent(ctx, gen.DepthTileHasContentParams{
+			Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid,
+		})
+		if e != nil {
+			return e
+		}
+		if !has {
+			return nil // outside coverage → no content
+		}
+
+		cmap := depthColorMap(ds.LowWaterOffsetM, *ds.MinDepthM, *ds.MaxDepthM)
+		b, e := q.RenderDepthTile(ctx, gen.RenderDepthTileParams{
+			Colormap: cmap, Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid,
+		})
+		if e != nil {
+			return e
+		}
+		if len(b) == 0 {
+			return nil
+		}
+		png = b
+		hasContent = true
+		return nil
+	})
+	return png, hasContent, err
 }
 
 // sridIsMetric reports whether the SRID is a projected/metric CRS. spatial_ref_sys is global

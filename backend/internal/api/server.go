@@ -29,10 +29,13 @@ type Server struct {
 	permits  *permits.Service
 	billing  *billing.Service
 	vessels  *vessels.Service
+	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
+	// ingest/delete. See depth_tiles_handler.go.
+	tileCache *tileCache
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service) *Server {
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, tileCache: newTileCache(512)}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

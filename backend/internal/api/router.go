@@ -62,6 +62,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(tenancy.RequireTenant)
 			r.Get("/tenant", si.GetTenant)
 			r.Get("/map", si.GetMap)
+			// Color-by-depth raster tiles for the MapLibre depth layer. Hand-mounted (binary
+			// image/png); the generated strict GetDepthTile is intentionally NOT wired.
+			r.Get("/map/depth-tiles/{z}/{x}/{y}", server.handleDepthTile)
 			r.Post("/moorings/validate", si.ValidateMooring)
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug

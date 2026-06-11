@@ -332,6 +332,23 @@ paths:
       responses:
         "200": { description: map, content: { application/json: { schema: { $ref: "#/components/schemas/MapData" } } } }
         "404": { description: platform context (no tenant) }
+  /map/depth-tiles/{z}/{x}/{y}:
+    get:
+      operationId: getDepthTile
+      summary: A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
+      description: >
+        Server-rendered (PostGIS ST_ColorMap + ST_AsPNG) 256×256 web-mercator PNG tile for a
+        MapLibre raster layer. Hand-mounted (binary image/png); not wired through the generated
+        strict handler. Returns 204 (no content) for a tile outside the survey coverage, and 404
+        in platform context (no tenant) or when the tenant has no survey.
+      parameters:
+        - { name: z, in: path, required: true, schema: { type: integer }, description: "Zoom level." }
+        - { name: x, in: path, required: true, schema: { type: integer }, description: "Tile column." }
+        - { name: y, in: path, required: true, schema: { type: string }, description: "Tile row (an optional .png suffix is stripped)." }
+      responses:
+        "200": { description: tile, content: { image/png: { schema: { type: string, format: binary } } } }
+        "204": { description: tile outside the survey coverage }
+        "404": { description: no tenant / no survey }
   /moorings/validate:
     post:
       operationId: validateMooring
@@ -1076,6 +1093,14 @@ components:
         depthSafetyMarginM: { type: number, description: "Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5)." }
         hasDepthSurvey: { type: boolean, description: "Whether the tenant has an active bathymetry survey driving depth validation." }
         depthCoverage: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the active depth survey's extent, or null when none." }
+        depthRange:
+          type: object
+          nullable: true
+          required: [minM, maxM]
+          description: "The active survey's MLLW-relative depth range (meters, positive-down) for the depth-tile legend, or null when no survey."
+          properties:
+            minM: { type: number, description: "Shallowest charted depth (m)." }
+            maxM: { type: number, description: "Deepest charted depth (m)." }
     MapData:
       type: object
       required: [settings, restrictedAreas, moorings, mooringFields]
