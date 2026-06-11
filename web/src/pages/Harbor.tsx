@@ -157,6 +157,7 @@ export default function Harbor() {
             <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
             <Link to="/applications" className="block hover:underline" style={{ color: brand }}>My applications</Link>
             <Link to="/account/vessels" className="block hover:underline" style={{ color: brand }}>My vessels</Link>
+            <Link to="/account/insurance" className="block hover:underline" style={{ color: brand }}>My insurance</Link>
             {isAdmin && (
               <Link to="/admin/applications" className="flex items-center gap-2 font-medium hover:underline" style={{ color: brand }}>
                 Review applications

@@ -21,6 +21,7 @@ import AdminVesselTypes from "./pages/AdminVesselTypes";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
 import MyVessels from "./pages/MyVessels";
+import MyInsurance from "./pages/MyInsurance";
 import AdminApplications from "./pages/AdminApplications";
 import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
@@ -128,6 +129,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyVessels />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/insurance"
+            element={
+              <RequireAuth>
+                <MyInsurance />
               </RequireAuth>
             }
           />

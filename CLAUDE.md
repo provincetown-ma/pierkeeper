@@ -979,7 +979,17 @@ the Phase 1b HM reads; the Phase 2 configurator).
   list + a smart **`VesselForm`** where the chosen type + the `commercial` checkbox drive which
   fields render/are-required (re-evaluated live), always-present name/length, and a reusable
   **insurance-policy picker** (select existing or add inline) gated by the type's `insurance_*`
-  settings. Linked from the boater overlay on `Harbor.tsx`.
+  settings. Linked from the boater overlay on `Harbor.tsx`. The **policy sub-form** is the
+  shared **`web/src/account/PolicyForm.tsx`** (convention #15) — insured name (required) +
+  provider + policy number + effective/expiry dates, handling BOTH create (POST) and edit
+  (PUT) via an optional `editing` prop + `onSaved(policy)` callback; it validates insured-name
+  presence and (when both dates are set) effective ≤ expiry. **`web/src/pages/MyInsurance.tsx`**
+  (`/account/insurance`, `RequireAuth`) is the boater's reusable-policies CRUD page (list ↔
+  form master-detail mirroring `MyVessels`): list with an **"Expired"** badge when
+  `expiryDate` is past, add/edit via `PolicyForm`, per-row delete (`window.confirm` →
+  `DELETE /insurance-policies/{id}`). Both `MyVessels` (inline "Add a policy") and
+  `MyInsurance` consume `PolicyForm`. Linked from the boater overlay on `Harbor.tsx`
+  ("My insurance") and from the vessel form's picker ("Manage policies").
 - **HM read surfaces (Phase 1b — read-only over Phase 1a's tables, NO migration):** the
   harbormaster gets visibility into vessels + a real users directory.
   - **`GET /admin/vessels`** (`vessels.Service.ListForTenant` over the pre-staged

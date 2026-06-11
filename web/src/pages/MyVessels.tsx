@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -10,6 +11,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { PolicyForm } from "../account/PolicyForm";
 
 type Vessel = components["schemas"]["Vessel"];
 type VesselType = components["schemas"]["VesselType"];
@@ -397,11 +399,14 @@ function VesselForm({
             </select>
             <FieldError msg={fe.errors.insurance} />
           </label>
+          <Link to="/account/insurance" className="text-xs underline" style={{ color: brand }}>
+            Manage policies
+          </Link>
           {showPolicyForm ? (
             <PolicyForm
               brand={brand}
               onCancel={() => setShowPolicyForm(false)}
-              onCreated={(p) => {
+              onSaved={(p) => {
                 onPolicyAdded(p);
                 void reloadPolicies();
                 setInsuranceId(p.id);
@@ -431,98 +436,5 @@ function VesselForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function PolicyForm({
-  brand,
-  onCreated,
-  onCancel,
-}: {
-  brand: string;
-  onCreated: (p: InsurancePolicy) => void;
-  onCancel: () => void;
-}) {
-  const flash = useFlash();
-  const [insuredName, setInsuredName] = useState("");
-  const [provider, setProvider] = useState("");
-  const [policyNumber, setPolicyNumber] = useState("");
-  const [effectiveDate, setEffectiveDate] = useState("");
-  const [expiryDate, setExpiryDate] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function save() {
-    if (busy) return;
-    if (insuredName.trim() === "") {
-      flash.error("Insured name is required.");
-      return;
-    }
-    setBusy(true);
-    const body: components["schemas"]["InsurancePolicyInput"] = {
-      insuredName: insuredName.trim(),
-      provider: provider.trim(),
-      policyNumber: policyNumber.trim(),
-      effectiveDate: effectiveDate || null,
-      expiryDate: expiryDate || null,
-    };
-    await apiCall(() => api.POST("/insurance-policies", { body }), {
-      flash,
-      success: "Policy added.",
-      onSuccess: (data) => {
-        if (data) onCreated(data as InsurancePolicy);
-      },
-    });
-    setBusy(false);
-  }
-
-  return (
-    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-      <input
-        className="w-full rounded-lg border border-slate-300 px-3 py-2"
-        placeholder="Insured name *"
-        value={insuredName}
-        onChange={(e) => setInsuredName(e.target.value)}
-      />
-      <input
-        className="w-full rounded-lg border border-slate-300 px-3 py-2"
-        placeholder="Provider"
-        value={provider}
-        onChange={(e) => setProvider(e.target.value)}
-      />
-      <input
-        className="w-full rounded-lg border border-slate-300 px-3 py-2"
-        placeholder="Policy number"
-        value={policyNumber}
-        onChange={(e) => setPolicyNumber(e.target.value)}
-      />
-      <div className="flex gap-2">
-        <label className="flex-1 text-xs text-slate-500">
-          Effective
-          <input
-            type="date"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
-            value={effectiveDate}
-            onChange={(e) => setEffectiveDate(e.target.value)}
-          />
-        </label>
-        <label className="flex-1 text-xs text-slate-500">
-          Expiry
-          <input
-            type="date"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1"
-            value={expiryDate}
-            onChange={(e) => setExpiryDate(e.target.value)}
-          />
-        </label>
-      </div>
-      <div className="flex gap-2">
-        <Button type="button" onClick={() => void save()} disabled={busy} style={{ background: brand }}>
-          {busy ? "Saving…" : "Save policy"}
-        </Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </div>
   );
 }
