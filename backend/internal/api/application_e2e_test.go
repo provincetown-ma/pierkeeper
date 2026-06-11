@@ -82,11 +82,20 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	if !found {
 		t.Fatalf("submitted application not in queue")
 	}
-	// single-application detail (workspace) shows the vessel info
+	// single-application detail (workspace) shows the vessel info. This anonymous apply links
+	// no first-class vessel, so the submitted vessel lives in the frozen `vesselSnapshot`
+	// (the rich `vessel` is populated only when the application carries a vessel_id — see
+	// TestAdminApplicationDetailE2E). The applicant + events come back too.
 	var detail map[string]any
 	decode(t, admin.get("/api/v1/admin/applications/"+res.Id), &detail)
-	if v, _ := detail["vessel"].(map[string]any); v == nil || v["name"] != "Sea Breeze" {
-		t.Fatalf("detail missing vessel: %v", detail["vessel"])
+	if v, _ := detail["vesselSnapshot"].(map[string]any); v == nil || v["name"] != "Sea Breeze" {
+		t.Fatalf("detail missing vesselSnapshot: %v", detail["vesselSnapshot"])
+	}
+	if ap, _ := detail["applicant"].(map[string]any); ap == nil || ap["email"] != "bo@x.test" {
+		t.Fatalf("detail missing applicant: %v", detail["applicant"])
+	}
+	if evs, _ := detail["events"].([]any); len(evs) < 1 {
+		t.Fatalf("detail missing events: %v", detail["events"])
 	}
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
 		t.Fatalf("approve: %d", r.StatusCode)

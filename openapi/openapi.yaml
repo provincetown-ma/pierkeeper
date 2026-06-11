@@ -984,7 +984,7 @@ paths:
       summary: Full application detail for the approval workspace (admin)
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
-        "200": { description: detail, content: { application/json: { schema: { $ref: "#/components/schemas/QueueApplication" } } } }
+        "200": { description: detail, content: { application/json: { schema: { $ref: "#/components/schemas/AdminApplicationDetail" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
@@ -1568,6 +1568,86 @@ components:
         vessel: { $ref: "#/components/schemas/VesselIntake" }
         waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
         waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
+    ApplicantSummary:
+      type: object
+      required: [userId, email, accountStatus, emailVerified]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string, nullable: true }
+        email: { type: string }
+        phone: { type: string }
+        accountStatus: { type: string, description: "active | deactivated" }
+        emailVerified: { type: boolean }
+        createdAt: { type: string, description: "RFC3339 account-created timestamp" }
+    InsuranceDetail:
+      type: object
+      required: [id, insuredName]
+      properties:
+        id: { type: string, format: uuid }
+        insuredName: { type: string }
+        provider: { type: string }
+        policyNumber: { type: string }
+        effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+    VesselDetail:
+      type: object
+      required: [id, name, typeName, lengthFt, commercial, fieldValues]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        typeName: { type: string }
+        lengthFt: { type: number }
+        commercial: { type: boolean }
+        fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
+        insurance: { $ref: "#/components/schemas/InsuranceDetail" }
+    VesselSnapshot:
+      type: object
+      properties:
+        name: { type: string }
+        type: { type: string }
+        loaFt: { type: number, nullable: true, description: "length overall, feet" }
+        draftFt: { type: number, nullable: true }
+    ApplicationEvent:
+      type: object
+      required: [toStatus, actorKind, createdAt]
+      properties:
+        fromStatus: { type: string, nullable: true }
+        toStatus: { type: string }
+        actorKind: { type: string, description: "applicant | admin | system" }
+        actorName: { type: string, description: "display name, email, or 'system'" }
+        note: { type: string }
+        createdAt: { type: string, description: "RFC3339 timestamp" }
+    ApplicationMessage:
+      type: object
+      required: [authorRole, authorName, body, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        authorRole: { type: string, description: "applicant | admin" }
+        authorName: { type: string }
+        body: { type: string }
+        createdAt: { type: string, description: "RFC3339 timestamp" }
+    AdminApplicationDetail:
+      type: object
+      required: [id, kind, status, applicant, vesselSnapshot, events, messages]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        status: { type: string }
+        note: { type: string }
+        createdAt: { type: string, description: "RFC3339 timestamp the application was submitted" }
+        permitTypeName: { type: string }
+        permitNumber: { type: string, description: "the HM's proposed permit number, when set" }
+        fieldValues: { type: object, additionalProperties: true }
+        point: { type: string, description: "GeoJSON text or empty" }
+        proposedPoint: { type: string, description: "GeoJSON text of the HM's proposed location" }
+        mooringId: { type: string, format: uuid, nullable: true }
+        waitlistPosition: { type: integer, nullable: true }
+        waitlistSize: { type: integer, nullable: true }
+        applicant: { $ref: "#/components/schemas/ApplicantSummary" }
+        vessel: { $ref: "#/components/schemas/VesselDetail" }
+        vesselSnapshot: { $ref: "#/components/schemas/VesselSnapshot" }
+        events: { type: array, items: { $ref: "#/components/schemas/ApplicationEvent" } }
+        messages: { type: array, items: { $ref: "#/components/schemas/ApplicationMessage" } }
     WaitlistEntry:
       type: object
       required: [id, status, position, email]

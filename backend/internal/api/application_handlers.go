@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -311,14 +313,122 @@ func (s *Server) GetApplicationDetail(ctx context.Context, req GetApplicationDet
 	if !ok {
 		return nil, errNoTenant
 	}
-	a, err := s.apps.Get(ctx, t.ID, req.Id)
+	d, err := s.apps.GetDetail(ctx, t.ID, req.Id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return GetApplicationDetail404Response{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if a == nil {
-		return GetApplicationDetail404Response{}, nil
+	return GetApplicationDetail200JSONResponse(toAPIApplicationDetail(d)), nil
+}
+
+// toAPIApplicationDetail maps the service AdminApplicationDetail to the generated API model.
+func toAPIApplicationDetail(d applications.AdminApplicationDetail) AdminApplicationDetail {
+	created := d.CreatedAt.Format(time.RFC3339)
+	out := AdminApplicationDetail{
+		Id: d.ID, Kind: d.Kind, Status: d.Status, Note: &d.Note,
+		CreatedAt: &created, Point: &d.PointJSON, ProposedPoint: &d.ProposedPoint,
+		MooringId:      parseUUIDPtr(d.MooringID),
+		PermitTypeName: &d.PermitTypeName, FieldValues: &d.FieldValues,
+		WaitlistPosition: d.WaitlistPosition, WaitlistSize: d.WaitlistSize,
+		Applicant:      toAPIApplicant(d.Applicant),
+		VesselSnapshot: toAPIVesselSnapshot(d.VesselSnapshot),
+		Events:         toAPIEvents(d.Events),
+		Messages:       toAPIMessages(d.Messages),
 	}
-	return GetApplicationDetail200JSONResponse(toAPIQueueApp(*a)), nil
+	if d.PermitNumber != "" {
+		out.PermitNumber = &d.PermitNumber
+	}
+	if d.Vessel != nil {
+		out.Vessel = toAPIVesselDetail(*d.Vessel)
+	}
+	return out
+}
+
+func toAPIApplicant(a applications.ApplicantSummary) ApplicantSummary {
+	out := ApplicantSummary{
+		UserId: a.UserID, DisplayName: a.DisplayName, Email: a.Email,
+		AccountStatus: a.AccountStatus, EmailVerified: a.EmailVerified,
+	}
+	if a.Phone != "" {
+		out.Phone = &a.Phone
+	}
+	if !a.CreatedAt.IsZero() {
+		c := a.CreatedAt.Format(time.RFC3339)
+		out.CreatedAt = &c
+	}
+	return out
+}
+
+func toAPIVesselSnapshot(v applications.VesselSnapshot) VesselSnapshot {
+	out := VesselSnapshot{}
+	if v.Name != "" {
+		out.Name = &v.Name
+	}
+	if v.Type != "" {
+		out.Type = &v.Type
+	}
+	if v.LoaFt != nil {
+		f := float32(*v.LoaFt)
+		out.LoaFt = &f
+	}
+	if v.DraftFt != nil {
+		f := float32(*v.DraftFt)
+		out.DraftFt = &f
+	}
+	return out
+}
+
+func toAPIVesselDetail(v applications.VesselDetail) *VesselDetail {
+	out := &VesselDetail{
+		Id: v.ID, Name: v.Name, TypeName: v.TypeName, LengthFt: float32(v.LengthFt),
+		Commercial: v.Commercial, FieldValues: v.FieldValues,
+	}
+	if v.Insurance != nil {
+		ins := v.Insurance
+		api := &InsuranceDetail{
+			Id: ins.ID, InsuredName: ins.InsuredName,
+			EffectiveDate: ins.EffectiveDate, ExpiryDate: ins.ExpiryDate,
+		}
+		if ins.Provider != "" {
+			api.Provider = &ins.Provider
+		}
+		if ins.PolicyNumber != "" {
+			api.PolicyNumber = &ins.PolicyNumber
+		}
+		out.Insurance = api
+	}
+	return out
+}
+
+func toAPIEvents(evs []applications.ApplicationEventDTO) []ApplicationEvent {
+	out := make([]ApplicationEvent, 0, len(evs))
+	for _, e := range evs {
+		ev := ApplicationEvent{
+			FromStatus: e.FromStatus, ToStatus: e.ToStatus, ActorKind: e.ActorKind,
+			CreatedAt: e.CreatedAt.Format(time.RFC3339),
+		}
+		if e.ActorName != "" {
+			ev.ActorName = &e.ActorName
+		}
+		if e.Note != "" {
+			ev.Note = &e.Note
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+func toAPIMessages(msgs []applications.ApplicationMessageDTO) []ApplicationMessage {
+	out := make([]ApplicationMessage, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, ApplicationMessage{
+			Id: m.ID, AuthorRole: m.AuthorRole, AuthorName: m.AuthorName,
+			Body: m.Body, CreatedAt: m.CreatedAt.Format(time.RFC3339),
+		})
+	}
+	return out
 }
 
 func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error) {

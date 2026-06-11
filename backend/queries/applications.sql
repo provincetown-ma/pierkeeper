@@ -87,16 +87,29 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
+       a.created_at, a.vessel_id,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       u.email AS applicant_email, u.display_name AS applicant_name
+       u.email AS applicant_email, u.display_name AS applicant_name,
+       u.status AS applicant_account_status, u.email_verified_at AS applicant_email_verified_at,
+       u.created_at AS applicant_created_at
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN permit_types pt ON pt.id = a.permit_type_id
 WHERE a.id = $1;
+
+-- name: ListApplicationEvents :many
+-- The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
+-- NULL for system events (actor_user_id NULL).
+SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
+       u.email AS actor_email, u.display_name AS actor_name
+FROM permit_application_events e
+LEFT JOIN users u ON u.id = e.actor_user_id
+WHERE e.application_id = $1
+ORDER BY e.created_at;
 
 -- name: SetApplicationProposal :exec
 UPDATE permit_applications

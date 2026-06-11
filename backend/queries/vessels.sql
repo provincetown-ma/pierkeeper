@@ -78,6 +78,15 @@ SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
 FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
 WHERE v.id = $1 AND v.user_id = $2;
 
+-- name: GetVesselForAdmin :one
+-- Tenant-scoped read (RLS via WithTenantTx) of ANY user's vessel — the HM reads the
+-- applicant's vessel on the application detail. Mirrors GetVesselForUser but WITHOUT the
+-- user_id guard (the tenant scoping is the boundary). Joins vessel_types for the type name.
+SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
+WHERE v.id = $1;
+
 -- name: CreateVessel :one
 INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(vessel_type_id), sqlc.arg(name), sqlc.arg(length_ft), sqlc.arg(commercial), sqlc.narg(insurance_policy_id), sqlc.arg(field_values))

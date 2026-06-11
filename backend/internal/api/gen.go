@@ -607,6 +607,36 @@ type AddDomainRequest struct {
 	IsPrimary *bool  `json:"isPrimary,omitempty"`
 }
 
+// AdminApplicationDetail defines model for AdminApplicationDetail.
+type AdminApplicationDetail struct {
+	Applicant ApplicantSummary `json:"applicant"`
+
+	// CreatedAt RFC3339 timestamp the application was submitted
+	CreatedAt   *string                 `json:"createdAt,omitempty"`
+	Events      []ApplicationEvent      `json:"events"`
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id          openapi_types.UUID      `json:"id"`
+	Kind        string                  `json:"kind"`
+	Messages    []ApplicationMessage    `json:"messages"`
+	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+	Note        *string                 `json:"note,omitempty"`
+
+	// PermitNumber the HM's proposed permit number, when set
+	PermitNumber   *string `json:"permitNumber,omitempty"`
+	PermitTypeName *string `json:"permitTypeName,omitempty"`
+
+	// Point GeoJSON text or empty
+	Point *string `json:"point,omitempty"`
+
+	// ProposedPoint GeoJSON text of the HM's proposed location
+	ProposedPoint    *string        `json:"proposedPoint,omitempty"`
+	Status           string         `json:"status"`
+	Vessel           *VesselDetail  `json:"vessel,omitempty"`
+	VesselSnapshot   VesselSnapshot `json:"vesselSnapshot"`
+	WaitlistPosition *int           `json:"waitlistPosition,omitempty"`
+	WaitlistSize     *int           `json:"waitlistSize,omitempty"`
+}
+
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	DisplayName   *string            `json:"displayName,omitempty"`
@@ -663,6 +693,20 @@ type AdminVesselTypeCatalog struct {
 	Types         []AdminVesselType    `json:"types"`
 }
 
+// ApplicantSummary defines model for ApplicantSummary.
+type ApplicantSummary struct {
+	// AccountStatus active | deactivated
+	AccountStatus string `json:"accountStatus"`
+
+	// CreatedAt RFC3339 account-created timestamp
+	CreatedAt     *string            `json:"createdAt,omitempty"`
+	DisplayName   *string            `json:"displayName,omitempty"`
+	Email         string             `json:"email"`
+	EmailVerified bool               `json:"emailVerified"`
+	Phone         *string            `json:"phone,omitempty"`
+	UserId        openapi_types.UUID `json:"userId"`
+}
+
 // Application defines model for Application.
 type Application struct {
 	// FieldValues the type's custom field values
@@ -687,6 +731,34 @@ type Application struct {
 
 	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
+}
+
+// ApplicationEvent defines model for ApplicationEvent.
+type ApplicationEvent struct {
+	// ActorKind applicant | admin | system
+	ActorKind string `json:"actorKind"`
+
+	// ActorName display name, email, or 'system'
+	ActorName *string `json:"actorName,omitempty"`
+
+	// CreatedAt RFC3339 timestamp
+	CreatedAt  string  `json:"createdAt"`
+	FromStatus *string `json:"fromStatus,omitempty"`
+	Note       *string `json:"note,omitempty"`
+	ToStatus   string  `json:"toStatus"`
+}
+
+// ApplicationMessage defines model for ApplicationMessage.
+type ApplicationMessage struct {
+	AuthorName string `json:"authorName"`
+
+	// AuthorRole applicant | admin
+	AuthorRole string `json:"authorRole"`
+	Body       string `json:"body"`
+
+	// CreatedAt RFC3339 timestamp
+	CreatedAt string              `json:"createdAt"`
+	Id        *openapi_types.UUID `json:"id,omitempty"`
 }
 
 // ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
@@ -914,6 +986,19 @@ type HarborUpdate struct {
 // Health defines model for Health.
 type Health struct {
 	Status string `json:"status"`
+}
+
+// InsuranceDetail defines model for InsuranceDetail.
+type InsuranceDetail struct {
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate   *string            `json:"expiryDate,omitempty"`
+	Id           openapi_types.UUID `json:"id"`
+	InsuredName  string             `json:"insuredName"`
+	PolicyNumber *string            `json:"policyNumber,omitempty"`
+	Provider     *string            `json:"provider,omitempty"`
 }
 
 // InsurancePolicy defines model for InsurancePolicy.
@@ -1367,6 +1452,19 @@ type Vessel struct {
 	VesselTypeId      openapi_types.UUID     `json:"vesselTypeId"`
 }
 
+// VesselDetail defines model for VesselDetail.
+type VesselDetail struct {
+	Commercial bool `json:"commercial"`
+
+	// FieldValues values keyed by field_key
+	FieldValues map[string]interface{} `json:"fieldValues"`
+	Id          openapi_types.UUID     `json:"id"`
+	Insurance   *InsuranceDetail       `json:"insurance,omitempty"`
+	LengthFt    float32                `json:"lengthFt"`
+	Name        string                 `json:"name"`
+	TypeName    string                 `json:"typeName"`
+}
+
 // VesselInput defines model for VesselInput.
 type VesselInput struct {
 	Commercial        bool                    `json:"commercial"`
@@ -1379,6 +1477,16 @@ type VesselInput struct {
 
 // VesselIntake defines model for VesselIntake.
 type VesselIntake struct {
+	// LoaFt length overall, feet
+	LoaFt *float32 `json:"loaFt,omitempty"`
+	Name  *string  `json:"name,omitempty"`
+	Type  *string  `json:"type,omitempty"`
+}
+
+// VesselSnapshot defines model for VesselSnapshot.
+type VesselSnapshot struct {
+	DraftFt *float32 `json:"draftFt,omitempty"`
+
 	// LoaFt length overall, feet
 	LoaFt *float32 `json:"loaFt,omitempty"`
 	Name  *string  `json:"name,omitempty"`
@@ -5245,7 +5353,7 @@ type GetApplicationDetailResponseObject interface {
 	VisitGetApplicationDetailResponse(w http.ResponseWriter) error
 }
 
-type GetApplicationDetail200JSONResponse QueueApplication
+type GetApplicationDetail200JSONResponse AdminApplicationDetail
 
 func (response GetApplicationDetail200JSONResponse) VisitGetApplicationDetailResponse(w http.ResponseWriter) error {
 

@@ -2070,6 +2070,98 @@ export interface components {
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
         };
+        ApplicantSummary: {
+            /** Format: uuid */
+            userId: string;
+            displayName?: string | null;
+            email: string;
+            phone?: string;
+            /** @description active | deactivated */
+            accountStatus: string;
+            emailVerified: boolean;
+            /** @description RFC3339 account-created timestamp */
+            createdAt?: string;
+        };
+        InsuranceDetail: {
+            /** Format: uuid */
+            id: string;
+            insuredName: string;
+            provider?: string;
+            policyNumber?: string;
+            /** @description YYYY-MM-DD */
+            effectiveDate?: string | null;
+            /** @description YYYY-MM-DD */
+            expiryDate?: string | null;
+        };
+        VesselDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            typeName: string;
+            lengthFt: number;
+            commercial: boolean;
+            /** @description values keyed by field_key */
+            fieldValues: {
+                [key: string]: unknown;
+            };
+            insurance?: components["schemas"]["InsuranceDetail"];
+        };
+        VesselSnapshot: {
+            name?: string;
+            type?: string;
+            /** @description length overall, feet */
+            loaFt?: number | null;
+            draftFt?: number | null;
+        };
+        ApplicationEvent: {
+            fromStatus?: string | null;
+            toStatus: string;
+            /** @description applicant | admin | system */
+            actorKind: string;
+            /** @description display name, email, or 'system' */
+            actorName?: string;
+            note?: string;
+            /** @description RFC3339 timestamp */
+            createdAt: string;
+        };
+        ApplicationMessage: {
+            /** Format: uuid */
+            id?: string;
+            /** @description applicant | admin */
+            authorRole: string;
+            authorName: string;
+            body: string;
+            /** @description RFC3339 timestamp */
+            createdAt: string;
+        };
+        AdminApplicationDetail: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            status: string;
+            note?: string;
+            /** @description RFC3339 timestamp the application was submitted */
+            createdAt?: string;
+            permitTypeName?: string;
+            /** @description the HM's proposed permit number, when set */
+            permitNumber?: string;
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+            /** @description GeoJSON text or empty */
+            point?: string;
+            /** @description GeoJSON text of the HM's proposed location */
+            proposedPoint?: string;
+            /** Format: uuid */
+            mooringId?: string | null;
+            waitlistPosition?: number | null;
+            waitlistSize?: number | null;
+            applicant: components["schemas"]["ApplicantSummary"];
+            vessel?: components["schemas"]["VesselDetail"];
+            vesselSnapshot: components["schemas"]["VesselSnapshot"];
+            events: components["schemas"]["ApplicationEvent"][];
+            messages: components["schemas"]["ApplicationMessage"][];
+        };
         WaitlistEntry: {
             /** Format: uuid */
             id: string;
@@ -5837,7 +5929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueApplication"];
+                    "application/json": components["schemas"]["AdminApplicationDetail"];
                 };
             };
             /** @description unauth */

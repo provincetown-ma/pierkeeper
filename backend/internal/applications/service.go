@@ -505,28 +505,9 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 
 // ---------- admin ----------
 
-// Get returns one application's full detail for the admin workspace, or nil if absent.
-func (s *Service) Get(ctx context.Context, tenantID, appID uuid.UUID) (*QueueApplication, error) {
-	var out *QueueApplication
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		r, e := q.GetApplicationForAdmin(ctx, appID)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
-		app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
-		out = &QueueApplication{
-			Application:    app,
-			ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
-			Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
-		}
-		return nil
-	})
-	return out, err
-}
+// The rich single-application read (GET /admin/applications/{id}) lives in Service.GetDetail
+// (detail.go) — it returns AdminApplicationDetail (applicant + full vessel + insurance +
+// events). The queue list read is Service.Queue, below.
 
 func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplication, error) {
 	var out []QueueApplication

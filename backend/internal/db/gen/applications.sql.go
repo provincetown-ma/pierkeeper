@@ -244,12 +244,15 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
+       a.created_at, a.vessel_id,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       u.email AS applicant_email, u.display_name AS applicant_name
+       u.email AS applicant_email, u.display_name AS applicant_name,
+       u.status AS applicant_account_status, u.email_verified_at AS applicant_email_verified_at,
+       u.created_at AS applicant_created_at
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN permit_types pt ON pt.id = a.permit_type_id
@@ -257,27 +260,32 @@ WHERE a.id = $1
 `
 
 type GetApplicationForAdminRow struct {
-	ID                   uuid.UUID   `json:"id"`
-	UserID               uuid.UUID   `json:"user_id"`
-	Kind                 *string     `json:"kind"`
-	Status               string      `json:"status"`
-	MooringID            pgtype.UUID `json:"mooring_id"`
-	MooringFieldID       pgtype.UUID `json:"mooring_field_id"`
-	Note                 string      `json:"note"`
-	PermitTypeID         uuid.UUID   `json:"permit_type_id"`
-	FieldValues          []byte      `json:"field_values"`
-	PermitSpotID         pgtype.UUID `json:"permit_spot_id"`
-	PermitTypeName       string      `json:"permit_type_name"`
-	PointJson            string      `json:"point_json"`
-	ProposedPointJson    string      `json:"proposed_point_json"`
-	ProposedPermitNumber string      `json:"proposed_permit_number"`
-	ApplicantPhone       string      `json:"applicant_phone"`
-	VesselName           string      `json:"vessel_name"`
-	VesselType           string      `json:"vessel_type"`
-	VesselLoaFt          *float64    `json:"vessel_loa_ft"`
-	VesselDraftFt        *float64    `json:"vessel_draft_ft"`
-	ApplicantEmail       string      `json:"applicant_email"`
-	ApplicantName        *string     `json:"applicant_name"`
+	ID                       uuid.UUID          `json:"id"`
+	UserID                   uuid.UUID          `json:"user_id"`
+	Kind                     *string            `json:"kind"`
+	Status                   string             `json:"status"`
+	MooringID                pgtype.UUID        `json:"mooring_id"`
+	MooringFieldID           pgtype.UUID        `json:"mooring_field_id"`
+	Note                     string             `json:"note"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	VesselID                 pgtype.UUID        `json:"vessel_id"`
+	PermitTypeID             uuid.UUID          `json:"permit_type_id"`
+	FieldValues              []byte             `json:"field_values"`
+	PermitSpotID             pgtype.UUID        `json:"permit_spot_id"`
+	PermitTypeName           string             `json:"permit_type_name"`
+	PointJson                string             `json:"point_json"`
+	ProposedPointJson        string             `json:"proposed_point_json"`
+	ProposedPermitNumber     string             `json:"proposed_permit_number"`
+	ApplicantPhone           string             `json:"applicant_phone"`
+	VesselName               string             `json:"vessel_name"`
+	VesselType               string             `json:"vessel_type"`
+	VesselLoaFt              *float64           `json:"vessel_loa_ft"`
+	VesselDraftFt            *float64           `json:"vessel_draft_ft"`
+	ApplicantEmail           string             `json:"applicant_email"`
+	ApplicantName            *string            `json:"applicant_name"`
+	ApplicantAccountStatus   string             `json:"applicant_account_status"`
+	ApplicantEmailVerifiedAt pgtype.Timestamptz `json:"applicant_email_verified_at"`
+	ApplicantCreatedAt       pgtype.Timestamptz `json:"applicant_created_at"`
 }
 
 func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (GetApplicationForAdminRow, error) {
@@ -291,6 +299,8 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.MooringID,
 		&i.MooringFieldID,
 		&i.Note,
+		&i.CreatedAt,
+		&i.VesselID,
 		&i.PermitTypeID,
 		&i.FieldValues,
 		&i.PermitSpotID,
@@ -305,6 +315,9 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.VesselDraftFt,
 		&i.ApplicantEmail,
 		&i.ApplicantName,
+		&i.ApplicantAccountStatus,
+		&i.ApplicantEmailVerifiedAt,
+		&i.ApplicantCreatedAt,
 	)
 	return i, err
 }
@@ -412,6 +425,55 @@ func (q *Queries) InsertApplicationEvent(ctx context.Context, arg InsertApplicat
 		arg.Note,
 	)
 	return err
+}
+
+const listApplicationEvents = `-- name: ListApplicationEvents :many
+SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
+       u.email AS actor_email, u.display_name AS actor_name
+FROM permit_application_events e
+LEFT JOIN users u ON u.id = e.actor_user_id
+WHERE e.application_id = $1
+ORDER BY e.created_at
+`
+
+type ListApplicationEventsRow struct {
+	FromStatus *string            `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	ActorKind  string             `json:"actor_kind"`
+	Note       string             `json:"note"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ActorEmail *string            `json:"actor_email"`
+	ActorName  *string            `json:"actor_name"`
+}
+
+// The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
+// NULL for system events (actor_user_id NULL).
+func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.UUID) ([]ListApplicationEventsRow, error) {
+	rows, err := q.db.Query(ctx, listApplicationEvents, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApplicationEventsRow
+	for rows.Next() {
+		var i ListApplicationEventsRow
+		if err := rows.Scan(
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.ActorKind,
+			&i.Note,
+			&i.CreatedAt,
+			&i.ActorEmail,
+			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listApplicationsForQueue = `-- name: ListApplicationsForQueue :many

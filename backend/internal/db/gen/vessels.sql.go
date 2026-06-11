@@ -207,6 +207,47 @@ func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, er
 	return i, err
 }
 
+const getVesselForAdmin = `-- name: GetVesselForAdmin :one
+SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
+WHERE v.id = $1
+`
+
+type GetVesselForAdminRow struct {
+	ID                uuid.UUID          `json:"id"`
+	UserID            uuid.UUID          `json:"user_id"`
+	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
+	TypeName          string             `json:"type_name"`
+	Name              string             `json:"name"`
+	LengthFt          float64            `json:"length_ft"`
+	Commercial        bool               `json:"commercial"`
+	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
+	FieldValues       []byte             `json:"field_values"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// Tenant-scoped read (RLS via WithTenantTx) of ANY user's vessel — the HM reads the
+// applicant's vessel on the application detail. Mirrors GetVesselForUser but WITHOUT the
+// user_id guard (the tenant scoping is the boundary). Joins vessel_types for the type name.
+func (q *Queries) GetVesselForAdmin(ctx context.Context, id uuid.UUID) (GetVesselForAdminRow, error) {
+	row := q.db.QueryRow(ctx, getVesselForAdmin, id)
+	var i GetVesselForAdminRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.VesselTypeID,
+		&i.TypeName,
+		&i.Name,
+		&i.LengthFt,
+		&i.Commercial,
+		&i.InsurancePolicyID,
+		&i.FieldValues,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getVesselForUser = `-- name: GetVesselForUser :one
 SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
