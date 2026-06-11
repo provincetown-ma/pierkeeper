@@ -74,11 +74,17 @@ function swatchEl(g: ToggleGroup, brand: string): HTMLElement {
   return s;
 }
 
+// Feather "layers" glyph for the collapsed button.
+const LAYERS_ICON =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>';
+
 // addLayerToggles mounts a "Map layers" panel (one row per data-bearing layer group, each
 // with a color swatch + checkbox) as a MapLibre control in the top-right control stack,
 // styled to match the app's overlay cards. Toggling a checkbox flips every layer in its
-// group via setLayoutProperty(visibility); all groups start visible. onDepthToggle bridges
-// the Depth checkbox state to React so the depth legend shows only while Depth is on.
+// group via setLayoutProperty(visibility); all groups start visible. The panel is
+// COLLAPSIBLE — a small layers-icon button expands it; it starts collapsed on narrow
+// (mobile) viewports so it doesn't crowd the screen. onDepthToggle bridges the Depth
+// checkbox state to React so the depth legend shows only while Depth is on.
 export function addLayerToggles(
   map: maplibregl.Map,
   opts: { data: MapData; brand?: string; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
@@ -87,25 +93,73 @@ export function addLayerToggles(
   if (groups.length === 0) return; // nothing to toggle
   const brand = opts.brand ?? "#0f172a";
 
-  // Card — matches the app's rounded white/95 overlay cards (not the default ctrl-group box).
+  const root = document.createElement("div");
+  root.className = "maplibregl-ctrl";
+
+  // Collapsed form: a single icon button styled like the other map controls (e.g. satellite).
+  const collapsed = document.createElement("div");
+  collapsed.className = "maplibregl-ctrl-group";
+  const iconBtn = document.createElement("button");
+  iconBtn.type = "button";
+  iconBtn.title = "Map layers";
+  iconBtn.setAttribute("aria-label", "Show map layers");
+  iconBtn.innerHTML = LAYERS_ICON;
+  iconBtn.style.display = "flex";
+  iconBtn.style.alignItems = "center";
+  iconBtn.style.justifyContent = "center";
+  iconBtn.style.color = "#334155";
+  collapsed.appendChild(iconBtn);
+  root.appendChild(collapsed);
+
+  // Expanded form: the full card.
   const wrap = document.createElement("div");
-  wrap.className = "maplibregl-ctrl";
   wrap.style.background = "rgba(255,255,255,0.95)";
   wrap.style.borderRadius = "12px";
   wrap.style.boxShadow = "0 4px 14px rgba(15,23,42,0.18)";
   wrap.style.padding = "9px 11px";
   wrap.style.font = "12px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
   wrap.style.color = "#334155";
+  root.appendChild(wrap);
 
-  const header = document.createElement("div");
-  header.textContent = "Map layers";
-  header.style.fontSize = "10px";
-  header.style.fontWeight = "700";
-  header.style.letterSpacing = "0.06em";
-  header.style.textTransform = "uppercase";
-  header.style.color = "#94a3b8";
+  // Header doubles as the collapse control (tap to hide the panel back to the icon).
+  const header = document.createElement("button");
+  header.type = "button";
+  header.setAttribute("aria-label", "Hide map layers");
+  header.style.display = "flex";
+  header.style.alignItems = "center";
+  header.style.justifyContent = "space-between";
+  header.style.gap = "10px";
+  header.style.width = "100%";
+  header.style.padding = "0";
   header.style.margin = "0 0 6px";
+  header.style.background = "none";
+  header.style.border = "none";
+  header.style.cursor = "pointer";
+  const headerLabel = document.createElement("span");
+  headerLabel.textContent = "Map layers";
+  headerLabel.style.fontSize = "10px";
+  headerLabel.style.fontWeight = "700";
+  headerLabel.style.letterSpacing = "0.06em";
+  headerLabel.style.textTransform = "uppercase";
+  headerLabel.style.color = "#94a3b8";
+  const chevron = document.createElement("span");
+  chevron.innerHTML =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>';
+  chevron.style.color = "#cbd5e1";
+  chevron.style.display = "flex";
+  header.appendChild(headerLabel);
+  header.appendChild(chevron);
   wrap.appendChild(header);
+
+  // Collapse/expand wiring. Starts collapsed on narrow (mobile) viewports.
+  const setCollapsed = (c: boolean) => {
+    collapsed.style.display = c ? "" : "none";
+    wrap.style.display = c ? "none" : "block";
+  };
+  iconBtn.onclick = () => setCollapsed(false);
+  header.onclick = () => setCollapsed(true);
+  const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+  setCollapsed(isMobile);
 
   for (const g of groups) {
     const row = document.createElement("label");
@@ -138,5 +192,5 @@ export function addLayerToggles(
     wrap.appendChild(row);
   }
 
-  map.addControl({ onAdd: () => wrap, onRemove: () => wrap.remove() }, "top-right");
+  map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
 }
