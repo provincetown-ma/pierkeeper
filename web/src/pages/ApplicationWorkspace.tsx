@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import maplibregl from "maplibre-gl";
@@ -15,36 +15,44 @@ import { circlePolygon } from "../lib/circle";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { TextField } from "../ui/TextField";
+import { PageShell } from "../ui/PageShell";
+import { StatusBadge } from "./MyApplications";
 
-type ValidateRequest = components["schemas"]["ValidateRequest"];
+type Detail = components["schemas"]["AdminApplicationDetail"];
 type ProposeRequest = components["schemas"]["ProposeRequest"];
 type AssignRequest = components["schemas"]["AssignRequest"];
+type MessageRequest = components["schemas"]["MessageRequest"];
 
-type Detail = {
-  id: string;
-  kind: string;
-  status: string;
-  note?: string;
-  point?: string; // GeoJSON text of the requested point ("" for claim_existing)
-  mooringId?: string | null;
-  applicantEmail: string;
-  applicantName?: string | null;
-  phone?: string;
-  vessel?: { name?: string; type?: string; loaFt?: number };
+// The permit-type catalog supplies labels for the application's custom-field
+// answers (field ids are globally-unique UUIDs — flatten every type's fields).
+type PermitField = { id?: string; label: string; type: string };
+
+const TODAY = () => new Date().toISOString().slice(0, 10);
+
+const fmtDate = (s?: string | null): string =>
+  s ? new Date(s).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
+
+const fmtDateTime = (s?: string | null): string =>
+  s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+
+function fmtValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  return String(v);
+}
+
+// Title-case a snake_case field_key (e.g. "registration_number" → "Registration number")
+// for the vessel's free-form fieldValues, which are keyed by field_key (not a UUID).
+const humanizeKey = (k: string): string => {
+  const s = k.replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-// Simple transitions carry an empty body; assign/propose are handled separately
-// because they carry the moved point + permit number. `verb` is a closed union so
-// the action dispatch hits real, typed endpoints (no blanket path cast).
-type SimpleVerb = "start-review" | "reject";
-const SIMPLE: Record<string, { label: string; verb: SimpleVerb }[]> = {
-  submitted: [{ label: "Start review", verb: "start-review" }, { label: "Reject", verb: "reject" }],
-  under_review: [{ label: "Reject", verb: "reject" }],
-  approved: [{ label: "Reject", verb: "reject" }],
-};
+// A mooring application has a non-empty kind (point / claim_existing); other
+// permit types have an empty/absent kind and render no map.
+const isMooring = (d: Detail) => !!d.kind;
 
-export default function ApplicationWorkspace() {
-  usePageTitle("Application review");
+export default function ApplicationDetail() {
   const { id = "" } = useParams();
   const nav = useNavigate();
   const brand = useBrand();
@@ -55,22 +63,39 @@ export default function ApplicationWorkspace() {
   const proposedMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(null);
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
+  const [message, setMessage] = useState("");
+
+  usePageTitle("Application review");
 
   const load = useCallback(async () => {
-    const [{ data: d }, { data: md }] = await Promise.all([
-      api.GET("/admin/applications/{id}", { params: { path: { id } } }),
-      api.GET("/map"),
-    ]);
-    if (d) {
-      setDetail(d as Detail);
-      const pt = parsePoint((d as Detail).point);
-      if (pt) setProposed(pt);
+    const { data: d, response } = await api.GET("/admin/applications/{id}", { params: { path: { id } } });
+    if (response.status === 404 || !d) {
+      setNotFound(true);
+      return;
     }
-    if (md) setMapData(md as MapData);
+    setDetail(d);
+    const pt = parsePoint(d.point);
+    if (pt) setProposed(pt);
+
+    // Resolve custom-field labels by flattening every permit type's fields.
+    const { data: ptData } = await api.GET("/admin/permit-types");
+    const m = new Map<string, PermitField>();
+    for (const t of (ptData as { fields?: PermitField[] }[]) ?? []) {
+      for (const f of t.fields ?? []) if (f.id) m.set(f.id, f);
+    }
+    setFieldLabels(m);
+
+    // The map is only needed for mooring applications.
+    if (d.kind) {
+      const { data: md } = await api.GET("/map");
+      if (md) setMapData(md as MapData);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -79,13 +104,13 @@ export default function ApplicationWorkspace() {
 
   const validate = useCallback(async (lng: number, lat: number) => {
     const point: Point = { type: "Point", coordinates: [lng, lat] };
-    const body: ValidateRequest = { point: geo(point) };
-    const { data } = await api.POST("/moorings/validate", { body });
+    const { data } = await api.POST("/moorings/validate", { body: { point: geo(point) } });
     if (data) setValidity(data as { valid: boolean; reasons: string[] });
   }, []);
 
-  // Create the map once, after both detail + mapData are loaded.
-  const ready = detail != null && mapData != null;
+  // Create the mooring map once, after detail + mapData are loaded.
+  const mooring = detail != null && isMooring(detail);
+  const ready = mooring && mapData != null;
   useEffect(() => {
     if (!containerRef.current || mapRef.current || !ready) return;
     const requested = proposed; // initial proposed = requested point (if any)
@@ -119,12 +144,9 @@ export default function ApplicationWorkspace() {
 
   // The candidate/proposed swing circle: a preview sized by the application's vessel LOA +
   // the harbor's swing allowance, recolored by the live placement validity. Preview only —
-  // the server is authoritative at grant. The workspace /moorings/validate carries no
-  // vesselId, so the response has no radiusM; the local compute is the reliable source here.
-  const radiusM =
-    detail?.vessel?.loaFt != null
-      ? detail.vessel.loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5)
-      : null;
+  // the server is authoritative at grant.
+  const loaFt = detail?.vessel?.lengthFt ?? detail?.vesselSnapshot?.loaFt ?? null;
+  const radiusM = loaFt != null ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -145,34 +167,31 @@ export default function ApplicationWorkspace() {
     else map.setPaintProperty("proposed-circle-line", "line-color", color);
   }, [proposed, validity, radiusM, brand]);
 
-  // Typed dispatch for the simple, empty-body transitions — each verb maps to its
-  // own generated endpoint (no blanket path cast).
+  // ── Actions ────────────────────────────────────────────────────────────────
+  // Simple, empty-body transitions each map to their own typed endpoint.
+  type SimpleVerb = "start-review" | "approve" | "reject" | "waitlist";
   function simpleCall(verb: SimpleVerb) {
     switch (verb) {
       case "start-review":
         return api.POST("/admin/applications/{id}/start-review", { params: { path: { id } }, body: {} });
+      case "approve":
+        return api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} });
       case "reject":
         return api.POST("/admin/applications/{id}/reject", { params: { path: { id } }, body: {} });
+      case "waitlist":
+        return api.POST("/admin/applications/{id}/waitlist", { params: { path: { id } }, body: {} });
     }
   }
 
-  async function simpleAction(verb: SimpleVerb) {
+  async function simpleAction(verb: SimpleVerb, successMsg: string) {
     await apiCall(() => simpleCall(verb), {
       flash,
+      success: successMsg,
       errors: { 409: "That action isn't allowed from the current status." },
       onSuccess: () => {
         if (verb === "reject") nav("/admin/applications");
         else void load();
       },
-    });
-  }
-
-  async function approve() {
-    await apiCall(() => api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} }), {
-      flash,
-      success: "Approved — you can now assign.",
-      errors: { 409: "Can't approve from here." },
-      onSuccess: () => void load(),
     });
   }
 
@@ -185,19 +204,24 @@ export default function ApplicationWorkspace() {
     const body: ProposeRequest = { point: geo(point), permitNumber: permit || undefined };
     await apiCall(() => api.POST("/admin/applications/{id}/propose", { params: { path: { id } }, body }), {
       flash,
+      success: "Proposal sent to the applicant.",
       errors: {
         422: "That location isn't allowed — move the pin to valid water.",
         409: "Can't propose from the current status.",
       },
-      onSuccess: () => nav("/admin/applications"),
+      onSuccess: () => void load(),
     });
   }
 
-  async function assign() {
-    const point: Point | null = proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
+  // Grant — mooring apps assign at the pin (optional moved point); non-mooring apps
+  // grant with just a permit number.
+  async function grant() {
+    const point: Point | null =
+      mooring && proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
     const body: AssignRequest = { permitNumber: permit || undefined, point: point ? geo(point) : undefined };
     await apiCall(() => api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body }), {
       flash,
+      success: "Permit granted.",
       errors: {
         422: "That location isn't allowed — move the pin to valid water.",
         409: "Approve the application first, or the spot is already taken.",
@@ -206,26 +230,206 @@ export default function ApplicationWorkspace() {
     });
   }
 
-  if (!detail || !mapData) {
-    return <main className="min-h-screen grid place-items-center text-slate-400">Loading…</main>;
+  function revoke() {
+    // The AdminApplicationDetail shape doesn't carry the granted permit id, and
+    // revoke is keyed on the permit (POST /admin/permits/{id}/revoke). Route the
+    // HM to the queue's Granted-permits list where the permit-scoped Revoke lives.
+    nav("/admin/applications#granted");
   }
 
-  const v = detail.vessel;
-  return (
-    <div style={{ position: "absolute", inset: 0, display: "flex" }}>
-      <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
-      <aside className="w-96 max-w-[45vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
-        <Link to="/admin/applications" className="text-xs text-slate-400 hover:text-slate-600">← Review queue</Link>
-        <h1 className="text-lg font-bold" style={{ color: brand }}>Application</h1>
+  async function send() {
+    const body = message.trim();
+    if (!body) {
+      flash.error("Write a message first.");
+      return;
+    }
+    const req: MessageRequest = { body };
+    await apiCall(() => api.POST("/admin/applications/{id}/messages", { params: { path: { id } }, body: req }), {
+      flash,
+      success: "Message sent.",
+      onSuccess: () => {
+        setMessage("");
+        void load();
+      },
+    });
+  }
 
-        <Card className="p-3 space-y-1">
-          <div className="font-medium text-slate-800">{detail.applicantName || detail.applicantEmail}</div>
-          <div className="text-slate-500">{detail.applicantEmail}{detail.phone ? ` · ${detail.phone}` : ""}</div>
-          {v?.name && <div className="text-slate-600">🛥 {v.name} · {v.type}{v.loaFt ? ` · ${v.loaFt} ft` : ""}</div>}
-          <div className="text-xs text-slate-400">{detail.kind} · status: <b>{detail.status}</b></div>
-          {detail.note && <div className="text-slate-500">“{detail.note}”</div>}
-          {proposed && <div className="text-xs text-slate-500">Proposed: {proposed.lat.toFixed(5)}, {proposed.lng.toFixed(5)}</div>}
-          {/* Persistent placement-validity display stays INLINE (carve-out — not flashed). */}
+  async function requestInfo() {
+    const body = message.trim();
+    if (!body) {
+      flash.error("Write what you need from the applicant first.");
+      return;
+    }
+    const req: MessageRequest = { body };
+    await apiCall(() => api.POST("/admin/applications/{id}/request-info", { params: { path: { id } }, body: req }), {
+      flash,
+      success: "Requested more info — the applicant has been notified.",
+      errors: { 409: "Can't request info from the current status." },
+      onSuccess: () => {
+        setMessage("");
+        void load();
+      },
+    });
+  }
+
+  // Resolve the application's custom-field answers to labeled rows.
+  const fieldRows = useMemo(() => {
+    const fv = detail?.fieldValues ?? {};
+    return Object.entries(fv).map(([fid, val]) => ({
+      label: fieldLabels.get(fid)?.label ?? fid,
+      value: fmtValue(val),
+    }));
+  }, [detail?.fieldValues, fieldLabels]);
+
+  if (notFound) {
+    return (
+      <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">Application not found.</main>
+    );
+  }
+  if (!detail) {
+    return <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">Loading…</main>;
+  }
+
+  const a = detail.applicant;
+  const v = detail.vessel;
+  const snap = detail.vesselSnapshot;
+  const status = detail.status;
+  const requestedText = proposed ? `${proposed.lat.toFixed(5)}, ${proposed.lng.toFixed(5)}` : null;
+
+  return (
+    <PageShell
+      title={detail.permitTypeName || (mooring ? "Mooring application" : "Permit application")}
+      backLink={{ to: "/admin/applications", label: "Review queue" }}
+      maxWidth="max-w-4xl"
+    >
+      {/* Header line */}
+      <div className="-mt-2 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
+        <StatusBadge status={status} />
+        <span>Submitted {fmtDate(detail.createdAt)}</span>
+        <span>·</span>
+        <span className="text-slate-700">{a.displayName || a.email}</span>
+      </div>
+
+      {/* Action bar */}
+      <Card className="p-4 mb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {status === "submitted" && (
+            <Button onClick={() => void simpleAction("start-review", "Now under review.")}>Start review</Button>
+          )}
+          {(status === "submitted" || status === "under_review" || status === "awaiting_applicant") && (
+            <>
+              <Button onClick={() => void simpleAction("approve", "Approved — you can now grant.")}>Approve</Button>
+              <Button variant="secondary" onClick={() => void simpleAction("reject", "Rejected.")}>Reject</Button>
+            </>
+          )}
+          {(status === "submitted" || status === "under_review") && (
+            <Button variant="secondary" onClick={() => void simpleAction("waitlist", "Moved to the waitlist.")}>
+              Waitlist
+            </Button>
+          )}
+          {mooring && ["under_review", "approved", "awaiting_applicant"].includes(status) && (
+            <Button variant="secondary" onClick={() => void propose()}>Propose this spot</Button>
+          )}
+          {status === "approved" &&
+            (mooring ? (
+              <Button onClick={() => void grant()}>Assign at pin</Button>
+            ) : (
+              <div className="flex flex-wrap items-end gap-2">
+                <TextField
+                  label="Permit number (optional)"
+                  value={permit}
+                  onChange={(e) => setPermit(e.target.value)}
+                  placeholder="e.g. KR-2026-014"
+                />
+                <Button onClick={() => void grant()}>Grant</Button>
+              </div>
+            ))}
+          {status === "granted" && (
+            <Button variant="secondary" onClick={() => revoke()}>Revoke</Button>
+          )}
+          {status === "proposed" && (
+            <span className="text-sm text-slate-500">Proposed — awaiting the applicant's response.</span>
+          )}
+        </div>
+      </Card>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        {/* Applicant */}
+        <Card className="p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-500">Applicant</h2>
+          <div className="font-medium text-slate-800">{a.displayName || a.email}</div>
+          <dl className="text-sm space-y-1">
+            <Row label="Email" value={a.email} />
+            {a.phone && <Row label="Phone" value={a.phone} />}
+            <div className="flex justify-between">
+              <dt className="text-slate-400">Account</dt>
+              <dd>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                    a.accountStatus === "active" ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600"
+                  }`}
+                >
+                  {a.accountStatus}
+                </span>
+              </dd>
+            </div>
+            <Row label="Email verified" value={a.emailVerified ? "verified" : "unverified"} />
+            <Row label="Member since" value={fmtDate(a.createdAt)} />
+          </dl>
+          <Link to={`/admin/users/${a.userId}`} className="inline-block text-sm hover:underline" style={{ color: brand }}>
+            View user →
+          </Link>
+        </Card>
+
+        {/* Vessel */}
+        <Card className="p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-500">Vessel</h2>
+          {v ? (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-slate-800">{v.name}</span>
+                {v.commercial && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">commercial</span>
+                )}
+              </div>
+              <dl className="text-sm space-y-1">
+                <Row label="Type" value={v.typeName} />
+                <Row label="LOA" value={`${v.lengthFt} ft`} />
+                {Object.entries(v.fieldValues ?? {}).map(([k, val]) => (
+                  <Row key={k} label={humanizeKey(k)} value={fmtValue(val)} />
+                ))}
+              </dl>
+              {v.insurance ? (
+                <InsuranceBlock ins={v.insurance} />
+              ) : (
+                <div className="text-xs text-slate-400">No insurance on file.</div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="font-medium text-slate-800">{snap?.name || "—"}</div>
+              <dl className="text-sm space-y-1">
+                {snap?.type && <Row label="Type" value={snap.type} />}
+                {snap?.loaFt != null && <Row label="LOA" value={`${snap.loaFt} ft`} />}
+                {snap?.draftFt != null && <Row label="Draft" value={`${snap.draftFt} ft`} />}
+              </dl>
+              <div className="text-xs text-slate-400">Submitted details (no linked vessel).</div>
+            </>
+          )}
+        </Card>
+
+        {/* Application */}
+        <Card className="p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-500">Application</h2>
+          <dl className="text-sm space-y-1">
+            {mooring && <Row label="Kind" value={detail.kind} />}
+            {fieldRows.map((f, i) => (
+              <Row key={i} label={f.label} value={f.value} />
+            ))}
+            {detail.permitNumber && <Row label="Permit #" value={detail.permitNumber} />}
+            {requestedText && <Row label="Requested location" value={requestedText} />}
+          </dl>
+          {detail.note && <div className="text-sm text-slate-500">“{detail.note}”</div>}
           {validity && (
             <div className={`text-xs ${validity.valid ? "text-green-600" : "text-red-600"}`}>
               {validity.valid ? "✓ valid location" : `✗ ${validity.reasons.join(", ") || "invalid"}`}
@@ -233,36 +437,115 @@ export default function ApplicationWorkspace() {
           )}
         </Card>
 
-        {detail.point ? (
-          <p className="text-xs text-slate-400">Drag the pin to move the mooring before assigning. Placement is re-checked on assign.</p>
+        {/* History */}
+        <Card className="p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-500">History</h2>
+          {detail.events.length === 0 ? (
+            <p className="text-sm text-slate-400">No history yet.</p>
+          ) : (
+            <ul className="text-sm space-y-1.5">
+              {detail.events.map((e, i) => (
+                <li key={i} className="border-l-2 border-slate-200 pl-3">
+                  <div className="text-slate-700">
+                    {(e.fromStatus ?? "—").replace("_", " ")} → {e.toStatus.replace("_", " ")}
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {e.actorName || e.actorKind} · {fmtDateTime(e.createdAt)}
+                  </div>
+                  {e.note && <div className="text-xs text-slate-500">{e.note}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      {/* Placement map (mooring apps only) */}
+      {mooring && (
+        <Card className="mt-5 p-4 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-500">Placement</h2>
+          <p className="text-xs text-slate-400">
+            {detail.point
+              ? "Drag the pin to move the mooring before granting. Placement is re-checked on grant."
+              : "This is a claim of an existing mooring; granting keeps its location."}
+          </p>
+          <div ref={containerRef} className="h-[420px] w-full overflow-hidden rounded-lg border" />
+        </Card>
+      )}
+
+      {/* Correspondence */}
+      <Card className="mt-5 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-500">Correspondence</h2>
+        {detail.messages.length === 0 ? (
+          <p className="text-sm text-slate-400">No messages yet.</p>
         ) : (
-          <p className="text-xs text-slate-400">This is a claim of an existing mooring; assigning keeps its location.</p>
+          <ul className="space-y-3">
+            {detail.messages.map((m) => (
+              <li key={m.id} className="rounded-lg border bg-slate-50 p-3">
+                <div className="mb-1 flex items-center gap-2 text-xs">
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-medium ${
+                      m.authorRole === "admin"
+                        ? "bg-blue-100 text-blue-800"
+                        : m.authorRole === "system"
+                        ? "bg-slate-200 text-slate-600"
+                        : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {m.authorRole === "admin" ? "HM" : m.authorRole === "system" ? "System" : "Applicant"}
+                  </span>
+                  <span className="text-slate-500">{m.authorName}</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-400">{fmtDateTime(m.createdAt)}</span>
+                </div>
+                <div className="whitespace-pre-wrap text-sm text-slate-700">{m.body}</div>
+              </li>
+            ))}
+          </ul>
         )}
-
-        <TextField
-          label="Permit number (optional)"
-          value={permit}
-          onChange={(e) => setPermit(e.target.value)}
-          placeholder="e.g. PT-2026-014"
+        <textarea
+          className="w-full rounded-lg border border-slate-300 p-2 text-sm"
+          rows={3}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="Write a message to the applicant…"
         />
-
-        <div className="flex flex-wrap gap-2 border-t pt-3">
-          {(SIMPLE[detail.status] ?? []).map((a) => (
-            <Button key={a.verb} variant="secondary" onClick={() => void simpleAction(a.verb)}>{a.label}</Button>
-          ))}
-          {(detail.status === "submitted" || detail.status === "under_review") && (
-            <Button onClick={() => void approve()}>Approve</Button>
-          )}
-          {detail.status === "approved" && (
-            <Button onClick={() => void assign()}>Assign here</Button>
-          )}
-          {detail.point && ["submitted", "under_review", "approved"].includes(detail.status) && (
-            <Button variant="secondary" onClick={() => void propose()}>Propose this spot</Button>
-          )}
-          {detail.status === "proposed" && <span className="text-sm text-slate-500 self-center">Proposed — awaiting the applicant's response.</span>}
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => void send()}>Send</Button>
+          <Button variant="secondary" onClick={() => void requestInfo()}>Request info</Button>
         </div>
-      </aside>
+      </Card>
+    </PageShell>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-slate-400">{label}</dt>
+      <dd className="text-slate-800 text-right">{value}</dd>
     </div>
   );
 }
 
+function InsuranceBlock({ ins }: { ins: components["schemas"]["InsuranceDetail"] }) {
+  const expired = !!ins.expiryDate && ins.expiryDate < TODAY();
+  const range =
+    ins.effectiveDate || ins.expiryDate ? `${ins.effectiveDate || "?"} – ${ins.expiryDate || "?"}` : "—";
+  return (
+    <div className="mt-2 rounded-lg border bg-slate-50 p-3 text-sm">
+      <div className="flex items-center gap-2">
+        <span className="font-medium text-slate-700">Insurance</span>
+        {expired && (
+          <span className="rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">Expired</span>
+        )}
+      </div>
+      <dl className="mt-1 space-y-0.5 text-slate-600">
+        <Row label="Insured" value={ins.insuredName} />
+        {ins.provider && <Row label="Provider" value={ins.provider} />}
+        {ins.policyNumber && <Row label="Policy #" value={ins.policyNumber} />}
+        <Row label="Coverage" value={range} />
+      </dl>
+    </div>
+  );
+}

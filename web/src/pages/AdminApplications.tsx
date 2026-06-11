@@ -174,7 +174,7 @@ export default function AdminApplications() {
     <PageShell title="Application review queue" backLink={{ to: "/", label: "Back to map" }} maxWidth="max-w-3xl">
         <ul className="space-y-3">
           {apps.map((a) => (
-            <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} onGranted={load} />
+            <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} />
           ))}
           {apps.length === 0 && <li className="text-slate-400">No applications.</li>}
         </ul>
@@ -247,13 +247,11 @@ function QueueRow({
   fieldLabels,
   brand,
   onAct,
-  onGranted,
 }: {
   app: QueueApp;
   fieldLabels: Map<string, PermitField>;
   brand: string;
   onAct: (id: string, verb: ActionVerb) => Promise<void>;
-  onGranted: () => Promise<void>;
 }) {
   const mooring = isMooring(app);
   const fields = useMemo(() => {
@@ -298,9 +296,7 @@ function QueueRow({
           {app.status === "offered" && (
             <span className="text-xs text-slate-500">awaiting applicant response</span>
           )}
-          {mooring && (
-            <Link to={`/admin/applications/${app.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
-          )}
+          <Link to={`/admin/applications/${app.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
           <StatusBadge status={app.status} />
         </div>
       </div>
@@ -316,65 +312,16 @@ function QueueRow({
         </div>
       )}
 
-      {/* Grant: mooring apps grant in the map workspace; non-mooring apps grant inline. */}
+      {/* Grant happens on the detail page (map workspace for moorings; inline grant
+          form for other types). */}
       {app.status === "approved" && (
-        mooring ? (
-          <div className="mt-3">
-            <Link to={`/admin/applications/${app.id}`} className="inline-block rounded px-3 py-1.5 text-sm text-white" style={{ background: brand }}>
-              Grant on map →
-            </Link>
-          </div>
-        ) : (
-          <InlineGrant id={app.id} brand={brand} onGranted={onGranted} />
-        )
+        <div className="mt-3">
+          <Link to={`/admin/applications/${app.id}`} className="inline-block rounded px-3 py-1.5 text-sm text-white" style={{ background: brand }}>
+            {mooring ? "Grant on map →" : "Open to grant →"}
+          </Link>
+        </div>
       )}
     </li>
-  );
-}
-
-function InlineGrant({ id, brand, onGranted }: { id: string; brand: string; onGranted: () => Promise<void> }) {
-  const [permitNumber, setPermitNumber] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-
-  async function grant() {
-    setBusy(true);
-    setMsg("");
-    const { response } = await api.POST("/admin/applications/{id}/grant", {
-      params: { path: { id } },
-      body: { permitNumber: permitNumber || undefined },
-    });
-    setBusy(false);
-    if (response.status === 204) {
-      await onGranted();
-    } else if (response.status === 409) {
-      setMsg("Can't grant from the current status.");
-    } else {
-      setMsg("Grant failed.");
-    }
-  }
-
-  return (
-    <div className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3">
-      <label className="block">
-        <span className="block text-xs text-slate-500 mb-1">Permit number (optional)</span>
-        <input
-          className="rounded border px-2 py-1 text-sm"
-          value={permitNumber}
-          onChange={(e) => setPermitNumber(e.target.value)}
-          placeholder="e.g. KR-2026-014"
-        />
-      </label>
-      <button
-        onClick={() => void grant()}
-        disabled={busy}
-        className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-50"
-        style={{ background: brand }}
-      >
-        Grant
-      </button>
-      {msg && <span className="text-sm text-red-600">{msg}</span>}
-    </div>
   );
 }
 
@@ -521,7 +468,7 @@ function GrantedPermits({
   const period = (p: Permit) =>
     p.periodStart || p.periodEnd ? `${p.periodStart ?? "…"} → ${p.periodEnd ?? "…"}` : "";
   return (
-    <section className="mt-10">
+    <section id="granted" className="mt-10 scroll-mt-6">
       <h2 className="text-lg font-bold mb-3" style={{ color: brand }}>Granted permits</h2>
       <ul className="space-y-2">
         {permits.map((p) => (
