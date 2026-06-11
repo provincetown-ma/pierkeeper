@@ -19,9 +19,9 @@ import (
 // the rendered bytes are immutable, so a simple key without a survey version is correct. When
 // the map exceeds maxEntries it is cleared wholesale (cheap, rare — tiles re-render lazily).
 type tileCache struct {
-	mu         sync.Mutex
-	max        int
-	entries    map[string][]byte
+	mu      sync.Mutex
+	max     int
+	entries map[string][]byte
 }
 
 func newTileCache(max int) *tileCache {

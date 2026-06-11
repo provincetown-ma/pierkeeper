@@ -28,8 +28,8 @@ describe("selectModeFlags", () => {
 
 describe("depth ramp", () => {
   it("runs warm (shallow) → blue (deep)", () => {
-    expect(DEPTH_RAMP[0]).toBe("#b91c1c"); // shallow = warm red
-    expect(DEPTH_RAMP[DEPTH_RAMP.length - 1]).toBe("#1e3a8a"); // deep = blue
+    expect(DEPTH_RAMP[0]).toBe("#d73027"); // shallow = warm red (server RdYlBu stop 1)
+    expect(DEPTH_RAMP[DEPTH_RAMP.length - 1]).toBe("#313695"); // deep = dark blue (server stop 5)
   });
   it("builds a left-to-right CSS gradient from the ramp stops", () => {
     const g = depthRampGradient();

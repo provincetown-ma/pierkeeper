@@ -25,7 +25,9 @@ export type StyledKind = keyof typeof FEATURE_STYLES;
 // The depth color ramp (shallow → deep), defined ONCE so the legend gradient roughly
 // matches the server-rendered ST_ColorMap (shallow = warm red/orange = caution, deep =
 // blue). Ordered shallow→deep; used as the legend's CSS gradient stops.
-export const DEPTH_RAMP = ["#b91c1c", "#f97316", "#fde047", "#22c55e", "#0ea5e9", "#1e3a8a"] as const;
+// Exactly the server's depthColorMap RdYlBu 5 stops (rgb 215,48,39 → 49,54,149) so the legend
+// reads true against the rendered tiles — shallow red → deep dark-blue, no green mid-stop.
+export const DEPTH_RAMP = ["#d73027", "#fc8d59", "#ffffbf", "#91bfdb", "#313695"] as const;
 
 // depthRampGradient builds the CSS `linear-gradient(...)` string (left = shallow) for the
 // depth legend bar.

@@ -272,7 +272,7 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
     });
   if (!map.getLayer("depth-raster")) {
     // Sit beneath the lowest existing vector overlay so markers/lines render on top.
-    const below = ["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "moorings-pt"].find((id) => map.getLayer(id));
+    const below = ["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"].find((id) => map.getLayer(id));
     map.addLayer({ id: "depth-raster", type: "raster", source: "depth-tiles", paint: { "raster-opacity": 0.6 } }, below);
   }
 }

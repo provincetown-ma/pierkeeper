@@ -670,8 +670,8 @@ func depthColorMap(lowWaterOffsetM, minDepthM, maxDepthM float64) string {
 	// 5-stop warm→cool ramp (shallow first). RGB picked so red dominates at the shallow end and
 	// blue dominates at the deep end (asserted by the unit test).
 	colors := [][3]int{
-		{215, 48, 39},  // shallow: red
-		{252, 141, 89}, // orange
+		{215, 48, 39},   // shallow: red
+		{252, 141, 89},  // orange
 		{255, 255, 191}, // pale yellow (mid)
 		{145, 191, 219}, // light blue
 		{49, 54, 149},   // deep: dark blue
