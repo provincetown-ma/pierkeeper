@@ -683,7 +683,39 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Approval workspace (Slice 2):** **grant** accepts an optional moved `point` (the HM's
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
-  migration **0021**). `GET /admin/applications/{id}` returns full detail for the workspace.
+  migration **0021**).
+- **Consolidated HM application view (built):** `GET /admin/applications/{id}` returns a rich
+  **`AdminApplicationDetail`** (NOT the queue's `QueueApplication`) — assembled by
+  `applications.Service.GetDetail` in one `WithTenantTx`: the application + the **applicant
+  account** (`userId, displayName, email, phone, accountStatus, emailVerified, createdAt`) + the
+  **full linked vessel** (via `permit_applications.vessel_id`, read holder-agnostically by
+  `GetVesselForAdmin` — `GetVesselForUser` minus the `user_id` filter; tenant RLS is the boundary)
+  **incl. its insurance policy** + the frozen `vesselSnapshot` + the **event/audit history**
+  (`ListApplicationEvents`, the `permit_application_events` timeline finally surfaced) + the
+  **message thread**. The web **`/admin/applications/:id`** page (`ApplicationWorkspace.tsx`,
+  default export `ApplicationDetail`) is now **one consolidated page for ALL permit types** (the
+  mooring map is a panel shown only for mooring kinds; non-mooring apps grant on this page — the
+  queue's inline-grant was removed). Sections: header (type · `StatusBadge` · submitted date),
+  status/type-aware action bar, applicant (+ a **View user →** link to `/admin/users/{userId}`),
+  full vessel + insurance (Expired badge), application + **labeled** custom answers (resolved via
+  the permit-type fields map — never a raw UUID), placement (map), correspondence, history. The
+  queue (`AdminApplications.tsx`) links every row to the detail page.
+- **HM↔applicant message thread + request-info + `awaiting_applicant` status (built):**
+  `application_messages` (tenant-scoped, RLS forced — migration **0037**: `author_role ∈
+  {hm,applicant,system}`, `body`, FK `ON DELETE CASCADE`). The HM posts a plain message (`POST
+  /admin/applications/{id}/messages`, emails the applicant) or **requests info** (`POST
+  /admin/applications/{id}/request-info {body}` — one tx: posts the message + transitions to the
+  new **`awaiting_applicant`** status + emails the applicant). The applicant reads/replies
+  **owner-scoped** (`GET`/`POST /applications/{id}/messages` — `requireOwner` → 403; shown on
+  `MyApplications.tsx` with an amber "the harbormaster requested more information" highlight); an
+  applicant reply on an `awaiting_applicant` app **auto-bounces it to `under_review`** (recorded
+  with `actor_kind='system'`, like the waitlist auto-advance) + notifies admins. `awaiting_applicant`
+  was added to the `statemachine.go` `allowed` map (submitted/under_review → awaiting_applicant;
+  awaiting_applicant → under_review/approved/rejected/waitlisted/withdrawn) and to the
+  `permit_applications_status_check` (0037 up widens it; **the down rewrites orphaned rows to
+  under_review before narrowing** — mirrors 0026). It is **not** added to
+  `CountOpenApplications` (it reads as "waiting on the boater," not needs-action). All mail is
+  best-effort (a failure never rolls back the tx).
 - **Email** (Postmark via `Mailer`) on submit/approve/reject/grant/propose; best-effort.
   Transactional copy **names the permit type** (e.g. "Your Kayak rack application…", "New
   Kayak rack application") rather than hardcoding "mooring" — `Submit` captures the type name
@@ -720,11 +752,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   badge on the admin's "Review applications" link (`Harbor.tsx`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
   authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw` +
-  `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2),
-  admin `GET /admin/applications` + `GET /admin/applications/{id}` + `GET /admin/permits` +
-  `POST /admin/permits/{id}/revoke` (frees a slot + optional auto-offer) +
+  `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2) +
+  **`GET`/`POST /applications/{id}/messages`** (owner-scoped thread read/reply),
+  admin `GET /admin/applications` + `GET /admin/applications/{id}` (the rich `AdminApplicationDetail`) +
+  `GET /admin/permits` + `POST /admin/permits/{id}/revoke` (frees a slot + optional auto-offer) +
   `GET /admin/waitlist?permitTypeId=…` +
   `POST /admin/applications/{id}/{start-review|approve|reject|grant|waitlist|offer}` +
+  **`POST /admin/applications/{id}/messages`** (plain HM message) + **`POST
+  /admin/applications/{id}/request-info`** (`{body}` → `awaiting_applicant` + email) +
   `POST /admin/permit-types/{id}/offer-next` (B2) (grant body:
   `{point?, permitNumber?, note?}`; grant also creates the `permits` row — see "Grant creates
   a permit instance").
