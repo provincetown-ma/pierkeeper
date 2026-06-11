@@ -1,0 +1,182 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import MyApplications from "./MyApplications";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+// A non-empty default set keeps the permits/charges sections happy; individual
+// tests override /applications/mine to focus on the application thread.
+const noPermits: unknown[] = [];
+const noCharges = { charges: [], balanceCents: 0 };
+
+function mountWith(opts: {
+  apps: unknown[];
+  messages?: Record<string, unknown[]>;
+  onPost?: (id: string, body: { body: string }) => void;
+}) {
+  const messages = opts.messages ?? {};
+  server.use(
+    http.get("*/api/v1/applications/mine", () => HttpResponse.json(opts.apps)),
+    http.get("*/api/v1/permits/mine", () => HttpResponse.json(noPermits)),
+    http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+    http.get("*/api/v1/applications/:id/messages", ({ params }) =>
+      HttpResponse.json(messages[params.id as string] ?? []),
+    ),
+    http.post("*/api/v1/applications/:id/messages", async ({ params, request }) => {
+      const body = (await request.json()) as { body: string };
+      opts.onPost?.(params.id as string, body);
+      return HttpResponse.json({
+        id: "m-new",
+        authorRole: "applicant",
+        authorName: "You",
+        body: body.body,
+        createdAt: "2026-06-11T00:00:00Z",
+      });
+    }),
+  );
+  return renderWithProviders(<MyApplications />, { route: "/applications" });
+}
+
+describe("MyApplications — message thread (Phase 4)", () => {
+  it("highlights an awaiting_applicant application and renders the HM message thread", async () => {
+    mountWith({
+      apps: [
+        {
+          id: "a1",
+          kind: "point",
+          status: "awaiting_applicant",
+          permitTypeName: "Mooring permit",
+        },
+      ],
+      messages: {
+        a1: [
+          {
+            id: "m1",
+            authorRole: "hm",
+            authorName: "Harbor Master",
+            body: "Please send your registration number.",
+            createdAt: "2026-06-01T10:00:00Z",
+          },
+        ],
+      },
+    });
+
+    // The amber "requested more information" highlight.
+    expect(
+      await screen.findByText(/requested more information/i),
+    ).toBeInTheDocument();
+
+    // The HM's message renders (role label + author + body) — loaded via a
+    // separate per-application /messages fetch, so await it.
+    expect(
+      await screen.findByText("Please send your registration number."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Harbor Master")).toBeInTheDocument();
+    expect(screen.getByText("Harbormaster")).toBeInTheDocument(); // role badge
+  });
+
+  it("posts a reply and refetches the thread + applications", async () => {
+    let posted: { id: string; body: { body: string } } | null = null;
+    let appsCalls = 0;
+    let threadCalls = 0;
+
+    server.use(
+      http.get("*/api/v1/applications/mine", () => {
+        appsCalls += 1;
+        // First load: awaiting_applicant. After the reply-driven refetch the
+        // backend has bounced it to under_review.
+        const status = appsCalls === 1 ? "awaiting_applicant" : "under_review";
+        return HttpResponse.json([
+          { id: "a1", kind: "point", status, permitTypeName: "Mooring permit" },
+        ]);
+      }),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json(noPermits)),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+      http.get("*/api/v1/applications/:id/messages", () => {
+        threadCalls += 1;
+        return HttpResponse.json([
+          {
+            id: "m1",
+            authorRole: "hm",
+            authorName: "Harbor Master",
+            body: "Please send your registration number.",
+            createdAt: "2026-06-01T10:00:00Z",
+          },
+        ]);
+      }),
+      http.post("*/api/v1/applications/:id/messages", async ({ params, request }) => {
+        posted = { id: params.id as string, body: (await request.json()) as { body: string } };
+        return HttpResponse.json({
+          id: "m-new",
+          authorRole: "applicant",
+          authorName: "You",
+          body: posted.body.body,
+          createdAt: "2026-06-11T00:00:00Z",
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<MyApplications />, { route: "/applications" });
+
+    await screen.findByText(/requested more information/i);
+    const threadAfterLoad = threadCalls;
+
+    await user.type(
+      screen.getByPlaceholderText(/reply|message/i),
+      "Registration is MA-1234.",
+    );
+    await user.click(screen.getByRole("button", { name: /send/i }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted!.id).toBe("a1");
+    expect(posted!.body.body).toBe("Registration is MA-1234.");
+
+    // The thread is refetched and the applications are reloaded (status flips).
+    await waitFor(() => expect(threadCalls).toBeGreaterThan(threadAfterLoad));
+    await waitFor(() => expect(appsCalls).toBeGreaterThan(1));
+  });
+
+  it("does not show the requested-more-info highlight for an ordinary application", async () => {
+    mountWith({
+      apps: [
+        {
+          id: "a2",
+          kind: "point",
+          status: "under_review",
+          permitTypeName: "Mooring permit",
+        },
+      ],
+      messages: { a2: [] },
+    });
+
+    await screen.findByText("Mooring permit");
+    expect(screen.queryByText(/requested more information/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the proposal accept/decline UI working", async () => {
+    let accepted = false;
+    server.use(
+      http.post("*/api/v1/applications/:id/accept", () => {
+        accepted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    mountWith({
+      apps: [
+        {
+          id: "a3",
+          kind: "point",
+          status: "proposed",
+          permitTypeName: "Mooring permit",
+          proposedPoint: JSON.stringify({ type: "Point", coordinates: [-70.5, 42.3] }),
+        },
+      ],
+    });
+
+    const accept = await screen.findByRole("button", { name: /^accept$/i });
+    const card = accept.closest("li") ?? document.body;
+    await within(card as HTMLElement).getByRole("button", { name: /^accept$/i }).click();
+    await waitFor(() => expect(accepted).toBe(true));
+  });
+});

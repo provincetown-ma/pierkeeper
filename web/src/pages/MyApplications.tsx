@@ -21,6 +21,14 @@ type Application = {
   fieldValues?: Record<string, unknown>;
 };
 
+type Message = {
+  id?: string;
+  authorRole: string; // "hm" | "applicant" | "system"
+  authorName: string;
+  body: string;
+  createdAt: string;
+};
+
 type Permit = {
   id: string;
   permitTypeId: string;
@@ -58,6 +66,9 @@ function coords(geojson?: string): string {
   const p = parsePoint(geojson);
   return p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : "";
 }
+
+const fmtDateTime = (s?: string | null): string =>
+  s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
 
 export default function MyApplications() {
   usePageTitle("My permits & applications");
@@ -212,6 +223,11 @@ export default function MyApplications() {
                 <ul className="divide-y rounded-xl border bg-white">
                   {apps.map((a) => (
                     <li key={a.id} className="px-4 py-3">
+                      {a.status === "awaiting_applicant" && (
+                        <div className="mb-2 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
+                          The harbormaster requested more information — reply below.
+                        </div>
+                      )}
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-slate-800">{a.permitTypeName ?? "Mooring"}</span>
                         <StatusBadge status={a.status} />
@@ -246,6 +262,11 @@ export default function MyApplications() {
                           </div>
                         </div>
                       )}
+                      <Thread
+                        applicationId={a.id}
+                        emphasize={a.status === "awaiting_applicant"}
+                        onPosted={() => void load()}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -255,6 +276,119 @@ export default function MyApplications() {
         )}
     </PageShell>
   );
+}
+
+// Per-application correspondence with the harbormaster: the message thread + a
+// reply box. The block shows when there are messages OR the application is
+// awaiting the applicant's reply (so the boater always has a way to respond to a
+// request-for-info); otherwise it stays out of the way.
+function Thread({
+  applicationId,
+  emphasize,
+  onPosted,
+}: {
+  applicationId: string;
+  emphasize: boolean;
+  onPosted: () => void;
+}) {
+  const brand = useBrand();
+  const flash = useFlash();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [open, setOpen] = useState(emphasize);
+  const [draft, setDraft] = useState("");
+
+  const loadThread = useCallback(async () => {
+    const { data } = await api.GET("/applications/{id}/messages", { params: { path: { id: applicationId } } });
+    setMessages((data as Message[]) ?? []);
+  }, [applicationId]);
+
+  useEffect(() => {
+    void loadThread();
+  }, [loadThread]);
+
+  async function send() {
+    const body = draft.trim();
+    if (!body) {
+      flash.error("Write a message first.");
+      return;
+    }
+    await apiCall(
+      () => api.POST("/applications/{id}/messages", { params: { path: { id: applicationId } }, body: { body } }),
+      {
+        flash,
+        success: "Message sent to the harbormaster.",
+        onSuccess: () => {
+          setDraft("");
+          void loadThread();
+          onPosted();
+        },
+      },
+    );
+  }
+
+  const hasMessages = messages.length > 0;
+  // Keep the section out of the way for quiet applications, but always offer a
+  // way to start a message via a subtle affordance.
+  if (!hasMessages && !emphasize && !open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="mt-2 text-xs text-slate-400 hover:text-slate-600 hover:underline"
+      >
+        Message the harbormaster
+      </button>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border bg-slate-50 p-3">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Correspondence</h3>
+      {hasMessages ? (
+        <ul className="mt-2 space-y-2">
+          {messages.map((m) => (
+            <li key={m.id ?? m.createdAt} className="rounded-md border bg-white p-2.5">
+              <div className="mb-1 flex items-center gap-2 text-xs">
+                <span className={`rounded-full px-2 py-0.5 font-medium ${roleBadge(m.authorRole)}`}>
+                  {roleLabel(m.authorRole)}
+                </span>
+                <span className="text-slate-500">{m.authorName}</span>
+                <span className="text-slate-300">·</span>
+                <span className="text-slate-400">{fmtDateTime(m.createdAt)}</span>
+              </div>
+              <div className="whitespace-pre-wrap text-sm text-slate-700">{m.body}</div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-xs text-slate-400">No messages yet — start the conversation below.</p>
+      )}
+      <textarea
+        className={`mt-2 w-full rounded-lg border p-2 text-sm ${emphasize ? "border-amber-400 ring-1 ring-amber-200" : "border-slate-300"}`}
+        rows={3}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="Reply to the harbormaster…"
+        autoFocus={emphasize}
+      />
+      <div className="mt-2">
+        <button onClick={() => void send()} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function roleLabel(role: string): string {
+  if (role === "hm") return "Harbormaster";
+  if (role === "system") return "System";
+  return "You";
+}
+
+function roleBadge(role: string): string {
+  if (role === "hm") return "bg-blue-100 text-blue-800";
+  if (role === "system") return "bg-slate-200 text-slate-600";
+  return "bg-emerald-100 text-emerald-800";
 }
 
 export function StatusBadge({ status }: { status: string }) {
