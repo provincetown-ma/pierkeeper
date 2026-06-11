@@ -111,6 +111,23 @@ LEFT JOIN users u ON u.id = e.actor_user_id
 WHERE e.application_id = $1
 ORDER BY e.created_at;
 
+-- name: InsertApplicationMessage :one
+-- A thread message on an application (tenant-scoped via RLS). author_user_id is NULL for a
+-- system message; author_role is 'hm' | 'applicant' | 'system'.
+INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_role, body)
+VALUES ($1, $2, sqlc.narg(author_user_id), $3, $4)
+RETURNING id, created_at;
+
+-- name: ListApplicationMessages :many
+-- The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
+-- author_name/email are NULL for a system message (author_user_id NULL).
+SELECT m.id, m.author_role, m.body, m.created_at,
+       u.display_name AS author_name, u.email AS author_email
+FROM application_messages m
+LEFT JOIN users u ON u.id = m.author_user_id
+WHERE m.application_id = $1
+ORDER BY m.created_at;
+
 -- name: SetApplicationProposal :exec
 UPDATE permit_applications
 SET proposed_point = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326),

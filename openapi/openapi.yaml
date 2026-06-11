@@ -1011,6 +1011,52 @@ paths:
         "409": { description: illegal transition }
         "403": { description: forbidden }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
+  /admin/applications/{id}/messages:
+    post:
+      operationId: postAdminMessage
+      summary: HM posts a message on the application thread (no status change)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MessageRequest" } } } }
+      responses:
+        "200": { description: the created message, content: { application/json: { schema: { $ref: "#/components/schemas/ApplicationMessage" } } } }
+        "400": { description: empty body }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/applications/{id}/request-info:
+    post:
+      operationId: requestApplicationInfo
+      summary: HM requests more information (records a message + → awaiting_applicant + emails the applicant)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MessageRequest" } } } }
+      responses:
+        "204": { description: requested }
+        "400": { description: empty body }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: illegal transition }
+  /applications/{id}/messages:
+    get:
+      operationId: listApplicationMessages
+      summary: The applicant reads their application's message thread
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the thread, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApplicationMessage" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "404": { description: not found }
+    post:
+      operationId: postApplicantMessage
+      summary: Applicant posts a reply (a reply to a request-for-info bounces it back to under_review)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/MessageRequest" } } } }
+      responses:
+        "200": { description: the created message, content: { application/json: { schema: { $ref: "#/components/schemas/ApplicationMessage" } } } }
+        "400": { description: empty body }
+        "401": { description: not authenticated }
+        "403": { description: not the applicant }
+        "404": { description: not found }
 
 components:
   schemas:
@@ -1667,6 +1713,11 @@ components:
       type: object
       properties:
         note: { type: string }
+    MessageRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, description: "the message text (non-empty)" }
     AssignRequest:
       type: object
       properties:

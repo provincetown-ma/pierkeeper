@@ -163,6 +163,13 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 				CreatedAt: ev.CreatedAt.Time,
 			})
 		}
+
+		// HM↔applicant message thread (Phase 2).
+		msgs, e := loadMessages(ctx, q, appID)
+		if e != nil {
+			return e
+		}
+		out.Messages = msgs
 		return nil
 	})
 	return out, err

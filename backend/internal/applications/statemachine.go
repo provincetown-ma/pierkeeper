@@ -13,6 +13,9 @@ const (
 	StatusWithdrawn   = "withdrawn"
 	StatusWaitlisted  = "waitlisted" // queued for a future opening on a permit type
 	StatusOffered     = "offered"    // a spot opened; applicant may accept or decline
+	// StatusAwaitingApplicant: the HM requested more information; the application waits on
+	// the applicant's reply (a reply bounces it back to under_review).
+	StatusAwaitingApplicant = "awaiting_applicant"
 )
 
 // Application kinds.
@@ -23,12 +26,13 @@ const (
 
 // allowed[from][to] is the single source of truth for legal transitions.
 var allowed = map[string]map[string]bool{
-	StatusSubmitted:   {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true},
-	StatusUnderReview: {StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true},
-	StatusApproved:    {StatusGranted: true, StatusProposed: true, StatusRejected: true},
-	StatusProposed:    {StatusGranted: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
-	StatusWaitlisted:  {StatusOffered: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
-	StatusOffered:     {StatusGranted: true, StatusApproved: true, StatusWaitlisted: true, StatusWithdrawn: true},
+	StatusSubmitted:         {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true, StatusAwaitingApplicant: true},
+	StatusUnderReview:       {StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true, StatusAwaitingApplicant: true},
+	StatusApproved:          {StatusGranted: true, StatusProposed: true, StatusRejected: true},
+	StatusProposed:          {StatusGranted: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusWaitlisted:        {StatusOffered: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},
+	StatusOffered:           {StatusGranted: true, StatusApproved: true, StatusWaitlisted: true, StatusWithdrawn: true},
+	StatusAwaitingApplicant: {StatusUnderReview: true, StatusApproved: true, StatusRejected: true, StatusWaitlisted: true, StatusWithdrawn: true},
 }
 
 // CanTransition reports whether status `from` may move to `to`.

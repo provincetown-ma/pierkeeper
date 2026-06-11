@@ -427,6 +427,40 @@ func (q *Queries) InsertApplicationEvent(ctx context.Context, arg InsertApplicat
 	return err
 }
 
+const insertApplicationMessage = `-- name: InsertApplicationMessage :one
+INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_role, body)
+VALUES ($1, $2, $5, $3, $4)
+RETURNING id, created_at
+`
+
+type InsertApplicationMessageParams struct {
+	TenantID      uuid.UUID   `json:"tenant_id"`
+	ApplicationID uuid.UUID   `json:"application_id"`
+	AuthorRole    string      `json:"author_role"`
+	Body          string      `json:"body"`
+	AuthorUserID  pgtype.UUID `json:"author_user_id"`
+}
+
+type InsertApplicationMessageRow struct {
+	ID        uuid.UUID          `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// A thread message on an application (tenant-scoped via RLS). author_user_id is NULL for a
+// system message; author_role is 'hm' | 'applicant' | 'system'.
+func (q *Queries) InsertApplicationMessage(ctx context.Context, arg InsertApplicationMessageParams) (InsertApplicationMessageRow, error) {
+	row := q.db.QueryRow(ctx, insertApplicationMessage,
+		arg.TenantID,
+		arg.ApplicationID,
+		arg.AuthorRole,
+		arg.Body,
+		arg.AuthorUserID,
+	)
+	var i InsertApplicationMessageRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
 const listApplicationEvents = `-- name: ListApplicationEvents :many
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
        u.email AS actor_email, u.display_name AS actor_name
@@ -465,6 +499,53 @@ func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.
 			&i.CreatedAt,
 			&i.ActorEmail,
 			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listApplicationMessages = `-- name: ListApplicationMessages :many
+SELECT m.id, m.author_role, m.body, m.created_at,
+       u.display_name AS author_name, u.email AS author_email
+FROM application_messages m
+LEFT JOIN users u ON u.id = m.author_user_id
+WHERE m.application_id = $1
+ORDER BY m.created_at
+`
+
+type ListApplicationMessagesRow struct {
+	ID          uuid.UUID          `json:"id"`
+	AuthorRole  string             `json:"author_role"`
+	Body        string             `json:"body"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	AuthorName  *string            `json:"author_name"`
+	AuthorEmail *string            `json:"author_email"`
+}
+
+// The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
+// author_name/email are NULL for a system message (author_user_id NULL).
+func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uuid.UUID) ([]ListApplicationMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listApplicationMessages, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApplicationMessagesRow
+	for rows.Next() {
+		var i ListApplicationMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorRole,
+			&i.Body,
+			&i.CreatedAt,
+			&i.AuthorName,
+			&i.AuthorEmail,
 		); err != nil {
 			return nil, err
 		}

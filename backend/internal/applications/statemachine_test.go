@@ -39,4 +39,17 @@ func TestTransitions(t *testing.T) {
 	// Illegal.
 	no("waitlisted", "granted")
 	no("offered", "proposed")
+
+	// Phase 2 awaiting_applicant (request-info) — legal transitions.
+	ok("submitted", "awaiting_applicant")
+	ok("under_review", "awaiting_applicant")
+	ok("awaiting_applicant", "under_review") // applicant reply bounces it back
+	ok("awaiting_applicant", "approved")
+	ok("awaiting_applicant", "rejected")
+	ok("awaiting_applicant", "waitlisted")
+	ok("awaiting_applicant", "withdrawn")
+	// Illegal: can't request info from a terminal/granted state, and can't grant directly.
+	no("granted", "awaiting_applicant")
+	no("rejected", "awaiting_applicant")
+	no("awaiting_applicant", "granted")
 }

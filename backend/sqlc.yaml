@@ -38,6 +38,7 @@ sql:
       - "migrations/0032_vessels.up.sql"
       - "migrations/0034_swing_circle.up.sql"
       - "migrations/0035_depth_surveys.up.sql"
+      - "migrations/0037_application_messages.up.sql"
     queries: "queries"
     gen:
       go:

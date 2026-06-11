@@ -1,0 +1,320 @@
+package applications
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
+)
+
+// Author roles on a thread message (mirrors application_messages.author_role).
+const (
+	authorHM        = "hm"
+	authorApplicant = "applicant"
+	authorSystem    = "system"
+)
+
+// Message is one entry in the HM↔applicant thread on an application.
+type Message struct {
+	ID         uuid.UUID `json:"id"`
+	AuthorRole string    `json:"authorRole"`
+	AuthorName string    `json:"authorName"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// messageAuthorName prefers the display name, falls back to the email, else "Harbormaster"
+// for an HM message and "System" otherwise (a system message carries a NULL author).
+func messageAuthorName(role string, name, email *string) string {
+	if name != nil && *name != "" {
+		return *name
+	}
+	if email != nil && *email != "" {
+		return *email
+	}
+	if role == authorHM {
+		return "Harbormaster"
+	}
+	return "System"
+}
+
+// loadMessages reads the thread for an application inside the caller's tx and maps it to DTOs.
+func loadMessages(ctx context.Context, q *gen.Queries, appID uuid.UUID) ([]ApplicationMessageDTO, error) {
+	rows, e := q.ListApplicationMessages(ctx, appID)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]ApplicationMessageDTO, 0, len(rows))
+	for _, r := range rows {
+		id := r.ID
+		out = append(out, ApplicationMessageDTO{
+			ID:         &id,
+			AuthorRole: r.AuthorRole,
+			AuthorName: messageAuthorName(r.AuthorRole, r.AuthorName, r.AuthorEmail),
+			Body:       r.Body,
+			CreatedAt:  r.CreatedAt.Time,
+		})
+	}
+	return out, nil
+}
+
+// toMessage maps a freshly-inserted message row to the public Message DTO.
+func toMessage(role, authorName, body string, row gen.InsertApplicationMessageRow) Message {
+	return Message{ID: row.ID, AuthorRole: role, AuthorName: authorName, Body: body, CreatedAt: row.CreatedAt.Time}
+}
+
+// PostAdminMessage records a plain HM message on an application (no status change) and emails
+// the applicant best-effort. Empty body → ErrBadRequest.
+func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body string) (Message, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return Message{}, ErrBadRequest
+	}
+	var out Message
+	var toEmail, typeName, authorName string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		toEmail = app.ApplicantEmail
+		typeName = app.PermitTypeName
+		authorName = adminDisplayName(ctx, q, adminUserID)
+		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
+			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
+			AuthorRole: authorHM, Body: body,
+		})
+		if e != nil {
+			return e
+		}
+		out = toMessage(authorHM, authorName, body, row)
+		return nil
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body)
+	return out, nil
+}
+
+// RequestInfo records an HM message AND moves the application to awaiting_applicant (the HM
+// needs more information), then emails the applicant best-effort. Empty body → ErrBadRequest;
+// an illegal transition (e.g. from granted) → ErrIllegalTransition.
+func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body string) error {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return ErrBadRequest
+	}
+	var toEmail, typeName string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		if !CanTransition(app.Status, StatusAwaitingApplicant) {
+			return ErrIllegalTransition
+		}
+		toEmail = app.ApplicantEmail
+		typeName = app.PermitTypeName
+		// The HM's request is recorded as a thread message.
+		if _, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
+			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
+			AuthorRole: authorHM, Body: body,
+		}); e != nil {
+			return e
+		}
+		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusAwaitingApplicant}); e != nil {
+			return e
+		}
+		from := app.Status
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusAwaitingApplicant,
+			ActorUserID: pgUUID(&adminUserID), ActorKind: "admin", Note: "",
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body)
+	return nil
+}
+
+// PostApplicantMessage records an applicant's reply on their own application. If the
+// application is awaiting_applicant it bounces back to under_review (a SYSTEM-actor event,
+// like waitlist auto-advance) and the active admins are notified. Empty body → ErrBadRequest;
+// a non-owner → ErrNotOwner.
+func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, userID uuid.UUID, body string) (Message, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return Message{}, ErrBadRequest
+	}
+	var out Message
+	var bounced bool
+	var typeName, applicantName string
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		if app.UserID != userID {
+			return ErrNotOwner
+		}
+		typeName = app.PermitTypeName
+		if app.ApplicantName != nil {
+			applicantName = *app.ApplicantName
+		}
+		authorName := messageAuthorName(authorApplicant, app.ApplicantName, &app.ApplicantEmail)
+		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
+			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&userID),
+			AuthorRole: authorApplicant, Body: body,
+		})
+		if e != nil {
+			return e
+		}
+		out = toMessage(authorApplicant, authorName, body, row)
+
+		// A reply to a request-for-info bounces the application back to under_review, recorded
+		// as a system-actor event (NULL actor — the move is automatic, not an HM action).
+		if app.Status == StatusAwaitingApplicant {
+			if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusUnderReview}); e != nil {
+				return e
+			}
+			from := app.Status
+			if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+				TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusUnderReview,
+				ActorUserID: pgUUID(nil), ActorKind: authorSystem, Note: "",
+			}); e != nil {
+				return e
+			}
+			bounced = true
+		}
+		return nil
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	// Notify the active admins that the applicant replied (best-effort, after commit).
+	if bounced {
+		s.notifyAdminsReplied(ctx, tenantID, applicantName, typeName)
+	}
+	return out, nil
+}
+
+// ListMessagesForOwner returns the thread for an application owned by userID (applicant view).
+// A non-owner → ErrNotOwner.
+func (s *Service) ListMessagesForOwner(ctx context.Context, tenantID, appID, userID uuid.UUID) ([]Message, error) {
+	var out []Message
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplication(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		if app.UserID != userID {
+			return ErrNotOwner
+		}
+		rows, e := q.ListApplicationMessages(ctx, appID)
+		if e != nil {
+			return e
+		}
+		out = make([]Message, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, Message{
+				ID:         r.ID,
+				AuthorRole: r.AuthorRole,
+				AuthorName: messageAuthorName(r.AuthorRole, r.AuthorName, r.AuthorEmail),
+				Body:       r.Body,
+				CreatedAt:  r.CreatedAt.Time,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// adminDisplayName resolves an admin user's display name (or email) inside the caller's tx,
+// for stamping the message author name on the returned DTO; falls back to "Harbormaster".
+func adminDisplayName(ctx context.Context, q *gen.Queries, adminUserID uuid.UUID) string {
+	u, e := q.GetUserByID(ctx, adminUserID)
+	if e != nil {
+		return "Harbormaster"
+	}
+	return messageAuthorName(authorHM, u.DisplayName, &u.Email)
+}
+
+// ---------- emails (best-effort, branded per-municipality) ----------
+
+// sendApplicantMessage tells the applicant the harbor master sent them a message.
+func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body string) {
+	if to == "" {
+		return
+	}
+	name := typeNameOr(typeName)
+	s.sendRendered(ctx, to, "New message about your "+name+" application", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "The harbor master sent you a message.",
+		Heading:   "New message from the harbor master",
+		Body:      []string{"The harbor master sent you a message about your " + name + " application:", body, "Sign in to your applications to reply."},
+	})
+}
+
+// sendInfoRequested tells the applicant the harbor master needs more information.
+func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body string) {
+	if to == "" {
+		return
+	}
+	name := typeNameOr(typeName)
+	s.sendRendered(ctx, to, "More information needed for your "+name+" application", email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "The harbor master needs more information.",
+		Heading:   "More information needed",
+		Body:      []string{"The harbor master needs more information about your " + name + " application:", body, "Sign in to your applications to reply."},
+	})
+}
+
+// notifyAdminsReplied emails the municipality's active admins that an applicant replied to a
+// request for information (the application is back under review). Best-effort, after commit.
+func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, applicantName, typeName string) {
+	var emails []string
+	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListTenantAdmins(ctx)
+		for _, r := range rows {
+			if r.Status == "active" {
+				emails = append(emails, r.Email)
+			}
+		}
+		return e
+	})
+	if len(emails) == 0 {
+		return
+	}
+	name := typeNameOr(typeName)
+	who := applicantName
+	if who == "" {
+		who = "An applicant"
+	}
+	subject := "Applicant replied — " + name + " application"
+	htmlBody, textBody := email.Render(email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "An applicant replied to your request for information.",
+		Heading:   subject,
+		Body:      []string{who + " replied to your request for information on a " + name + " application. It's back under review in the harbor console."},
+	})
+	for _, to := range emails {
+		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+	}
+}

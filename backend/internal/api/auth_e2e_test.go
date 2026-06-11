@@ -30,17 +30,33 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
-// captureMailer records the most recent email so tests can extract token links.
+// captureMailer records the most recent email (for token links) plus the full history (so
+// tests can assert transactional mail to a given recipient).
 type captureMailer struct {
 	mu   sync.Mutex
 	last auth.Email
+	sent []auth.Email
 }
 
 func (m *captureMailer) Send(_ context.Context, e auth.Email) error {
 	m.mu.Lock()
 	m.last = e
+	m.sent = append(m.sent, e)
 	m.mu.Unlock()
 	return nil
+}
+
+// to returns every captured email addressed to a recipient (in send order).
+func (m *captureMailer) to(addr string) []auth.Email {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []auth.Email
+	for _, e := range m.sent {
+		if e.To == addr {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 func (m *captureMailer) token() string {
 	m.mu.Lock()

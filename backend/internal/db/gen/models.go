@@ -9,6 +9,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ApplicationMessage struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	ApplicationID uuid.UUID          `json:"application_id"`
+	AuthorUserID  pgtype.UUID        `json:"author_user_id"`
+	AuthorRole    string             `json:"author_role"`
+	Body          string             `json:"body"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuthToken struct {
 	ID         uuid.UUID          `json:"id"`
 	TenantID   uuid.UUID          `json:"tenant_id"`

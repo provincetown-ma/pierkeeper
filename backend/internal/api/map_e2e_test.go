@@ -35,6 +35,7 @@ type mapEnv struct {
 	tenantID   uuid.UUID
 	superPool  *pgxpool.Pool
 	store      *db.Store
+	mail       *captureMailer
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -89,7 +90,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	vesselsvc := vessels.NewService(store)
-	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc), permits.NewService(store), billing.NewService(store), vesselsvc), resolver, sessions, store, nil)
+	mail := &captureMailer{}
+	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc), permits.NewService(store), billing.NewService(store), vesselsvc), resolver, sessions, store, nil)
 
 	// This tenant is inserted directly via SQL (not platform.Create), so seed its built-in
 	// vessel types explicitly — mirrors the Mooring permit type seed above.
@@ -99,7 +101,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail}
 }
 
 func (e *mapEnv) client(t *testing.T, host string) *client {

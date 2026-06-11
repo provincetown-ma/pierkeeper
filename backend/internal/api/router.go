@@ -83,6 +83,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
 			r.Post("/applications/{id}/accept-offer", si.AcceptOffer)
 			r.Post("/applications/{id}/decline-offer", si.DeclineOffer)
+			// Applicant message thread (read + reply; a reply bounces a request-for-info back).
+			r.Get("/applications/{id}/messages", si.ListApplicationMessages)
+			r.Post("/applications/{id}/messages", si.PostApplicantMessage)
 
 			// Self-service vessels + reusable insurance policies (holder-scoped).
 			r.Get("/vessels/mine", si.ListMyVessels)
@@ -113,6 +116,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)
 			r.Post("/admin/applications/{id}/grant", si.GrantApplication)
 			r.Post("/admin/applications/{id}/propose", si.ProposeApplication)
+			// HM message thread + request-info (→ awaiting_applicant).
+			r.Post("/admin/applications/{id}/messages", si.PostAdminMessage)
+			r.Post("/admin/applications/{id}/request-info", si.RequestApplicationInfo)
 			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
 			r.Get("/admin/waitlist", si.GetWaitlist)
 			r.Post("/admin/applications/{id}/waitlist", si.WaitlistApplication)

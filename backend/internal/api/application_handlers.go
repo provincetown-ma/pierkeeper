@@ -431,6 +431,109 @@ func toAPIMessages(msgs []applications.ApplicationMessageDTO) []ApplicationMessa
 	return out
 }
 
+// messageToAPI maps a service Message (a single thread entry) to the generated API model.
+func messageToAPI(m applications.Message) ApplicationMessage {
+	id := m.ID
+	return ApplicationMessage{
+		Id: &id, AuthorRole: m.AuthorRole, AuthorName: m.AuthorName,
+		Body: m.Body, CreatedAt: m.CreatedAt.Format(time.RFC3339),
+	}
+}
+
+// PostAdminMessage records a plain HM message on the application thread (no status change).
+func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageRequestObject) (PostAdminMessageResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return PostAdminMessage400Response{}, nil
+	}
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	switch {
+	case errors.Is(err, applications.ErrBadRequest):
+		return PostAdminMessage400Response{}, nil
+	case errors.Is(err, applications.ErrNotFound):
+		return PostAdminMessage404Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return PostAdminMessage200JSONResponse(messageToAPI(m)), nil
+}
+
+// RequestApplicationInfo records an HM message + moves the application to awaiting_applicant.
+func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicationInfoRequestObject) (RequestApplicationInfoResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return RequestApplicationInfo400Response{}, nil
+	}
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	switch {
+	case errors.Is(err, applications.ErrBadRequest):
+		return RequestApplicationInfo400Response{}, nil
+	case errors.Is(err, applications.ErrNotFound):
+		return RequestApplicationInfo404Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return RequestApplicationInfo409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return RequestApplicationInfo204Response{}, nil
+}
+
+// ListApplicationMessages returns the applicant's own application thread.
+func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicationMessagesRequestObject) (ListApplicationMessagesResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return ListApplicationMessages401Response{}, nil
+	}
+	msgs, err := s.apps.ListMessagesForOwner(ctx, t.ID, req.Id, id.SubjectID)
+	switch {
+	case errors.Is(err, applications.ErrNotOwner):
+		return ListApplicationMessages403Response{}, nil
+	case errors.Is(err, applications.ErrNotFound):
+		return ListApplicationMessages404Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	out := make([]ApplicationMessage, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, messageToAPI(m))
+	}
+	return ListApplicationMessages200JSONResponse(out), nil
+}
+
+// PostApplicantMessage records the applicant's reply (bouncing an awaiting_applicant app back
+// to under_review).
+func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMessageRequestObject) (PostApplicantMessageResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return PostApplicantMessage401Response{}, nil
+	}
+	if req.Body == nil {
+		return PostApplicantMessage400Response{}, nil
+	}
+	m, err := s.apps.PostApplicantMessage(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	switch {
+	case errors.Is(err, applications.ErrBadRequest):
+		return PostApplicantMessage400Response{}, nil
+	case errors.Is(err, applications.ErrNotOwner):
+		return PostApplicantMessage403Response{}, nil
+	case errors.Is(err, applications.ErrNotFound):
+		return PostApplicantMessage404Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return PostApplicantMessage200JSONResponse(messageToAPI(m)), nil
+}
+
 func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
