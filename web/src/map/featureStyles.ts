@@ -22,6 +22,37 @@ export const FEATURE_STYLES = {
 
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
+// Mooring status → color, defined ONCE so the map dots (MapView `moorings-pt`), the click
+// popup status pill, and the Harbor legend all agree. The `default` is the fallback when a
+// mooring's `status` isn't exposed (e.g. the `fully_hidden` ownership policy) — slate.
+export const MOORING_STATUS_COLORS = {
+  available: "#22c55e", // green
+  applied_for: "#f59e0b", // amber
+  assigned: "#2563eb", // blue
+  inactive: "#94a3b8", // slate
+  default: "#64748b", // slate — status absent/unknown
+} as const;
+
+export type MooringStatus = keyof typeof MOORING_STATUS_COLORS;
+
+// mooringStatusColor resolves a (possibly absent/unknown) status to its color, falling back
+// to the `default`. Shared by the popup pill so the color logic lives once.
+export function mooringStatusColor(status: unknown): string {
+  const key = String(status ?? "");
+  return key in MOORING_STATUS_COLORS && key !== "default"
+    ? MOORING_STATUS_COLORS[key as MooringStatus]
+    : MOORING_STATUS_COLORS.default;
+}
+
+// Human label for a mooring status (for the popup pill + legend).
+export const MOORING_STATUS_LABELS: Record<MooringStatus, string> = {
+  available: "Available",
+  applied_for: "Applied for",
+  assigned: "Assigned",
+  inactive: "Inactive",
+  default: "Mooring",
+};
+
 // The depth color ramp (shallow → deep), defined ONCE so the legend gradient roughly
 // matches the server-rendered ST_ColorMap (shallow = warm red/orange = caution, deep =
 // blue). Ordered shallow→deep; used as the legend's CSS gradient stops.

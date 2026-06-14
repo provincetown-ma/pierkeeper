@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -10,6 +10,25 @@ describe("FEATURE_STYLES", () => {
     expect(FEATURE_STYLES["mooring-field"].color).toBe("#16a34a");
     expect(FEATURE_STYLES["mooring-field"].lineDash).toEqual([2, 2]);
     expect(FEATURE_STYLES["mooring-field"].fillOpacity).toBe(0.08);
+  });
+});
+
+describe("MOORING_STATUS_COLORS", () => {
+  it("has a distinct color for each of the 4 statuses plus a fallback", () => {
+    expect(MOORING_STATUS_COLORS.available).toBe("#22c55e");
+    expect(MOORING_STATUS_COLORS.applied_for).toBe("#f59e0b");
+    expect(MOORING_STATUS_COLORS.assigned).toBe("#2563eb");
+    expect(MOORING_STATUS_COLORS.inactive).toBe("#94a3b8");
+    expect(MOORING_STATUS_COLORS.default).toBe("#64748b");
+    const colors = ["available", "applied_for", "assigned", "inactive"].map((s) => MOORING_STATUS_COLORS[s as keyof typeof MOORING_STATUS_COLORS]);
+    expect(new Set(colors).size).toBe(4); // all distinct
+  });
+  it("mooringStatusColor falls back to default for absent/unknown status", () => {
+    expect(mooringStatusColor("assigned")).toBe(MOORING_STATUS_COLORS.assigned);
+    expect(mooringStatusColor(undefined)).toBe(MOORING_STATUS_COLORS.default);
+    expect(mooringStatusColor("")).toBe(MOORING_STATUS_COLORS.default);
+    expect(mooringStatusColor("bogus")).toBe(MOORING_STATUS_COLORS.default);
+    expect(mooringStatusColor("default")).toBe(MOORING_STATUS_COLORS.default);
   });
 });
 

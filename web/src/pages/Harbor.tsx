@@ -5,6 +5,7 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useMapData } from "../map/useMapData";
 import { MapView, type MapPick } from "../map/MapView";
+import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { ApplyPanel } from "../map/ApplyPanel";
 import { api } from "../auth/csrf";
 import { geo, type Point } from "../lib/geojson";
@@ -230,10 +231,14 @@ export default function Harbor() {
         ))}
       </div>
 
-      {/* Legend */}
+      {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas */}
       <div className="absolute bottom-6 left-4 z-10 rounded-xl bg-white/90 shadow px-4 py-3 text-xs text-slate-600 space-y-1">
-        <div><span className="inline-block w-3 h-3 rounded-full align-middle mr-2" style={{ background: brand }} />Occupied mooring</div>
-        <div><span className="inline-block w-3 h-3 rounded-full border-2 align-middle mr-2" style={{ borderColor: brand, background: "#fff" }} />Available mooring</div>
+        {(["available", "applied_for", "assigned", "inactive"] as const).map((s) => (
+          <div key={s}>
+            <span className="inline-block w-3 h-3 rounded-full align-middle mr-2" style={{ background: MOORING_STATUS_COLORS[s] }} />
+            {MOORING_STATUS_LABELS[s]}
+          </div>
+        ))}
         <div><span className="inline-block w-3 h-3 align-middle mr-2" style={{ background: "#dc2626", opacity: 0.4 }} />Restricted area</div>
       </div>
     </div>

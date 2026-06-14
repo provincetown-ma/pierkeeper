@@ -458,10 +458,24 @@ PostGIS spatial domain + interactive maps.
   create/draw affordances hide while any feature is being edited (so the edit Card/form is the
   only active panel). Each Moorings / Restricted areas / Mooring fields list row keeps its
   **inline-editable name** (blur → name-only PUT) plus an **edit** button (→ `startEdit`).
+- **Moorings are color-coded by status** (`map/featureStyles.ts` `MOORING_STATUS_COLORS`, the
+  single source — `available` green `#22c55e`, `applied_for` amber `#f59e0b`, `assigned` blue
+  `#2563eb`, `inactive` slate `#94a3b8`, `default` slate `#64748b` for an absent status, e.g.
+  under the `fully_hidden` ownership policy). `MapView`'s `moorings-pt` paints `circle-color` via
+  a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
+  reserved-radius **swing circles stay brand-colored** (status-independent). The **click popup**
+  (`mooringPopupHTML`, exported + unit-tested) renders for **every** mooring: a colored status
+  **pill** (`MOORING_STATUS_LABELS`) + the `label` header, then — for `assigned` — vessel
+  (name · type · LOA) · **Owner: {holderName}** · Permit # (+ admin-only `ownerEmail`). The
+  **Harbor static legend** (bottom-left) is the matching status key (Available/Applied for/
+  Assigned/Inactive swatches + Restricted area), driven by `MOORING_STATUS_COLORS`/`_LABELS`.
+  Backend exposure is unchanged: `spatial.ownerProps` already surfaces the raw `status` for all
+  moorings under `occupancy_only` (default) + `owner_names_public`; `fully_hidden` exposes none
+  (→ the slate fallback).
 - **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
-  red, mooring-field green dashed, + the select-mode handle styling), shared by `useMapEditor`
-  AND `MapView.renderHarborLayers` (the per-tenant `brand` for harbor/approved-waters/occupied
-  moorings + the moorings data-driven `["case",…]` fill stay parameters, not in the config). Pure
+  red, mooring-field green dashed, + the select-mode handle styling; `MOORING_STATUS_COLORS` for
+  the status-coded mooring dots), shared by `useMapEditor` AND `MapView.renderHarborLayers` (the
+  per-tenant `brand` for harbor/approved-waters stays a parameter, not in the config). Pure
   geom↔text helpers are `web/src/map/geomText.ts` (`firstRing`/`ringToText`/`parseRingText`/
   `pointToText`/`parsePointText`, **unit-tested**). The MapLibre/Terra Draw orchestration is
   **manually smoke-tested** (jsdom can't render a map — convention #17's documented carve-out).

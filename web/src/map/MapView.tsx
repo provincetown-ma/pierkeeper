@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
-import { FEATURE_STYLES, depthRampGradient } from "./featureStyles";
+import { FEATURE_STYLES, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS } from "./featureStyles";
 import { addLayerToggles } from "./layerToggles";
 import { circlePolygon } from "../lib/circle";
 import type { MapData } from "./useMapData";
@@ -220,16 +220,22 @@ function esc(v: unknown): string {
   return String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 
-// mooringPopupHTML renders the public mooring card (vessel + permit holder + permit number);
-// the harbor master's payload also carries ownerEmail. All values are escaped (user input).
-function mooringPopupHTML(p: Record<string, unknown>): string {
-  const occupied = p.status === "assigned" || p.occupied === true;
+// mooringPopupHTML renders the mooring card for ANY mooring: a header with a colored status
+// pill + the mooring label, then — for assigned moorings — the vessel, owner (the permit
+// holder's name), and permit number (the HM payload also carries ownerEmail). All values are
+// escaped (user input). Exported for unit testing (pure function; the map paint itself is the
+// jsdom carve-out).
+export function mooringPopupHTML(p: Record<string, unknown>): string {
+  const status = p.status != null ? String(p.status) : "";
+  const color = mooringStatusColor(status);
+  const label = MOORING_STATUS_LABELS[(status in MOORING_STATUS_LABELS ? status : "default") as keyof typeof MOORING_STATUS_LABELS];
+  const pill = `<span style="display:inline-block;padding:1px 8px;border-radius:9999px;background:${color};color:#fff;font-weight:600;font-size:11px">${esc(label)}</span>`;
+  const header = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">${pill}${p.label ? `<b>${esc(p.label)}</b>` : ""}</div>`;
   const rows: string[] = [];
   if (p.vesselName) rows.push(`<div>🛥 <b>${esc(p.vesselName)}</b>${p.vesselType ? ` · ${esc(p.vesselType)}` : ""}${p.vesselLoaFt ? ` · ${esc(p.vesselLoaFt)} ft` : ""}</div>`);
-  if (p.holderName) rows.push(`<div>Permit holder: ${esc(p.holderName)}</div>`);
+  if (p.holderName) rows.push(`<div>Owner: ${esc(p.holderName)}</div>`);
   if (p.permitNumber) rows.push(`<div>Permit #: ${esc(p.permitNumber)}</div>`);
   if (p.ownerEmail) rows.push(`<div style="color:#64748b">${esc(p.ownerEmail)}</div>`);
-  const header = rows.length ? "" : `<div><b>${occupied ? "Occupied" : "Available"} mooring</b></div>`;
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
@@ -309,10 +315,20 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       type: "circle",
       source: "moorings",
       paint: {
-        "circle-radius": 6,
+        "circle-radius": 7,
         "circle-stroke-width": 2,
-        "circle-stroke-color": brand,
-        "circle-color": ["case", ["==", ["get", "occupied"], true], brand, ["==", ["get", "status"], "assigned"], brand, "#ffffff"],
+        "circle-stroke-color": "#ffffff",
+        // Color by status (defined once in featureStyles); fallback slate when status is
+        // absent (e.g. the fully_hidden ownership policy exposes no status).
+        "circle-color": [
+          "match",
+          ["get", "status"],
+          "available", MOORING_STATUS_COLORS.available,
+          "applied_for", MOORING_STATUS_COLORS.applied_for,
+          "assigned", MOORING_STATUS_COLORS.assigned,
+          "inactive", MOORING_STATUS_COLORS.inactive,
+          MOORING_STATUS_COLORS.default,
+        ],
       },
     });
   // Swing circles for existing moorings (faint) — so an applying boater sees the field "full".
