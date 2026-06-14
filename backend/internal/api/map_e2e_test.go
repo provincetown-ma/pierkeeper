@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
@@ -90,12 +91,17 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	vesselsvc := vessels.NewService(store)
+	profilesvc := profile.NewService(store)
 	mail := &captureMailer{}
-	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc), permits.NewService(store), billing.NewService(store), vesselsvc), resolver, sessions, store, nil)
+	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc), resolver, sessions, store, nil)
 
 	// This tenant is inserted directly via SQL (not platform.Create), so seed its built-in
 	// vessel types explicitly — mirrors the Mooring permit type seed above.
 	if err := vesselsvc.SeedDefaults(ctx, tid); err != nil {
+		t.Fatal(err)
+	}
+	// Likewise seed the built-in applicant profile-field schema.
+	if err := profilesvc.SeedDefaults(ctx, tid); err != nil {
 		t.Fatal(err)
 	}
 

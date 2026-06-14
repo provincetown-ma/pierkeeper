@@ -17,6 +17,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
@@ -58,7 +59,7 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store)), resolver, sessions, store, nil)
+	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store)), resolver, sessions, store, nil)
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)

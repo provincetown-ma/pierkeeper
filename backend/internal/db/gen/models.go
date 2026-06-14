@@ -140,6 +140,7 @@ type Permit struct {
 	MooringID     pgtype.UUID        `json:"mooring_id"`
 	PermitSpotID  pgtype.UUID        `json:"permit_spot_id"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	Conditional   bool               `json:"conditional"`
 }
 
 type PermitApplication struct {
@@ -251,6 +252,19 @@ type PlatformAuthToken struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type ProfileField struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	FieldKey    string             `json:"field_key"`
+	Label       string             `json:"label"`
+	FieldType   string             `json:"field_type"`
+	Requirement string             `json:"requirement"`
+	Options     []byte             `json:"options"`
+	Position    int32              `json:"position"`
+	BuiltIn     bool               `json:"built_in"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type RestrictedArea struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
@@ -301,6 +315,7 @@ type User struct {
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	Status          string             `json:"status"`
 	DisplayName     *string            `json:"display_name"`
+	ProfileValues   []byte             `json:"profile_values"`
 }
 
 type Vessel struct {

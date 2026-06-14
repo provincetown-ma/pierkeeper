@@ -110,3 +110,76 @@ func TestValidateFieldValues(t *testing.T) {
 		}
 	})
 }
+
+// TestValidateAddressField covers the structured address field type. isEmpty returns
+// false for non-string values, so the address case MUST do its own required-parts check.
+func TestValidateAddressField(t *testing.T) {
+	req := []FieldDef{{ID: "addr", Type: "address", Required: true}}
+	opt := []FieldDef{{ID: "addr", Type: "address", Required: false}}
+
+	full := map[string]any{"street": "1 Main St", "city": "Provincetown", "state": "MA", "zip": "02657"}
+
+	t.Run("required complete -> ok", func(t *testing.T) {
+		if err := ValidateFieldValues(req, map[string]any{"addr": full}); err != nil {
+			t.Fatalf("expected valid, got %v", err)
+		}
+	})
+
+	t.Run("required street2 omitted -> ok", func(t *testing.T) {
+		// street2 is optional; the four required parts are present.
+		if err := ValidateFieldValues(req, map[string]any{"addr": full}); err != nil {
+			t.Fatalf("expected valid (street2 optional), got %v", err)
+		}
+	})
+
+	t.Run("required missing a part -> error", func(t *testing.T) {
+		missing := map[string]any{"street": "1 Main St", "city": "Provincetown", "state": "MA"} // no zip
+		if err := ValidateFieldValues(req, map[string]any{"addr": missing}); err == nil {
+			t.Fatalf("expected error for required address missing zip")
+		}
+	})
+
+	t.Run("required empty-string part -> error", func(t *testing.T) {
+		blank := map[string]any{"street": "1 Main St", "city": "", "state": "MA", "zip": "02657"}
+		if err := ValidateFieldValues(req, map[string]any{"addr": blank}); err == nil {
+			t.Fatalf("expected error for required address with blank city")
+		}
+	})
+
+	t.Run("required empty object {} -> error", func(t *testing.T) {
+		// The crux: isEmpty({}) is false, so the generic gate would pass; the case must reject it.
+		if err := ValidateFieldValues(req, map[string]any{"addr": map[string]any{}}); err == nil {
+			t.Fatalf("expected error for required address with empty object")
+		}
+	})
+
+	t.Run("required absent -> error", func(t *testing.T) {
+		if err := ValidateFieldValues(req, map[string]any{}); err == nil {
+			t.Fatalf("expected error for required address absent")
+		}
+	})
+
+	t.Run("optional empty -> ok", func(t *testing.T) {
+		if err := ValidateFieldValues(opt, map[string]any{}); err != nil {
+			t.Fatalf("expected optional absent to pass, got %v", err)
+		}
+		if err := ValidateFieldValues(opt, map[string]any{"addr": map[string]any{}}); err != nil {
+			t.Fatalf("expected optional empty object to pass, got %v", err)
+		}
+	})
+
+	t.Run("optional present must be a well-formed object", func(t *testing.T) {
+		if err := ValidateFieldValues(opt, map[string]any{"addr": full}); err != nil {
+			t.Fatalf("expected optional complete to pass, got %v", err)
+		}
+	})
+
+	t.Run("non-object -> error", func(t *testing.T) {
+		if err := ValidateFieldValues(req, map[string]any{"addr": "123 Main St"}); err == nil {
+			t.Fatalf("expected error for non-object address value (required)")
+		}
+		if err := ValidateFieldValues(opt, map[string]any{"addr": "123 Main St"}); err == nil {
+			t.Fatalf("expected error for non-object address value (optional present)")
+		}
+	})
+}

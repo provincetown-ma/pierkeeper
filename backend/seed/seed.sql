@@ -159,6 +159,22 @@ END
 $vessels$;
 
 -- ---------------------------------------------------------------------------
+-- Built-in applicant profile-field schema per tenant (idempotent). Mirrors
+-- internal/profile SeedDefaults / catalog.go + migration 0038's backfill; this covers the
+-- directly-seeded demo tenants (the app SeedDefaults path covers console-created tenants).
+-- ---------------------------------------------------------------------------
+INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, position, built_in)
+SELECT t.id, v.field_key, v.label, v.field_type, v.requirement, v.position, true
+FROM tenants t
+CROSS JOIN (VALUES
+  ('full_name',        'Full name',        'text',    'required', 0),
+  ('mailing_address',  'Mailing address',  'address', 'required', 1),
+  ('phone',            'Phone',            'text',    'optional', 2),
+  ('seasonal_address', 'Seasonal address', 'address', 'optional', 3)
+) AS v(field_key, label, field_type, requirement, position)
+WHERE NOT EXISTS (SELECT 1 FROM profile_fields pf WHERE pf.tenant_id = t.id);
+
+-- ---------------------------------------------------------------------------
 -- Demo harbor geometry (idempotent: only seeds when a tenant has no boundary).
 -- Runs as superuser, so RLS is bypassed and we can write any tenant's rows.
 -- ---------------------------------------------------------------------------

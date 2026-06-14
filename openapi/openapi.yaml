@@ -224,6 +224,99 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
 
+  /admin/profile-fields:
+    get:
+      operationId: getProfileSchema
+      summary: The tenant's applicant profile-field schema + built-in field menu (admin)
+      responses:
+        "200": { description: profile schema, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileSchema" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    put:
+      operationId: saveProfileSchema
+      summary: Replace the tenant's applicant profile-field schema (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fields]
+              properties:
+                fields: { type: array, items: { $ref: "#/components/schemas/ProfileFieldInput" } }
+      responses:
+        "200": { description: saved schema, content: { application/json: { schema: { $ref: "#/components/schemas/ProfileSchema" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+
+  /profile-fields:
+    get:
+      operationId: getPublicProfileFields
+      summary: The tenant's applicant profile-field defs (public; tenant required; auth optional)
+      description: >-
+        Returns the profile-field schema so the anonymous apply form can render required
+        fields. 404 in platform context (no tenant).
+      responses:
+        "200":
+          description: profile fields
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fields]
+                properties:
+                  fields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
+        "404": { description: platform context }
+
+  /me/profile:
+    get:
+      operationId: getMyProfile
+      summary: The authenticated user's profile (schema + values)
+      responses:
+        "200": { description: profile, content: { application/json: { schema: { $ref: "#/components/schemas/MyProfile" } } } }
+        "401": { description: not authenticated }
+    put:
+      operationId: saveMyProfile
+      summary: Save (merge) the authenticated user's profile values
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: profile, content: { application/json: { schema: { $ref: "#/components/schemas/MyProfile" } } } }
+        "400": { description: invalid (required field missing) }
+        "401": { description: not authenticated }
+
+  /admin/users/{id}/profile:
+    put:
+      operationId: saveAdminUserProfile
+      summary: Save (merge) one user's profile values (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: { type: object, additionalProperties: true }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+
   /admin/tenants:
     get:
       operationId: listTenants
@@ -1420,6 +1513,48 @@ components:
         insuranceShow: { type: string, enum: [never, always, commercial] }
         insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
         fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeFieldInput" } }
+    Address:
+      type: object
+      description: "The structured value stored for a profile field of type=address (documentary)."
+      properties:
+        street: { type: string }
+        street2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        zip: { type: string }
+    ProfileField:
+      type: object
+      required: [key, label, type, requirement, builtIn]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean, address] }
+        requirement: { type: string, enum: [optional, required] }
+        options: { type: array, items: { type: string } }
+        builtIn: { type: boolean }
+        position: { type: integer }
+    ProfileFieldInput:
+      type: object
+      required: [key, type, requirement, builtIn]
+      properties:
+        key: { type: string, description: "catalog key (built-in) or custom slug (optional; derived from label)" }
+        label: { type: string }
+        type: { type: string, enum: [text, number, date, select, boolean, address] }
+        requirement: { type: string, enum: [optional, required] }
+        options: { type: array, items: { type: string } }
+        builtIn: { type: boolean }
+    ProfileSchema:
+      type: object
+      required: [fields, builtInFields]
+      properties:
+        fields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
+        builtInFields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
+    MyProfile:
+      type: object
+      required: [fields, values]
+      properties:
+        fields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
+        values: { type: object, additionalProperties: true }
     InsurancePolicy:
       type: object
       required: [id, insuredName]

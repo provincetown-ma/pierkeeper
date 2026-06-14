@@ -69,6 +69,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
+			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
 		})
 
@@ -97,6 +98,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/insurance-policies", si.CreateInsurance)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
 			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
+
+			// Self-service applicant profile (schema + values; merge-not-blank save).
+			r.Get("/me/profile", si.GetMyProfile)
+			r.Put("/me/profile", si.SaveMyProfile)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
@@ -131,7 +136,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/users/{id}/insurance", si.GetAdminUserInsurance)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)
 			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
+			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
+
+			// Applicant profile-field schema configurator (admin).
+			r.Get("/admin/profile-fields", si.GetProfileSchema)
+			r.Put("/admin/profile-fields", si.SaveProfileSchema)
 
 			// Platform console: municipality lifecycle. Super-admin (apex) only —
 			// stricter than the surrounding RequireAdmin group.

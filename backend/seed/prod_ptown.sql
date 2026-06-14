@@ -152,6 +152,20 @@ BEGIN
 END
 $vessels$;
 
+-- Built-in applicant profile-field schema (idempotent). Mirrors internal/profile
+-- SeedDefaults / catalog.go + migration 0038's backfill.
+INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, position, built_in)
+SELECT t.id, v.field_key, v.label, v.field_type, v.requirement, v.position, true
+FROM tenants t
+CROSS JOIN (VALUES
+  ('full_name',        'Full name',        'text',    'required', 0),
+  ('mailing_address',  'Mailing address',  'address', 'required', 1),
+  ('phone',            'Phone',            'text',    'optional', 2),
+  ('seasonal_address', 'Seasonal address', 'address', 'optional', 3)
+) AS v(field_key, label, field_type, requirement, position)
+WHERE t.slug='ptown'
+  AND NOT EXISTS (SELECT 1 FROM profile_fields pf WHERE pf.tenant_id = t.id);
+
 -- Provincetown harbor geometry (~ -70.182, 42.049). Idempotent guards mirror seed.sql.
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
 SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM tenants WHERE slug='ptown'

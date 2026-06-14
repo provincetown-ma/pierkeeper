@@ -28,11 +28,23 @@ type FieldDef struct {
 //   - a number value must be numeric (JSON number or numeric string);
 //   - a date value must parse as RFC3339 or 2006-01-02;
 //   - a boolean value must be a bool;
-//   - a text value may be any string.
+//   - a text value may be any string;
+//   - an address value must be a JSON object; if the field is required it must carry
+//     non-empty street/city/state/zip (street2 optional). A present optional address must
+//     still be a well-formed object.
 //
 // Unknown keys in values are ignored (not an error).
 func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 	for _, d := range defs {
+		// Address has its own emptiness/required handling: isEmpty returns false for a
+		// non-string (e.g. {}), so the generic required gate below would wrongly pass an
+		// empty address object. Handle it entirely in validateAddress.
+		if d.Type == "address" {
+			if err := validateAddress(d, values[d.ID], values); err != nil {
+				return err
+			}
+			continue
+		}
 		v, present := values[d.ID]
 		if !present || isEmpty(v) {
 			if d.Required {
@@ -66,6 +78,59 @@ func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// addressRequiredParts are the keys an address must carry (street2 is optional).
+var addressRequiredParts = []string{"street", "city", "state", "zip"}
+
+// validateAddress checks a (possibly absent) address value against its field def. A required
+// address must be an object with non-empty street/city/state/zip; an optional address may be
+// absent or empty, but a present non-empty value must be a well-formed object.
+func validateAddress(d FieldDef, v any, values map[string]any) error {
+	_, present := values[d.ID]
+	if !present || v == nil {
+		if d.Required {
+			return fmt.Errorf("field %q is required", d.ID)
+		}
+		return nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("field %q must be an address object", d.ID)
+	}
+	if !d.Required && addressEmpty(obj) {
+		return nil // optional + blank is fine
+	}
+	if !AddressComplete(obj) {
+		return fmt.Errorf("field %q address is incomplete (street, city, state, zip required)", d.ID)
+	}
+	return nil
+}
+
+// addressEmpty reports whether none of the required address parts carry a non-empty string.
+func addressEmpty(obj map[string]any) bool {
+	for _, k := range addressRequiredParts {
+		if s, ok := obj[k].(string); ok && s != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// AddressComplete reports whether an address object has non-empty street/city/state/zip
+// strings (street2 optional). Exported so domain code (e.g. profile completeness) can reuse it.
+func AddressComplete(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, k := range addressRequiredParts {
+		s, ok := obj[k].(string)
+		if !ok || s == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func isEmpty(v any) bool {

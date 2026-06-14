@@ -15,6 +15,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 	"github.com/arelenglish/harbor_master/backend/migrations"
@@ -95,7 +96,7 @@ func TestPlatformCreateSeedsMooringType(t *testing.T) {
 	}
 	defer appPool.Close()
 	store := db.NewStore(appPool)
-	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store))
+	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store))
 
 	created, err := svc.Create(ctx, platform.Actor{Email: "ops@harbor.app"}, platform.CreateParams{
 		Slug: "newport", Name: "Newport",
@@ -140,7 +141,7 @@ func TestPlatformCreateSeedsVesselTypes(t *testing.T) {
 	}
 	defer appPool.Close()
 	store := db.NewStore(appPool)
-	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store))
+	svc := platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store))
 
 	created, err := svc.Create(ctx, platform.Actor{Email: "ops@harbor.app"}, platform.CreateParams{
 		Slug: "vessels-create", Name: "Vessels Create",

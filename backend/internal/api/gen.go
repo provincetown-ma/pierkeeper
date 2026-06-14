@@ -364,6 +364,102 @@ func (e PermitTypeInputWaitlistMode) Valid() bool {
 	}
 }
 
+// Defines values for ProfileFieldRequirement.
+const (
+	ProfileFieldRequirementOptional ProfileFieldRequirement = "optional"
+	ProfileFieldRequirementRequired ProfileFieldRequirement = "required"
+)
+
+// Valid indicates whether the value is a known member of the ProfileFieldRequirement enum.
+func (e ProfileFieldRequirement) Valid() bool {
+	switch e {
+	case ProfileFieldRequirementOptional:
+		return true
+	case ProfileFieldRequirementRequired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileFieldType.
+const (
+	ProfileFieldTypeAddress ProfileFieldType = "address"
+	ProfileFieldTypeBoolean ProfileFieldType = "boolean"
+	ProfileFieldTypeDate    ProfileFieldType = "date"
+	ProfileFieldTypeNumber  ProfileFieldType = "number"
+	ProfileFieldTypeSelect  ProfileFieldType = "select"
+	ProfileFieldTypeText    ProfileFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the ProfileFieldType enum.
+func (e ProfileFieldType) Valid() bool {
+	switch e {
+	case ProfileFieldTypeAddress:
+		return true
+	case ProfileFieldTypeBoolean:
+		return true
+	case ProfileFieldTypeDate:
+		return true
+	case ProfileFieldTypeNumber:
+		return true
+	case ProfileFieldTypeSelect:
+		return true
+	case ProfileFieldTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileFieldInputRequirement.
+const (
+	ProfileFieldInputRequirementOptional ProfileFieldInputRequirement = "optional"
+	ProfileFieldInputRequirementRequired ProfileFieldInputRequirement = "required"
+)
+
+// Valid indicates whether the value is a known member of the ProfileFieldInputRequirement enum.
+func (e ProfileFieldInputRequirement) Valid() bool {
+	switch e {
+	case ProfileFieldInputRequirementOptional:
+		return true
+	case ProfileFieldInputRequirementRequired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProfileFieldInputType.
+const (
+	ProfileFieldInputTypeAddress ProfileFieldInputType = "address"
+	ProfileFieldInputTypeBoolean ProfileFieldInputType = "boolean"
+	ProfileFieldInputTypeDate    ProfileFieldInputType = "date"
+	ProfileFieldInputTypeNumber  ProfileFieldInputType = "number"
+	ProfileFieldInputTypeSelect  ProfileFieldInputType = "select"
+	ProfileFieldInputTypeText    ProfileFieldInputType = "text"
+)
+
+// Valid indicates whether the value is a known member of the ProfileFieldInputType enum.
+func (e ProfileFieldInputType) Valid() bool {
+	switch e {
+	case ProfileFieldInputTypeAddress:
+		return true
+	case ProfileFieldInputTypeBoolean:
+		return true
+	case ProfileFieldInputTypeDate:
+		return true
+	case ProfileFieldInputTypeNumber:
+		return true
+	case ProfileFieldInputTypeSelect:
+		return true
+	case ProfileFieldInputTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VesselTypeInsuranceRequired.
 const (
 	VesselTypeInsuranceRequiredOptional             VesselTypeInsuranceRequired = "optional"
@@ -1158,6 +1254,12 @@ type MunicipalityDetail struct {
 	Slug         string             `json:"slug"`
 }
 
+// MyProfile defines model for MyProfile.
+type MyProfile struct {
+	Fields []ProfileField         `json:"fields"`
+	Values map[string]interface{} `json:"values"`
+}
+
 // OpenCount defines model for OpenCount.
 type OpenCount struct {
 	Count int `json:"count"`
@@ -1313,6 +1415,47 @@ type PickerUser struct {
 	DisplayName *string            `json:"displayName,omitempty"`
 	Email       string             `json:"email"`
 	Id          openapi_types.UUID `json:"id"`
+}
+
+// ProfileField defines model for ProfileField.
+type ProfileField struct {
+	BuiltIn     bool                    `json:"builtIn"`
+	Key         string                  `json:"key"`
+	Label       string                  `json:"label"`
+	Options     *[]string               `json:"options,omitempty"`
+	Position    *int                    `json:"position,omitempty"`
+	Requirement ProfileFieldRequirement `json:"requirement"`
+	Type        ProfileFieldType        `json:"type"`
+}
+
+// ProfileFieldRequirement defines model for ProfileField.Requirement.
+type ProfileFieldRequirement string
+
+// ProfileFieldType defines model for ProfileField.Type.
+type ProfileFieldType string
+
+// ProfileFieldInput defines model for ProfileFieldInput.
+type ProfileFieldInput struct {
+	BuiltIn bool `json:"builtIn"`
+
+	// Key catalog key (built-in) or custom slug (optional; derived from label)
+	Key         string                       `json:"key"`
+	Label       *string                      `json:"label,omitempty"`
+	Options     *[]string                    `json:"options,omitempty"`
+	Requirement ProfileFieldInputRequirement `json:"requirement"`
+	Type        ProfileFieldInputType        `json:"type"`
+}
+
+// ProfileFieldInputRequirement defines model for ProfileFieldInput.Requirement.
+type ProfileFieldInputRequirement string
+
+// ProfileFieldInputType defines model for ProfileFieldInput.Type.
+type ProfileFieldInputType string
+
+// ProfileSchema defines model for ProfileSchema.
+type ProfileSchema struct {
+	BuiltInFields []ProfileField `json:"builtInFields"`
+	Fields        []ProfileField `json:"fields"`
 }
 
 // ProposeRequest defines model for ProposeRequest.
@@ -1614,6 +1757,11 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// SaveProfileSchemaJSONBody defines parameters for SaveProfileSchema.
+type SaveProfileSchemaJSONBody struct {
+	Fields []ProfileFieldInput `json:"fields"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -1625,9 +1773,19 @@ type ListAdminsParams struct {
 // ListAdminsParamsRole defines parameters for ListAdmins.
 type ListAdminsParamsRole string
 
+// SaveAdminUserProfileJSONBody defines parameters for SaveAdminUserProfile.
+type SaveAdminUserProfileJSONBody struct {
+	Values map[string]interface{} `json:"values"`
+}
+
 // GetWaitlistParams defines parameters for GetWaitlist.
 type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
+}
+
+// SaveMyProfileJSONBody defines parameters for SaveMyProfile.
+type SaveMyProfileJSONBody struct {
+	Values map[string]interface{} `json:"values"`
 }
 
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
@@ -1687,6 +1845,9 @@ type CreatePermitTypeJSONRequestBody = PermitTypeInput
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
 
+// SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
+type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
+
 // CreateRestrictedAreaJSONRequestBody defines body for CreateRestrictedArea for application/json ContentType.
 type CreateRestrictedAreaJSONRequestBody = AreaInput
 
@@ -1710,6 +1871,9 @@ type SetTenantLocationJSONRequestBody = Location
 
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
+
+// SaveAdminUserProfileJSONRequestBody defines body for SaveAdminUserProfile for application/json ContentType.
+type SaveAdminUserProfileJSONRequestBody SaveAdminUserProfileJSONBody
 
 // CreateVesselTypeJSONRequestBody defines body for CreateVesselType for application/json ContentType.
 type CreateVesselTypeJSONRequestBody = VesselTypeInput
@@ -1749,6 +1913,9 @@ type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
 // UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
 type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
+
+// SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
+type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
@@ -1881,6 +2048,12 @@ type ServerInterface interface {
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The tenant's applicant profile-field schema + built-in field menu (admin)
+	// (GET /admin/profile-fields)
+	GetProfileSchema(w http.ResponseWriter, r *http.Request)
+	// Replace the tenant's applicant profile-field schema (admin)
+	// (PUT /admin/profile-fields)
+	SaveProfileSchema(w http.ResponseWriter, r *http.Request)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(w http.ResponseWriter, r *http.Request)
@@ -1944,6 +2117,9 @@ type ServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Save (merge) one user's profile values (admin)
+	// (PUT /admin/users/{id}/profile)
+	SaveAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2055,12 +2231,21 @@ type ServerInterface interface {
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
+	// The authenticated user's profile (schema + values)
+	// (GET /me/profile)
+	GetMyProfile(w http.ResponseWriter, r *http.Request)
+	// Save (merge) the authenticated user's profile values
+	// (PUT /me/profile)
+	SaveMyProfile(w http.ResponseWriter, r *http.Request)
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(w http.ResponseWriter, r *http.Request)
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(w http.ResponseWriter, r *http.Request)
+	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
+	// (GET /profile-fields)
+	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
@@ -2313,6 +2498,18 @@ func (_ Unimplemented) RevokePermit(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The tenant's applicant profile-field schema + built-in field menu (admin)
+// (GET /admin/profile-fields)
+func (_ Unimplemented) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Replace the tenant's applicant profile-field schema (admin)
+// (PUT /admin/profile-fields)
+func (_ Unimplemented) SaveProfileSchema(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /admin/restricted-areas)
 func (_ Unimplemented) ListRestrictedAreas(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2431,6 +2628,12 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 // One user's insurance policies (admin)
 // (GET /admin/users/{id}/insurance)
 func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save (merge) one user's profile values (admin)
+// (PUT /admin/users/{id}/profile)
+func (_ Unimplemented) SaveAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2649,6 +2852,18 @@ func (_ Unimplemented) GetDepthTile(w http.ResponseWriter, r *http.Request, z in
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The authenticated user's profile (schema + values)
+// (GET /me/profile)
+func (_ Unimplemented) GetMyProfile(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save (merge) the authenticated user's profile values
+// (PUT /me/profile)
+func (_ Unimplemented) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Authoritative placement check for a candidate point (preview)
 // (POST /moorings/validate)
 func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
@@ -2658,6 +2873,12 @@ func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 // The authenticated user's granted permits
 // (GET /permits/mine)
 func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's applicant profile-field defs (public; tenant required; auth optional)
+// (GET /profile-fields)
+func (_ Unimplemented) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3567,6 +3788,34 @@ func (siw *ServerInterfaceWrapper) RevokePermit(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetProfileSchema operation middleware
+func (siw *ServerInterfaceWrapper) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProfileSchema(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveProfileSchema operation middleware
+func (siw *ServerInterfaceWrapper) SaveProfileSchema(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveProfileSchema(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRestrictedAreas operation middleware
 func (siw *ServerInterfaceWrapper) ListRestrictedAreas(w http.ResponseWriter, r *http.Request) {
 
@@ -4082,6 +4331,32 @@ func (siw *ServerInterfaceWrapper) GetAdminUserInsurance(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAdminUserInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveAdminUserProfile operation middleware
+func (siw *ServerInterfaceWrapper) SaveAdminUserProfile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveAdminUserProfile(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4838,6 +5113,34 @@ func (siw *ServerInterfaceWrapper) GetDepthTile(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyProfile operation middleware
+func (siw *ServerInterfaceWrapper) GetMyProfile(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyProfile(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveMyProfile operation middleware
+func (siw *ServerInterfaceWrapper) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveMyProfile(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ValidateMooring operation middleware
 func (siw *ServerInterfaceWrapper) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 
@@ -4857,6 +5160,20 @@ func (siw *ServerInterfaceWrapper) ListMyPermits(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListMyPermits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPublicProfileFields operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicProfileFields(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5234,6 +5551,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/permits/{id}/revoke", wrapper.RevokePermit)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/profile-fields", wrapper.GetProfileSchema)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/profile-fields", wrapper.SaveProfileSchema)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/restricted-areas", wrapper.ListRestrictedAreas)
 	})
 	r.Group(func(r chi.Router) {
@@ -5295,6 +5618,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/insurance", wrapper.GetAdminUserInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/users/{id}/profile", wrapper.SaveAdminUserProfile)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/reactivate", wrapper.ReactivateAdmin)
@@ -5408,10 +5734,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/map/depth-tiles/{z}/{x}/{y}", wrapper.GetDepthTile)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/me/profile", wrapper.SaveMyProfile)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/moorings/validate", wrapper.ValidateMooring)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
@@ -6879,6 +7214,89 @@ func (response RevokePermit409Response) VisitRevokePermitResponse(w http.Respons
 	return nil
 }
 
+type GetProfileSchemaRequestObject struct {
+}
+
+type GetProfileSchemaResponseObject interface {
+	VisitGetProfileSchemaResponse(w http.ResponseWriter) error
+}
+
+type GetProfileSchema200JSONResponse ProfileSchema
+
+func (response GetProfileSchema200JSONResponse) VisitGetProfileSchemaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProfileSchema401Response struct {
+}
+
+func (response GetProfileSchema401Response) VisitGetProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetProfileSchema403Response struct {
+}
+
+func (response GetProfileSchema403Response) VisitGetProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SaveProfileSchemaRequestObject struct {
+	Body *SaveProfileSchemaJSONRequestBody
+}
+
+type SaveProfileSchemaResponseObject interface {
+	VisitSaveProfileSchemaResponse(w http.ResponseWriter) error
+}
+
+type SaveProfileSchema200JSONResponse ProfileSchema
+
+func (response SaveProfileSchema200JSONResponse) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveProfileSchema400Response struct {
+}
+
+func (response SaveProfileSchema400Response) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type SaveProfileSchema401Response struct {
+}
+
+func (response SaveProfileSchema401Response) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveProfileSchema403Response struct {
+}
+
+func (response SaveProfileSchema403Response) VisitSaveProfileSchemaResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ListRestrictedAreasRequestObject struct {
 }
 
@@ -7716,6 +8134,47 @@ type GetAdminUserInsurance403Response struct {
 }
 
 func (response GetAdminUserInsurance403Response) VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SaveAdminUserProfileRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SaveAdminUserProfileJSONRequestBody
+}
+
+type SaveAdminUserProfileResponseObject interface {
+	VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error
+}
+
+type SaveAdminUserProfile204Response struct {
+}
+
+func (response SaveAdminUserProfile204Response) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SaveAdminUserProfile400Response struct {
+}
+
+func (response SaveAdminUserProfile400Response) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type SaveAdminUserProfile401Response struct {
+}
+
+func (response SaveAdminUserProfile401Response) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveAdminUserProfile403Response struct {
+}
+
+func (response SaveAdminUserProfile403Response) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -9111,6 +9570,73 @@ func (response GetDepthTile404Response) VisitGetDepthTileResponse(w http.Respons
 	return nil
 }
 
+type GetMyProfileRequestObject struct {
+}
+
+type GetMyProfileResponseObject interface {
+	VisitGetMyProfileResponse(w http.ResponseWriter) error
+}
+
+type GetMyProfile200JSONResponse MyProfile
+
+func (response GetMyProfile200JSONResponse) VisitGetMyProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyProfile401Response struct {
+}
+
+func (response GetMyProfile401Response) VisitGetMyProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveMyProfileRequestObject struct {
+	Body *SaveMyProfileJSONRequestBody
+}
+
+type SaveMyProfileResponseObject interface {
+	VisitSaveMyProfileResponse(w http.ResponseWriter) error
+}
+
+type SaveMyProfile200JSONResponse MyProfile
+
+func (response SaveMyProfile200JSONResponse) VisitSaveMyProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveMyProfile400Response struct {
+}
+
+func (response SaveMyProfile400Response) VisitSaveMyProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type SaveMyProfile401Response struct {
+}
+
+func (response SaveMyProfile401Response) VisitSaveMyProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type ValidateMooringRequestObject struct {
 	Body *ValidateMooringJSONRequestBody
 }
@@ -9159,6 +9685,37 @@ type ListMyPermits401Response struct {
 
 func (response ListMyPermits401Response) VisitListMyPermitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
+	return nil
+}
+
+type GetPublicProfileFieldsRequestObject struct {
+}
+
+type GetPublicProfileFieldsResponseObject interface {
+	VisitGetPublicProfileFieldsResponse(w http.ResponseWriter) error
+}
+
+type GetPublicProfileFields200JSONResponse struct {
+	Fields []ProfileField `json:"fields"`
+}
+
+func (response GetPublicProfileFields200JSONResponse) VisitGetPublicProfileFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicProfileFields404Response struct {
+}
+
+func (response GetPublicProfileFields404Response) VisitGetPublicProfileFieldsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -9550,6 +10107,12 @@ type StrictServerInterface interface {
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
+	// The tenant's applicant profile-field schema + built-in field menu (admin)
+	// (GET /admin/profile-fields)
+	GetProfileSchema(ctx context.Context, request GetProfileSchemaRequestObject) (GetProfileSchemaResponseObject, error)
+	// Replace the tenant's applicant profile-field schema (admin)
+	// (PUT /admin/profile-fields)
+	SaveProfileSchema(ctx context.Context, request SaveProfileSchemaRequestObject) (SaveProfileSchemaResponseObject, error)
 
 	// (GET /admin/restricted-areas)
 	ListRestrictedAreas(ctx context.Context, request ListRestrictedAreasRequestObject) (ListRestrictedAreasResponseObject, error)
@@ -9613,6 +10176,9 @@ type StrictServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
+	// Save (merge) one user's profile values (admin)
+	// (PUT /admin/users/{id}/profile)
+	SaveAdminUserProfile(ctx context.Context, request SaveAdminUserProfileRequestObject) (SaveAdminUserProfileResponseObject, error)
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
@@ -9724,12 +10290,21 @@ type StrictServerInterface interface {
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(ctx context.Context, request GetDepthTileRequestObject) (GetDepthTileResponseObject, error)
+	// The authenticated user's profile (schema + values)
+	// (GET /me/profile)
+	GetMyProfile(ctx context.Context, request GetMyProfileRequestObject) (GetMyProfileResponseObject, error)
+	// Save (merge) the authenticated user's profile values
+	// (PUT /me/profile)
+	SaveMyProfile(ctx context.Context, request SaveMyProfileRequestObject) (SaveMyProfileResponseObject, error)
 	// Authoritative placement check for a candidate point (preview)
 	// (POST /moorings/validate)
 	ValidateMooring(ctx context.Context, request ValidateMooringRequestObject) (ValidateMooringResponseObject, error)
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(ctx context.Context, request ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error)
+	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
+	// (GET /profile-fields)
+	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
@@ -10938,6 +11513,61 @@ func (sh *strictHandler) RevokePermit(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// GetProfileSchema operation middleware
+func (sh *strictHandler) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
+	var request GetProfileSchemaRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProfileSchema(ctx, request.(GetProfileSchemaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProfileSchema")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProfileSchemaResponseObject); ok {
+		if err := validResponse.VisitGetProfileSchemaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveProfileSchema operation middleware
+func (sh *strictHandler) SaveProfileSchema(w http.ResponseWriter, r *http.Request) {
+	var request SaveProfileSchemaRequestObject
+
+	var body SaveProfileSchemaJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveProfileSchema(ctx, request.(SaveProfileSchemaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveProfileSchema")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveProfileSchemaResponseObject); ok {
+		if err := validResponse.VisitSaveProfileSchemaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListRestrictedAreas operation middleware
 func (sh *strictHandler) ListRestrictedAreas(w http.ResponseWriter, r *http.Request) {
 	var request ListRestrictedAreasRequestObject
@@ -11525,6 +12155,39 @@ func (sh *strictHandler) GetAdminUserInsurance(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminUserInsuranceResponseObject); ok {
 		if err := validResponse.VisitGetAdminUserInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveAdminUserProfile operation middleware
+func (sh *strictHandler) SaveAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SaveAdminUserProfileRequestObject
+
+	request.Id = id
+
+	var body SaveAdminUserProfileJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveAdminUserProfile(ctx, request.(SaveAdminUserProfileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveAdminUserProfile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveAdminUserProfileResponseObject); ok {
+		if err := validResponse.VisitSaveAdminUserProfileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -12547,6 +13210,61 @@ func (sh *strictHandler) GetDepthTile(w http.ResponseWriter, r *http.Request, z 
 	}
 }
 
+// GetMyProfile operation middleware
+func (sh *strictHandler) GetMyProfile(w http.ResponseWriter, r *http.Request) {
+	var request GetMyProfileRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyProfile(ctx, request.(GetMyProfileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyProfile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyProfileResponseObject); ok {
+		if err := validResponse.VisitGetMyProfileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveMyProfile operation middleware
+func (sh *strictHandler) SaveMyProfile(w http.ResponseWriter, r *http.Request) {
+	var request SaveMyProfileRequestObject
+
+	var body SaveMyProfileJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveMyProfile(ctx, request.(SaveMyProfileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveMyProfile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveMyProfileResponseObject); ok {
+		if err := validResponse.VisitSaveMyProfileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ValidateMooring operation middleware
 func (sh *strictHandler) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 	var request ValidateMooringRequestObject
@@ -12595,6 +13313,30 @@ func (sh *strictHandler) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyPermitsResponseObject); ok {
 		if err := validResponse.VisitListMyPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicProfileFields operation middleware
+func (sh *strictHandler) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
+	var request GetPublicProfileFieldsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPublicProfileFields(ctx, request.(GetPublicProfileFieldsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicProfileFields")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicProfileFieldsResponseObject); ok {
+		if err := validResponse.VisitGetPublicProfileFieldsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

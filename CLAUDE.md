@@ -1090,6 +1090,73 @@ the Phase 1b HM reads; the Phase 2 configurator).
   integration** (vessel picker + auto reserved-radius from LOA — a single `radiusForLength`
   plug-in point; not built here) — the only remaining vessel-adjacent work.
 
+## Applicant profile (Phase 1 — backend schema foundation; `internal/profile`)
+
+A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field
+schema), per-user profile values, and the seam for conditional grant. **Phase 1 is schema +
+seed + reads + a completeness helper only** — apply enforcement and conditional grant are
+Phase 2.
+
+- **New `address` field type** (`internal/fields`): `ValidateFieldValues` gained a
+  `case "address"` — the value must be a JSON object; a **required** address requires non-empty
+  `street`/`city`/`state`/`zip` (`street2` optional); an optional address may be absent/empty but
+  a present value must be a well-formed object. It does its OWN required check (the generic
+  `isEmpty` returns false for `{}`, so it would wrongly pass). `fields.AddressComplete(v)` is the
+  exported pure helper (reused by `ProfileComplete`).
+- **Tables** (migration **0038**): `profile_fields` (tenant-scoped, RLS `ENABLE`+`FORCE`,
+  `tenant_isolation` policy, `UNIQUE(tenant_id,field_key)`): `field_key, label, field_type
+  (text|number|date|select|boolean|**address**), requirement (optional|required), options jsonb,
+  position, built_in`. Plus `users.profile_values jsonb NOT NULL DEFAULT '{}'` and
+  `permits.conditional boolean NOT NULL DEFAULT false`. 0038 **backfills the 4 default built-in
+  profile fields** for every existing tenant (idempotent per-tenant `DO` block, mirrors 0033):
+  `full_name` (text, required), `mailing_address` (address, required), `phone` (text, optional),
+  `seasonal_address` (address, optional). Added to `sqlc.yaml`'s schema list. Down:
+  `DELETE FROM profile_fields` + drop the two columns + drop the table.
+- **Service** (`internal/profile`): `Service{store}` + `NewService(store)`; a `ProfileField` DTO
+  + the built-in catalog (`catalog.go`). All methods in `WithTenantTx` (RLS):
+  - `GetSchema(ctx,tid) (fields, builtIns, err)`.
+  - `SaveSchema(ctx,tid,[]ProfileField) ([]ProfileField,error)` — atomic replace (delete all +
+    re-insert positioned). **Built-in integrity** (server is the source of truth): a field whose
+    key is in the catalog derives its label/type from the catalog (client override dropped) +
+    forced `built_in=true`; every catalog built-in is guaranteed present (re-added if the client
+    dropped it, preserving a client-supplied requirement else the default) — built-ins can't be
+    deleted but their **requirement is editable**; custom fields are editable; `select` needs ≥1
+    option; duplicate key / bad enum → `ErrBadRequest` (400).
+  - `SeedDefaults(ctx,tid)` — idempotent (no-op if any `profile_fields` exist); for NEW tenants
+    (the migration backfill covers existing ones). Mirrors `vessels.SeedDefaults`.
+  - `GetProfile(ctx,tid,userID) map[string]any` / `SaveProfile(ctx,tid,userID,values)` — Save
+    validates against the schema (`fields.ValidateFieldValues`, required enforced → `ErrBadRequest`),
+    **merge-not-blanks** the incoming values into the stored `profile_values` (a key is only
+    overwritten when the incoming value is non-empty), **syncs `full_name` → `users.display_name`**,
+    and — once `ProfileComplete` — runs `ClearConditionalForHolder` (`UPDATE permits SET
+    conditional=false WHERE holder_user_id=$1 AND conditional`). All in one tx.
+  - **`ProfileComplete(schema,values) bool`** — EXPORTED pure helper (all `required` fields
+    present+non-empty; addresses via `fields.AddressComplete`). Used by Phase 2.
+  - Queries `queries/profile.sql`: `ListProfileFields`, `InsertProfileField`, `DeleteProfileFields`,
+    `CountProfileFields`, `GetUserProfileValues`, `UpdateUserProfile` (profile_values + display_name),
+    `ClearConditionalForHolder`.
+- **Endpoints** (handlers `internal/api/profile_handlers.go`): admin (`RealmTenant`+`RoleAdmin`,
+  else 403) `GET/PUT /admin/profile-fields` (→ `ProfileSchema {fields, builtInFields}`); **public**
+  `GET /profile-fields` (`tenancy.RequireTenant`, auth optional → 404 at apex; the apply form
+  renders required fields); self-service (`RequireAuth`) `GET/PUT /me/profile` (→ `MyProfile
+  {fields, values}`); admin `PUT /admin/users/{id}/profile` (writes a user's profile, RLS-scoped,
+  204). OpenAPI schemas: `ProfileField`/`ProfileFieldInput`/`ProfileSchema`/`MyProfile`/`Address`
+  (documentary).
+- **Wiring:** `profile.Service` added to the API `Server` (`NewServer` last arg) and to
+  `platform.NewService`; `platform.Service.Create` calls `profile.SeedDefaults` **post-commit**
+  (after the mooring + vessel seeds, same separate-connection rationale). The dev/prod seed SQL
+  (`backend/seed/{seed,prod_ptown}.sql`) seed the 4 built-ins for the directly-inserted demo tenants.
+- **Tests:** the `address` field-type unit tests (`fields_test.go`), migration 0038 (table+RLS,
+  columns+defaults, backfill, down-reversibility — `internal/db/migrate_profile_test.go`),
+  `ProfileComplete` + `prepareFields` built-in-integrity unit tests, a DB-backed
+  seed/schema/SaveProfile test (`internal/profile`), and the endpoint e2e
+  (`internal/api/profile_e2e_test.go`: admin save w/ editable built-in requirement + dup-key 400 +
+  non-admin 403; public read 200/apex 404; `/me/profile` required-validation 400 + display_name
+  sync + merge-not-blank; admin profile write 403/204).
+- **Phase 2 (NOT built here):** apply-time profile enforcement + conditional grant (a grant with
+  an incomplete holder profile sets `permits.conditional`, cleared when the profile completes via
+  `ClearConditionalForHolder`), and the web UI.
+
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
 The money ledger: a per-tenant list of what each boater **owes/paid**. Offline-only (no

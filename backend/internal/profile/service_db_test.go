@@ -1,0 +1,120 @@
+package profile_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+// TestProfileSeedAndSchema proves SeedDefaults seeds the 4 built-in profile fields (idempotent),
+// SaveSchema atomically replaces them while preserving built-in integrity (requirement editable,
+// dropped built-ins re-added), and SaveProfile validates + merges + syncs display_name +
+// clears the conditional flag once the profile is complete.
+func TestProfileSeedAndSchema(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("migrations: %v", err)
+	}
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	var tid, userID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('profile-seed','Profile Seed') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,email,role,status,display_name) VALUES ($1,'u@p.test','user','active','') RETURNING id`, tid).Scan(&userID); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	// A permit type + a conditional active permit for this user, to assert ProfileComplete clears it.
+	var ptID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code,active,billing_period,spatial_mode)
+		 VALUES ($1,'Kayak rack','kayak-rack','',0,'4100','t','annual','none') RETURNING id`, tid).Scan(&ptID); err != nil {
+		t.Fatalf("seed permit type: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO permits (tenant_id,permit_type_id,holder_user_id,permit_number,status,conditional)
+		 VALUES ($1,$2,$3,'P-1','active',true)`, tid, ptID, userID); err != nil {
+		t.Fatalf("seed conditional permit: %v", err)
+	}
+
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatalf("app pool: %v", err)
+	}
+	defer appPool.Close()
+	svc := profile.NewService(db.NewStore(appPool))
+
+	// SeedDefaults: 4 built-ins, idempotent.
+	if err := svc.SeedDefaults(ctx, tid); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := svc.SeedDefaults(ctx, tid); err != nil {
+		t.Fatalf("re-seed: %v", err)
+	}
+	flds, builtIns, err := svc.GetSchema(ctx, tid)
+	if err != nil {
+		t.Fatalf("get schema: %v", err)
+	}
+	if len(flds) != 4 || len(builtIns) != 4 {
+		t.Fatalf("want 4 seeded + 4 catalog, got %d / %d", len(flds), len(builtIns))
+	}
+
+	// SaveSchema: drop everything; built-ins must be re-added.
+	saved, err := svc.SaveSchema(ctx, tid, nil)
+	if err != nil {
+		t.Fatalf("save empty schema: %v", err)
+	}
+	if len(saved) != 4 {
+		t.Fatalf("after dropping all, want 4 built-ins re-added, got %d", len(saved))
+	}
+
+	// SaveProfile: incomplete (no mailing_address) → ErrBadRequest.
+	if _, err := svc.SaveProfile(ctx, tid, userID, map[string]any{"full_name": "Cap"}); err == nil {
+		t.Fatalf("expected validation error for incomplete profile")
+	}
+	if conditionalCount(ctx, t, superPool, userID) != 1 {
+		t.Fatalf("conditional permit should remain after failed save")
+	}
+
+	// SaveProfile: complete → display_name synced + conditional cleared.
+	full := map[string]any{"street": "1 Main St", "city": "Provincetown", "state": "MA", "zip": "02657"}
+	merged, err := svc.SaveProfile(ctx, tid, userID, map[string]any{"full_name": "Cap Ahab", "mailing_address": full})
+	if err != nil {
+		t.Fatalf("save complete: %v", err)
+	}
+	if merged["full_name"] != "Cap Ahab" {
+		t.Fatalf("merged: %+v", merged)
+	}
+	var dn string
+	if err := superPool.QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, userID).Scan(&dn); err != nil {
+		t.Fatalf("read display_name: %v", err)
+	}
+	if dn != "Cap Ahab" {
+		t.Fatalf("display_name not synced: %q", dn)
+	}
+	if conditionalCount(ctx, t, superPool, userID) != 0 {
+		t.Fatalf("conditional permit should be cleared once profile is complete")
+	}
+}
+
+func conditionalCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, userID uuid.UUID) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM permits WHERE holder_user_id=$1 AND conditional`, userID).Scan(&n); err != nil {
+		t.Fatalf("count conditional: %v", err)
+	}
+	return n
+}
