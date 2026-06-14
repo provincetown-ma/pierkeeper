@@ -18,6 +18,8 @@ import AdminVessels from "./pages/AdminVessels";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
+import AdminProfileFields from "./pages/AdminProfileFields";
+import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
 import MyVessels from "./pages/MyVessels";
@@ -117,10 +119,26 @@ export default function App() {
             }
           />
           <Route
+            path="/admin/profile-fields"
+            element={
+              <RequireAdmin>
+                <AdminProfileFields />
+              </RequireAdmin>
+            }
+          />
+          <Route
             path="/applications"
             element={
               <RequireAuth>
                 <MyApplications />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/profile"
+            element={
+              <RequireAuth>
+                <MyProfile />
               </RequireAuth>
             }
           />

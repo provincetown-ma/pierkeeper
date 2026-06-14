@@ -1,6 +1,15 @@
 import { fieldBorder, FieldError } from "../lib/formErrors";
 
-export type FieldKind = "text" | "number" | "date" | "select" | "boolean";
+export type FieldKind = "text" | "number" | "date" | "select" | "boolean" | "address";
+
+/** The value shape for an `address` field — a nested object. */
+export type AddressValue = {
+  street?: string;
+  street2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+};
 
 export type DynField = {
   key: string;
@@ -38,7 +47,14 @@ export function DynamicField({
         {field.label}
         {field.required && field.type !== "boolean" && <span className="text-red-500"> *</span>}
       </span>
-      {field.type === "select" ? (
+      {field.type === "address" ? (
+        <AddressInput
+          idPrefix={id}
+          value={(value as AddressValue | undefined) ?? {}}
+          onChange={onChange}
+          error={error}
+        />
+      ) : field.type === "select" ? (
         <select
           id={id}
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`}
@@ -71,5 +87,87 @@ export function DynamicField({
       )}
       <FieldError msg={error} />
     </label>
+  );
+}
+
+/**
+ * The nested address sub-form (Street / Street 2 / City / State / ZIP). The whole
+ * value is one object; each input merges its part back via onChange. Rendered inside a
+ * DynamicField label, so the field's own label + required marker + error live in the
+ * parent; these sub-inputs carry their own accessible labels.
+ */
+function AddressInput({
+  idPrefix,
+  value,
+  onChange,
+  error,
+}: {
+  idPrefix: string;
+  value: AddressValue;
+  onChange: (v: AddressValue) => void;
+  error?: string;
+}) {
+  const set = (patch: Partial<AddressValue>) => onChange({ ...value, ...patch });
+  const cls = `w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`;
+  return (
+    <div className="space-y-2">
+      <label className="block">
+        <span className="sr-only">Street</span>
+        <input
+          id={`${idPrefix}-street`}
+          className={cls}
+          placeholder="Street"
+          aria-label="Street"
+          value={value.street ?? ""}
+          onChange={(e) => set({ street: e.target.value })}
+        />
+      </label>
+      <label className="block">
+        <span className="sr-only">Street line 2</span>
+        <input
+          id={`${idPrefix}-street2`}
+          className={cls}
+          placeholder="Apt, suite, etc. (optional)"
+          aria-label="Street line 2"
+          value={value.street2 ?? ""}
+          onChange={(e) => set({ street2: e.target.value })}
+        />
+      </label>
+      <div className="grid grid-cols-6 gap-2">
+        <label className="col-span-3 block">
+          <span className="sr-only">City</span>
+          <input
+            id={`${idPrefix}-city`}
+            className={cls}
+            placeholder="City"
+            aria-label="City"
+            value={value.city ?? ""}
+            onChange={(e) => set({ city: e.target.value })}
+          />
+        </label>
+        <label className="col-span-1 block">
+          <span className="sr-only">State</span>
+          <input
+            id={`${idPrefix}-state`}
+            className={cls}
+            placeholder="State"
+            aria-label="State"
+            value={value.state ?? ""}
+            onChange={(e) => set({ state: e.target.value })}
+          />
+        </label>
+        <label className="col-span-2 block">
+          <span className="sr-only">ZIP</span>
+          <input
+            id={`${idPrefix}-zip`}
+            className={cls}
+            placeholder="ZIP"
+            aria-label="ZIP"
+            value={value.zip ?? ""}
+            onChange={(e) => set({ zip: e.target.value })}
+          />
+        </label>
+      </div>
+    </div>
   );
 }
