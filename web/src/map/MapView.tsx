@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
-import { FEATURE_STYLES, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS } from "./featureStyles";
+import { FEATURE_STYLES, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
 import { addLayerToggles } from "./layerToggles";
 import { circlePolygon } from "../lib/circle";
 import type { MapData } from "./useMapData";
@@ -307,8 +307,17 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
     map.addLayer({ id: "mooring-field-fill", type: "fill", source: "mooring-field", paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
   if (!map.getLayer("mooring-field-line"))
     map.addLayer({ id: "mooring-field-line", type: "line", source: "mooring-field", paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
-  // Moorings (occupied = brand, available = white)
-  upsertSource(map, "moorings", asFC(data.moorings));
+  // Moorings — a status-colored dot + a two-line text label (mooring number/name on top,
+  // boat name + length below for assigned moorings). markerText is precomputed per feature
+  // (pure helper) so the symbol layer just reads it.
+  const mooringsSrc = asFC(data.moorings);
+  upsertSource(map, "moorings", {
+    type: "FeatureCollection",
+    features: mooringsSrc.features.map((f) => ({
+      ...f,
+      properties: { ...(f.properties ?? {}), markerText: mooringMarkerText(f.properties ?? {}) },
+    })),
+  });
   if (!map.getLayer("moorings-pt"))
     map.addLayer({
       id: "moorings-pt",
@@ -329,6 +338,31 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
           "inactive", MOORING_STATUS_COLORS.inactive,
           MOORING_STATUS_COLORS.default,
         ],
+      },
+    });
+  // Two-line label beneath each mooring dot. Collision-managed (overlapping labels drop) +
+  // optional, with a white halo for legibility over the basemap. minzoom keeps wide views
+  // clean. Added after moorings-pt so labels sit on top.
+  if (!map.getLayer("moorings-label"))
+    map.addLayer({
+      id: "moorings-label",
+      type: "symbol",
+      source: "moorings",
+      minzoom: 13,
+      layout: {
+        "text-field": ["get", "markerText"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-line-height": 1.15,
+        "text-anchor": "top",
+        "text-offset": [0, 0.85],
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": "#0f172a",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.4,
       },
     });
   // Swing circles for existing moorings (faint) — so an applying boater sees the field "full".

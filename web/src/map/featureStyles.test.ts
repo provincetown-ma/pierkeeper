@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, mooringMarkerText } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -29,6 +29,23 @@ describe("MOORING_STATUS_COLORS", () => {
     expect(mooringStatusColor("")).toBe(MOORING_STATUS_COLORS.default);
     expect(mooringStatusColor("bogus")).toBe(MOORING_STATUS_COLORS.default);
     expect(mooringStatusColor("default")).toBe(MOORING_STATUS_COLORS.default);
+  });
+});
+
+describe("mooringMarkerText", () => {
+  it("assigned mooring shows the label then boat name + length on a second line", () => {
+    expect(mooringMarkerText({ label: "Mooring 12", status: "assigned", vesselName: "Sea Breeze", vesselLoaFt: 24 })).toBe("Mooring 12\nSea Breeze · 24 ft");
+  });
+  it("assigned mooring without a length shows just the boat name on line 2", () => {
+    expect(mooringMarkerText({ label: "Mooring 3", status: "assigned", vesselName: "Otter" })).toBe("Mooring 3\nOtter");
+  });
+  it("unoccupied moorings show the label only (no second line)", () => {
+    expect(mooringMarkerText({ label: "Mooring 7", status: "available" })).toBe("Mooring 7");
+    expect(mooringMarkerText({ label: "Mooring 9", status: "applied_for", vesselName: "ignored", vesselLoaFt: 30 })).toBe("Mooring 9");
+  });
+  it("falls back to 'Mooring' when the label is blank/absent", () => {
+    expect(mooringMarkerText({ status: "available" })).toBe("Mooring");
+    expect(mooringMarkerText({ label: "  ", status: "assigned", vesselName: "Boat", vesselLoaFt: 10 })).toBe("Mooring\nBoat · 10 ft");
   });
 });
 

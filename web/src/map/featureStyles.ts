@@ -44,6 +44,24 @@ export function mooringStatusColor(status: unknown): string {
     : MOORING_STATUS_COLORS.default;
 }
 
+// mooringMarkerText builds the two-line on-map label for a mooring marker:
+//   line 1 = the mooring's label (its number/name, e.g. "Mooring 12")
+//   line 2 = the boat name + length, for ASSIGNED moorings only (e.g. "Sea Breeze · 24 ft")
+// Unoccupied moorings render line 1 only. Pure (no MapLibre) so it's unit-tested; the symbol
+// layer in MapView reads the result off each feature's `markerText` property.
+export function mooringMarkerText(props: Record<string, unknown>): string {
+  const line1 = (typeof props.label === "string" && props.label.trim()) || "Mooring";
+  let line2 = "";
+  if (props.status === "assigned") {
+    const vessel = typeof props.vesselName === "string" ? props.vesselName.trim() : "";
+    const loa = props.vesselLoaFt;
+    if (vessel) {
+      line2 = typeof loa === "number" && loa > 0 ? `${vessel} · ${loa} ft` : vessel;
+    }
+  }
+  return line2 ? `${line1}\n${line2}` : line1;
+}
+
 // Human label for a mooring status (for the popup pill + legend).
 export const MOORING_STATUS_LABELS: Record<MooringStatus, string> = {
   available: "Available",

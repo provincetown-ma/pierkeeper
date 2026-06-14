@@ -469,7 +469,14 @@ PostGIS spatial domain + interactive maps.
   `#2563eb`, `inactive` slate `#94a3b8`, `default` slate `#64748b` for an absent status, e.g.
   under the `fully_hidden` ownership policy). `MapView`'s `moorings-pt` paints `circle-color` via
   a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
-  reserved-radius **swing circles stay brand-colored** (status-independent). The **click popup**
+  reserved-radius **swing circles stay brand-colored** (status-independent). Each dot also carries
+  a **two-line text label** (`moorings-label` symbol layer, `minzoom 13`, collision-managed +
+  `text-optional`, white halo): line 1 = the mooring `label` (number/name), line 2 = the boat
+  name + length for `assigned` moorings (`mooringMarkerText` in `featureStyles.ts` — pure +
+  unit-tested — precomputes each feature's `markerText`). Text labels need font glyphs, so
+  `osmStyle` (`map/basemap.ts`) now sets `glyphs` to an external CDN (`fonts.openmaptiles.org`,
+  dev-grade like the OSM/Esri tiles — self-host in prod; missing glyphs degrade to dots-only).
+  The label layer is part of the "Moorings" toggle group. The **click popup**
   (`mooringPopupHTML`, exported + unit-tested) renders for **every** mooring: a colored status
   **pill** (`MOORING_STATUS_LABELS`) + the `label` header, then — for `assigned` — vessel
   (name · type · LOA) · **Owner: {holderName}** · Permit # (+ admin-only `ownerEmail`). The
