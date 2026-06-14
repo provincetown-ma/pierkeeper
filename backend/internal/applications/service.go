@@ -218,6 +218,12 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if missing := missingRequiredProfile(schema, mergedProfile); len(missing) > 0 {
 			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
 		}
+		// Past the required gate ⇒ the required profile is complete; clear any conditional permit
+		// the applicant already holds (auto-clear on any profile save — spec §5; mirrors
+		// profile.SaveProfile). No-op when they hold none.
+		if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
+			return e
+		}
 
 		// 2. resolve the permit type. An explicit permitTypeId selects any active type for
 		// this tenant; absent it, fall back to the built-in Mooring type (back-compat with the
@@ -456,7 +462,12 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if toEmail != "" {
 			s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
 		}
-		s.notifyAdmins(ctx, tenantID, in.Host, in.ApplicantName, in.VesselName, permitTypeName)
+		// The new profile-based form sends the name in profile.full_name (not ApplicantName).
+		notifyName := profileNameValue(in.Profile)
+		if notifyName == "" {
+			notifyName = in.ApplicantName
+		}
+		s.notifyAdmins(ctx, tenantID, in.Host, notifyName, in.VesselName, permitTypeName)
 	}
 	return appID, created, nil
 }
