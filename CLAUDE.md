@@ -543,12 +543,18 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   expansion — next: HM approval workspace w/ map + permit #, mooring info popups, counter-proposal + notifications.)*
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
   under_review → approved → granted`, with `rejected`/`withdrawn` off-ramps; illegal
-  transitions are 409. Every transition writes an event. **`under_review → granted` is also
-  allowed** so the HM can **place-and-grant a mooring directly from review** (Approve is
-  optional — the only grant gate is `CanTransition`; nothing in the grant path assumes
-  `approved`). The HM workspace surfaces this for mooring apps: the primary action at
-  `under_review`/`approved` is **"Place mooring & grant permit"** (drag the pin → grant), and
-  **Approve** is relabeled **"Approve (notify applicant)"** for moorings to signal it's optional.
+  transitions are 409. Every transition writes an event. **Single terminal Approve = grant
+  (no approve-then-grant two-step, no required Start review).** `submitted → granted`,
+  `under_review → granted`, and `approved → granted` are all allowed — the HM grants
+  **directly from `submitted`** (the only grant gate is `CanTransition`; nothing in the grant
+  path assumes `approved`). The HM's choices on a pending app are **(1) Approve as-is, (2)
+  Propose changes (moorings), (3) move the pin then Approve** — all terminal except Propose.
+  **Approve** is the one button: a mooring places/assigns the mooring at the current pin
+  (requested point, or the HM-dragged "approve with changes" point); a non-mooring issues the
+  permit with an optional permit number. The `approve` endpoint + the `approved` status are
+  **retained only as the waitlist offer-accept landing state** (a mooring offer-accept routes
+  to `approved`, from which the HM Approves→grants); `under_review` still exists (a declined
+  proposal returns there) but is no longer a forced step.
 ### Capacity-driven waitlists
 
 Per-permit-type capacity + waitlist policy on `permit_types` (two independent axes), the
@@ -860,13 +866,23 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `pages/AdminApplications.tsx`) is unified across ALL permit types**, not just moorings: each
   row shows `permitTypeName`, applicant + status, and the submitted `fieldValues` rendered with
   human labels (resolved via a flat `Map<fieldId,{label,type}>` built by flattening every
-  `GET /admin/permit-types` type's globally-unique `fields`). Start-review/approve/reject work
-  for every type. **An application is a mooring app iff its `kind` is non-empty** — mooring apps
-  keep the map workspace (`/admin/applications/{id}` → `pages/ApplicationWorkspace.tsx`: map +
-  all submitted info + a draggable "proposed" pin with live validity + permit field +
-  approve/reject/grant); **non-mooring apps grant inline** (an approved row reveals a permit-number
-  input + Grant button → `POST /admin/applications/{id}/grant {permitNumber}`, no map). The queue
-  page also shows a lightweight **"Granted permits"** list from `GET /admin/permits` (type name,
+  `GET /admin/permit-types` type's globally-unique `fields`). **Single terminal Approve = grant:
+  the queue's per-row Approve action GRANTS directly** (empty-body `POST
+  /admin/applications/{id}/grant`, NOT `/approve`) — grants as-is at the requested point for
+  moorings / issues the permit for non-mooring types; a **409** (incomplete applicant profile or
+  spot race) flashes "Open the application to grant conditionally or complete the applicant's
+  profile." and doesn't change status. There is **no Start-review** action and **no separate
+  approved→Grant link** (the old "Grant on map →"/"Open to grant →" block was removed). Per-status
+  queue actions: `submitted`/`under_review` → **Approve / Waitlist / Reject**, `approved` →
+  **Approve / Reject**. The row still links to the detail/workspace for review-then-(approve /
+  propose changes / move the pin). **An application is a mooring app iff its `kind` is non-empty** —
+  mooring apps keep the map workspace (`/admin/applications/{id}` → `pages/ApplicationWorkspace.tsx`:
+  map + all submitted info + a draggable "proposed" pin with live validity); the workspace action
+  bar is the single terminal **Approve** (mooring → "Approve & place mooring" at the current pin;
+  non-mooring → "Approve & issue permit" with an inline optional permit-number field), plus
+  **Propose changes** (moorings), **Reject**, **Waitlist**, and **Grant conditionally** when the
+  profile is incomplete. The queue page also shows a lightweight **"Granted permits"** list from
+  `GET /admin/permits` (type name,
   permit #, status badge, period, spot label). **HM waitlist controls (Slice 2, C2 — built):**
   the `submitted`/`under_review` action rows add a **Waitlist** button (`POST
   /admin/applications/{id}/waitlist`); a `waitlisted` row shows "#{waitlistPosition} of

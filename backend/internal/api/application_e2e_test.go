@@ -141,6 +141,29 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 		t.Fatalf("re-assign expected 409, got %d", r.StatusCode)
 	}
 
+	// --- single terminal Approve = grant: a mooring point app can be granted DIRECTLY
+	// from `submitted` (no Start review / Approve hop). ---
+	direct := e.client(t, ptown)
+	direct.ensureCSRF()
+	var dres struct{ Id, Status string }
+	decode(t, direct.post("/api/v1/applications", obj("kind", "point", "point", point(-70.179, 42.045), "phone", "555-0100", "profile", reqProfile(), "vessel", obj("name", "Direct Boat", "type", "sailboat", "loaFt", 24.0), "applicant", obj("email", "direct@x.test", "displayName", "Direct"))), &dres)
+	if dres.Status != "submitted" || dres.Id == "" {
+		t.Fatalf("direct apply: %+v", dres)
+	}
+	if r := admin.post("/api/v1/admin/applications/"+dres.Id+"/grant", obj("permitNumber", "PT-DIRECT-1")); r.StatusCode != 204 {
+		t.Fatalf("grant from submitted expected 204, got %d", r.StatusCode)
+	}
+	var dStatus string
+	var dMooring, dPermit string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT a.status, m.id::text, m.permit_number FROM permit_applications a
+		 JOIN moorings m ON m.id = a.mooring_id WHERE a.id=$1`, dres.Id).Scan(&dStatus, &dMooring, &dPermit); err != nil {
+		t.Fatalf("direct-grant lookup: %v", err)
+	}
+	if dStatus != "granted" || dMooring == "" || dPermit != "PT-DIRECT-1" {
+		t.Fatalf("direct grant from submitted wrong: status=%q mooring=%q permit=%q", dStatus, dMooring, dPermit)
+	}
+
 	// --- /map now has an assigned mooring (the seeded available one + the new one) ---
 	var mp struct {
 		Moorings struct {

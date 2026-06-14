@@ -126,13 +126,10 @@ func TestPermitApplyE2E(t *testing.T) {
 	}
 
 	// --- granting creates a permit instance (none-type) ---
-	// Move the none-mode application through the lifecycle and grant it. A grant must
-	// follow approval (state machine), so approve first.
-	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/approve", obj("note", "ok")); r.StatusCode != 204 {
-		t.Fatalf("approve none app: %d", r.StatusCode)
-	}
+	// Single terminal Approve = grant: a non-mooring app can be granted DIRECTLY from
+	// `submitted` (no Start review, no separate Approve hop — submitted → granted is allowed).
 	if r := admin.post("/api/v1/admin/applications/"+res.Id+"/grant", obj("permitNumber", "NONE-1")); r.StatusCode != 204 {
-		t.Fatalf("grant none app expected 204, got %d", r.StatusCode)
+		t.Fatalf("grant none app from submitted expected 204, got %d", r.StatusCode)
 	}
 	// A permits row was created for it (read via the superuser pool — /permits/mine is B3).
 	var pStatus, pNumber string

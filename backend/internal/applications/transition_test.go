@@ -38,6 +38,42 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	}
 }
 
+// TestAssignPointDirectlyFromSubmitted exercises the single terminal Approve = grant
+// model: no start-review, no separate approve — grant a mooring point application
+// straight from `submitted` and it lands at `granted` with a new assigned mooring.
+func TestAssignPointDirectlyFromSubmitted(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin := f.adminID
+	p := pt(-70.178, 42.046)
+	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "direct@x.test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Grant directly from submitted (no Approve / Start review hop).
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
+		t.Fatalf("assign from submitted: %v", err)
+	}
+	var status string
+	_ = f.superPool.QueryRow(ctx, `SELECT status FROM permit_applications WHERE id=$1`, id).Scan(&status)
+	if status != "granted" {
+		t.Fatalf("expected application granted, got %s", status)
+	}
+	// a new assigned mooring exists near the point, owned by the applicant
+	var nm int
+	_ = f.superPool.QueryRow(ctx, `SELECT count(*) FROM moorings WHERE tenant_id=$1 AND status='assigned' AND owner_user_id IS NOT NULL
+		AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(-70.178,42.046),4326)::geography, 5)`, f.tenant).Scan(&nm)
+	if nm != 1 {
+		t.Fatalf("expected 1 assigned mooring at the point, got %d", nm)
+	}
+	// a permit instance was created for the holder
+	var np int
+	_ = f.superPool.QueryRow(ctx, `SELECT count(*) FROM permits WHERE tenant_id=$1 AND status='active' AND application_id=$2`, f.tenant, id).Scan(&np)
+	if np != 1 {
+		t.Fatalf("expected 1 active permit, got %d", np)
+	}
+}
+
 func TestAssignClaimExistingAssignsTarget(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()

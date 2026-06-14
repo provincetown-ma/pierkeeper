@@ -193,14 +193,11 @@ export default function ApplicationDetail() {
   }, [proposed, validity, radiusM, brand]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
-  // Simple, empty-body transitions each map to their own typed endpoint.
-  type SimpleVerb = "start-review" | "approve" | "reject" | "waitlist";
+  // Simple, empty-body transitions each map to their own typed endpoint. (Approve is
+  // no longer a simple transition — it now grants directly; see `grant()`.)
+  type SimpleVerb = "reject" | "waitlist";
   function simpleCall(verb: SimpleVerb) {
     switch (verb) {
-      case "start-review":
-        return api.POST("/admin/applications/{id}/start-review", { params: { path: { id } }, body: {} });
-      case "approve":
-        return api.POST("/admin/applications/{id}/approve", { params: { path: { id } }, body: {} });
       case "reject":
         return api.POST("/admin/applications/{id}/reject", { params: { path: { id } }, body: {} });
       case "waitlist":
@@ -249,7 +246,9 @@ export default function ApplicationDetail() {
 
     const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body });
     if (response.status === 200 || response.status === 204) {
-      flash.success(conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.");
+      flash.success(
+        conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.",
+      );
       nav("/admin/applications");
       return;
     }
@@ -346,6 +345,9 @@ export default function ApplicationDetail() {
   const v = detail.vessel;
   const snap = detail.vesselSnapshot;
   const status = detail.status;
+  // Pending = the HM may still act (approve/propose/reject/waitlist). `approved` is
+  // retained only as the waitlist offer-accept landing state, but it's still actionable.
+  const isPending = ["submitted", "under_review", "approved", "awaiting_applicant"].includes(status);
   const requestedText = proposed ? `${proposed.lat.toFixed(5)}, ${proposed.lng.toFixed(5)}` : null;
 
   return (
@@ -370,56 +372,37 @@ export default function ApplicationDetail() {
 
       {/* Action bar */}
       <Card className="p-4 mb-5">
-        <div className="flex flex-wrap items-center gap-2">
-          {status === "submitted" && (
-            <Button onClick={() => void simpleAction("start-review", "Now under review.")}>Start review</Button>
-          )}
-          {(status === "submitted" || status === "under_review" || status === "awaiting_applicant") && (
+        <div className="flex flex-wrap items-end gap-2">
+          {/* Pending statuses: Approve is the single terminal action (= grant). For a
+              mooring it places/assigns at the current pin (requested, or HM-dragged =
+              "approve with changes"); for a non-mooring it issues the permit with an
+              optional permit number. No separate Start-review / Approve-then-grant step. */}
+          {isPending && (
             <>
-              <Button
-                variant={mooring ? "secondary" : "primary"}
-                onClick={() =>
-                  void simpleAction(
-                    "approve",
-                    mooring ? "Approved — place the mooring on the map to finish." : "Approved — you can now grant.",
-                  )
-                }
-              >
-                {mooring ? "Approve (notify applicant)" : "Approve"}
+              {!mooring && (
+                <TextField
+                  label="Permit number (optional)"
+                  value={permit}
+                  onChange={(e) => setPermit(e.target.value)}
+                  placeholder="e.g. KR-2026-014"
+                />
+              )}
+              <Button onClick={() => void grant()}>
+                {mooring ? "Approve & place mooring" : "Approve & issue permit"}
               </Button>
+              {profileComplete === false && (
+                <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
+              )}
+              {mooring && (
+                <Button variant="secondary" onClick={() => void propose()}>Propose changes</Button>
+              )}
               <Button variant="secondary" onClick={() => void simpleAction("reject", "Rejected.")}>Reject</Button>
+              {(status === "submitted" || status === "under_review") && (
+                <Button variant="secondary" onClick={() => void simpleAction("waitlist", "Moved to the waitlist.")}>
+                  Waitlist
+                </Button>
+              )}
             </>
-          )}
-          {(status === "submitted" || status === "under_review") && (
-            <Button variant="secondary" onClick={() => void simpleAction("waitlist", "Moved to the waitlist.")}>
-              Waitlist
-            </Button>
-          )}
-          {mooring && ["under_review", "approved", "awaiting_applicant"].includes(status) && (
-            <Button variant="secondary" onClick={() => void propose()}>Propose this spot</Button>
-          )}
-          {/* Moorings can be placed-and-granted directly from review (Approve is optional). */}
-          {mooring && (status === "under_review" || status === "approved") && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={() => void grant()}>Place mooring &amp; grant permit</Button>
-              {profileComplete === false && (
-                <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
-              )}
-            </div>
-          )}
-          {!mooring && status === "approved" && (
-            <div className="flex flex-wrap items-end gap-2">
-              <TextField
-                label="Permit number (optional)"
-                value={permit}
-                onChange={(e) => setPermit(e.target.value)}
-                placeholder="e.g. KR-2026-014"
-              />
-              <Button onClick={() => void grant()}>Grant</Button>
-              {profileComplete === false && (
-                <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
-              )}
-            </div>
           )}
           {status === "granted" && (
             <Button variant="secondary" onClick={() => revoke()}>Revoke</Button>

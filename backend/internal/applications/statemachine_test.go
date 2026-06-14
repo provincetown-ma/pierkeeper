@@ -15,6 +15,7 @@ func TestTransitions(t *testing.T) {
 	}
 	ok("submitted", "under_review")
 	ok("submitted", "approved")
+	ok("submitted", "granted") // single terminal Approve = grant directly from submitted
 	ok("submitted", "rejected")
 	ok("submitted", "withdrawn")
 	ok("under_review", "approved")
@@ -27,7 +28,6 @@ func TestTransitions(t *testing.T) {
 	no("granted", "rejected")
 	no("rejected", "approved")
 	no("withdrawn", "submitted")
-	no("submitted", "granted")
 
 	// Slice 2 waitlist/offer cycle — legal transitions.
 	ok("submitted", "waitlisted")

@@ -26,7 +26,7 @@ const (
 
 // allowed[from][to] is the single source of truth for legal transitions.
 var allowed = map[string]map[string]bool{
-	StatusSubmitted:         {StatusUnderReview: true, StatusApproved: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true, StatusAwaitingApplicant: true},
+	StatusSubmitted:         {StatusUnderReview: true, StatusApproved: true, StatusGranted: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true, StatusAwaitingApplicant: true},
 	StatusUnderReview:       {StatusApproved: true, StatusGranted: true, StatusProposed: true, StatusRejected: true, StatusWithdrawn: true, StatusWaitlisted: true, StatusAwaitingApplicant: true},
 	StatusApproved:          {StatusGranted: true, StatusProposed: true, StatusRejected: true},
 	StatusProposed:          {StatusGranted: true, StatusUnderReview: true, StatusRejected: true, StatusWithdrawn: true},

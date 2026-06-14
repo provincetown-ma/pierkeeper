@@ -133,25 +133,27 @@ describe("ApplicationDetail", () => {
     expect(screen.getByText(/submitted → under review/)).toBeInTheDocument();
   });
 
-  it("shows the status-appropriate action buttons for under_review", async () => {
+  it("shows a single terminal Approve (+ permit number) for a non-mooring app, no Start review", async () => {
     mountDetail();
     await screen.findAllByText("Jane Boater");
-    expect(screen.getByRole("button", { name: /^approve$/i })).toBeInTheDocument();
+    // Approve = grant (terminal); permit-number field is inline for non-mooring types.
+    expect(screen.getByRole("button", { name: /approve & issue permit/i })).toBeInTheDocument();
+    expect(screen.getByText(/permit number/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^reject$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^waitlist$/i })).toBeInTheDocument();
+    // No Start-review gate anymore.
+    expect(screen.queryByRole("button", { name: /start review/i })).not.toBeInTheDocument();
     // No map for a non-mooring application.
     expect(document.querySelector(".maplibregl-map")).toBeNull();
   });
 
-  it("shows 'Place mooring & grant permit' for a mooring app at under_review", async () => {
+  it("a mooring app at submitted shows Approve + Propose changes + Reject and no Start review", async () => {
     // The mooring app renders the placement map, which fetches GET /map for settings.
     server.use(http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} })));
-    // A mooring application (non-empty kind ⇒ mooring), still under review, with a
-    // complete profile so the grant action is the primary place-and-grant button.
     mountDetail({
       ...detail,
       kind: "point",
-      status: "under_review",
+      status: "submitted",
       applicant: {
         ...detail.applicant,
         profileValues: {
@@ -162,11 +164,31 @@ describe("ApplicationDetail", () => {
       },
     });
     await screen.findAllByText("Jane Boater");
-    // The HM can place-and-grant directly from review (Approve becomes optional + relabeled).
-    expect(
-      await screen.findByRole("button", { name: /place mooring & grant permit/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /approve \(notify applicant\)/i })).toBeInTheDocument();
+    // Approve places the mooring at the current pin (terminal); Propose changes + Reject too.
+    expect(await screen.findByRole("button", { name: /approve & place mooring/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /propose changes/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^reject$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start review/i })).not.toBeInTheDocument();
+  });
+
+  it("clicking Approve on a mooring app posts to /grant", async () => {
+    server.use(http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} })));
+    let granted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/applications/a1/grant", async ({ request }) => {
+        granted = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail({
+      ...detail,
+      kind: "point",
+      status: "submitted",
+      applicant: { ...detail.applicant, profileComplete: true },
+    });
+    await screen.findAllByText("Jane Boater");
+    await user.click(await screen.findByRole("button", { name: /approve & place mooring/i }));
+    await waitFor(() => expect(granted).not.toBeNull());
   });
 
   it("posts request-info with the typed body and refetches", async () => {
@@ -259,7 +281,7 @@ describe("ApplicationDetail — conditional grant (Phase 4)", () => {
     });
   });
 
-  it("shows a plain Grant (no conditional) when the profile is complete", async () => {
+  it("shows a plain Approve (no conditional) when the profile is complete", async () => {
     mountDetail({
       ...detail,
       status: "approved",
@@ -274,7 +296,7 @@ describe("ApplicationDetail — conditional grant (Phase 4)", () => {
     });
     await screen.findAllByText("Jane Boater");
     expect(await screen.findByText(/profile complete/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^grant$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve & issue permit/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /grant conditionally/i })).not.toBeInTheDocument();
   });
 });

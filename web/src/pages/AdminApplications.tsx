@@ -70,20 +70,22 @@ const kindLabel = (k: string) => (k === "waitlist_fee" ? "Waitlist fee" : "Permi
 // Simple admin transitions map to distinct typed endpoints. This typed dispatch
 // replaces the old runtime-interpolated `/admin/applications/{id}/${verb}` path
 // (which the typed client couldn't check, hence the former `as never`).
+//
+// "Approve" is the single terminal action — it GRANTS the permit directly (empty-body
+// POST /grant), not a separate `/approve` hop. There is no Start-review gate anymore.
 const ACTION_ROUTES = {
-  "start-review": (id: string) => api.POST("/admin/applications/{id}/start-review", { params: { path: { id } } }),
-  approve: (id: string) => api.POST("/admin/applications/{id}/approve", { params: { path: { id } } }),
+  approve: (id: string) => api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: {} }),
   waitlist: (id: string) => api.POST("/admin/applications/{id}/waitlist", { params: { path: { id } } }),
   reject: (id: string) => api.POST("/admin/applications/{id}/reject", { params: { path: { id } } }),
 } as const;
 
 type ActionVerb = keyof typeof ACTION_ROUTES;
 
-// allowed admin actions per current status (simple transitions; grant is handled
-// inline for non-mooring apps and in the map workspace for mooring apps)
+// allowed admin actions per current status. Approve grants as-is (requested point for
+// moorings; issues the permit for non-mooring types) — open the detail/workspace to
+// move the pin / propose changes / complete the applicant's profile first.
 const ACTIONS: Record<string, { label: string; verb: ActionVerb }[]> = {
   submitted: [
-    { label: "Start review", verb: "start-review" },
     { label: "Approve", verb: "approve" },
     { label: "Waitlist", verb: "waitlist" },
     { label: "Reject", verb: "reject" },
@@ -93,7 +95,10 @@ const ACTIONS: Record<string, { label: string; verb: ActionVerb }[]> = {
     { label: "Waitlist", verb: "waitlist" },
     { label: "Reject", verb: "reject" },
   ],
-  approved: [{ label: "Reject", verb: "reject" }],
+  approved: [
+    { label: "Approve", verb: "approve" },
+    { label: "Reject", verb: "reject" },
+  ],
 };
 
 // A mooring application has a non-empty kind (point/claim_existing);
@@ -153,7 +158,23 @@ export default function AdminApplications() {
   }, [load]);
 
   async function act(id: string, verb: ActionVerb) {
-    await apiCall(() => ACTION_ROUTES[verb](id), { flash, success: "Application updated.", onSuccess: () => void load() });
+    // Approve grants directly. A 409 means the applicant's profile is incomplete (or a
+    // spot raced) — send the HM to the workspace to grant conditionally / fill it in.
+    await apiCall(() => ACTION_ROUTES[verb](id), {
+      flash,
+      success: verb === "approve" ? "Permit granted." : "Application updated.",
+      errors: {
+        409:
+          verb === "approve"
+            ? "Open the application to grant conditionally or complete the applicant's profile."
+            : "That action isn't allowed from the current status.",
+        422:
+          verb === "approve"
+            ? "That spot is no longer placeable (too close to another mooring, or outside a field). Open the application to move the pin or propose a new spot."
+            : "That action isn't allowed from the current status.",
+      },
+      onSuccess: () => void load(),
+    });
   }
 
   async function offerNext(permitTypeId: string) {
@@ -314,15 +335,6 @@ function QueueRow({
         </div>
       )}
 
-      {/* Grant happens on the detail page (map workspace for moorings; inline grant
-          form for other types). */}
-      {app.status === "approved" && (
-        <div className="mt-3">
-          <Link to={`/admin/applications/${app.id}`} className="inline-block rounded px-3 py-1.5 text-sm text-white" style={{ background: brand }}>
-            {mooring ? "Grant on map →" : "Open to grant →"}
-          </Link>
-        </div>
-      )}
     </li>
   );
 }
