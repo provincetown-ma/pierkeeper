@@ -16,7 +16,8 @@ const assignExistingMooring = `-- name: AssignExistingMooring :exec
 UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
        vessel_loa_ft = $7,
-       reserved_radius_m = COALESCE($8, reserved_radius_m)
+       reserved_radius_m = COALESCE($8, reserved_radius_m),
+       label = CASE WHEN $3 <> '' THEN $3 ELSE label END
 WHERE id = $1
 `
 
@@ -33,6 +34,8 @@ type AssignExistingMooringParams struct {
 
 // reserved_radius_m partial-update: COALESCE leaves the existing value when the grant carries
 // no sized radius (nil), else stamps the swing radius sized from the vessel LOA.
+// label: the permit number is the mooring's name on the map — set it from $3 when one was
+// assigned (non-empty), else keep the existing label.
 func (q *Queries) AssignExistingMooring(ctx context.Context, arg AssignExistingMooringParams) error {
 	_, err := q.db.Exec(ctx, assignExistingMooring,
 		arg.ID,
@@ -52,7 +55,8 @@ UPDATE moorings SET status = 'assigned',
        geom = ST_SetSRID(ST_GeomFromGeoJSON($7), 4326),
        owner_user_id = $2, permit_number = $3, holder_name = $4,
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = $8,
-       reserved_radius_m = COALESCE($9, reserved_radius_m)
+       reserved_radius_m = COALESCE($9, reserved_radius_m),
+       label = CASE WHEN $3 <> '' THEN $3 ELSE label END
 WHERE id = $1
 `
 

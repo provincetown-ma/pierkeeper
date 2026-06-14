@@ -154,10 +154,13 @@ RETURNING id;
 -- name: AssignExistingMooring :exec
 -- reserved_radius_m partial-update: COALESCE leaves the existing value when the grant carries
 -- no sized radius (nil), else stamps the swing radius sized from the vessel LOA.
+-- label: the permit number is the mooring's name on the map — set it from $3 when one was
+-- assigned (non-empty), else keep the existing label.
 UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        permit_number = $3, holder_name = $4, vessel_name = $5, vessel_type = $6,
        vessel_loa_ft = sqlc.narg(vessel_loa_ft),
-       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m)
+       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
+       label = CASE WHEN $3 <> '' THEN $3 ELSE label END
 WHERE id = $1;
 
 -- name: CreateAppliedForMooring :one
@@ -180,7 +183,8 @@ UPDATE moorings SET status = 'assigned',
        geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326),
        owner_user_id = $2, permit_number = $3, holder_name = $4,
        vessel_name = $5, vessel_type = $6, vessel_loa_ft = sqlc.narg(vessel_loa_ft),
-       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m)
+       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m),
+       label = CASE WHEN $3 <> '' THEN $3 ELSE label END
 WHERE id = $1;
 
 -- name: DeleteAppliedForMooring :exec

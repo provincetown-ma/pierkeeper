@@ -893,9 +893,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					if e != nil {
 						return e
 					}
+					// The permit number is the mooring's name on the map; fall back to a default
+					// when the HM didn't assign one.
+					label := permit
+					if label == "" {
+						label = fmt.Sprintf("Mooring %d", count+1)
+					}
 					m, e := q.CreateAssignedMooring(ctx, gen.CreateAssignedMooringParams{
 						TenantID: tenantID, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
-						Label:        fmt.Sprintf("Mooring %d", count+1),
+						Label:        label,
 						PermitNumber: permit, HolderName: holder,
 						VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
 						ReservedRadiusM: reservedRadius,

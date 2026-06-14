@@ -124,11 +124,12 @@ func TestGrantFlipsAppliedForMooringInPlace(t *testing.T) {
 	if midAfter == nil || *midAfter != *midBefore {
 		t.Fatalf("grant must reuse the SAME mooring: before=%v after=%v", midBefore, midAfter)
 	}
-	// Exactly ONE mooring for this application, now assigned, owned, at the moved point.
+	// Exactly ONE mooring for this application, now assigned, owned, at the moved point, with
+	// its label set to the assigned permit number (the mooring's name on the map).
 	var n int
 	if e := f.superPool.QueryRow(ctx,
 		`SELECT count(*) FROM moorings WHERE id=$1 AND status='assigned' AND owner_user_id IS NOT NULL
-		   AND permit_number='AF-1'
+		   AND permit_number='AF-1' AND label='AF-1'
 		   AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(-70.1776,42.0456),4326)::geography, 1)`,
 		*midAfter).Scan(&n); e != nil {
 		t.Fatalf("read assigned mooring: %v", e)

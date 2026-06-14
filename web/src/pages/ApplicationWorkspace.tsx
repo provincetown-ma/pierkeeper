@@ -379,14 +379,12 @@ export default function ApplicationDetail() {
               optional permit number. No separate Start-review / Approve-then-grant step. */}
           {isPending && (
             <>
-              {!mooring && (
-                <TextField
-                  label="Permit number (optional)"
-                  value={permit}
-                  onChange={(e) => setPermit(e.target.value)}
-                  placeholder="e.g. KR-2026-014"
-                />
-              )}
+              <TextField
+                label={mooring ? "Permit number (becomes the mooring's name)" : "Permit number (optional)"}
+                value={permit}
+                onChange={(e) => setPermit(e.target.value)}
+                placeholder={mooring ? "e.g. M-2026-014" : "e.g. KR-2026-014"}
+              />
               <Button onClick={() => void grant()}>
                 {mooring ? "Approve & place mooring" : "Approve & issue permit"}
               </Button>
