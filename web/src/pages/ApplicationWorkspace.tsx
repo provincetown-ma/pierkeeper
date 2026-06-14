@@ -376,7 +376,17 @@ export default function ApplicationDetail() {
           )}
           {(status === "submitted" || status === "under_review" || status === "awaiting_applicant") && (
             <>
-              <Button onClick={() => void simpleAction("approve", "Approved — you can now grant.")}>Approve</Button>
+              <Button
+                variant={mooring ? "secondary" : "primary"}
+                onClick={() =>
+                  void simpleAction(
+                    "approve",
+                    mooring ? "Approved — place the mooring on the map to finish." : "Approved — you can now grant.",
+                  )
+                }
+              >
+                {mooring ? "Approve (notify applicant)" : "Approve"}
+              </Button>
               <Button variant="secondary" onClick={() => void simpleAction("reject", "Rejected.")}>Reject</Button>
             </>
           )}
@@ -388,28 +398,29 @@ export default function ApplicationDetail() {
           {mooring && ["under_review", "approved", "awaiting_applicant"].includes(status) && (
             <Button variant="secondary" onClick={() => void propose()}>Propose this spot</Button>
           )}
-          {status === "approved" &&
-            (mooring ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={() => void grant()}>Assign at pin</Button>
-                {profileComplete === false && (
-                  <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-end gap-2">
-                <TextField
-                  label="Permit number (optional)"
-                  value={permit}
-                  onChange={(e) => setPermit(e.target.value)}
-                  placeholder="e.g. KR-2026-014"
-                />
-                <Button onClick={() => void grant()}>Grant</Button>
-                {profileComplete === false && (
-                  <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
-                )}
-              </div>
-            ))}
+          {/* Moorings can be placed-and-granted directly from review (Approve is optional). */}
+          {mooring && (status === "under_review" || status === "approved") && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void grant()}>Place mooring &amp; grant permit</Button>
+              {profileComplete === false && (
+                <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
+              )}
+            </div>
+          )}
+          {!mooring && status === "approved" && (
+            <div className="flex flex-wrap items-end gap-2">
+              <TextField
+                label="Permit number (optional)"
+                value={permit}
+                onChange={(e) => setPermit(e.target.value)}
+                placeholder="e.g. KR-2026-014"
+              />
+              <Button onClick={() => void grant()}>Grant</Button>
+              {profileComplete === false && (
+                <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
+              )}
+            </div>
+          )}
           {status === "granted" && (
             <Button variant="secondary" onClick={() => revoke()}>Revoke</Button>
           )}

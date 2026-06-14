@@ -123,6 +123,45 @@ describe("AdminPermitTypes", () => {
     expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
   });
 
+  it("shows the built-in mooring type with a badge, no delete, and a locked spatial note", async () => {
+    const mooringType = {
+      ...aPermitType,
+      id: "m1",
+      name: "Mooring permit",
+      slug: "mooring-permit",
+      spatialMode: "mooring",
+    };
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([mooringType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/mooring-permit", () =>
+        HttpResponse.json(mooringType),
+      ),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    // List row shows the built-in badge and no delete button.
+    await screen.findByText("Mooring permit");
+    expect(screen.getByText(/Built-in · placed on the harbor map/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
+
+    // Open the builder: the spatial section is locked (no none/area/spots radios), with a note.
+    await user.click(screen.getByText("Mooring permit"));
+    await screen.findByRole("heading", { name: /edit permit type/i });
+    expect(
+      screen.getByText(/Built-in mooring permit — moorings are placed on the harbor map/i),
+    ).toBeInTheDocument();
+    // The none/area/spots radios are NOT rendered for the locked mooring type.
+    expect(screen.queryByText("Anywhere in town")).toBeNull();
+    expect(screen.queryByText("Individual spots")).toBeNull();
+    // But identity stays editable.
+    expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Mooring permit");
+  });
+
   it("shows an inline slug error on a 409 conflict", async () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),

@@ -18,6 +18,7 @@ func TestTransitions(t *testing.T) {
 	ok("submitted", "rejected")
 	ok("submitted", "withdrawn")
 	ok("under_review", "approved")
+	ok("under_review", "granted") // HM can place-and-grant a mooring directly from review
 	ok("under_review", "rejected")
 	ok("under_review", "withdrawn")
 	ok("approved", "granted")

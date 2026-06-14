@@ -21,7 +21,7 @@ type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean";
 type Field = { id?: string; label: string; type: FieldType; required: boolean; options: string[] };
-type SpatialMode = "none" | "area" | "spots";
+type SpatialMode = "none" | "area" | "spots" | "mooring";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
 
@@ -319,13 +319,18 @@ export default function AdminPermitTypes() {
                   key={p.id}
                   to={`/admin/permit-types/${p.slug}`}
                   actions={
-                    <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
+                    p.spatialMode === "mooring" ? null : (
+                      <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
+                    )
                   }
                 >
                   <div>
                     <div className="font-medium text-slate-800">
                       {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
                       {!p.active && <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
+                      {p.spatialMode === "mooring" && (
+                        <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-400">
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
@@ -533,6 +538,13 @@ export default function AdminPermitTypes() {
             {/* spatial */}
             <div className="border-t pt-4">
               <span className="font-medium text-slate-700 block mb-2">Location on the map</span>
+              {draft.spatialMode === "mooring" ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                  Built-in mooring permit — moorings are placed on the harbor map (Manage harbor → moorings).
+                  The location mode can't be changed.
+                </p>
+              ) : (
+              <>
               <div className="flex gap-4 text-sm mb-3">
                 {(["none", "area", "spots"] as SpatialMode[]).map((m) => (
                   <label key={m} className="flex items-center gap-1">
@@ -552,6 +564,8 @@ export default function AdminPermitTypes() {
                   onAreaChange={(geom) => up({ areaGeom: geom })}
                   onSpotsChange={(spots) => up({ spots })}
                 />
+              )}
+              </>
               )}
             </div>
 

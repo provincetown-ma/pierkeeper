@@ -1614,7 +1614,7 @@ components:
         glCode: { type: string, description: "GL accounting code" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
-        spatialMode: { type: string, enum: [none, area, spots] }
+        spatialMode: { type: string, enum: [none, area, spots, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
         waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy: never, always queue, or only when capacity is full" }
@@ -1664,7 +1664,7 @@ components:
         glCode: { type: string }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
-        spatialMode: { type: string, enum: [none, area, spots] }
+        spatialMode: { type: string, enum: [none, area, spots, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
         waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy (default none)" }

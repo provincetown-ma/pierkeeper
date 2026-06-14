@@ -372,3 +372,67 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 		t.Fatalf("non-admin by-slug expected 403, got %d", r.StatusCode)
 	}
 }
+
+// TestMooringTypeBuilderE2E exercises the built-in Mooring permit type in the catalog
+// builder: it can be edited (name/price) and round-trips spatialMode='mooring'; creating a
+// NEW mooring type → 400; deleting the built-in mooring type → 409.
+func TestMooringTypeBuilderE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	type ptResp struct {
+		Id          string `json:"id"`
+		Name        string `json:"name"`
+		PriceCents  int    `json:"priceCents"`
+		SpatialMode string `json:"spatialMode"`
+		Slug        string `json:"slug"`
+	}
+
+	// --- find the tenant's built-in Mooring type (spatialMode='mooring') ---
+	var list []ptResp
+	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
+	var mooring ptResp
+	for _, p := range list {
+		if p.SpatialMode == "mooring" {
+			mooring = p
+		}
+	}
+	if mooring.Id == "" {
+		t.Fatalf("built-in mooring type not found in %+v", list)
+	}
+
+	// --- edit the built-in mooring type: change name + price, mode stays 'mooring' ---
+	upd := obj(
+		"name", "Seasonal mooring", "priceCents", 25000,
+		"glCode", "4000-MOORING", "active", true, "billingPeriod", "seasonal",
+		"spatialMode", "mooring",
+	)
+	var edited ptResp
+	r := putJSON(admin, "/api/v1/admin/permit-types/"+mooring.Id, upd)
+	if r.StatusCode != 200 {
+		t.Fatalf("edit mooring type expected 200, got %d", r.StatusCode)
+	}
+	decode(t, r, &edited)
+	if edited.Name != "Seasonal mooring" || edited.PriceCents != 25000 || edited.SpatialMode != "mooring" {
+		t.Fatalf("edit mooring type not applied: %+v", edited)
+	}
+
+	// --- creating a NEW mooring type → 400 (only one built-in per tenant) ---
+	if c := admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Another mooring", "priceCents", 100, "glCode", "G", "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "mooring",
+	)).StatusCode; c != 400 {
+		t.Fatalf("create mooring type expected 400, got %d", c)
+	}
+
+	// --- deleting the built-in mooring type → 409 ---
+	if c := admin.del("/api/v1/admin/permit-types/" + mooring.Id).StatusCode; c != 409 {
+		t.Fatalf("delete mooring type expected 409, got %d", c)
+	}
+}

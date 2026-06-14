@@ -231,15 +231,18 @@ func (e PermitTypeCapacityMode) Valid() bool {
 
 // Defines values for PermitTypeSpatialMode.
 const (
-	PermitTypeSpatialModeArea  PermitTypeSpatialMode = "area"
-	PermitTypeSpatialModeNone  PermitTypeSpatialMode = "none"
-	PermitTypeSpatialModeSpots PermitTypeSpatialMode = "spots"
+	PermitTypeSpatialModeArea    PermitTypeSpatialMode = "area"
+	PermitTypeSpatialModeMooring PermitTypeSpatialMode = "mooring"
+	PermitTypeSpatialModeNone    PermitTypeSpatialMode = "none"
+	PermitTypeSpatialModeSpots   PermitTypeSpatialMode = "spots"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeSpatialMode enum.
 func (e PermitTypeSpatialMode) Valid() bool {
 	switch e {
 	case PermitTypeSpatialModeArea:
+		return true
+	case PermitTypeSpatialModeMooring:
 		return true
 	case PermitTypeSpatialModeNone:
 		return true
@@ -324,15 +327,18 @@ func (e PermitTypeInputCapacityMode) Valid() bool {
 
 // Defines values for PermitTypeInputSpatialMode.
 const (
-	PermitTypeInputSpatialModeArea  PermitTypeInputSpatialMode = "area"
-	PermitTypeInputSpatialModeNone  PermitTypeInputSpatialMode = "none"
-	PermitTypeInputSpatialModeSpots PermitTypeInputSpatialMode = "spots"
+	PermitTypeInputSpatialModeArea    PermitTypeInputSpatialMode = "area"
+	PermitTypeInputSpatialModeMooring PermitTypeInputSpatialMode = "mooring"
+	PermitTypeInputSpatialModeNone    PermitTypeInputSpatialMode = "none"
+	PermitTypeInputSpatialModeSpots   PermitTypeInputSpatialMode = "spots"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputSpatialMode enum.
 func (e PermitTypeInputSpatialMode) Valid() bool {
 	switch e {
 	case PermitTypeInputSpatialModeArea:
+		return true
+	case PermitTypeInputSpatialModeMooring:
 		return true
 	case PermitTypeInputSpatialModeNone:
 		return true

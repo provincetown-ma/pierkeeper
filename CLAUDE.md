@@ -543,7 +543,12 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   expansion — next: HM approval workspace w/ map + permit #, mooring info popups, counter-proposal + notifications.)*
 - **State machine** (`statemachine.go`, single source of truth): `submitted →
   under_review → approved → granted`, with `rejected`/`withdrawn` off-ramps; illegal
-  transitions are 409. Every transition writes an event.
+  transitions are 409. Every transition writes an event. **`under_review → granted` is also
+  allowed** so the HM can **place-and-grant a mooring directly from review** (Approve is
+  optional — the only grant gate is `CanTransition`; nothing in the grant path assumes
+  `approved`). The HM workspace surfaces this for mooring apps: the primary action at
+  `under_review`/`approved` is **"Place mooring & grant permit"** (drag the pin → grant), and
+  **Approve** is relabeled **"Approve (notify applicant)"** for moorings to signal it's optional.
 ### Capacity-driven waitlists
 
 Per-permit-type capacity + waitlist policy on `permit_types` (two independent axes), the
@@ -942,8 +947,10 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
     `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
     price = "$X per period"), `spatial_mode` (`none|area|spots|mooring`; `mooring` is the
-    built-in reserved mode added in 0025 — see Applications/unification — not offered in the
-    builder UI), and `area_geom
+    built-in reserved mode added in 0025 — see Applications/unification — seeded **exactly once
+    per tenant**, **never offered when creating a NEW type** in the builder but **visible +
+    editable + locked** for the seeded one — see "Built-in mooring type in the builder" below),
+    and `area_geom
     geometry(Geometry,4326)` (the single designated place for `area` mode — a point *or* a
     polygon). GL code is still the accounting category, snapshotted onto invoice lines at
     purchase (later).
@@ -962,8 +969,14 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`
   and `permit_applications.permit_type_id` are RESTRICT FKs, so `Service.Delete`
   pre-counts (`CountPermitsForType` + `CountApplicationsForType`) and returns **`ErrTypeInUse`
-  → 409** when a type still has any permit/application (rather than a raw FK 500); the builder
-  surfaces a "deactivate (uncheck Active) instead" flash. The POST/PUT body is the **whole permit type**
+  → 409** when a type still has any permit/application (rather than a raw FK 500); it **also
+  blocks deleting the built-in `spatial_mode='mooring'` type** (loads it via
+  `GetPermitTypeGrantInfo` inside the tx → `ErrTypeInUse`/409). The builder
+  surfaces a "deactivate (uncheck Active) instead" flash. **Built-in mooring type in the builder:**
+  `PermitTypeInput.spatialMode` enum now includes `mooring` (so the seeded type can be **edited** —
+  PUT round-trips `spatialMode:"mooring"` unchanged); **`CreatePermitType` rejects a NEW type with
+  `spatialMode:"mooring"` → 400** (only the one seeded type exists). `PermitType.spatialMode` (read)
+  enum gained `mooring` too. The POST/PUT body is the **whole permit type**
   (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
   validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
   need ≥1 option, `area` mode requires `areaGeom`. **Slug** (auto-suggested from the name,
@@ -996,7 +1009,13 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   `lib/slugify`; an existing type's slug stays put once loaded). **Deep linking (B1):** the
   builder is routed at `/admin/permit-types/:slug` — opening a type reflects its slug in the
   URL (`navigate`), and a direct/stale link resolves via `GET /admin/permit-types/by-slug/{slug}`;
-  the bare `/admin/permit-types` keeps the builder closed until "New"/edit.
+  the bare `/admin/permit-types` keeps the builder closed until "New"/edit. **Built-in mooring
+  type:** the seeded `spatialMode:"mooring"` type shows a **"Built-in · placed on the harbor map"**
+  badge + **no delete button** in the list, and in the builder its **spatial section is locked**
+  (no none/area/spots radios / no `PermitMapEditor` — just an explanatory note that moorings are
+  placed via Manage harbor → moorings); everything else (name/price/GL/billing/fields/waitlist/
+  capacity/Active) stays editable and Save round-trips `spatialMode:"mooring"` unchanged. NEW
+  types still only offer none/area/spots.
 - **Boater apply deep link (B1):** `pages/Apply.tsx` is routed at both `/apply` (the card list)
   and `/apply/:slug`. A `/apply/:slug` fetches just that type (`GET /apply/permit-types/by-slug/{slug}`)
   and opens its form directly (mooring type → hands off to the map apply flow, `navigate("/",

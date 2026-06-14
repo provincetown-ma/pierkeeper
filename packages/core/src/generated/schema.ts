@@ -2005,7 +2005,7 @@ export interface components {
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
             /** @enum {string} */
-            spatialMode: "none" | "area" | "spots";
+            spatialMode: "none" | "area" | "spots" | "mooring";
             /** @description GeoJSON for spatialMode=area */
             areaGeom?: {
                 [key: string]: unknown;
@@ -2084,7 +2084,7 @@ export interface components {
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
             /** @enum {string} */
-            spatialMode: "none" | "area" | "spots";
+            spatialMode: "none" | "area" | "spots" | "mooring";
             areaGeom?: {
                 [key: string]: unknown;
             } | null;

@@ -252,3 +252,63 @@ func isInvalidPlacement(err error) bool {
 	_, ok := err.(applications.ErrInvalidPlacement)
 	return ok
 }
+
+// TestGrantMooringFromUnderReviewE2E proves the HM can place-and-grant a mooring application
+// directly from under_review (Start review → Assign, with NO intervening Approve): the grant
+// succeeds (under_review → granted) and a mooring row + permit are created.
+func TestGrantMooringFromUnderReviewE2E(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	sc := seedSwingScene(t, superDSN)
+	svc := applications.NewService(sc.store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" })
+
+	validPoint := swingPt(-70.182, 41.045)
+	subPoint := validPoint
+	appID, _, err := svc.Submit(ctx, sc.tid, applications.SubmitInput{
+		Kind:         applications.KindPoint,
+		Point:        &subPoint,
+		Phone:        "555-0200",
+		VesselID:     &sc.callerVessel,
+		AuthedUserID: &sc.callerID,
+	})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	// Start review, then grant directly — NO Approve in between.
+	if e := svc.StartReview(ctx, sc.tid, appID, sc.callerID, ""); e != nil {
+		t.Fatalf("StartReview: %v", e)
+	}
+	if e := svc.Assign(ctx, sc.tid, appID, sc.callerID, "", applications.AssignOpts{PermitNumber: "UR-GRANT-1"}); e != nil {
+		t.Fatalf("Assign(grant) from under_review: %v", e)
+	}
+
+	pool := openSuper(t, superDSN)
+	defer pool.Close()
+	// The application is granted.
+	var status string
+	if e := pool.QueryRow(ctx, `SELECT status FROM permit_applications WHERE id=$1`, appID).Scan(&status); e != nil {
+		t.Fatalf("read application status: %v", e)
+	}
+	if status != "granted" {
+		t.Fatalf("application status = %q, want granted", status)
+	}
+	// A mooring row was created for the permit.
+	var mooringCount int
+	if e := pool.QueryRow(ctx, `SELECT COUNT(*) FROM moorings WHERE permit_number='UR-GRANT-1'`).Scan(&mooringCount); e != nil {
+		t.Fatalf("read mooring: %v", e)
+	}
+	if mooringCount != 1 {
+		t.Fatalf("expected 1 mooring for UR-GRANT-1, got %d", mooringCount)
+	}
+	// A permit instance was created for the holder.
+	var permitCount int
+	if e := pool.QueryRow(ctx, `SELECT COUNT(*) FROM permits WHERE application_id=$1`, appID).Scan(&permitCount); e != nil {
+		t.Fatalf("read permit: %v", e)
+	}
+	if permitCount != 1 {
+		t.Fatalf("expected 1 permit for application, got %d", permitCount)
+	}
+}

@@ -276,6 +276,11 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 	if !valid {
 		return CreatePermitType400Response{}, nil
 	}
+	// The built-in 'mooring' type is seeded exactly once per tenant; the builder may edit
+	// it (Update) but must never mint another mooring type.
+	if in.SpatialMode == "mooring" {
+		return CreatePermitType400Response{}, nil
+	}
 	id, err := s.permits.Create(ctx, tid, in)
 	switch {
 	case errors.Is(err, permits.ErrInvalidSlug):

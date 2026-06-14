@@ -527,6 +527,15 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		// The built-in 'mooring' type is the seeded mooring permit — it must never be
+		// deleted (the apply→grant flow depends on it). Reuse ErrTypeInUse (→ 409).
+		info, err := q.GetPermitTypeGrantInfo(ctx, id)
+		if err == nil && info.SpatialMode == "mooring" {
+			return ErrTypeInUse
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		// permits.permit_type_id and permit_applications.permit_type_id are RESTRICT FKs,
 		// so a type with any permit or application can't be deleted — guard with a clear
 		// error (→ 409) so the HM deactivates it instead of hitting a raw FK violation.

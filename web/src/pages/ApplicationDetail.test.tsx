@@ -1,8 +1,26 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import ApplicationDetail from "./ApplicationWorkspace";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
+
+// jsdom can't initialize WebGL, so MapLibre's real Map constructor throws and crashes the
+// component (no error boundary). The mooring placement map is the documented jsdom carve-out
+// (manual smoke); stub maplibre-gl so the page renders and we can assert the action bar.
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    on() {}
+    addControl() {}
+    remove() {}
+    isStyleLoaded() {
+      return false; // never "loaded" → the style/layer effects early-return
+    }
+    getCanvas() {
+      return { style: {} };
+    }
+  }
+  return { default: { Map: FakeMap, NavigationControl: class {}, Marker: class {} } };
+});
 
 // A non-mooring application (empty kind ⇒ no map) with a full linked vessel +
 // insurance (one expired), a labeled custom-field answer, an events history, and
@@ -123,6 +141,32 @@ describe("ApplicationDetail", () => {
     expect(screen.getByRole("button", { name: /^waitlist$/i })).toBeInTheDocument();
     // No map for a non-mooring application.
     expect(document.querySelector(".maplibregl-map")).toBeNull();
+  });
+
+  it("shows 'Place mooring & grant permit' for a mooring app at under_review", async () => {
+    // The mooring app renders the placement map, which fetches GET /map for settings.
+    server.use(http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} })));
+    // A mooring application (non-empty kind ⇒ mooring), still under review, with a
+    // complete profile so the grant action is the primary place-and-grant button.
+    mountDetail({
+      ...detail,
+      kind: "point",
+      status: "under_review",
+      applicant: {
+        ...detail.applicant,
+        profileValues: {
+          full_name: "Jane Boater",
+          mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+        },
+        profileComplete: true,
+      },
+    });
+    await screen.findAllByText("Jane Boater");
+    // The HM can place-and-grant directly from review (Approve becomes optional + relabeled).
+    expect(
+      await screen.findByRole("button", { name: /place mooring & grant permit/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /approve \(notify applicant\)/i })).toBeInTheDocument();
   });
 
   it("posts request-info with the typed body and refetches", async () => {
