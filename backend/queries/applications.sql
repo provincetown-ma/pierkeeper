@@ -29,20 +29,26 @@ WHERE permit_type_id = $1 ORDER BY position;
 -- name: GetPermitSpot :one
 SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
 
+-- name: NextApplicationNumber :one
+-- The next per-tenant monotonic application number (RLS-scoped inside WithTenantTx — counts
+-- only the current tenant's rows). MAX+1; the UNIQUE(tenant_id, application_number) constraint
+-- is the backstop against a low-volume submit race (a documented accepted limitation).
+SELECT COALESCE(MAX(application_number), 0) + 1 FROM permit_applications;
+
 -- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_draft_ft, vessel_id,
-                                  field_values, permit_spot_id, status, waitlisted_at)
+                                  field_values, permit_spot_id, status, waitlisted_at, application_number)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
         sqlc.narg(mooring_field_id), sqlc.narg(mooring_id), $5,
         $6, $7, $8, sqlc.narg(vessel_loa_ft), sqlc.narg(vessel_draft_ft), sqlc.narg(vessel_id),
-        sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at))
+        sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at), sqlc.arg(application_number))
 RETURNING id, status;
 
 -- name: GetApplication :one
-SELECT id, user_id, kind, status, mooring_id, mooring_field_id,
+SELECT id, user_id, kind, status, mooring_id, mooring_field_id, created_at, application_number,
        COALESCE(ST_AsGeoJSON(requested_point)::text, '')::text AS point_json
 FROM permit_applications WHERE id = $1;
 
@@ -61,7 +67,7 @@ SELECT count(*)::int FROM permit_applications
 WHERE status IN ('submitted', 'under_review', 'proposed');
 
 -- name: ListApplicationsForQueue :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
@@ -72,7 +78,7 @@ FROM permit_applications a
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many
-SELECT a.id, a.kind, a.status, a.note, a.created_at,
+SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json, a.mooring_id,
        a.field_values, pt.name AS permit_type_name
@@ -87,7 +93,7 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
-       a.created_at, a.vessel_id,
+       a.created_at, a.application_number, a.vessel_id,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,

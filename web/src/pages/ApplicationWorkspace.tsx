@@ -356,6 +356,12 @@ export default function ApplicationDetail() {
     >
       {/* Header line */}
       <div className="-mt-2 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
+        {detail.reference && (
+          <>
+            <span className="font-medium text-slate-700">Application {detail.reference}</span>
+            <span>·</span>
+          </>
+        )}
         <StatusBadge status={status} />
         <span>Submitted {fmtDate(detail.createdAt)}</span>
         <span>·</span>

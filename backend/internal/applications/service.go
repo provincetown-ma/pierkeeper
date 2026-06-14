@@ -341,12 +341,21 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			d := vesselDraftFt
 			draftFtPtr = &d
 		}
+		// Next per-tenant monotonic application number (RLS-scoped). MAX+1 under low submit
+		// volume; the UNIQUE(tenant_id, application_number) constraint is the backstop against a
+		// burst race — a documented accepted limitation (like the burst-apply race). No locking.
+		appNumber, e := q.NextApplicationNumber(ctx)
+		if e != nil {
+			return e
+		}
+
 		params := gen.CreateApplicationParams{
 			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
-			VesselDraftFt: draftFtPtr,
-			VesselID:      pgUUID(in.VesselID),
-			FieldValues:   fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
+			VesselDraftFt:     draftFtPtr,
+			VesselID:          pgUUID(in.VesselID),
+			FieldValues:       fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
+			ApplicationNumber: appNumber,
 		}
 
 		// 4. spatial validation by the resolved type's spatial mode.
@@ -486,10 +495,18 @@ func (s *Service) OpenCount(ctx context.Context, tenantID uuid.UUID) (int, error
 
 // ---------- DTOs ----------
 
+// applicationReference renders the human-readable per-tenant application number as
+// "{submission_year}-{NNNN}" (e.g. 2026-0001). The sequence does NOT reset per year — the
+// year is just the submission year; the number is per-tenant monotonic.
+func applicationReference(createdAt time.Time, n int32) string {
+	return fmt.Sprintf("%d-%04d", createdAt.Year(), n)
+}
+
 type Application struct {
 	ID             uuid.UUID      `json:"id"`
 	Kind           string         `json:"kind"`
 	Status         string         `json:"status"`
+	Reference      string         `json:"reference"`
 	Note           string         `json:"note"`
 	PointJSON      string         `json:"point"`
 	ProposedPoint  string         `json:"proposedPoint"`
@@ -556,7 +573,7 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 			return e
 		}
 		for _, r := range rows {
-			a := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
+			a := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			a.WaitlistPosition, a.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
 			out = append(out, a)
 		}
@@ -579,7 +596,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 			return e
 		}
 		for _, r := range rows {
-			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
+			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
 			out = append(out, QueueApplication{
 				Application:    app,

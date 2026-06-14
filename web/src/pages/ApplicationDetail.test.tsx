@@ -11,6 +11,7 @@ const detail = {
   id: "a1",
   kind: "",
   status: "under_review",
+  reference: "2026-0007",
   note: "Looking forward to the season.",
   createdAt: "2026-05-01T12:00:00Z",
   permitTypeName: "Kayak rack",
@@ -88,6 +89,8 @@ describe("ApplicationDetail", () => {
 
     // The applicant's name appears (header + applicant card + insured name).
     expect((await screen.findAllByText("Jane Boater")).length).toBeGreaterThan(0);
+    // The human-readable reference shows in the detail header.
+    expect(screen.getByText(/Application 2026-0007/)).toBeInTheDocument();
     expect(screen.getByText("jane@example.com")).toBeInTheDocument();
     expect(screen.getByText("555-1212")).toBeInTheDocument();
 

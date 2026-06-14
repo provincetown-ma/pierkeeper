@@ -167,6 +167,7 @@ type PermitApplication struct {
 	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
 	VesselID             pgtype.UUID        `json:"vessel_id"`
 	VesselDraftFt        *float64           `json:"vessel_draft_ft"`
+	ApplicationNumber    int32              `json:"application_number"`
 }
 
 type PermitApplicationEvent struct {

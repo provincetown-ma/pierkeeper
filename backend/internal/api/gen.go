@@ -725,7 +725,10 @@ type AdminApplicationDetail struct {
 	Point *string `json:"point,omitempty"`
 
 	// ProposedPoint GeoJSON text of the HM's proposed location
-	ProposedPoint    *string        `json:"proposedPoint,omitempty"`
+	ProposedPoint *string `json:"proposedPoint,omitempty"`
+
+	// Reference Human-readable per-tenant application number
+	Reference        *string        `json:"reference,omitempty"`
 	Status           string         `json:"status"`
 	Vessel           *VesselDetail  `json:"vessel,omitempty"`
 	VesselSnapshot   VesselSnapshot `json:"vesselSnapshot"`
@@ -826,7 +829,10 @@ type Application struct {
 
 	// ProposedPoint GeoJSON text of the HM's proposed location (when status=proposed)
 	ProposedPoint *string `json:"proposedPoint,omitempty"`
-	Status        string  `json:"status"`
+
+	// Reference Human-readable per-tenant application number
+	Reference *string `json:"reference,omitempty"`
+	Status    string  `json:"status"`
 
 	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
 	WaitlistPosition *int `json:"waitlistPosition,omitempty"`
@@ -1506,11 +1512,14 @@ type QueueApplication struct {
 	Note        *string                 `json:"note,omitempty"`
 
 	// PermitTypeName the permit type this application is for
-	PermitTypeName *string       `json:"permitTypeName,omitempty"`
-	Phone          *string       `json:"phone,omitempty"`
-	Point          *string       `json:"point,omitempty"`
-	Status         string        `json:"status"`
-	Vessel         *VesselIntake `json:"vessel,omitempty"`
+	PermitTypeName *string `json:"permitTypeName,omitempty"`
+	Phone          *string `json:"phone,omitempty"`
+	Point          *string `json:"point,omitempty"`
+
+	// Reference Human-readable per-tenant application number
+	Reference *string       `json:"reference,omitempty"`
+	Status    string        `json:"status"`
+	Vessel    *VesselIntake `json:"vessel,omitempty"`
 
 	// WaitlistPosition 1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)
 	WaitlistPosition *int `json:"waitlistPosition,omitempty"`

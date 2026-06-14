@@ -2214,6 +2214,11 @@ export interface components {
             id: string;
             kind: string;
             status: string;
+            /**
+             * @description Human-readable per-tenant application number
+             * @example 2026-0001
+             */
+            reference?: string;
             note?: string;
             /** @description GeoJSON text or empty */
             point?: string;
@@ -2237,6 +2242,11 @@ export interface components {
             id: string;
             kind: string;
             status: string;
+            /**
+             * @description Human-readable per-tenant application number
+             * @example 2026-0001
+             */
+            reference?: string;
             note?: string;
             point?: string;
             /** Format: uuid */
@@ -2331,6 +2341,11 @@ export interface components {
             id: string;
             kind: string;
             status: string;
+            /**
+             * @description Human-readable per-tenant application number
+             * @example 2026-0001
+             */
+            reference?: string;
             note?: string;
             /** @description RFC3339 timestamp the application was submitted */
             createdAt?: string;

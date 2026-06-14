@@ -13,6 +13,7 @@ type QueueApp = {
   id: string;
   kind: string;
   status: string;
+  reference?: string;
   note?: string;
   applicantEmail: string;
   applicantName?: string | null;
@@ -269,6 +270,7 @@ function QueueRow({
           <div className="font-medium text-slate-800">{app.applicantName || app.applicantEmail}</div>
           <div className="text-xs text-slate-400">
             {app.permitTypeName ?? (mooring ? "Mooring" : "Permit")}
+            {app.reference ? ` · ${app.reference}` : ""}
             {mooring ? ` · ${app.kind}` : ""} · {app.applicantEmail}{app.phone ? ` · ${app.phone}` : ""}
           </div>
           {app.vessel?.name && (

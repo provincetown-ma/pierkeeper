@@ -1741,6 +1741,7 @@ components:
         id: { type: string, format: uuid }
         kind: { type: string }
         status: { type: string }
+        reference: { type: string, example: "2026-0001", description: "Human-readable per-tenant application number" }
         note: { type: string }
         point: { type: string, description: "GeoJSON text or empty" }
         proposedPoint: { type: string, description: "GeoJSON text of the HM's proposed location (when status=proposed)" }
@@ -1756,6 +1757,7 @@ components:
         id: { type: string, format: uuid }
         kind: { type: string }
         status: { type: string }
+        reference: { type: string, example: "2026-0001", description: "Human-readable per-tenant application number" }
         note: { type: string }
         point: { type: string }
         mooringId: { type: string, format: uuid, nullable: true }
@@ -1834,6 +1836,7 @@ components:
         id: { type: string, format: uuid }
         kind: { type: string }
         status: { type: string }
+        reference: { type: string, example: "2026-0001", description: "Human-readable per-tenant application number" }
         note: { type: string }
         createdAt: { type: string, description: "RFC3339 timestamp the application was submitted" }
         permitTypeName: { type: string }

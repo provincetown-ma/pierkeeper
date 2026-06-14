@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"regexp"
 	"testing"
 )
 
@@ -78,6 +79,11 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 			if v == nil || v["name"] != "Sea Breeze" || v["type"] != "sailboat" {
 				t.Fatalf("queue missing vessel info: %v", a["vessel"])
 			}
+			// the human-readable reference is "{year}-{NNNN}" — present and well-formed.
+			ref, _ := a["reference"].(string)
+			if !regexp.MustCompile(`^\d{4}-\d{4}$`).MatchString(ref) {
+				t.Fatalf("queue application reference malformed: %q", ref)
+			}
 		}
 	}
 	if !found {
@@ -94,6 +100,9 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	}
 	if ap, _ := detail["applicant"].(map[string]any); ap == nil || ap["email"] != "bo@x.test" {
 		t.Fatalf("detail missing applicant: %v", detail["applicant"])
+	}
+	if ref, _ := detail["reference"].(string); !regexp.MustCompile(`^\d{4}-\d{4}$`).MatchString(ref) {
+		t.Fatalf("detail application reference malformed: %q", ref)
 	}
 	if evs, _ := detail["events"].([]any); len(evs) < 1 {
 		t.Fatalf("detail missing events: %v", detail["events"])

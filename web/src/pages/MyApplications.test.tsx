@@ -46,6 +46,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
           id: "a1",
           kind: "point",
           status: "awaiting_applicant",
+          reference: "2026-0001",
           permitTypeName: "Mooring permit",
         },
       ],
@@ -74,6 +75,8 @@ describe("MyApplications — message thread (Phase 4)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Harbor Master")).toBeInTheDocument();
     expect(screen.getByText("Harbormaster")).toBeInTheDocument(); // role badge
+    // the human-readable reference renders alongside the kind label.
+    expect(screen.getByText(/2026-0001/)).toBeInTheDocument();
   });
 
   it("posts a reply and refetches the thread + applications", async () => {

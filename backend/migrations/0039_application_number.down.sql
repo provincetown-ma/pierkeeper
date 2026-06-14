@@ -1,0 +1,2 @@
+ALTER TABLE permit_applications DROP CONSTRAINT permit_applications_tenant_number_key;
+ALTER TABLE permit_applications DROP COLUMN application_number;

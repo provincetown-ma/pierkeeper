@@ -13,6 +13,7 @@ type Application = {
   id: string;
   kind: string;
   status: string;
+  reference?: string;
   note?: string;
   proposedPoint?: string;
   permitTypeName?: string;
@@ -253,7 +254,10 @@ export default function MyApplications() {
                         <span className="font-medium text-slate-800">{a.permitTypeName ?? "Mooring"}</span>
                         <StatusBadge status={a.status} />
                       </div>
-                      <div className="mt-0.5 text-sm text-slate-500">{KIND_LABEL[a.kind] ?? a.kind}</div>
+                      <div className="mt-0.5 text-sm text-slate-500">
+                        {KIND_LABEL[a.kind] ?? a.kind}
+                        {a.reference ? ` · ${a.reference}` : ""}
+                      </div>
                       {a.status === "waitlisted" && (
                         <div className="mt-2 flex items-center gap-2 text-sm">
                           <span className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs font-semibold">Waitlisted</span>

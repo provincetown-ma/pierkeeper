@@ -492,6 +492,19 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   status, requested_point, mooring_field_id (renamed from `claim_box_id` in 0030), mooring_id, note, **+ intake fields:
   applicant_phone, vessel_name, vessel_type, vessel_loa_ft** — migration 0019) +
   `permit_application_events` (was `mooring_application_events`; status history + audit).
+- **Human-readable reference numbers (migration 0039):** every application carries
+  `permit_applications.application_number integer NOT NULL` — a **per-tenant monotonic** sequence
+  (NOT reset per year), `UNIQUE(tenant_id, application_number)`. Displayed as the `reference`
+  string **`{submission_year}-{NNNN}`** (e.g. `2026-0001`, `2026-0002`, … `2027-0003`) via the
+  pure `applicationReference(createdAt, n)` helper (`internal/applications`). **Assigned at submit**
+  (`Submit` calls the RLS-scoped `NextApplicationNumber` = `MAX(application_number)+1` inside the
+  same `WithTenantTx`; the UNIQUE constraint is the backstop against a low-volume submit race — a
+  documented accepted limitation, no locking, like the burst-apply race) and **backfilled** for
+  existing apps (0039 `ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY created_at, id)`). The
+  `reference` rides on the **`Application`/`QueueApplication`/`AdminApplicationDetail`** DTOs +
+  OpenAPI schemas and is shown on the HM queue (`AdminApplications`), the application detail header
+  (`ApplicationWorkspace`, "Application 2026-0001"), and the boater "My applications"
+  (`MyApplications`). **Display-only — the UUID stays the routing key** (no lookup-by-number).
 - **Unification (in progress, migration 0025):** mooring applications are generalizing into
   a generic permit-application system. 0025 renamed the tables, added `permit_type_id`
   (**NOT NULL** — every application references a permit type), `field_values jsonb`, and

@@ -100,7 +100,8 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 		}
 
 		app := Application{
-			ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Note: r.Note,
+			ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status,
+			Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note,
 			PointJSON: r.PointJson, ProposedPoint: r.ProposedPointJson,
 			MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName,
 			FieldValues: decodeFieldValues(r.FieldValues),

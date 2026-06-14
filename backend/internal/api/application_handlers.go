@@ -15,7 +15,7 @@ import (
 )
 
 func appToAPI(a applications.Application) Application {
-	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize}
+	out := Application{Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON, ProposedPoint: &a.ProposedPoint, PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues, WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize}
 	if a.MooringID != nil {
 		if id, err := uuid.Parse(*a.MooringID); err == nil {
 			out.MooringId = &id
@@ -218,7 +218,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		loa = &v
 	}
 	return QueueApplication{
-		Id: a.ID, Kind: a.Kind, Status: a.Status, Note: &a.Note, Point: &a.PointJSON,
+		Id: a.ID, Kind: a.Kind, Status: a.Status, Reference: &a.Reference, Note: &a.Note, Point: &a.PointJSON,
 		ApplicantEmail: a.ApplicantEmail, ApplicantName: a.ApplicantName,
 		MooringId:      parseUUIDPtr(a.MooringID),
 		PermitTypeName: &a.PermitTypeName, FieldValues: &a.FieldValues,
@@ -342,7 +342,7 @@ func (s *Server) GetApplicationDetail(ctx context.Context, req GetApplicationDet
 func toAPIApplicationDetail(d applications.AdminApplicationDetail) AdminApplicationDetail {
 	created := d.CreatedAt.Format(time.RFC3339)
 	out := AdminApplicationDetail{
-		Id: d.ID, Kind: d.Kind, Status: d.Status, Note: &d.Note,
+		Id: d.ID, Kind: d.Kind, Status: d.Status, Reference: &d.Reference, Note: &d.Note,
 		CreatedAt: &created, Point: &d.PointJSON, ProposedPoint: &d.ProposedPoint,
 		MooringId:      parseUUIDPtr(d.MooringID),
 		PermitTypeName: &d.PermitTypeName, FieldValues: &d.FieldValues,
