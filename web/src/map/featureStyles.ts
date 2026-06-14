@@ -45,14 +45,17 @@ export function mooringStatusColor(status: unknown): string {
 }
 
 // mooringMarkerText builds the two-line on-map label for a mooring marker:
-//   line 1 = the mooring's label (its number/name, e.g. "Mooring 12")
-//   line 2 = the boat name + length, for ASSIGNED moorings only (e.g. "Sea Breeze · 24 ft")
-// Unoccupied moorings render line 1 only. Pure (no MapLibre) so it's unit-tested; the symbol
-// layer in MapView reads the result off each feature's `markerText` property.
+//   line 1 = the mooring number/name + the permit-holder's name (e.g. "Mooring 12 - Pete Whinn")
+//   line 2 = the boat name + length (e.g. "Sea Breeze · 24 ft")
+// The holder + boat lines are only present for ASSIGNED moorings (the only state where those
+// fields are exposed); unoccupied moorings render the bare label. Pure (no MapLibre) so it's
+// unit-tested; the symbol layer in MapView reads the result off each feature's `markerText`.
 export function mooringMarkerText(props: Record<string, unknown>): string {
-  const line1 = (typeof props.label === "string" && props.label.trim()) || "Mooring";
+  let line1 = (typeof props.label === "string" && props.label.trim()) || "Mooring";
   let line2 = "";
   if (props.status === "assigned") {
+    const holder = typeof props.holderName === "string" ? props.holderName.trim() : "";
+    if (holder) line1 = `${line1} - ${holder}`;
     const vessel = typeof props.vesselName === "string" ? props.vesselName.trim() : "";
     const loa = props.vesselLoaFt;
     if (vessel) {

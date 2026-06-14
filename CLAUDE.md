@@ -471,9 +471,10 @@ PostGIS spatial domain + interactive maps.
   a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
   reserved-radius **swing circles stay brand-colored** (status-independent). Each dot also carries
   a **two-line text label** (`moorings-label` symbol layer, `minzoom 13`, collision-managed +
-  `text-optional`, white halo): line 1 = the mooring `label` (number/name), line 2 = the boat
-  name + length for `assigned` moorings (`mooringMarkerText` in `featureStyles.ts` — pure +
-  unit-tested — precomputes each feature's `markerText`). Text labels need font glyphs, so
+  `text-optional`, white halo): line 1 = the mooring `label` (number/name) + the permit-holder
+  name, line 2 = the boat name + length — holder/boat only for `assigned` moorings
+  (`mooringMarkerText` in `featureStyles.ts` — pure + unit-tested — precomputes each feature's
+  `markerText`). Text labels need font glyphs, so
   `osmStyle` (`map/basemap.ts`) now sets `glyphs` to an external CDN (`fonts.openmaptiles.org`,
   dev-grade like the OSM/Esri tiles — self-host in prod; missing glyphs degrade to dots-only).
   The label layer is part of the "Moorings" toggle group. The **click popup**
