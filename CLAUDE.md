@@ -1090,7 +1090,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   integration** (vessel picker + auto reserved-radius from LOA — a single `radiusForLength`
   plug-in point; not built here) — the only remaining vessel-adjacent work.
 
-## Applicant profile (Phase 1 + Phase 2 — backend; `internal/profile` + `internal/applications`)
+## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field
 schema), per-user profile values, the completeness helper, **progressive capture at apply**, and
@@ -1190,6 +1190,29 @@ wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" bel
     counts for a fixed-1 capacity; complete → false; charge raised; auto-clear flips it; detail surfaces
     profileValues/profileComplete). Existing apply e2e tests now attach a complete profile (anonymous:
     `reqProfile()`; logged-in: `completeProfile()` helper) to clear the new tenant-wide gate.
+- **Web (Phase 3+4, built):** the shared **`DynamicField`** gained an **`address`** case (a street /
+  street2 / city / state / ZIP sub-form; value = the nested object) + `web/src/lib/profile.ts` (the
+  address-aware `missingRequired`/`coerceProfileValues` helpers, reused everywhere — convention #15).
+  - **HM configurator** `pages/AdminProfileFields.tsx` (`/admin/profile-fields`, "Applicant info" —
+    linked from the Harbor admin overlay) — the single tenant-wide schema (no list→detail): add built-in
+    (catalog menu) / add custom, per-field **Required** selector (editable for all incl. built-in),
+    reorder, one atomic Save (`PUT /admin/profile-fields`); built-in guards (key/label/type read-only, no
+    delete).
+  - **Boater profile** `pages/MyProfile.tsx` (`/account/profile`, "My profile" — Harbor boater overlay)
+    — renders the schema via `DynamicField` (incl. address), required validation, `GET/PUT /me/profile`.
+  - **Apply capture** — a shared `ProfileCapture` (`pages/ProfileCapture.tsx`) used by `Apply.tsx` +
+    `ApplyPanel.tsx`: anonymous fetches the public `GET /profile-fields`, logged-in fetches `GET
+    /me/profile` and asks **only the still-missing required fields** ("Using your saved profile" when
+    complete); submit includes `ApplyRequest.profile`. ApplyPanel's hardcoded phone input was removed
+    (phone is a profile field now). A "finish your profile later" pointer to `/account/profile`.
+  - **Review page** (`ApplicationWorkspace.tsx`): the Applicant section shows a **completeness indicator**
+    (from `applicant.profileComplete`, cross-referencing the schema) + an **Edit** form that PUTs
+    `/admin/users/{id}/profile` (the HM fills it in); the grant action offers **"Grant conditionally"**
+    when incomplete and handles the **409** (`ErrProfileIncomplete`) by prompting the conditional choice
+    or the edit. `MyApplications.tsx` shows a **"Complete your profile to finalize your permit"** prompt +
+    a **"Conditional"** badge for a held conditional permit (auto-clears on profile completion).
+  - The webui `routeTable` gains `/admin/profile-fields` ("Applicant info") + `/account/profile`
+    ("My profile") for link previews.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
