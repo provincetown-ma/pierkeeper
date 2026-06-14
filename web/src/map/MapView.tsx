@@ -76,9 +76,9 @@ export function MapView({
       applyData(map, dataRef.current, brand);
       // "Map layers" panel — a row (checkbox + color swatch) per data-bearing layer group
       // (harbor, restricted, mooring fields, moorings, depth, eelgrass, mooring blocks).
-      // Depth starts visible when a survey exists ⇒ show the legend.
+      // The control restores each layer's saved on/off choice and seeds the depth legend
+      // via onDepthToggle (respecting a persisted "depth off"), so no separate seed here.
       addLayerToggles(map, { data: dataRef.current, brand, onDepthToggle: setDepthOn });
-      if (dataRef.current.settings.hasDepthSurvey === true) setDepthOn(true);
     });
     map.on("click", (ev) => {
       // moorings-pt is the only apply/pick target; mooring-blocks are display-only and

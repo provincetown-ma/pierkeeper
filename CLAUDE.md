@@ -429,7 +429,13 @@ PostGIS spatial domain + interactive maps.
   `addLayerToggles`, mounted top-right like `addSatelliteToggle`) renders a checkbox per
   data-bearing group — **Depth** / **Eelgrass** / **Mooring blocks** (`presentToggleGroups`
   is the pure, unit-tested core: only groups with data render); toggling flips every layer
-  in the group via `setLayoutProperty(id,"visibility",…)`, all visible by default. The
+  in the group via `setLayoutProperty(id,"visibility",…)`, all visible by default. Each
+  group's on/off choice is **persisted per-browser** in `localStorage` (`map/layerPrefs.ts` —
+  `loadLayerPrefs`/`saveLayerPref`/`layerVisible`, pure + unit-tested; key
+  `harbor.mapLayerVisibility`, default-visible when unset, per-origin so each tenant subdomain
+  is naturally scoped): the control restores saved visibility at mount (applying it to the
+  layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
+  refresh — MapView no longer separately seeds `depthOn`) and re-saves on every toggle. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
   (`DEPTH_RAMP`/`depthRampGradient` in `featureStyles.ts`, roughly matching the server
   `ST_ColorMap`) + the `depthRange.minM/maxM` labels ("m shallow → m deep, depth at low
@@ -1252,8 +1258,12 @@ wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" bel
     profileValues/profileComplete). Existing apply e2e tests now attach a complete profile (anonymous:
     `reqProfile()`; logged-in: `completeProfile()` helper) to clear the new tenant-wide gate.
 - **Web (Phase 3+4, built):** the shared **`DynamicField`** gained an **`address`** case (a street /
-  street2 / city / state / ZIP sub-form; value = the nested object) + `web/src/lib/profile.ts` (the
-  address-aware `missingRequired`/`coerceProfileValues` helpers, reused everywhere — convention #15).
+  street2 / city / state / ZIP sub-form; value = the nested object; each sub-input carries
+  **section-scoped `autoComplete`** tokens — `section-{idPrefix} address-line1/address-line2/
+  address-level2/address-level1/postal-code` + a matching `name` — so browsers offer native
+  address autofill and two addresses on one form [mailing vs seasonal] never cross-fill) +
+  `web/src/lib/profile.ts` (the address-aware `missingRequired`/`coerceProfileValues` helpers,
+  reused everywhere — convention #15).
   - **HM configurator** `pages/AdminProfileFields.tsx` (`/admin/profile-fields`, "Applicant info" —
     linked from the Harbor admin overlay) — the single tenant-wide schema (no list→detail): add built-in
     (catalog menu) / add custom, per-field **Required** selector (editable for all incl. built-in),

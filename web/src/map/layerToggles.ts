@@ -1,6 +1,7 @@
 import type maplibregl from "maplibre-gl";
 import type { MapData } from "./useMapData";
 import { FEATURE_STYLES, depthRampGradient } from "./featureStyles";
+import { loadLayerPrefs, saveLayerPref, layerVisible } from "./layerPrefs";
 
 // A toggle group = one user-facing checkbox that controls one or more MapLibre layers,
 // plus a `swatch` that previews the layer's map color (so the panel doubles as a legend).
@@ -161,6 +162,9 @@ export function addLayerToggles(
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
   setCollapsed(isMobile);
 
+  // Restore each group's saved visibility (persisted per-browser); layers default visible.
+  const prefs = loadLayerPrefs();
+
   for (const g of groups) {
     const row = document.createElement("label");
     row.style.display = "flex";
@@ -170,16 +174,25 @@ export function addLayerToggles(
     row.style.whiteSpace = "nowrap";
     row.style.padding = "2px 0";
 
+    const visible = layerVisible(prefs, g.key); // saved choice, default visible
+    const applyVisibility = (vis: boolean) => {
+      const v = vis ? "visible" : "none";
+      for (const id of g.layers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
+      if (g.key === "depth") opts.onDepthToggle?.(vis);
+    };
+
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = true; // all visible by default
+    cb.checked = visible;
     cb.style.cursor = "pointer";
     cb.style.margin = "0";
     cb.style.accentColor = brand;
+    // Apply the restored state to the map up front (layers are added visible by applyData;
+    // this hides any the user had turned off, and seeds the depth legend's on/off state).
+    applyVisibility(visible);
     cb.onchange = () => {
-      const vis = cb.checked ? "visible" : "none";
-      for (const id of g.layers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
-      if (g.key === "depth") opts.onDepthToggle?.(cb.checked);
+      applyVisibility(cb.checked);
+      saveLayerPref(g.key, cb.checked);
     };
 
     const text = document.createElement("span");

@@ -109,12 +109,17 @@ function AddressInput({
 }) {
   const set = (patch: Partial<AddressValue>) => onChange({ ...value, ...patch });
   const cls = `w-full rounded-lg border px-3 py-2 ${fieldBorder(error)}`;
+  // A per-field autocomplete "section" token so the browser fills each address as one unit
+  // and never cross-fills two addresses (e.g. mailing vs seasonal) on the same form.
+  const sec = `section-${idPrefix.replace(/[^a-zA-Z0-9]+/g, "-")}`;
   return (
     <div className="space-y-2">
       <label className="block">
         <span className="sr-only">Street</span>
         <input
           id={`${idPrefix}-street`}
+          name={`${idPrefix}-street`}
+          autoComplete={`${sec} address-line1`}
           className={cls}
           placeholder="Street"
           aria-label="Street"
@@ -126,6 +131,8 @@ function AddressInput({
         <span className="sr-only">Street line 2</span>
         <input
           id={`${idPrefix}-street2`}
+          name={`${idPrefix}-street2`}
+          autoComplete={`${sec} address-line2`}
           className={cls}
           placeholder="Apt, suite, etc. (optional)"
           aria-label="Street line 2"
@@ -138,6 +145,8 @@ function AddressInput({
           <span className="sr-only">City</span>
           <input
             id={`${idPrefix}-city`}
+            name={`${idPrefix}-city`}
+            autoComplete={`${sec} address-level2`}
             className={cls}
             placeholder="City"
             aria-label="City"
@@ -149,6 +158,8 @@ function AddressInput({
           <span className="sr-only">State</span>
           <input
             id={`${idPrefix}-state`}
+            name={`${idPrefix}-state`}
+            autoComplete={`${sec} address-level1`}
             className={cls}
             placeholder="State"
             aria-label="State"
@@ -160,6 +171,8 @@ function AddressInput({
           <span className="sr-only">ZIP</span>
           <input
             id={`${idPrefix}-zip`}
+            name={`${idPrefix}-zip`}
+            autoComplete={`${sec} postal-code`}
             className={cls}
             placeholder="ZIP"
             aria-label="ZIP"

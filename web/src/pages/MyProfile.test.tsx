@@ -46,6 +46,9 @@ describe("MyProfile", () => {
     );
     expect((screen.getByLabelText("Street") as HTMLInputElement).value).toBe("1 Dock St");
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Provincetown");
+    // Browser autofill: address parts carry section-scoped autocomplete tokens.
+    expect(screen.getByLabelText("Street").getAttribute("autocomplete")).toMatch(/address-line1$/);
+    expect(screen.getByLabelText("ZIP").getAttribute("autocomplete")).toMatch(/postal-code$/);
 
     // Edit the address street and save.
     await user.clear(screen.getByLabelText("Street"));
