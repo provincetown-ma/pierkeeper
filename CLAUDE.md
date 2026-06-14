@@ -474,9 +474,13 @@ PostGIS spatial domain + interactive maps.
   `text-optional`, white halo): line 1 = the mooring `label` (number/name) + the permit-holder
   name, line 2 = the boat name + length — holder/boat only for `assigned` moorings
   (`mooringMarkerText` in `featureStyles.ts` — pure + unit-tested — precomputes each feature's
-  `markerText`). Text labels need font glyphs, so
-  `osmStyle` (`map/basemap.ts`) now sets `glyphs` to an external CDN (`fonts.openmaptiles.org`,
-  dev-grade like the OSM/Esri tiles — self-host in prod; missing glyphs degrade to dots-only).
+  `markerText`). Text labels need font glyphs, **self-hosted** from `web/public/fonts/Noto Sans
+  Regular/*.pbf` (OFL — `fonts/ATTRIBUTION.md`; ranges `0-255`/`256-511`/`8192-8447` = Latin +
+  punctuation) — `osmStyle` (`map/basemap.ts`) sets `glyphs:"/fonts/{fontstack}/{range}.pbf"`
+  (same-origin: Vite serves `public/` in dev, the embedded Go webui handler in prod; no external
+  CDN). A missing `/fonts/` range **404s** (guard in `internal/webui/embed.go`, so MapLibre
+  degrades gracefully instead of parsing the SPA HTML as a glyph PBF — tested in `webui_test.go`).
+  Add ranges to `web/public/fonts/` if non-Latin labels become common.
   The label layer is part of the "Moorings" toggle group. The **click popup**
   (`mooringPopupHTML`, exported + unit-tested) renders for **every** mooring: a colored status
   **pill** (`MOORING_STATUS_LABELS`) + the `label` header, then — for `assigned` — vessel

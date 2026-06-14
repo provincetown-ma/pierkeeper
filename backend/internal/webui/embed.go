@@ -56,6 +56,13 @@ func Handler() http.Handler {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
+			// Self-hosted map font glyphs (/fonts/{stack}/{range}.pbf): a missing range MUST
+			// be a real 404 so MapLibre degrades gracefully (renders the glyphs it has) rather
+			// than receiving — and trying to parse — the SPA's index.html as a glyph PBF.
+			if strings.HasPrefix(r.URL.Path, "/fonts/") {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		// SPA fallback: serve index.html for client-side routes, head rewritten for
 		// this host (the tenant was resolved by tenancy.Middleware upstream).

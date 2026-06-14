@@ -4,10 +4,11 @@ import maplibregl, { type StyleSpecification } from "maplibre-gl";
 // keyed vector/nautical provider (config-driven tile URL).
 export const osmStyle: StyleSpecification = {
   version: 8,
-  // Font glyphs for text labels (mooring markers). External CDN for dev/low volume — like
-  // the OSM tiles + Esri imagery above; production should self-host or use a keyed provider.
-  // Missing glyphs degrade gracefully (the circle markers still render).
-  glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+  // Font glyphs for text labels (mooring markers), SELF-HOSTED from web/public/fonts (Noto
+  // Sans Regular, OFL — see fonts/ATTRIBUTION.md). Same-origin so it works in dev (Vite serves
+  // public/) and prod (the Go webui handler serves the embedded files); no external CDN
+  // dependency. Missing ranges 404 (handler-enforced) so the map degrades gracefully.
+  glyphs: "/fonts/{fontstack}/{range}.pbf",
   sources: {
     osm: {
       type: "raster",
