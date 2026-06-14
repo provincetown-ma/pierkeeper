@@ -25,6 +25,31 @@ func (q *Queries) CountActivePermitsForType(ctx context.Context, permitTypeID uu
 	return count, err
 }
 
+const countApplicationsForType = `-- name: CountApplicationsForType :one
+SELECT COUNT(*) FROM permit_applications WHERE permit_type_id = $1
+`
+
+// ALL applications of this type — the other RESTRICT FK that blocks deleting the type.
+func (q *Queries) CountApplicationsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countApplicationsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPermitsForType = `-- name: CountPermitsForType :one
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1
+`
+
+// ALL permits (any status) of this type — the deletion guard (permits.permit_type_id is a
+// RESTRICT FK, so even a revoked permit blocks DELETE).
+func (q *Queries) CountPermitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPermitsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSpotsForType = `-- name: CountSpotsForType :one
 SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1
 `

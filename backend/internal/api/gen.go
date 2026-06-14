@@ -7123,6 +7123,14 @@ func (response DeletePermitType403Response) VisitDeletePermitTypeResponse(w http
 	return nil
 }
 
+type DeletePermitType409Response struct {
+}
+
+func (response DeletePermitType409Response) VisitDeletePermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type UpdatePermitTypeRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *UpdatePermitTypeJSONRequestBody

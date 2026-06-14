@@ -959,7 +959,11 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   area reads wrap `COALESCE(...,'')` since the column is nullable).
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
   `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
-  `PermitType`** (PUT was 204 before 0031). The POST/PUT body is the **whole permit type**
+  `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`
+  and `permit_applications.permit_type_id` are RESTRICT FKs, so `Service.Delete`
+  pre-counts (`CountPermitsForType` + `CountApplicationsForType`) and returns **`ErrTypeInUse`
+  → 409** when a type still has any permit/application (rather than a raw FK 500); the builder
+  surfaces a "deactivate (uncheck Active) instead" flash. The POST/PUT body is the **whole permit type**
   (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
   validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
   need ≥1 option, `area` mode requires `areaGeom`. **Slug** (auto-suggested from the name,

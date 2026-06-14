@@ -146,6 +146,12 @@ func TestPermitApplyE2E(t *testing.T) {
 		t.Fatalf("none permit wrong: status=%q type=%q (want active / %s)", pStatus, pType, noneType.ID)
 	}
 
+	// A type that now has a granted permit (+ applications) can't be deleted — the HM must
+	// deactivate it instead. Guard returns 409, not a raw FK 500.
+	if r := admin.del("/api/v1/admin/permit-types/" + noneType.ID); r.StatusCode != 409 {
+		t.Fatalf("delete in-use permit type expected 409, got %d", r.StatusCode)
+	}
+
 	// --- spots: atomic double-grant guard ---
 	// A SECOND application for the SAME spot (B1's pre-check is best-effort, so this 200s).
 	var spotRes2 struct{ Id, Status string }

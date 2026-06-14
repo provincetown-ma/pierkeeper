@@ -341,6 +341,9 @@ func (s *Server) DeletePermitType(ctx context.Context, req DeletePermitTypeReque
 		return nil, errNoTenant
 	}
 	if err := s.permits.Delete(ctx, tid, req.Id); err != nil {
+		if errors.Is(err, permits.ErrTypeInUse) {
+			return DeletePermitType409Response{}, nil
+		}
 		return nil, err
 	}
 	return DeletePermitType204Response{}, nil

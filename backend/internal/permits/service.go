@@ -28,6 +28,9 @@ var (
 	// ErrDuplicateSlug is returned when a slug collides with an existing permit type in
 	// the same municipality (the (tenant_id, slug) unique constraint).
 	ErrDuplicateSlug = errors.New("permit type slug already in use")
+	// ErrTypeInUse is returned when deleting a permit type that still has permits or
+	// applications (both are RESTRICT FKs). The HM should deactivate it instead.
+	ErrTypeInUse = errors.New("permit type is in use by permits or applications")
 )
 
 type Service struct{ store *db.Store }
@@ -524,6 +527,20 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		// permits.permit_type_id and permit_applications.permit_type_id are RESTRICT FKs,
+		// so a type with any permit or application can't be deleted — guard with a clear
+		// error (→ 409) so the HM deactivates it instead of hitting a raw FK violation.
+		np, err := q.CountPermitsForType(ctx, id)
+		if err != nil {
+			return err
+		}
+		na, err := q.CountApplicationsForType(ctx, id)
+		if err != nil {
+			return err
+		}
+		if np > 0 || na > 0 {
+			return ErrTypeInUse
+		}
 		return q.DeletePermitType(ctx, id) // fields + spots cascade
 	})
 }

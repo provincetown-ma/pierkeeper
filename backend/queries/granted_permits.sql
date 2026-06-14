@@ -63,6 +63,15 @@ SELECT waitlist_auto_offer FROM permit_types WHERE id = $1;
 -- matching SpotHasActivePermit semantics.)
 SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active';
 
+-- name: CountPermitsForType :one
+-- ALL permits (any status) of this type — the deletion guard (permits.permit_type_id is a
+-- RESTRICT FK, so even a revoked permit blocks DELETE).
+SELECT COUNT(*) FROM permits WHERE permit_type_id = $1;
+
+-- name: CountApplicationsForType :one
+-- ALL applications of this type — the other RESTRICT FK that blocks deleting the type.
+SELECT COUNT(*) FROM permit_applications WHERE permit_type_id = $1;
+
 -- name: CountSpotsForType :one
 -- Total inventory for capacity_mode='inventory': number of defined spots for the type.
 SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1;

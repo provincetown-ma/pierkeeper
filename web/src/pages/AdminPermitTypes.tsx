@@ -291,7 +291,12 @@ export default function AdminPermitTypes() {
   }
 
   async function del(id: string) {
-    await api.DELETE("/admin/permit-types/{id}", { params: { path: { id } } });
+    const { response } = await api.DELETE("/admin/permit-types/{id}", { params: { path: { id } } });
+    if (response.status === 409) {
+      flash.error("This type has permits or applications, so it can't be deleted. Uncheck “Active” and save to retire it instead.");
+      return;
+    }
+    flash.success("Permit type deleted.");
     await load();
     if (draft?.id === id) nav("/admin/permit-types");
   }

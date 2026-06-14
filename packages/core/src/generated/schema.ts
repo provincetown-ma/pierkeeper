@@ -4762,6 +4762,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description in use by permits or applications */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getPermitTypeBySlug: {

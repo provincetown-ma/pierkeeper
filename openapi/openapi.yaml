@@ -674,7 +674,7 @@ paths:
     delete:
       operationId: deletePermitType
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden } }
+      responses: { "204": { description: deleted }, "401": { description: unauth }, "403": { description: forbidden }, "409": { description: in use by permits or applications } }
   /admin/permit-types/by-slug/{slug}:
     get:
       operationId: getPermitTypeBySlug
