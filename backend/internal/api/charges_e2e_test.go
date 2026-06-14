@@ -47,6 +47,7 @@ func TestChargesE2E(t *testing.T) {
 		if r := c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 			t.Fatalf("register %s: %d", email, r.StatusCode)
 		}
+		completeProfile(t, c)
 		return c
 	}
 	apply := func(c *client, pt permitType) string {

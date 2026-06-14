@@ -74,6 +74,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "boater@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 
 	apply := func(pt permitType) string {
 		var res struct{ Id, Status string }
@@ -141,6 +142,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	if r := user2.post("/api/v1/auth/register", obj("email", "boater2@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register user2: %d", r.StatusCode)
 	}
+	completeProfile(t, user2)
 	var afterClose struct{ Id, Status string }
 	decode(t, user2.post("/api/v1/applications", obj(
 		"permitTypeId", typeA.ID, "fieldValues", obj(typeAFieldID, "later"),
@@ -233,6 +235,7 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 		if r := c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 			t.Fatalf("register %s: %d", email, r.StatusCode)
 		}
+		completeProfile(t, c)
 		return c
 	}
 	apply := func(c *client) string {

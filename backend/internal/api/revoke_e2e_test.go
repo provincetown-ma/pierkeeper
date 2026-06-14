@@ -39,6 +39,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "revoker@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 
 	dbStatus := func(id string) string {
 		var status string

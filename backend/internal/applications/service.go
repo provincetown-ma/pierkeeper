@@ -2,8 +2,10 @@ package applications
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
 
@@ -27,6 +30,9 @@ var (
 	ErrIllegalTransition  = errors.New("illegal status transition")
 	ErrSoldOut            = errors.New("sold out — applications closed")
 	ErrNotFound           = errors.New("not found")
+	// ErrProfileIncomplete is returned when granting a permit non-conditionally to a holder
+	// whose required applicant profile is incomplete (→ 409).
+	ErrProfileIncomplete = errors.New("applicant profile is incomplete")
 )
 
 // Spatial modes a permit type can declare (mirrors permit_types.spatial_mode).
@@ -111,7 +117,8 @@ type SubmitInput struct {
 	VesselLoaFt    *float64
 	VesselID       *uuid.UUID // optional: a holder-owned vessel to size the swing radius + snapshot
 	AuthedUserID   *uuid.UUID // set when the request is authenticated
-	Host           string     // for the email link
+	Profile        map[string]any // applicant-profile field values captured at apply (keyed by field_key)
+	Host           string         // for the email link
 }
 
 // tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
@@ -130,10 +137,12 @@ func tenantAllowanceM(ctx context.Context, q *gen.Queries, tenantID uuid.UUID) f
 // placement, flip a claim_existing target, and write the application + event — all in
 // ONE transaction. Returns the new application id and whether a new account was made.
 func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput) (uuid.UUID, bool, error) {
-	// Anonymous submitters must supply name/email (authenticated ones already have them on
-	// their account). Mooring-specific intake (phone/vessel) is enforced below, gated on the
-	// resolved permit type's spatial mode (generic types don't require vessel info).
-	if in.AuthedUserID == nil && (in.ApplicantEmail == "" || in.ApplicantName == "") {
+	// Anonymous submitters must supply an email (authenticated ones already have an account).
+	// The applicant's name now comes from the required profile (full_name) — enforced below by
+	// the tenant-wide required-profile gate, which subsumes the old hardcoded name gate.
+	// Mooring-specific intake (vessel) is enforced below, gated on the resolved permit type's
+	// spatial mode (generic types don't require vessel info).
+	if in.AuthedUserID == nil && in.ApplicantEmail == "" {
 		return uuid.Nil, false, ErrBadRequest
 	}
 
@@ -144,7 +153,13 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var waitlisted bool       // resolved type's waitlist was open → app landed on the waitlist
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		// 1. resolve applicant
+		// 1. resolve applicant. The seamless-created account's display_name is sourced from the
+		// merged profile's full_name (falling back to a legacy ApplicantName), so the name is
+		// captured once via the profile schema.
+		seamlessName := profileNameValue(in.Profile)
+		if seamlessName == "" {
+			seamlessName = in.ApplicantName
+		}
 		var userID uuid.UUID
 		if in.AuthedUserID != nil {
 			userID = *in.AuthedUserID
@@ -159,7 +174,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			} else if errors.Is(e, pgx.ErrNoRows) {
 				cu, ce := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
 					TenantID: tenantID, Email: in.ApplicantEmail, Role: "user",
-					PasswordHash: nil, DisplayName: ptrOrNil(in.ApplicantName),
+					PasswordHash: nil, DisplayName: ptrOrNil(seamlessName),
 				})
 				if ce != nil {
 					return ce
@@ -168,6 +183,40 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			} else {
 				return e
 			}
+		}
+
+		// Progressive capture: merge the incoming profile values onto the user's existing
+		// profile_values (never blanking a present value), persist them, sync full_name →
+		// display_name, then enforce the tenant's REQUIRED profile fields tenant-wide (for
+		// EVERY permit type). This subsumes the old anonymous-name gate (full_name is required
+		// by default). Reads/writes use the shared tx-scoped queries — no nested transaction.
+		schema, e := loadProfileSchema(ctx, q)
+		if e != nil {
+			return e
+		}
+		curProfile, e := loadProfileValues(ctx, q, userID)
+		if e != nil {
+			return e
+		}
+		mergedProfile := mergeProfileNotBlank(curProfile, in.Profile)
+		var profileDisplay *string
+		if nm := profileNameValue(mergedProfile); nm != "" {
+			profileDisplay = &nm
+		}
+		rawProfile, e := json.Marshal(mergedProfile)
+		if e != nil {
+			return e
+		}
+		if len(mergedProfile) == 0 {
+			rawProfile = []byte("{}")
+		}
+		if e := q.UpdateUserProfile(ctx, gen.UpdateUserProfileParams{
+			ProfileValues: rawProfile, DisplayName: profileDisplay, ID: userID,
+		}); e != nil {
+			return e
+		}
+		if missing := missingRequiredProfile(schema, mergedProfile); len(missing) > 0 {
+			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
 		}
 
 		// 2. resolve the permit type. An explicit permitTypeId selects any active type for
@@ -245,9 +294,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
-		// Mooring-specific intake (phone + vessel) is required only for the mooring type.
+		// Mooring-specific intake (vessel) is required only for the mooring type. Phone is no
+		// longer gated here — it's captured via the applicant profile (a profile field), so the
+		// tenant's profile-required policy governs it instead of a hardcoded apply gate.
 		if spatialMode == spatialMooring {
-			if in.Phone == "" || in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
+			if in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
 				return ErrBadRequest
 			}
 		}
@@ -634,6 +685,10 @@ func (s *Service) requireOwner(ctx context.Context, tenantID, appID, userID uuid
 type AssignOpts struct {
 	Point        *string // GeoJSON Point override; nil keeps the requested point
 	PermitNumber string
+	// Conditional grants the permit even when the holder's required profile is incomplete,
+	// marking permits.conditional=true. A non-conditional grant on an incomplete profile is
+	// refused (ErrProfileIncomplete → 409).
+	Conditional bool
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
@@ -797,7 +852,30 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				// No spatial target; just the permit instance below.
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID)
+			// Conditional grant gate: a permit may only be granted to a holder whose REQUIRED
+			// applicant profile is complete — unless the HM explicitly grants conditionally
+			// (opts.Conditional), which marks the permit conditional (it auto-clears when the
+			// holder later completes their profile, via profile.SaveProfile). A non-conditional
+			// grant on an incomplete profile is refused. Complete profile → never conditional
+			// (a stray opts.Conditional=true is ignored). Read via the shared tx-scoped queries.
+			pschema, e := loadProfileSchema(ctx, q)
+			if e != nil {
+				return e
+			}
+			pvalues, e := loadProfileValues(ctx, q, app.UserID)
+			if e != nil {
+				return e
+			}
+			conditional := false
+			if !profile.ProfileComplete(pschema, pvalues) {
+				wantConditional := opts != nil && opts.Conditional
+				if !wantConditional {
+					return ErrProfileIncomplete
+				}
+				conditional = true
+			}
+
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID, conditional)
 			if e != nil {
 				return e
 			}

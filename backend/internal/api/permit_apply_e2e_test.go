@@ -77,6 +77,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "applicant@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 
 	// none-mode with the required field -> 200
 	var res struct{ Id, Status string }

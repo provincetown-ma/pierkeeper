@@ -66,6 +66,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "applicant@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 	var appRes struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
 		"permitTypeId", active.ID, "permitSpotId", takenSpotID,
@@ -193,6 +194,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "applyslug@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 	var appRes struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
 		"permitTypeId", active.ID, "permitSpotId", takenSpotID,

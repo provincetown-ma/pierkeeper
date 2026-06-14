@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
 )
 
 // ---------- detail DTOs (the rich admin application read) ----------
@@ -29,13 +30,15 @@ type AdminApplicationDetail struct {
 }
 
 type ApplicantSummary struct {
-	UserID        uuid.UUID
-	DisplayName   *string
-	Email         string
-	Phone         string
-	AccountStatus string
-	EmailVerified bool
-	CreatedAt     time.Time
+	UserID          uuid.UUID
+	DisplayName     *string
+	Email           string
+	Phone           string
+	AccountStatus   string
+	EmailVerified   bool
+	CreatedAt       time.Time
+	ProfileValues   map[string]any
+	ProfileComplete bool
 }
 
 // VesselDetail is the applicant's chosen vessel, resolved from vessel_id (NOT the frozen
@@ -119,6 +122,20 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 			},
 			Messages: []ApplicationMessageDTO{},
 		}
+
+		// Applicant profile values + completeness (against the tenant's required schema), for
+		// the HM to see what's captured and whether a grant would be conditional. Read via the
+		// shared tx-scoped queries.
+		pschema, e := loadProfileSchema(ctx, q)
+		if e != nil {
+			return e
+		}
+		pvalues, e := loadProfileValues(ctx, q, r.UserID)
+		if e != nil {
+			return e
+		}
+		out.Applicant.ProfileValues = pvalues
+		out.Applicant.ProfileComplete = profile.ProfileComplete(pschema, pvalues)
 
 		// Full linked vessel (when the application carries a vessel_id).
 		if r.VesselID.Valid {

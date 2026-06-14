@@ -56,6 +56,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "boater@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 
 	// dbStatus reads an application's REAL persisted status (the apply HTTP response always
 	// reports "submitted" regardless of waitlist routing, so we read the row directly).

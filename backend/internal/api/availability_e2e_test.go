@@ -52,6 +52,7 @@ func TestAvailabilityE2E(t *testing.T) {
 	if r := user.post("/api/v1/auth/register", obj("email", "avail-boater@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	completeProfile(t, user)
 
 	// applyNone submits to a none-mode type and returns the new application id.
 	applyNone := func(pt permitType) string {

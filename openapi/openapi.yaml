@@ -1674,6 +1674,7 @@ components:
         note: { type: string }
         phone: { type: string }
         vessel: { $ref: "#/components/schemas/VesselIntake" }
+        profile: { type: object, additionalProperties: true, description: "applicant-profile field values (keyed by profile field_key) captured at apply; merged onto the user and enforced against the tenant's required profile fields" }
         applicant:
           type: object
           nullable: true
@@ -1700,6 +1701,7 @@ components:
         fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
         spotLabel: { type: string, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
+        conditional: { type: boolean, description: "granted while the holder's required profile was incomplete; clears automatically when they complete it" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]
@@ -1760,6 +1762,8 @@ components:
         accountStatus: { type: string, description: "active | deactivated" }
         emailVerified: { type: boolean }
         createdAt: { type: string, description: "RFC3339 account-created timestamp" }
+        profileValues: { type: object, additionalProperties: true, description: "the applicant's stored profile field values (keyed by profile field_key)" }
+        profileComplete: { type: boolean, description: "whether every required tenant profile field has a non-empty value" }
     InsuranceDetail:
       type: object
       required: [id, insuredName]
@@ -1859,6 +1863,7 @@ components:
         note: { type: string }
         permitNumber: { type: string }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
+        conditional: { type: boolean, description: "grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)" }
     OpenCount:
       type: object
       required: [count]

@@ -1090,12 +1090,13 @@ the Phase 1b HM reads; the Phase 2 configurator).
   integration** (vessel picker + auto reserved-radius from LOA — a single `radiusForLength`
   plug-in point; not built here) — the only remaining vessel-adjacent work.
 
-## Applicant profile (Phase 1 — backend schema foundation; `internal/profile`)
+## Applicant profile (Phase 1 + Phase 2 — backend; `internal/profile` + `internal/applications`)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field
-schema), per-user profile values, and the seam for conditional grant. **Phase 1 is schema +
-seed + reads + a completeness helper only** — apply enforcement and conditional grant are
-Phase 2.
+schema), per-user profile values, the completeness helper, **progressive capture at apply**, and
+**conditional grant**. Phase 1 is the schema + seed + reads + `ProfileComplete`; **Phase 2 (built)**
+wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" below). Web (Phases
+3/4) is deferred.
 
 - **New `address` field type** (`internal/fields`): `ValidateFieldValues` gained a
   `case "address"` — the value must be a JSON object; a **required** address requires non-empty
@@ -1153,9 +1154,42 @@ Phase 2.
   (`internal/api/profile_e2e_test.go`: admin save w/ editable built-in requirement + dup-key 400 +
   non-admin 403; public read 200/apex 404; `/me/profile` required-validation 400 + display_name
   sync + merge-not-blank; admin profile write 403/204).
-- **Phase 2 (NOT built here):** apply-time profile enforcement + conditional grant (a grant with
-  an incomplete holder profile sets `permits.conditional`, cleared when the profile completes via
-  `ClearConditionalForHolder`), and the web UI.
+- **Phase 2 (built — `internal/applications`):** progressive-capture apply enforcement, conditional
+  grant, and auto-clear. **No new migration** (reuses 0038); reads/writes inside the existing
+  application/grant `WithTenantTx` use the shared tx-scoped gen queries (`ListProfileFields`,
+  `GetUserProfileValues`, `UpdateUserProfile`) + the pure `profile.ProfileComplete` — **never** a
+  nested `profile.Service` tx. Helpers live in `internal/applications/profile.go` (`loadProfileSchema`/
+  `loadProfileValues`/`mergeProfileNotBlank`/`missingRequiredProfile`/`profileNameValue`).
+  - **Apply (`Submit`, Task 2.1):** `SubmitInput.Profile map[string]any` (← `ApplyRequest.profile`).
+    Inside the tx, after resolving the applicant: merge the incoming profile onto the user's stored
+    `profile_values` (**merge-not-blank** — never blanks a present value), persist it, sync
+    `full_name → display_name`, then enforce the tenant's **REQUIRED** profile fields **tenant-wide
+    (for EVERY permit type)** via `ProfileComplete` over the required subset — incomplete →
+    `ErrBadRequest` (400, listing the missing labels). This **subsumes** the old anonymous-name gate
+    (full_name is required by default) and the hardcoded mooring **phone** gate (phone is now a
+    profile field, not an apply gate — the mooring intake block still requires **vessel** name/type/LOA).
+    A **seamless anonymous account's `display_name` is sourced from the merged profile's `full_name`**
+    (falling back to the legacy `applicant.displayName`). The profile write + enforcement precede the
+    capacity/spatial checks, so any later failure (422/409) rolls the whole tx back atomically.
+  - **Grant (`transition` grant arm, Task 2.2):** `AssignOpts.Conditional` (← `AssignRequest.conditional`).
+    Before minting the permit, load the holder's profile_values + schema → `ProfileComplete`. If
+    **incomplete AND !conditional → `ErrProfileIncomplete`** (handler → **409**, same arm as illegal
+    transition / spot-unavailable); incomplete AND conditional → `grantPermit(..., conditional=true)`;
+    **complete → conditional=false** (a stray `conditional:true` is ignored). A conditional permit is
+    still `status='active'`, so it **counts toward capacity** (`CountActivePermitsForType`) and the
+    **`permit_fee` charge is still raised**. `grantPermit`/`CreatePermit` gained a `conditional bool`
+    param; `permits` reads (`ListPermitsByHolder`/`ListPermitsForTenant`), the `Permit` DTO, and the
+    `Permit` OpenAPI schema all surface `conditional`.
+  - **Auto-clear (Phase-1 `SaveProfile`, verified e2e):** the holder completing their required profile
+    via `PUT /me/profile` flips their conditional permits to `conditional=false` (`ClearConditionalForHolder`).
+  - **HM detail:** `AdminApplicationDetail.ApplicantSummary` gains `profileValues` (object) +
+    `profileComplete` (bool), computed in `GetDetail`; OpenAPI `ApplicantSummary` carries both.
+  - **Tests (e2e):** `internal/api/applicant_profile_phase2_e2e_test.go` — apply enforcement
+    (required missing → 400; complete → stored; anonymous display_name from full_name; mooring vessel
+    still required, phone NOT) + conditional grant (incomplete+no-conditional → 409; conditional permit
+    counts for a fixed-1 capacity; complete → false; charge raised; auto-clear flips it; detail surfaces
+    profileValues/profileComplete). Existing apply e2e tests now attach a complete profile (anonymous:
+    `reqProfile()`; logged-in: `completeProfile()` helper) to clear the new tenant-wide gate.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 

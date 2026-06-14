@@ -40,6 +40,9 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	if b.FieldValues != nil {
 		in.FieldValues = *b.FieldValues
 	}
+	if b.Profile != nil {
+		in.Profile = *b.Profile
+	}
 	if b.Note != nil {
 		in.Note = *b.Note
 	}
@@ -232,6 +235,7 @@ func permitToAPI(p applications.Permit) Permit {
 		Id: p.ID, PermitTypeId: p.PermitTypeID, PermitTypeName: p.PermitTypeName,
 		PermitNumber: &p.PermitNumber, Status: p.Status,
 		FieldValues: &p.FieldValues, SpotLabel: p.SpotLabel,
+		Conditional: &p.Conditional,
 	}
 	if p.PeriodStart != "" {
 		out.PeriodStart = &p.PeriodStart
@@ -347,9 +351,15 @@ func toAPIApplicationDetail(d applications.AdminApplicationDetail) AdminApplicat
 }
 
 func toAPIApplicant(a applications.ApplicantSummary) ApplicantSummary {
+	complete := a.ProfileComplete
 	out := ApplicantSummary{
 		UserId: a.UserID, DisplayName: a.DisplayName, Email: a.Email,
 		AccountStatus: a.AccountStatus, EmailVerified: a.EmailVerified,
+		ProfileComplete: &complete,
+	}
+	if a.ProfileValues != nil {
+		pv := a.ProfileValues
+		out.ProfileValues = &pv
 	}
 	if a.Phone != "" {
 		out.Phone = &a.Phone
@@ -626,13 +636,16 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			p := string(raw)
 			opts.Point = &p
 		}
+		if req.Body.Conditional != nil {
+			opts.Conditional = *req.Body.Conditional
+		}
 	}
 	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable):
+	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete):
 		return GrantApplication409Response{}, nil
 	case err != nil:
 		return nil, err

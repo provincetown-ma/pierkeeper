@@ -24,6 +24,7 @@ type Permit struct {
 	FieldValues    map[string]any `json:"fieldValues"`
 	SpotLabel      *string        `json:"spotLabel"`
 	MooringID      *string        `json:"mooringId"`
+	Conditional    bool           `json:"conditional"`
 }
 
 // ListMyPermits returns the granted permits held by userID (RLS scopes to the tenant;
@@ -39,6 +40,7 @@ func (s *Service) ListMyPermits(ctx context.Context, tenantID, userID uuid.UUID)
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
 				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				Conditional: r.Conditional,
 			})
 		}
 		return e
@@ -59,6 +61,7 @@ func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID) ([]
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
 				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				Conditional: r.Conditional,
 			})
 		}
 		return e

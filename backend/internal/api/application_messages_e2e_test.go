@@ -44,6 +44,7 @@ func TestApplicationMessagesE2E(t *testing.T) {
 	if r := boater.post("/api/v1/auth/register", obj("email", boaterEmail, "password", "supersecret12")); r.StatusCode != 200 {
 		t.Fatalf("register boater: %d", r.StatusCode)
 	}
+	completeProfile(t, boater)
 	var app struct{ Id, Status string }
 	decode(t, boater.post("/api/v1/applications", obj(
 		"kind", "point",

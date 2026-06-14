@@ -69,10 +69,10 @@ const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, permit_spot_id)
+                     mooring_id, permit_spot_id, conditional)
 VALUES ($1, $2, $7, $3, $4, $5,
         $8, $9, $6,
-        $10, $11)
+        $10, $11, $12)
 RETURNING id
 `
 
@@ -88,6 +88,7 @@ type CreatePermitParams struct {
 	PeriodEnd     pgtype.Date `json:"period_end"`
 	MooringID     pgtype.UUID `json:"mooring_id"`
 	PermitSpotID  pgtype.UUID `json:"permit_spot_id"`
+	Conditional   bool        `json:"conditional"`
 }
 
 // Granted permit instances (tenant-scoped; run inside WithTenantTx so RLS applies).
@@ -109,6 +110,7 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 		arg.PeriodEnd,
 		arg.MooringID,
 		arg.PermitSpotID,
+		arg.Conditional,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -159,7 +161,7 @@ func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UU
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.created_at,
+       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ps.label, '') AS permit_spot_label
 FROM permits pm
@@ -182,6 +184,7 @@ type ListPermitsByHolderRow struct {
 	FieldValues     []byte             `json:"field_values"`
 	MooringID       pgtype.UUID        `json:"mooring_id"`
 	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
+	Conditional     bool               `json:"conditional"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName  string             `json:"permit_type_name"`
 	PermitSpotLabel string             `json:"permit_spot_label"`
@@ -209,6 +212,7 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.FieldValues,
 			&i.MooringID,
 			&i.PermitSpotID,
+			&i.Conditional,
 			&i.CreatedAt,
 			&i.PermitTypeName,
 			&i.PermitSpotLabel,
@@ -226,7 +230,7 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 const listPermitsForTenant = `-- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.created_at,
+       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ps.label, '') AS permit_spot_label
 FROM permits pm
@@ -248,6 +252,7 @@ type ListPermitsForTenantRow struct {
 	FieldValues     []byte             `json:"field_values"`
 	MooringID       pgtype.UUID        `json:"mooring_id"`
 	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
+	Conditional     bool               `json:"conditional"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName  string             `json:"permit_type_name"`
 	PermitSpotLabel string             `json:"permit_spot_label"`
@@ -275,6 +280,7 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTen
 			&i.FieldValues,
 			&i.MooringID,
 			&i.PermitSpotID,
+			&i.Conditional,
 			&i.CreatedAt,
 			&i.PermitTypeName,
 			&i.PermitSpotLabel,

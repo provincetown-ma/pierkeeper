@@ -45,18 +45,19 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	var res struct {
 		Id, Status string
 	}
-	decode(t, anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "bo@x.test", "displayName", "Bo"))), &res)
+	decode(t, anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.046), "phone", "555-0100", "profile", reqProfile(), "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "bo@x.test", "displayName", "Bo"))), &res)
 	if res.Status != "submitted" || res.Id == "" {
 		t.Fatalf("apply: %+v", res)
 	}
 
 	// invalid point -> 422
-	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.30, 42.05), "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "x@x.test", "displayName", "X"))); r.StatusCode != 422 {
+	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.30, 42.05), "phone", "555-0100", "profile", reqProfile(), "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "x@x.test", "displayName", "X"))); r.StatusCode != 422 {
 		t.Fatalf("invalid point expected 422, got %d", r.StatusCode)
 	}
 
-	// missing required intake fields -> 400 (phone/vessel omitted)
-	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.047), "applicant", obj("email", "z@x.test", "displayName", "Z"))); r.StatusCode != 400 {
+	// missing required intake fields -> 400 (vessel omitted; profile complete so the 400 is the
+	// mooring vessel-intake gate, not the profile gate)
+	if r := anon.post("/api/v1/applications", obj("kind", "point", "point", point(-70.178, 42.047), "profile", reqProfile(), "applicant", obj("email", "z@x.test", "displayName", "Z"))); r.StatusCode != 400 {
 		t.Fatalf("missing intake fields expected 400, got %d", r.StatusCode)
 	}
 
@@ -153,10 +154,10 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	// --- claim_existing: claim the available mooring, double-claim 409 ---
 	c2 := e.client(t, ptown)
 	c2.ensureCSRF()
-	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "claimer@x.test", "displayName", "Claimer"))); r.StatusCode != 200 {
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "profile", reqProfile(), "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "claimer@x.test", "displayName", "Claimer"))); r.StatusCode != 200 {
 		t.Fatalf("claim_existing: %d", r.StatusCode)
 	}
-	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "other@x.test", "displayName", "Other"))); r.StatusCode != 409 {
+	if r := c2.post("/api/v1/applications", obj("kind", "claim_existing", "mooringId", availMooring, "phone", "555-0100", "profile", reqProfile(), "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0), "applicant", obj("email", "other@x.test", "displayName", "Other"))); r.StatusCode != 409 {
 		t.Fatalf("double-claim expected 409, got %d", r.StatusCode)
 	}
 
@@ -203,7 +204,7 @@ func TestCounterProposalE2E(t *testing.T) {
 		c.ensureCSRF()
 		c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12"))
 		var res struct{ Id string }
-		decode(t, c.post("/api/v1/applications", obj("kind", "point", "point", pt(-70.178, 42.046), "phone", "555-0100", "vessel", vessel)), &res)
+		decode(t, c.post("/api/v1/applications", obj("kind", "point", "point", pt(-70.178, 42.046), "phone", "555-0100", "profile", reqProfile(), "vessel", vessel)), &res)
 		if res.Id == "" {
 			t.Fatalf("submit returned no id")
 		}

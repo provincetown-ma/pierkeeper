@@ -795,12 +795,18 @@ type ApplicantSummary struct {
 	AccountStatus string `json:"accountStatus"`
 
 	// CreatedAt RFC3339 account-created timestamp
-	CreatedAt     *string            `json:"createdAt,omitempty"`
-	DisplayName   *string            `json:"displayName,omitempty"`
-	Email         string             `json:"email"`
-	EmailVerified bool               `json:"emailVerified"`
-	Phone         *string            `json:"phone,omitempty"`
-	UserId        openapi_types.UUID `json:"userId"`
+	CreatedAt     *string `json:"createdAt,omitempty"`
+	DisplayName   *string `json:"displayName,omitempty"`
+	Email         string  `json:"email"`
+	EmailVerified bool    `json:"emailVerified"`
+	Phone         *string `json:"phone,omitempty"`
+
+	// ProfileComplete whether every required tenant profile field has a non-empty value
+	ProfileComplete *bool `json:"profileComplete,omitempty"`
+
+	// ProfileValues the applicant's stored profile field values (keyed by profile field_key)
+	ProfileValues *map[string]interface{} `json:"profileValues,omitempty"`
+	UserId        openapi_types.UUID      `json:"userId"`
 }
 
 // Application defines model for Application.
@@ -923,8 +929,11 @@ type ApplyRequest struct {
 	Phone        *string             `json:"phone,omitempty"`
 
 	// Point GeoJSON Point (point)
-	Point  *map[string]interface{} `json:"point,omitempty"`
-	Vessel *VesselIntake           `json:"vessel,omitempty"`
+	Point *map[string]interface{} `json:"point,omitempty"`
+
+	// Profile applicant-profile field values (keyed by profile field_key) captured at apply; merged onto the user and enforced against the tenant's required profile fields
+	Profile *map[string]interface{} `json:"profile,omitempty"`
+	Vessel  *VesselIntake           `json:"vessel,omitempty"`
 
 	// VesselId The applicant's chosen vessel (mooring permit type); sizes the swing circle + links the vessel.
 	VesselId *openapi_types.UUID `json:"vesselId,omitempty"`
@@ -957,6 +966,8 @@ type AreaUpdate struct {
 
 // AssignRequest defines model for AssignRequest.
 type AssignRequest struct {
+	// Conditional grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)
+	Conditional  *bool   `json:"conditional,omitempty"`
 	Note         *string `json:"note,omitempty"`
 	PermitNumber *string `json:"permitNumber,omitempty"`
 
@@ -1267,6 +1278,9 @@ type OpenCount struct {
 
 // Permit defines model for Permit.
 type Permit struct {
+	// Conditional granted while the holder's required profile was incomplete; clears automatically when they complete it
+	Conditional *bool `json:"conditional,omitempty"`
+
 	// FieldValues the type's custom field values
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
 	Id          openapi_types.UUID      `json:"id"`

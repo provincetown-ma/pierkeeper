@@ -329,6 +329,27 @@ func TestValidateMooringWithVesselE2E(t *testing.T) {
 // (e.g. -70.30,42.05 and -70.18,42.060).
 var fieldPoly = map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.186, 42.044}, {-70.174, 42.044}, {-70.174, 42.056}, {-70.186, 42.056}, {-70.186, 42.044}}}}
 
+// reqProfile is a complete applicant profile (full_name + mailing_address) satisfying the
+// default seeded REQUIRED profile fields, so an apply passes the Phase-2 tenant-wide required-
+// profile gate. Apply tests attach it via obj("profile", reqProfile()). A fresh map per call
+// (callers may mutate / the value is shared otherwise).
+func reqProfile() map[string]any {
+	return obj(
+		"full_name", "Test Applicant",
+		"mailing_address", obj("street", "1 Main St", "city", "Provincetown", "state", "MA", "zip", "02657"),
+	)
+}
+
+// completeProfile fills a logged-in client's applicant profile with the required defaults so
+// their applies pass the Phase-2 tenant-wide required-profile gate (the analog of attaching
+// reqProfile() to an anonymous apply). Used by tests where a registered user applies.
+func completeProfile(t *testing.T, c *client) {
+	t.Helper()
+	if r := c.put("/api/v1/me/profile", obj("values", reqProfile())); r.StatusCode != 200 {
+		t.Fatalf("complete profile: %d", r.StatusCode)
+	}
+}
+
 func contains(xs []string, s string) bool {
 	for _, x := range xs {
 		if x == s {

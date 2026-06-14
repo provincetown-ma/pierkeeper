@@ -2137,6 +2137,10 @@ export interface components {
             note?: string;
             phone?: string;
             vessel?: components["schemas"]["VesselIntake"];
+            /** @description applicant-profile field values (keyed by profile field_key) captured at apply; merged onto the user and enforced against the tenant's required profile fields */
+            profile?: {
+                [key: string]: unknown;
+            };
             applicant?: {
                 /** Format: email */
                 email?: string;
@@ -2167,6 +2171,8 @@ export interface components {
             spotLabel?: string | null;
             /** Format: uuid */
             mooringId?: string | null;
+            /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
+            conditional?: boolean;
         };
         Charge: {
             /** Format: uuid */
@@ -2246,6 +2252,12 @@ export interface components {
             emailVerified: boolean;
             /** @description RFC3339 account-created timestamp */
             createdAt?: string;
+            /** @description the applicant's stored profile field values (keyed by profile field_key) */
+            profileValues?: {
+                [key: string]: unknown;
+            };
+            /** @description whether every required tenant profile field has a non-empty value */
+            profileComplete?: boolean;
         };
         InsuranceDetail: {
             /** Format: uuid */
@@ -2356,6 +2368,8 @@ export interface components {
             point?: {
                 [key: string]: unknown;
             } | null;
+            /** @description grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409) */
+            conditional?: boolean;
         };
         OpenCount: {
             count: number;
