@@ -51,11 +51,17 @@ the **HM decide which applicant fields they need and which are required**. Three
 
 ## 3. The `address` field type (`internal/fields`)
 
-- `internal/fields` (the neutral leaf validator) gains `'address'`. An address **value** is an object
-  `{street, street2?, city, state, zip}` (all strings). `ValidateFieldValues` for an `address` field:
-  required ⇒ `street`, `city`, `state`, `zip` all non-empty (street2 optional); optional ⇒ allowed
-  absent/empty, but if any part is present the value must be a well-formed object. Reuses the existing
-  required/typed-value machinery; unknown keys ignored as today.
+- `internal/fields` (the neutral leaf validator) gains `'address'`. An address **value** is a JSON object
+  decoding to `map[string]any` `{street, street2?, city, state, zip}` (all strings). **The generic
+  required gate does NOT cover this** — `isEmpty` returns false for any non-string value, so an empty
+  address object `{}` would pass the existing required check. Therefore the **`case "address"` does its OWN
+  required-parts check**: type-assert `v.(map[string]any)` (non-object → error); required ⇒ `street`,
+  `city`, `state`, `zip` all present + non-empty (street2 optional); optional ⇒ absent/empty allowed, but a
+  present value must be a well-formed object. `MarshalFieldValues` already `json.Marshal`s nested objects
+  (no change). **Consumer asymmetry (no break):** `vessels.ValidateVessel` rejects unknown keys and only
+  ever builds `FieldDef`s from its own five offered types, so it never constructs an `address` `FieldDef` —
+  the new validator case is inert for vessels; `applications`/`profile` (which don't reject unknown keys)
+  use it.
 - This makes `address` available to any `internal/fields` caller; only the **profile** schema offers it in
   v1 (the permit/vessel builders keep their five types — no CHECK change to `permit_type_fields`/
   `vessel_type_fields`). The shared web `DynamicField` gains an `address` case (a small street/city/state/
@@ -96,8 +102,18 @@ the **HM decide which applicant fields they need and which are required**. Three
 - **Auto-clear (§1 decision):** after any profile save (me or admin) for a user, if `profileComplete` is
   now true, flip that user's `permits` rows with `conditional=true` → `false` (in the same tenant tx) +
   best-effort notify the HM ("a conditional permit was completed"). No new charge (the permit was already
-  granted/active). The flip is recorded (a charge/event is overkill; a simple update — optionally a
-  best-effort note). Idempotent.
+  granted/active). Idempotent.
+- **`conditional` is a point-in-time grant artifact, frozen at grant; auto-clear only flips `true→false`,
+  NEVER `false→true`** (documented limitation, §10). So a later schema change (the HM marks a new field
+  required) does **not** retroactively re-flag already-granted permits. Consequence: a holder's *live*
+  `profileComplete` can read false while their permit's `conditional=false` — that's intended. The
+  **review-page completeness indicator (§7) is advisory** (computed live from the current schema) and is
+  **decoupled from the `conditional` flag**; the boater "complete your profile" prompt (§7) keys on holding
+  a `conditional=true` permit (not on live completeness), so it won't nag holders about fields made
+  required after their grant. **Ownership of the auto-clear write:** the `permits` table is written today
+  only by `internal/applications` (`grantPermit`); to avoid a layering smudge, `profile.SaveProfile` calls
+  a small shared method (e.g. `applications.ClearConditionalIfComplete(tid, userID)` / a `permits`-domain
+  query run in the same tx) rather than `internal/profile` `UPDATE`-ing `permits` directly.
 
 ## 6. Progressive capture at apply (generalizes the intake gate)
 
@@ -105,34 +121,48 @@ the **HM decide which applicant fields they need and which are required**. Three
   `Submit`:
   - resolves the applicant (authed user or seamless email→unclaimed account, as today);
   - **merges** `in.Profile` into the user's `profile_values` (new account ⇒ store them; logged-in ⇒ fill
-    in any provided values, e.g. missing required ones — never blank out existing);
+    in any provided values — **never blank out existing values**: merge key-by-key, only overwriting a key
+    when the incoming value is non-empty);
+  - on the **seamless anonymous-create** path, set the new account's `display_name` from
+    `profile["full_name"]` (NOT the legacy `in.ApplicantName`, which the new form may not send) and store
+    `profile_values` in the SAME Submit tx — so the grant `holder` name (read from `users.display_name`)
+    isn't regressed to empty;
   - **enforces the tenant's REQUIRED profile fields** against the merged values (`profileComplete` over the
-    required subset) → 400 with which fields are missing. **This replaces the hardcoded mooring
-    phone/name intake gate** (`service.go` `spatialMode==mooring` phone check) — phone is now an *optional*
-    profile field by default; `full_name` is a *required* profile field (so the old anonymous name gate is
-    subsumed). Email stays required for identity. The **mooring vessel intake** (vessel name/type/LOA for
-    `spatial_mode='mooring'`) is unchanged.
+    required subset, **tenant-wide — runs for every permit type**, positioned before the mooring block) →
+    400 listing the missing fields. This **subsumes the existing anonymous-name gate** (the
+    `in.ApplicantName == ""` check, a SEPARATE gate) because `full_name` is required by default.
+  - **Mooring intake gate:** drop ONLY the `in.Phone == ""` clause from the `spatialMode==mooring` block
+    (phone is now an *optional* profile field); **KEEP the vessel clauses** (`VesselName`/`VesselType`/
+    `VesselLoaFt` stay required for mooring). Email stays required for identity.
   - Optional fields are simply deferred (not required to apply).
-- **Web apply** (`Apply.tsx` + `ApplyPanel.tsx`): fetch the tenant profile schema; render the **required**
-  profile fields inline via `DynamicField` (incl. the new address sub-form); for a logged-in user, prefill
-  from their profile and show only the still-missing required fields ("we just need a couple more things");
-  anonymous users fill the required fields + email. Submit sends `profile`. Optional fields show a subtle
-  "you can finish your profile later" pointer to `/account/profile`.
+- **Web apply** (`Apply.tsx` + `ApplyPanel.tsx`): fetch the **public** profile schema (the new
+  `GET /profile-fields`, §9 — `tenancy.RequireTenant`, auth optional, so an **anonymous** applicant can
+  read it; the admin/`/me` reads aren't reachable anonymously); render the **required** profile fields
+  inline via `DynamicField` (incl. the address sub-form). For a logged-in user, prefill from their profile
+  (via `GET /me/profile`) and show only the still-missing required fields ("we just need a couple more
+  things"); anonymous users fill the required fields + email. Submit sends `profile`. Optional fields show
+  a subtle "you can finish your profile later" pointer to `/account/profile`.
 
 ## 7. Conditional approval (the review page)
 
 - The consolidated review page (`ApplicationWorkspace.tsx`) **Applicant section** shows the applicant's
   profile + a **completeness indicator** ("Profile incomplete — missing: Mailing address"), with an
-  **Edit** affordance that PUTs `/admin/users/{id}/profile` (the HM fills it in). The detail read
-  (`AdminApplicationDetail`) gains the applicant's `profileValues` + `profileComplete` + the schema (or the
-  page fetches `GET /admin/profile-fields`).
+  **Edit** affordance that PUTs `/admin/users/{id}/profile` (the HM fills it in). **Resolved (not "or"):**
+  `AdminApplicationDetail.applicant` gains **`profileValues`** (the applicant's stored answers — otherwise
+  not reachable by an admin) **+ `profileComplete`** (server-computed bool); the page fetches the **schema**
+  via `GET /admin/profile-fields` (already loaded for the configurator) to render labels/types/required.
+  (Adding `profileValues`/`profileComplete` to the existing `ApplicantSummary` in `detail.go` is a clean
+  additive change.)
 - The **action bar** grant gains a conditional path: when the HM approves→grants and the required profile
   is **incomplete**, they choose **"Grant conditionally"** (grants with `permits.conditional=true`) or
-  **complete the info first** then **Grant** (conditional=false). When the profile IS complete, plain Grant
-  (conditional=false). The grant body gains an optional `conditional bool` (server still re-checks
-  completeness — it won't set conditional=false if the profile is actually incomplete, and it can refuse a
-  non-conditional grant when incomplete, forcing the choice). `grantPermit` sets the flag; everything else
-  (mooring/spot assignment, the permit_fee charge, period) is unchanged.
+  **complete the info first** then **Grant**. When the profile IS complete, plain Grant (conditional=false).
+  **Server re-check (inside the grant tx):** the grant reads the holder's `profile_values` + the tenant
+  schema and runs `profileComplete`; if **incomplete AND the grant body's `conditional` is not explicitly
+  true**, it returns the sentinel **`ErrProfileIncomplete` → 409** (a structured error the action bar
+  branches on to prompt the conditional choice) — so a non-conditional grant can't silently approve an
+  incomplete profile, and `conditional` can't be set false when actually incomplete. `grantPermit` sets the
+  flag; everything else (mooring/spot assignment, the permit_fee charge, period) is unchanged. (Completeness
+  is checked in `transition`/`Assign`, which gain the schema+values read.)
 - **Granted-permit reads** (`/permits/mine`, `/admin/permits`, the review page's granted list) surface the
   `conditional` flag (a "Conditional — pending your info" badge). The boater's `MyApplications`/permits view
   shows a **"Complete your profile to finalize your permit"** prompt linking to `/account/profile` when they
@@ -160,7 +190,12 @@ the **HM decide which applicant fields they need and which are required**. Three
 - `ApplyRequest.profile` (object, optional). Grant/`AssignRequest.conditional` (bool, optional).
   `Permit.conditional` (bool). `AdminApplicationDetail` gains `applicant.profileValues` +
   `applicant.profileComplete` (or the page fetches the schema separately).
-- Endpoints: `GET/PUT /admin/profile-fields`, `GET/PUT /me/profile`, `PUT /admin/users/{id}/profile`.
+- Endpoints: `GET/PUT /admin/profile-fields` (HM configurator, `RequireAdmin`); **`GET /profile-fields`**
+  (PUBLIC schema read — `tenancy.RequireTenant`, auth optional → 404 at the apex; returns just the
+  tenant's profile field defs so the **anonymous apply form** can render the required fields);
+  `GET/PUT /me/profile` (`RequireAuth` — schema + the caller's values); `PUT /admin/users/{id}/profile`
+  (`RequireAdmin`, RLS-scoped). `AdminApplicationDetail.applicant` gains `profileValues` + `profileComplete`
+  (additive). `ApplyRequest.profile`, `AssignRequest.conditional`, `Permit.conditional` additive.
   Regenerate both ends.
 
 ## 10. Out of scope / future
@@ -171,6 +206,9 @@ the **HM decide which applicant fields they need and which are required**. Three
 - `required_if_*` conditional requirement on profile fields (v1 = optional|required only).
 - Document/file profile fields; profile change history/audit; bulk HM edits.
 - A formal "conditional" permit *status* (we use a flag; capacity semantics unchanged).
+- **Retroactive re-flagging:** `conditional` is frozen at grant + only auto-clears `true→false` (§5) — a
+  schema change that makes a new field required does NOT re-flag already-granted permits; the review-page
+  completeness indicator is advisory and decoupled from the flag.
 
 ## 11. Testing (convention #17)
 
