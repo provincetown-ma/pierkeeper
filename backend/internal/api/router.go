@@ -134,6 +134,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
 			r.Get("/admin/users/{id}/insurance", si.GetAdminUserInsurance)
+			r.Get("/admin/users/{id}/profile", si.GetAdminUserProfile)
 			r.Post("/admin/users/{id}/deactivate", si.DeactivateAdmin)
 			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)

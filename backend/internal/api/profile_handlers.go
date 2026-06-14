@@ -164,6 +164,26 @@ func (s *Server) SaveMyProfile(ctx context.Context, req SaveMyProfileRequestObje
 	return SaveMyProfile200JSONResponse(MyProfile{Fields: profileFieldsToAPI(flds), Values: merged}), nil
 }
 
+// ---- admin: read a user's profile (RLS-scoped to the admin's tenant) ----
+
+func (s *Server) GetAdminUserProfile(ctx context.Context, req GetAdminUserProfileRequestObject) (GetAdminUserProfileResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return GetAdminUserProfile401Response{}, nil
+	}
+	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+		return GetAdminUserProfile403Response{}, nil
+	}
+	flds, values, err := s.profile.GetProfileForUser(ctx, id.TenantID, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	return GetAdminUserProfile200JSONResponse(MyProfile{Fields: profileFieldsToAPI(flds), Values: values}), nil
+}
+
 // ---- admin: write a user's profile (RLS-scoped to the admin's tenant) ----
 
 func (s *Server) SaveAdminUserProfile(ctx context.Context, req SaveAdminUserProfileRequestObject) (SaveAdminUserProfileResponseObject, error) {

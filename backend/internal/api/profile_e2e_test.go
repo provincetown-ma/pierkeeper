@@ -187,4 +187,29 @@ func TestApplicantProfileE2E(t *testing.T) {
 	if r := boater.get("/api/v1/admin/profile-fields"); r.StatusCode != 403 {
 		t.Fatalf("non-admin schema read expected 403, got %d", r.StatusCode)
 	}
+
+	// ---- admin read of the boater's profile (schema + values) ----
+	// non-admin (the boater) → 403
+	if r := boater.get("/api/v1/admin/users/" + boaterID + "/profile"); r.StatusCode != 403 {
+		t.Fatalf("non-admin admin-profile read expected 403, got %d", r.StatusCode)
+	}
+	// admin → 200 with the fields + the user's stored values.
+	var adminView myProfile
+	if r := admin.get("/api/v1/admin/users/" + boaterID + "/profile"); r.StatusCode != 200 {
+		t.Fatalf("admin profile read expected 200, got %d", r.StatusCode)
+	} else {
+		decode(t, r, &adminView)
+	}
+	if len(adminView.Fields) != 4 {
+		t.Fatalf("admin profile read: want 4 fields, got %d", len(adminView.Fields))
+	}
+	if adminView.Values["full_name"] != "Cap Ahab" {
+		t.Fatalf("admin profile read: full_name not surfaced: %+v", adminView.Values)
+	}
+	if adminView.Values["phone"] != "555-0000" {
+		t.Fatalf("admin profile read: phone not surfaced: %+v", adminView.Values)
+	}
+	if ma, ok := adminView.Values["mailing_address"].(map[string]any); !ok || ma["city"] != "Provincetown" {
+		t.Fatalf("admin profile read: mailing_address not surfaced: %+v", adminView.Values["mailing_address"])
+	}
 }

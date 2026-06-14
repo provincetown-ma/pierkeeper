@@ -1042,20 +1042,33 @@ the Phase 1b HM reads; the Phase 2 configurator).
   - **`GET /admin/users/{id}/insurance`** (`vessels.Service.ListPoliciesForUser` — thin
     delegate to the holder-scoped `ListPolicies`, admin caller) — any tenant user's insurance
     policies, read-only.
-  - All four are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
-    Handlers in `internal/api/{admin_handlers,vessel_handlers}.go`; routes wired under the
-    `RequireAdmin` group (`router.go`). Gate: `admin_vessels_e2e_test.go` (directory + counts +
-    all-vessels + role filter + per-user insurance + 403/401).
+  - **`GET /admin/users/{id}/profile`** (operationId `getAdminUserProfile`, handler
+    `GetAdminUserProfile` in `profile_handlers.go`) — any tenant user's applicant profile
+    (schema + values) as `MyProfile` (`{fields, values}`), read-only. Backed by
+    `profile.Service.GetProfileForUser(tid, userID)` (combines `ListProfileFields` +
+    `GetUserProfileValues` in one `WithTenantTx`; RLS scopes to the tenant — mirrors
+    `vessels.ListPoliciesForUser`). Gate: extends `profile_e2e_test.go` (admin 200 with the
+    fields + the user's values incl. the address; non-admin → 403).
+  - All five are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
+    Handlers in `internal/api/{admin_handlers,vessel_handlers,profile_handlers}.go`; routes wired
+    under the `RequireAdmin` group (`router.go`). Gate: `admin_vessels_e2e_test.go` (directory +
+    counts + all-vessels + role filter + per-user insurance + 403/401).
   - **Web:** `pages/AdminVessels.tsx` (`/admin/vessels`) — a flat all-vessels table (owner ·
     type · name · LOA · commercial badge · registration/town-permit). `AdminUsers.tsx`
     broadened from "Manage admins" to a **users directory** (heading/title "Users";
     All/Admins/Boaters filter via `?role` + per-row vessel counts; re-pointed to the generated
-    `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the user's vessels as
-    read-only cards via `GET /admin/users/{id}/vessels` (each card cross-references its linked
-    policy → "Insurance: {insuredName}" / "No insurance") plus a read-only **"Insurance
-    policies"** section via `GET /admin/users/{id}/insurance` (insuredName, provider ·
-    policyNumber, effective–expiry range, red "Expired" pill when past expiry). The Harbor
-    admin overlay gains an **"All vessels"** link and renames "Manage admins" → **"Users"**.
+    `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the account header (**Email ·
+    Role · Display name · Status · Email verified · Vessels** count), a read-only **"Profile"**
+    section via `GET /admin/users/{id}/profile` (each schema field's label → value, addresses
+    comma-joined, empties as "—", "No profile information." when the schema is empty), and the
+    user's vessels + insurance as **click-to-expand cards** (each card is an `aria-expanded`
+    toggle button): a vessel expands to its full details (type/length/commercial + every
+    `fieldValues` entry with a humanized title-cased key + the linked insurance policy inline)
+    via `GET /admin/users/{id}/vessels`; an insurance policy expands to all fields (insured
+    name/provider/policy #/effective/expiry/status) via `GET /admin/users/{id}/insurance`. Both
+    keep the collapsed summary (vessel cross-references its linked policy → "Insurance:
+    {insuredName}" / "No insurance"; policy shows a red "Expired" pill when past expiry). The
+    Harbor admin overlay gains an **"All vessels"** link and renames "Manage admins" → **"Users"**.
 - **Vessel-type configurator (Phase 2 — no migration; reads/writes Phase-1a's tables):** the HM
   edits the per-municipality catalog (the per-type field schema + custom fields/types + the
   insurance policy + per-field Show/Required knobs). Code: `internal/vessels/types_admin.go`

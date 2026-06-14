@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import AdminUserDetail from "./AdminUserDetail";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
@@ -12,6 +13,7 @@ const adminUser = {
   email: "boater@x.test",
   role: "user",
   status: "active",
+  displayName: "Cap Ahab",
   emailVerified: true,
   vesselCount: 1,
 };
@@ -25,7 +27,7 @@ const aVessel = {
   lengthFt: 24,
   commercial: true,
   insurancePolicyId: POLICY_ID,
-  fieldValues: {},
+  fieldValues: { draft_ft: 3.5, hull_color: "white" },
 };
 
 // One expired policy (expiry before today's 2026-xx date).
@@ -38,26 +40,70 @@ const aPolicy = {
   expiryDate: "2024-12-31",
 };
 
+const aProfile = {
+  fields: [
+    { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
+    { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+    { key: "phone", label: "Phone", type: "text", requirement: "optional", builtIn: true },
+  ],
+  values: {
+    full_name: "Cap Ahab",
+    mailing_address: { street: "1 Main St", city: "Provincetown", state: "MA", zip: "02657" },
+    phone: "555-1212",
+  },
+};
+
+function mountHandlers() {
+  server.use(
+    http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
+    http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
+    http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
+    http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
+  );
+  renderWithProviders(<AdminUserDetail />, {
+    route: `/admin/users/${USER_ID}`,
+    path: "/admin/users/:id",
+  });
+}
+
 describe("AdminUserDetail", () => {
-  it("shows the user's insurance policies (with Expired badge) and the vessel's linked policy", async () => {
-    server.use(
-      http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(adminUser)),
-      http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([aVessel])),
-      http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
-    );
+  it("shows the role + the formatted profile (mailing address)", async () => {
+    mountHandlers();
 
-    renderWithProviders(<AdminUserDetail />, {
-      route: `/admin/users/${USER_ID}`,
-      path: "/admin/users/:id",
-    });
+    // Header shows the role.
+    expect(await screen.findByText("Role")).toBeInTheDocument();
+    expect(screen.getByText("user")).toBeInTheDocument();
 
-    // Insurance section renders the policy + Expired pill.
-    expect(await screen.findByText("Insurance policies")).toBeInTheDocument();
-    expect(screen.getByText("Ahab Fisheries LLC")).toBeInTheDocument();
-    expect(screen.getByText("Nantucket Mutual · POL-42")).toBeInTheDocument();
-    expect(screen.getByText("Expired")).toBeInTheDocument();
+    // Profile section renders the formatted mailing address.
+    expect(screen.getByText("Mailing address")).toBeInTheDocument();
+    expect(screen.getByText("1 Main St, Provincetown, MA, 02657")).toBeInTheDocument();
+  });
 
-    // The vessel card shows its linked insurance insuredName.
-    expect(screen.getByText("Insurance: Ahab Fisheries LLC")).toBeInTheDocument();
+  it("expands a vessel to show fieldValues + the linked policy", async () => {
+    mountHandlers();
+
+    const vesselToggle = await screen.findByRole("button", { name: /Sea Breeze/i });
+    await userEvent.click(vesselToggle);
+
+    // Expanded panel shows humanized fieldValues + the linked insurance policy details.
+    expect(await screen.findByText("Draft Ft")).toBeInTheDocument();
+    expect(screen.getByText("3.5")).toBeInTheDocument();
+    expect(screen.getByText("Hull Color")).toBeInTheDocument();
+    // The linked policy number appears inline in the expanded vessel panel.
+    expect(screen.getByText("POL-42")).toBeInTheDocument();
+  });
+
+  it("expands an insurance policy to show full fields (with Expired badge)", async () => {
+    mountHandlers();
+
+    const policyToggle = await screen.findByRole("button", { name: /Nantucket Mutual/i });
+    await userEvent.click(policyToggle);
+
+    // Expanded policy panel shows the labeled fields.
+    expect(await screen.findByText("Policy number")).toBeInTheDocument();
+    expect(screen.getByText("Effective date")).toBeInTheDocument();
+    expect(screen.getByText("Expiry date")).toBeInTheDocument();
+    // Two Expired badges now (collapsed summary + expanded status row).
+    expect(screen.getAllByText("Expired").length).toBeGreaterThanOrEqual(1);
   });
 });

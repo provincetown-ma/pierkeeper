@@ -2131,6 +2131,9 @@ type ServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// One user's applicant profile (schema + values) (admin)
+	// (GET /admin/users/{id}/profile)
+	GetAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Save (merge) one user's profile values (admin)
 	// (PUT /admin/users/{id}/profile)
 	SaveAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2642,6 +2645,12 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 // One user's insurance policies (admin)
 // (GET /admin/users/{id}/insurance)
 func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One user's applicant profile (schema + values) (admin)
+// (GET /admin/users/{id}/profile)
+func (_ Unimplemented) GetAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4354,6 +4363,32 @@ func (siw *ServerInterfaceWrapper) GetAdminUserInsurance(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminUserProfile operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminUserProfile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminUserProfile(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SaveAdminUserProfile operation middleware
 func (siw *ServerInterfaceWrapper) SaveAdminUserProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -5632,6 +5667,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/insurance", wrapper.GetAdminUserInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/profile", wrapper.GetAdminUserProfile)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/users/{id}/profile", wrapper.SaveAdminUserProfile)
@@ -8152,6 +8190,44 @@ func (response GetAdminUserInsurance403Response) VisitGetAdminUserInsuranceRespo
 	return nil
 }
 
+type GetAdminUserProfileRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminUserProfileResponseObject interface {
+	VisitGetAdminUserProfileResponse(w http.ResponseWriter) error
+}
+
+type GetAdminUserProfile200JSONResponse MyProfile
+
+func (response GetAdminUserProfile200JSONResponse) VisitGetAdminUserProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminUserProfile401Response struct {
+}
+
+func (response GetAdminUserProfile401Response) VisitGetAdminUserProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminUserProfile403Response struct {
+}
+
+func (response GetAdminUserProfile403Response) VisitGetAdminUserProfileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type SaveAdminUserProfileRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *SaveAdminUserProfileJSONRequestBody
@@ -10190,6 +10266,9 @@ type StrictServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
+	// One user's applicant profile (schema + values) (admin)
+	// (GET /admin/users/{id}/profile)
+	GetAdminUserProfile(ctx context.Context, request GetAdminUserProfileRequestObject) (GetAdminUserProfileResponseObject, error)
 	// Save (merge) one user's profile values (admin)
 	// (PUT /admin/users/{id}/profile)
 	SaveAdminUserProfile(ctx context.Context, request SaveAdminUserProfileRequestObject) (SaveAdminUserProfileResponseObject, error)
@@ -12169,6 +12248,32 @@ func (sh *strictHandler) GetAdminUserInsurance(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminUserInsuranceResponseObject); ok {
 		if err := validResponse.VisitGetAdminUserInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminUserProfile operation middleware
+func (sh *strictHandler) GetAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminUserProfileRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminUserProfile(ctx, request.(GetAdminUserProfileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminUserProfile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminUserProfileResponseObject); ok {
+		if err := validResponse.VisitGetAdminUserProfileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -294,6 +294,18 @@ paths:
         "401": { description: not authenticated }
 
   /admin/users/{id}/profile:
+    get:
+      operationId: getAdminUserProfile
+      summary: One user's applicant profile (schema + values) (admin)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: profile, content: { application/json: { schema: { $ref: "#/components/schemas/MyProfile" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
     put:
       operationId: saveAdminUserProfile
       summary: Save (merge) one user's profile values (admin)

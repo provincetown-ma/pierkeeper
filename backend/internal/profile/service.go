@@ -183,6 +183,26 @@ func (s *Service) SeedDefaults(ctx context.Context, tid uuid.UUID) error {
 	})
 }
 
+// GetProfileForUser returns the tenant's profile-field schema plus one user's stored
+// profile_values — the admin view of any user in the tenant (RLS scopes to the tenant, like
+// vessels.ListPoliciesForUser). Computes both inside one WithTenantTx.
+func (s *Service) GetProfileForUser(ctx context.Context, tid, userID uuid.UUID) (flds []ProfileField, values map[string]any, err error) {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListProfileFields(ctx)
+		if e != nil {
+			return e
+		}
+		flds = rowsToSchema(rows)
+		raw, e := q.GetUserProfileValues(ctx, userID)
+		if e != nil {
+			return e
+		}
+		values = decodeValues(raw)
+		return nil
+	})
+	return flds, values, err
+}
+
 // GetProfile returns the user's stored profile_values (jsonb → map).
 func (s *Service) GetProfile(ctx context.Context, tid, userID uuid.UUID) (map[string]any, error) {
 	var out map[string]any
