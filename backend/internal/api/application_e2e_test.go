@@ -209,6 +209,85 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 	}
 }
 
+// TestAppliedForMooringVisibleOnMapE2E proves a submitted `point` application's applied_for
+// placeholder mooring is visible on the PUBLIC map (anonymous viewer) with status 'applied_for'
+// and a swing (reserved) radius, and that withdrawing the application removes it from the map.
+func TestAppliedForMooringVisibleOnMapE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
+
+	// A registered boater applies for a NEW mooring at a point in the field.
+	boater := e.client(t, ptown)
+	boater.ensureCSRF()
+	boater.post("/api/v1/auth/register", obj("email", "mapboater@x.test", "password", "supersecret12"))
+	completeProfile(t, boater)
+	var res struct{ Id, Status string }
+	decode(t, boater.post("/api/v1/applications", obj(
+		"kind", "point", "point", point(-70.178, 42.046),
+		"phone", "555-0100", "vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
+	)), &res)
+	if res.Status != "submitted" || res.Id == "" {
+		t.Fatalf("apply: %+v", res)
+	}
+
+	type mapResp struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	// The anonymous public map shows the applied_for mooring with a swing radius. Owner/vessel
+	// details are NOT exposed for a non-assigned mooring.
+	anon := e.client(t, ptown)
+	anon.ensureCSRF()
+	var mp mapResp
+	decode(t, anon.get("/api/v1/map"), &mp)
+	foundApplied := 0
+	for _, f := range mp.Moorings.Features {
+		if f.Properties["status"] == "applied_for" {
+			foundApplied++
+			if f.Properties["reservedRadiusM"] == nil {
+				t.Fatalf("applied_for mooring should carry a swing reservedRadiusM, got nil")
+			}
+			if f.Properties["ownerName"] != nil || f.Properties["vesselName"] != nil {
+				t.Fatalf("applied_for mooring must not expose owner/vessel, got %v", f.Properties)
+			}
+		}
+	}
+	if foundApplied != 1 {
+		t.Fatalf("expected exactly 1 applied_for mooring on the public map, got %d", foundApplied)
+	}
+
+	// Withdraw → the placeholder disappears from the map.
+	if r := boater.post("/api/v1/applications/"+res.Id+"/withdraw", nil); r.StatusCode != 204 {
+		t.Fatalf("withdraw: %d", r.StatusCode)
+	}
+	var mp2 mapResp
+	decode(t, anon.get("/api/v1/map"), &mp2)
+	for _, f := range mp2.Moorings.Features {
+		if f.Properties["status"] == "applied_for" {
+			t.Fatalf("withdrawn application's placeholder must be removed from the map")
+		}
+	}
+}
+
 func TestCounterProposalE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
@@ -231,12 +310,15 @@ func TestCounterProposalE2E(t *testing.T) {
 		t.Fatalf("create mooring field: %d", r.StatusCode)
 	}
 
-	submit := func(email string) (*client, string) {
+	// Each submit reserves an applied_for placeholder mooring at its apply point, so distinct
+	// subtests must apply at DISTINCT, well-separated points inside the field (else the second
+	// would be rejected too_close_to_mooring).
+	submit := func(email string, lng, lat float64) (*client, string) {
 		c := e.client(t, ptown)
 		c.ensureCSRF()
 		c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12"))
 		var res struct{ Id string }
-		decode(t, c.post("/api/v1/applications", obj("kind", "point", "point", pt(-70.178, 42.046), "phone", "555-0100", "profile", reqProfile(), "vessel", vessel)), &res)
+		decode(t, c.post("/api/v1/applications", obj("kind", "point", "point", pt(lng, lat), "phone", "555-0100", "profile", reqProfile(), "vessel", vessel)), &res)
 		if res.Id == "" {
 			t.Fatalf("submit returned no id")
 		}
@@ -244,7 +326,7 @@ func TestCounterProposalE2E(t *testing.T) {
 	}
 
 	t.Run("propose_then_accept_assigns_at_proposed_point", func(t *testing.T) {
-		boater, id := submit("accepter@x.test")
+		boater, id := submit("accepter@x.test", -70.176, 42.045)
 		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.182, 42.052), "permitNumber", "PROP-1")); r.StatusCode != 204 {
 			t.Fatalf("propose: %d", r.StatusCode)
 		}
@@ -262,7 +344,7 @@ func TestCounterProposalE2E(t *testing.T) {
 	})
 
 	t.Run("propose_then_decline_back_to_under_review", func(t *testing.T) {
-		boater, id := submit("decliner@x.test")
+		boater, id := submit("decliner@x.test", -70.180, 42.045)
 		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.183, 42.051))); r.StatusCode != 204 {
 			t.Fatalf("propose: %d", r.StatusCode)
 		}
@@ -277,7 +359,7 @@ func TestCounterProposalE2E(t *testing.T) {
 	})
 
 	t.Run("propose_outside_mooring_field_rejected", func(t *testing.T) {
-		_, id := submit("offfield@x.test")
+		_, id := submit("offfield@x.test", -70.184, 42.045)
 		// -70.188 is inside the harbor poly but OUTSIDE every mooring field -> 422.
 		if r := admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.188, 42.050))); r.StatusCode != 422 {
 			t.Fatalf("propose outside mooring field expected 422, got %d", r.StatusCode)
@@ -285,7 +367,7 @@ func TestCounterProposalE2E(t *testing.T) {
 	})
 
 	t.Run("non_owner_cannot_accept", func(t *testing.T) {
-		_, id := submit("owner2@x.test")
+		_, id := submit("owner2@x.test", -70.176, 42.055)
 		admin.post("/api/v1/admin/applications/"+id+"/propose", obj("point", pt(-70.182, 42.05)))
 		intruder := e.client(t, ptown)
 		intruder.ensureCSRF()

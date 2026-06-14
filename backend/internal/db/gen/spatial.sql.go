@@ -913,7 +913,7 @@ func (q *Queries) UpsertHarborSettings(ctx context.Context, arg UpsertHarborSett
 }
 
 const validateMooringPoint = `-- name: ValidateMooringPoint :one
-WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($3), 4326) AS geom),
+WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($4), 4326) AS geom),
      s AS (SELECT COALESCE(MAX(default_reserved_radius_m), 15) AS def,
                   COALESCE(MAX(depth_safety_margin_m), 0.5) AS def_margin FROM harbor_settings),
      sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
@@ -939,9 +939,11 @@ SELECT
     ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             $1::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
-            FROM moorings m, p), false)::boolean AS too_close,
-  CASE WHEN $2::float8 > 0 AND depth.min_depth_m IS NOT NULL
-      THEN ((SELECT def_margin FROM s) + $2::float8) > depth.min_depth_m
+            FROM moorings m, p
+            WHERE ($2::uuid IS NULL
+                   OR m.id <> $2::uuid)), false)::boolean AS too_close,
+  CASE WHEN $3::float8 > 0 AND depth.min_depth_m IS NOT NULL
+      THEN ((SELECT def_margin FROM s) + $3::float8) > depth.min_depth_m
       ELSE false END::boolean AS too_shallow,
   depth.min_depth_m AS min_depth_m
 FROM (SELECT 1) AS _one
@@ -949,9 +951,10 @@ LEFT JOIN depth ON true
 `
 
 type ValidateMooringPointParams struct {
-	CandidateRadius float64     `json:"candidate_radius"`
-	CandidateDraftM float64     `json:"candidate_draft_m"`
-	Point           interface{} `json:"point"`
+	CandidateRadius  float64     `json:"candidate_radius"`
+	ExcludeMooringID pgtype.UUID `json:"exclude_mooring_id"`
+	CandidateDraftM  float64     `json:"candidate_draft_m"`
+	Point            interface{} `json:"point"`
 }
 
 type ValidateMooringPointRow struct {
@@ -970,7 +973,9 @@ type ValidateMooringPointRow struct {
 // check; passing 0 is bit-identical to the pre-swing-circle behavior — the restricted
 // check keeps the planar ST_Intersects gate and only OR-s the geography circle term when
 // radius>0). candidate_draft_m is the candidate vessel's draft in meters (0 = no draft
-// check). RLS scopes all tables to the tenant.
+// check). exclude_mooring_id (nullable) is excluded from the too_close term — at grant/propose
+// the application's OWN applied_for mooring sits at the point, so it must not self-conflict;
+// NULL excludes nothing (every other caller passes NULL). RLS scopes all tables to the tenant.
 //
 // DEPTH (safety-critical): the raster stores NAVD88 elevations (negative-down).
 // Conservative low-water depth = low_water_offset_m − elevation. The boat sweeps a swing
@@ -981,7 +986,12 @@ type ValidateMooringPointRow struct {
 // too_shallow=false + min_depth_m=NULL with NO raster work, so existing draft-0 callers are
 // bit-identical and the other 3 booleans are unchanged.
 func (q *Queries) ValidateMooringPoint(ctx context.Context, arg ValidateMooringPointParams) (ValidateMooringPointRow, error) {
-	row := q.db.QueryRow(ctx, validateMooringPoint, arg.CandidateRadius, arg.CandidateDraftM, arg.Point)
+	row := q.db.QueryRow(ctx, validateMooringPoint,
+		arg.CandidateRadius,
+		arg.ExcludeMooringID,
+		arg.CandidateDraftM,
+		arg.Point,
+	)
 	var i ValidateMooringPointRow
 	err := row.Scan(
 		&i.InMooringField,

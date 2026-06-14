@@ -72,6 +72,8 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 				return e
 			}
 		}
+		// No exclusion: the preview check considers every mooring (the applicant has no
+		// applied_for placeholder of their own yet).
 		row, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: pointGeoJSON, CandidateRadius: rc, CandidateDraftM: draftM})
 		if e != nil {
 			return e

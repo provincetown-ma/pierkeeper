@@ -113,7 +113,9 @@ SELECT COUNT(*) FROM moorings;
 -- check; passing 0 is bit-identical to the pre-swing-circle behavior — the restricted
 -- check keeps the planar ST_Intersects gate and only OR-s the geography circle term when
 -- radius>0). candidate_draft_m is the candidate vessel's draft in meters (0 = no draft
--- check). RLS scopes all tables to the tenant.
+-- check). exclude_mooring_id (nullable) is excluded from the too_close term — at grant/propose
+-- the application's OWN applied_for mooring sits at the point, so it must not self-conflict;
+-- NULL excludes nothing (every other caller passes NULL). RLS scopes all tables to the tenant.
 --
 -- DEPTH (safety-critical): the raster stores NAVD88 elevations (negative-down).
 -- Conservative low-water depth = low_water_offset_m − elevation. The boat sweeps a swing
@@ -149,7 +151,9 @@ SELECT
     ) FROM restricted_areas r, p), false)::boolean AS in_restricted,
   COALESCE((SELECT bool_or(ST_DWithin(m.geom::geography, p.geom::geography,
             sqlc.arg(candidate_radius)::float8 + COALESCE(m.reserved_radius_m, (SELECT def FROM s))))
-            FROM moorings m, p), false)::boolean AS too_close,
+            FROM moorings m, p
+            WHERE (sqlc.narg(exclude_mooring_id)::uuid IS NULL
+                   OR m.id <> sqlc.narg(exclude_mooring_id)::uuid)), false)::boolean AS too_close,
   CASE WHEN sqlc.arg(candidate_draft_m)::float8 > 0 AND depth.min_depth_m IS NOT NULL
       THEN ((SELECT def_margin FROM s) + sqlc.arg(candidate_draft_m)::float8) > depth.min_depth_m
       ELSE false END::boolean AS too_shallow,

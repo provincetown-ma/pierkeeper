@@ -390,6 +390,33 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					return fe
 				}
 				params.MooringFieldID = pgUUID(&fid)
+				// On the non-waitlist path, reserve a placeholder 'applied_for' mooring at the
+				// requested point AT SUBMIT (sized by the swing radius). This makes the pending
+				// spot visible on the public map (amber + swing circle) and lets the validator
+				// block conflicting applications nearby (the too_close term considers ALL
+				// moorings). Grant flips this same mooring to 'assigned'; reject/withdraw deletes
+				// it. A WAITLISTED point app records the point but reserves NOTHING — mirrors the
+				// claim_existing deferral (placement happens when a spot is offered/granted).
+				if !waitlistApp {
+					count, ce := q.CountMoorings(ctx)
+					if ce != nil {
+						return ce
+					}
+					var reservedRadius *float64
+					if in.VesselLoaFt != nil {
+						reservedRadius = &rc
+					}
+					mid, me := q.CreateAppliedForMooring(ctx, gen.CreateAppliedForMooringParams{
+						TenantID:        tenantID,
+						Geom:            *in.Point,
+						Label:           fmt.Sprintf("Mooring %d", count+1),
+						ReservedRadiusM: reservedRadius,
+					})
+					if me != nil {
+						return me
+					}
+					params.MooringID = pgUUID(&mid)
+				}
 			case KindClaimExisting:
 				if in.MooringID == nil {
 					return ErrBadRequest
@@ -546,9 +573,17 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 		if !CanTransition(app.Status, StatusWithdrawn) {
 			return ErrIllegalTransition
 		}
-		if reservedMooring(app.Status, derefStr(app.Kind)) && app.MooringID.Valid {
-			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
-				return e
+		if app.MooringID.Valid {
+			// A claim_existing reservation is RELEASED back to available; a point app's
+			// applied_for placeholder is DELETED (it was created for this app only).
+			if reservedMooring(app.Status, derefStr(app.Kind)) {
+				if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
+					return e
+				}
+			} else if pointReserved(app.Status, derefStr(app.Kind)) {
+				if e := q.DeleteAppliedForMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
+					return e
+				}
 			}
 		}
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusWithdrawn}); e != nil {
@@ -648,7 +683,12 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		if app.VesselDraftFt != nil {
 			draftM = *app.VesselDraftFt * 0.3048
 		}
-		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: point, CandidateRadius: radius, CandidateDraftM: draftM})
+		// Exclude the application's OWN applied_for placeholder mooring (created at submit for a
+		// point app) from the too_close check so the proposed location doesn't self-conflict.
+		vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{
+			Point: point, CandidateRadius: radius, CandidateDraftM: draftM,
+			ExcludeMooringID: app.MooringID,
+		})
 		if e != nil {
 			return e
 		}
@@ -749,8 +789,14 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		}
 
 		switch {
-		case to == StatusRejected && reservedMooring(app.Status, derefStr(app.Kind)) && app.MooringID.Valid:
+		case to == StatusRejected && app.MooringID.Valid && reservedMooring(app.Status, derefStr(app.Kind)):
+			// claim_existing reject: release the reserved target back to available.
 			if e := q.ReleaseMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
+				return e
+			}
+		case to == StatusRejected && app.MooringID.Valid && pointReserved(app.Status, derefStr(app.Kind)):
+			// point reject: delete the applied_for placeholder mooring created for this app.
+			if e := q.DeleteAppliedForMooring(ctx, uuid.UUID(app.MooringID.Bytes)); e != nil {
 				return e
 			}
 		case to == StatusGranted:
@@ -809,15 +855,40 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				switch derefStr(app.Kind) {
 				case KindPoint:
 					// The harbor master's placement obeys the same rules as an applicant's.
-					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{Point: finalPoint, CandidateRadius: radius, CandidateDraftM: draftM})
+					// Exclude the application's OWN applied_for mooring (created at submit) from the
+					// too_close check — otherwise the final point would self-conflict against the
+					// placeholder sitting there. A waitlisted point app has no placeholder, so the
+					// exclusion is NULL (no rows excluded).
+					vr, e := q.ValidateMooringPoint(ctx, gen.ValidateMooringPointParams{
+						Point: finalPoint, CandidateRadius: radius, CandidateDraftM: draftM,
+						ExcludeMooringID: app.MooringID,
+					})
 					if e != nil {
 						return e
 					}
 					if reasons := spatial.ReasonsFor(vr.InMooringField, vr.InRestricted, vr.TooClose, vr.TooShallow); len(reasons) > 0 {
 						return ErrInvalidPlacement{Reasons: reasons}
 					}
-					// Give the new mooring a default name so nothing is ever unnamed; the
-					// admin can rename it later in the harbor editor.
+					if app.MooringID.Valid {
+						// Normal (non-waitlist) path: the placeholder mooring was created at submit.
+						// Flip it to 'assigned' and move its geom to the final point (the HM may have
+						// dragged the pin). Do NOT create a second mooring; the application already
+						// points at this one.
+						mid := uuid.UUID(app.MooringID.Bytes)
+						if e := q.AssignPointMooring(ctx, gen.AssignPointMooringParams{
+							ID: mid, Geom: finalPoint, OwnerUserID: pgUUID(&app.UserID),
+							PermitNumber: permit, HolderName: holder,
+							VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+							ReservedRadiusM: reservedRadius,
+						}); e != nil {
+							return e
+						}
+						mooringID = &mid
+						break
+					}
+					// Waitlisted point app that never reserved a placeholder: create the mooring now.
+					// Give it a default name so nothing is ever unnamed; the admin can rename it
+					// later in the harbor editor.
 					count, e := q.CountMoorings(ctx)
 					if e != nil {
 						return e
@@ -971,6 +1042,17 @@ func pgUUIDToStr(u pgtype.UUID) *string {
 // applications that passed through the normal (non-waitlist) flow hold a reservation.
 func reservedMooring(status, kind string) bool {
 	if kind != KindClaimExisting {
+		return false
+	}
+	return status != StatusWaitlisted && status != StatusOffered
+}
+
+// pointReserved reports whether a `point` application leaving from `status` created an
+// applied_for placeholder mooring at submit (the non-waitlist path) that must now be DELETED
+// (it was a placeholder for this app, never an existing mooring to release-to-available — that
+// is the claim_existing behavior). A waitlisted/offered point app never reserved a placeholder.
+func pointReserved(status, kind string) bool {
+	if kind != KindPoint {
 		return false
 	}
 	return status != StatusWaitlisted && status != StatusOffered

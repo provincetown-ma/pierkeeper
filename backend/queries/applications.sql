@@ -159,3 +159,31 @@ UPDATE moorings SET status = 'assigned', owner_user_id = $2,
        vessel_loa_ft = sqlc.narg(vessel_loa_ft),
        reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m)
 WHERE id = $1;
+
+-- name: CreateAppliedForMooring :one
+-- A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
+-- 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
+-- public map and the placement validator blocks conflicting applications nearby. Grant later
+-- flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+-- (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
+INSERT INTO moorings (tenant_id, geom, status, label, reserved_radius_m)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), 'applied_for', sqlc.arg(label),
+        sqlc.narg(reserved_radius_m))
+RETURNING id;
+
+-- name: AssignPointMooring :exec
+-- Flip a point application's applied_for placeholder mooring to 'assigned' AND move its geom to
+-- the final point (the HM may have dragged the pin at grant). reserved_radius_m COALESCEs:
+-- leaves the existing value when the grant carries no sized radius (nil), else stamps the swing
+-- radius sized from the vessel LOA.
+UPDATE moorings SET status = 'assigned',
+       geom = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326),
+       owner_user_id = $2, permit_number = $3, holder_name = $4,
+       vessel_name = $5, vessel_type = $6, vessel_loa_ft = sqlc.narg(vessel_loa_ft),
+       reserved_radius_m = COALESCE(sqlc.narg(reserved_radius_m), reserved_radius_m)
+WHERE id = $1;
+
+-- name: DeleteAppliedForMooring :exec
+-- Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
+-- 'applied_for' so an already-granted (assigned) mooring is never removed.
+DELETE FROM moorings WHERE id = $1 AND status = 'applied_for';

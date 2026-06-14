@@ -47,6 +47,46 @@ func (q *Queries) AssignExistingMooring(ctx context.Context, arg AssignExistingM
 	return err
 }
 
+const assignPointMooring = `-- name: AssignPointMooring :exec
+UPDATE moorings SET status = 'assigned',
+       geom = ST_SetSRID(ST_GeomFromGeoJSON($7), 4326),
+       owner_user_id = $2, permit_number = $3, holder_name = $4,
+       vessel_name = $5, vessel_type = $6, vessel_loa_ft = $8,
+       reserved_radius_m = COALESCE($9, reserved_radius_m)
+WHERE id = $1
+`
+
+type AssignPointMooringParams struct {
+	ID              uuid.UUID   `json:"id"`
+	OwnerUserID     pgtype.UUID `json:"owner_user_id"`
+	PermitNumber    string      `json:"permit_number"`
+	HolderName      string      `json:"holder_name"`
+	VesselName      string      `json:"vessel_name"`
+	VesselType      string      `json:"vessel_type"`
+	Geom            interface{} `json:"geom"`
+	VesselLoaFt     *float64    `json:"vessel_loa_ft"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
+}
+
+// Flip a point application's applied_for placeholder mooring to 'assigned' AND move its geom to
+// the final point (the HM may have dragged the pin at grant). reserved_radius_m COALESCEs:
+// leaves the existing value when the grant carries no sized radius (nil), else stamps the swing
+// radius sized from the vessel LOA.
+func (q *Queries) AssignPointMooring(ctx context.Context, arg AssignPointMooringParams) error {
+	_, err := q.db.Exec(ctx, assignPointMooring,
+		arg.ID,
+		arg.OwnerUserID,
+		arg.PermitNumber,
+		arg.HolderName,
+		arg.VesselName,
+		arg.VesselType,
+		arg.Geom,
+		arg.VesselLoaFt,
+		arg.ReservedRadiusM,
+	)
+	return err
+}
+
 const claimMooringIfAvailable = `-- name: ClaimMooringIfAvailable :one
 UPDATE moorings SET status = 'applied_for' WHERE id = $1 AND status = 'available' RETURNING id
 `
@@ -137,6 +177,37 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 	return i, err
 }
 
+const createAppliedForMooring = `-- name: CreateAppliedForMooring :one
+INSERT INTO moorings (tenant_id, geom, status, label, reserved_radius_m)
+VALUES ($1, ST_SetSRID(ST_GeomFromGeoJSON($2), 4326), 'applied_for', $3,
+        $4)
+RETURNING id
+`
+
+type CreateAppliedForMooringParams struct {
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	Geom            interface{} `json:"geom"`
+	Label           string      `json:"label"`
+	ReservedRadiusM *float64    `json:"reserved_radius_m"`
+}
+
+// A point application reserves a placeholder mooring at the requested point AT SUBMIT (status
+// 'applied_for'), sized by the vessel's swing radius, so the pending spot is visible on the
+// public map and the placement validator blocks conflicting applications nearby. Grant later
+// flips this same mooring to 'assigned' (AssignPointMooring); reject/withdraw deletes it
+// (DeleteAppliedForMooring). reserved_radius_m is NULL when the application carries no LOA.
+func (q *Queries) CreateAppliedForMooring(ctx context.Context, arg CreateAppliedForMooringParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createAppliedForMooring,
+		arg.TenantID,
+		arg.Geom,
+		arg.Label,
+		arg.ReservedRadiusM,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createAssignedMooring = `-- name: CreateAssignedMooring :one
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label,
                       permit_number, holder_name, vessel_name, vessel_type, vessel_loa_ft,
@@ -178,6 +249,17 @@ func (q *Queries) CreateAssignedMooring(ctx context.Context, arg CreateAssignedM
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteAppliedForMooring = `-- name: DeleteAppliedForMooring :exec
+DELETE FROM moorings WHERE id = $1 AND status = 'applied_for'
+`
+
+// Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
+// 'applied_for' so an already-granted (assigned) mooring is never removed.
+func (q *Queries) DeleteAppliedForMooring(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAppliedForMooring, id)
+	return err
 }
 
 const getActivePermitType = `-- name: GetActivePermitType :one

@@ -100,7 +100,10 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 	// Apply supplying only phone (a non-required field); must NOT blank full_name/mailing_address.
 	var lres struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
-		"kind", "point", "point", point(-70.178, 42.046),
+		// A DISTINCT point from the queequeg apply above: that submit now reserves an
+		// applied_for placeholder mooring at (-70.178,42.046), so a second point app there would
+		// be rejected too_close_to_mooring. Place this one well clear of it.
+		"kind", "point", "point", point(-70.184, 42.054),
 		"vessel", obj("name", "Pequod", "type", "powerboat", "loaFt", 30.0),
 		"profile", obj("phone", "555-2222"),
 	)), &lres)

@@ -742,9 +742,21 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.
-- **Mooring-status interplay:** `claim_existing` submit reserves the target
-  (`applied_for`); reject/withdraw releases it; **grant** creates a new mooring for
-  `point` or assigns the target for `claim_existing` (owner = applicant).
+- **Mooring-status interplay:** BOTH mooring kinds reserve a mooring at submit (non-waitlist
+  path) so the pending spot is **visible to everyone on the map** (amber `applied_for` + swing
+  circle) and the placement validator blocks conflicting nearby applications (the `too_close`
+  term considers ALL moorings regardless of status). `claim_existing` submit flips the target to
+  `applied_for`; **`point` submit CREATES a placeholder `applied_for` mooring** at the requested
+  point (`CreateAppliedForMooring`, sized from the vessel LOA, auto-labeled), linked via
+  `mooring_id`. **grant**: `point` flips that same mooring to `assigned` **in place** (moving its
+  geom to the HM's final point — `AssignPointMooring`; no second row) when one was reserved, else
+  (a waitlisted point app reserved nothing) creates one (`CreateAssignedMooring`); `claim_existing`
+  assigns the target (owner = applicant). **reject/withdraw**: a `point` placeholder is **deleted**
+  (`DeleteAppliedForMooring`, guarded `status='applied_for'`) so the spot frees; a `claim_existing`
+  target is **released** to `available` (`ReleaseMooring`). Helpers: `reservedMooring` (claim_existing)
+  + `pointReserved` (point), both false for waitlisted/offered. **Self-exclusion:** `ValidateMooringPoint`
+  takes a nullable `exclude_mooring_id` (the app's own placeholder) so grant/propose re-validation of a
+  point doesn't report `too_close` against itself; all other callers pass NULL (no exclusion).
 - **Approval workspace (Slice 2):** **grant** accepts an optional moved `point` (the HM's
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,
