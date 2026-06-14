@@ -1,0 +1,47 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { http, HttpResponse } from "msw";
+import Harbor from "./Harbor";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server, defaultMe } from "../test/server";
+
+// The overlay nav renders independently of the map; /map is failed so MapView
+// (a MapLibre map jsdom can't render) never mounts, and we assert on the menu.
+beforeEach(() => {
+  server.use(
+    http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
+    http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })),
+  );
+});
+
+describe("Harbor admin nav", () => {
+  it("organizes admin links into intent groups with the open-count badge", async () => {
+    renderWithProviders(<Harbor />);
+
+    // Intent headings.
+    expect(await screen.findByText("Operations")).toBeInTheDocument();
+    expect(screen.getByText("Records")).toBeInTheDocument();
+    expect(screen.getByText("Setup")).toBeInTheDocument();
+    expect(screen.getByText("My account")).toBeInTheDocument();
+
+    // A representative link per group resolves to the right route.
+    expect(screen.getByRole("link", { name: /Review applications/ })).toHaveAttribute("href", "/admin/applications");
+    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/admin/users");
+    expect(screen.getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
+    expect(screen.getByRole("link", { name: "Applicant fields" })).toHaveAttribute("href", "/admin/profile-fields");
+    expect(screen.getByRole("link", { name: "Harbor map" })).toHaveAttribute("href", "/admin/harbor");
+
+    // The open-applications count badges the Review link (fetched after mount).
+    expect(await screen.findByText("3")).toBeInTheDocument();
+  });
+
+  it("hides the admin groups from a non-admin boater but keeps My account", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })));
+    renderWithProviders(<Harbor />);
+
+    expect(await screen.findByText("My account")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "My vessels" })).toHaveAttribute("href", "/account/vessels");
+    // No admin grouping/links.
+    await waitFor(() => expect(screen.queryByText("Setup")).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "Permit types" })).not.toBeInTheDocument();
+  });
+});

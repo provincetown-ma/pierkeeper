@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useLocation } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
@@ -13,6 +13,66 @@ import type { components } from "@harbor/core";
 
 // Pick is a map pick decorated with the server's validity preview + the swing radius.
 type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number; minDepthM?: number };
+
+// The admin overlay nav, organized by intent so it scales as features grow:
+//   Operations — act on live work (review queue, money)
+//   Records    — browse who/what the municipality has (directory + ledgers)
+//   Setup      — configure the catalogs that drive everything else
+// `badge: true` opts a link into the open-applications count badge.
+type NavLink = { to: string; label: string; badge?: boolean };
+const ADMIN_NAV_GROUPS: { heading: string; links: NavLink[] }[] = [
+  {
+    heading: "Operations",
+    links: [
+      { to: "/admin/applications", label: "Review applications", badge: true },
+      { to: "/admin/applications#payments", label: "Payments" },
+    ],
+  },
+  {
+    heading: "Records",
+    links: [
+      { to: "/admin/users", label: "Users" },
+      { to: "/admin/vessels", label: "Vessels" },
+      { to: "/admin/permits", label: "Permits" },
+    ],
+  },
+  {
+    heading: "Setup",
+    links: [
+      { to: "/admin/harbor", label: "Harbor map" },
+      { to: "/admin/permit-types", label: "Permit types" },
+      { to: "/admin/vessel-types", label: "Vessel types" },
+      { to: "/admin/profile-fields", label: "Applicant fields" },
+    ],
+  },
+];
+
+// Personal links — shown to every signed-in user (admins own vessels/permits too).
+const ACCOUNT_LINKS: NavLink[] = [
+  { to: "/applications", label: "My applications" },
+  { to: "/account/profile", label: "My profile" },
+  { to: "/account/vessels", label: "My vessels" },
+  { to: "/account/insurance", label: "My insurance" },
+];
+
+// NavGroup renders an intent label (e.g. "Setup") over its links.
+function NavGroup({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <div className="pt-1">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1">{heading}</div>
+      <div className="space-y-1">{children}</div>
+    </div>
+  );
+}
+
+// NavItem is a single brand-colored overlay link; children may include a badge.
+function NavItem({ to, brand, children }: { to: string; brand: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="flex items-center gap-2 hover:underline" style={{ color: brand }}>
+      {children}
+    </Link>
+  );
+}
 
 // The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
 // public (visitors land here); the overlay adapts to auth state.
@@ -148,7 +208,7 @@ export default function Harbor() {
         {!collapsed && (loading ? (
           <p className="text-slate-400 text-sm mt-3">Loading…</p>
         ) : me ? (
-          <div className="mt-3 space-y-2 text-sm">
+          <div className="mt-3 max-h-[70vh] overflow-y-auto space-y-3 text-sm">
             <p className="text-slate-600">
               Signed in as <span className="font-medium">{me.email}</span>
             </p>
@@ -156,59 +216,27 @@ export default function Harbor() {
               Get a mooring
             </button>
             <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
-            <Link to="/applications" className="block hover:underline" style={{ color: brand }}>My applications</Link>
-            <Link to="/account/profile" className="block hover:underline" style={{ color: brand }}>My profile</Link>
-            <Link to="/account/vessels" className="block hover:underline" style={{ color: brand }}>My vessels</Link>
-            <Link to="/account/insurance" className="block hover:underline" style={{ color: brand }}>My insurance</Link>
-            {isAdmin && (
-              <Link to="/admin/applications" className="flex items-center gap-2 font-medium hover:underline" style={{ color: brand }}>
-                Review applications
-                {openCount > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold min-w-[1.25rem] h-5 px-1.5">{openCount}</span>
-                )}
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/harbor" className="block font-medium hover:underline" style={{ color: brand }}>
-                Manage harbor
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/users" className="block hover:underline" style={{ color: brand }}>
-                Users
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/permit-types" className="block hover:underline" style={{ color: brand }}>
-                Permit types
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/vessel-types" className="block hover:underline" style={{ color: brand }}>
-                Vessel types
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/profile-fields" className="block hover:underline" style={{ color: brand }}>
-                Applicant info
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/vessels" className="block hover:underline" style={{ color: brand }}>
-                All vessels
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/permits" className="block hover:underline" style={{ color: brand }}>
-                Permits
-              </Link>
-            )}
-            {isAdmin && (
-              <Link to="/admin/applications#payments" className="block hover:underline" style={{ color: brand }}>
-                Payments
-              </Link>
-            )}
-            <button onClick={() => void logout()} className="text-slate-500 hover:underline">
+
+            {isAdmin && ADMIN_NAV_GROUPS.map((group) => (
+              <NavGroup key={group.heading} heading={group.heading}>
+                {group.links.map((link) => (
+                  <NavItem key={link.to} to={link.to} brand={brand}>
+                    {link.label}
+                    {link.badge && openCount > 0 && (
+                      <span className="inline-flex items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold min-w-[1.25rem] h-5 px-1.5">{openCount}</span>
+                    )}
+                  </NavItem>
+                ))}
+              </NavGroup>
+            ))}
+
+            <NavGroup heading="My account">
+              {ACCOUNT_LINKS.map((link) => (
+                <NavItem key={link.to} to={link.to} brand={brand}>{link.label}</NavItem>
+              ))}
+            </NavGroup>
+
+            <button onClick={() => void logout()} className="text-slate-500 hover:underline pt-1">
               Sign out
             </button>
           </div>
