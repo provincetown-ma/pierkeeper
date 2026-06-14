@@ -18,6 +18,7 @@ describe("ApplyPanel", () => {
     let body: Record<string, unknown> | null = null;
     server.use(
       http.get("*/api/v1/vessels/mine", () => HttpResponse.json(vessels)),
+      http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
       http.post("*/api/v1/applications", async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
@@ -35,7 +36,6 @@ describe("ApplyPanel", () => {
     await user.selectOptions(select, "v1");
     expect(onVesselChange).toHaveBeenCalledWith("v1", 40);
 
-    await user.type(screen.getByPlaceholderText("Phone number"), "555-1234");
     await user.click(screen.getByRole("button", { name: /submit application/i }));
 
     await screen.findByText(/Application submitted/i);
@@ -46,6 +46,7 @@ describe("ApplyPanel", () => {
     let body: Record<string, unknown> | null = null;
     server.use(
       loggedOutMeHandler,
+      http.get("*/api/v1/profile-fields", () => HttpResponse.json({ fields: [] })),
       http.post("*/api/v1/applications", async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
@@ -62,7 +63,6 @@ describe("ApplyPanel", () => {
 
     await user.type(fullName, "Jane Boater");
     await user.type(screen.getByPlaceholderText("you@example.com"), "jane@example.com");
-    await user.type(screen.getByPlaceholderText("Phone number"), "555-1234");
     await user.type(screen.getByPlaceholderText("Vessel name"), "Wanderer");
     await user.type(screen.getByPlaceholderText(/Vessel type/), "sailboat");
     await user.type(screen.getByPlaceholderText("Length overall (ft)"), "30");
@@ -74,8 +74,66 @@ describe("ApplyPanel", () => {
     expect(body).toMatchObject({ vessel: { name: "Wanderer", type: "sailboat", loaFt: 30 } });
   });
 
+  it("logged-in: renders only the still-missing required profile field and posts it under profile", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json(vessels)),
+      // The tenant requires full_name + mailing_address; the user already has full_name.
+      http.get("*/api/v1/me/profile", () =>
+        HttpResponse.json({
+          fields: [
+            { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
+            { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+          ],
+          values: { full_name: "Test Admin" },
+        }),
+      ),
+      http.post("*/api/v1/applications", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(
+      <ApplyPanel pick={pointPick} brand="#0ea5e9" onClose={() => {}} onVesselChange={vi.fn()} />,
+    );
+
+    // Only the missing "Mailing address" is asked (full_name already on file).
+    await screen.findByText("Mailing address");
+    expect(screen.queryByText("Full name")).not.toBeInTheDocument();
+
+    await user.selectOptions(await screen.findByLabelText(/choose a vessel/i), "v1");
+    await user.type(screen.getByLabelText("Street"), "1 Dock St");
+    await user.type(screen.getByLabelText("City"), "Provincetown");
+    await user.type(screen.getByLabelText("State"), "MA");
+    await user.type(screen.getByLabelText("ZIP"), "02657");
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    await screen.findByText(/Application submitted/i);
+    expect(body!.profile).toMatchObject({
+      mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+    });
+  });
+
+  it("does not render a standalone phone input unless phone is a required profile field", async () => {
+    server.use(
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json(vessels)),
+      http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
+    );
+
+    renderWithProviders(
+      <ApplyPanel pick={pointPick} brand="#0ea5e9" onClose={() => {}} onVesselChange={vi.fn()} />,
+    );
+
+    await screen.findByLabelText(/choose a vessel/i);
+    expect(screen.queryByPlaceholderText("Phone number")).not.toBeInTheDocument();
+  });
+
   it("too-shallow point: shows the blocking reason and the depth readout", async () => {
-    server.use(loggedOutMeHandler);
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/profile-fields", () => HttpResponse.json({ fields: [] })),
+    );
     const shallowPick = {
       kind: "point" as const,
       lng: -70.18,

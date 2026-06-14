@@ -12,6 +12,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { useProfileCapture, ProfileCapture } from "./ProfileCapture";
 
 type PermitType = components["schemas"]["ApplyPermitType"];
 
@@ -30,7 +31,7 @@ const periodLabel = (p: string) => PERIOD_LABELS[p] ?? p;
 export default function Apply() {
   const brand = useBrand();
   const navigate = useNavigate();
-  const { me } = useAuth();
+  const { me, loading: authLoading } = useAuth();
   const { slug } = useParams();
 
   const [types, setTypes] = useState<PermitType[]>([]);
@@ -137,7 +138,13 @@ export default function Apply() {
                 )}
               </div>
               {openId === t.id && t.state !== "closed" && t.spatialMode !== "mooring" && (
-                <ApplyForm type={t} brand={brand} loggedIn={!!me} waitlist={t.state === "waitlist"} />
+                <ApplyForm
+                  type={t}
+                  brand={brand}
+                  loggedIn={!!me}
+                  authReady={!authLoading}
+                  waitlist={t.state === "waitlist"}
+                />
               )}
             </li>
           ))}
@@ -151,15 +158,18 @@ function ApplyForm({
   type,
   brand,
   loggedIn,
+  authReady,
   waitlist,
 }: {
   type: PermitType;
   brand: string;
   loggedIn: boolean;
+  authReady: boolean;
   waitlist: boolean;
 }) {
   const flash = useFlash();
   const fe = useFormErrors();
+  const cap = useProfileCapture(loggedIn, authReady);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [spotId, setSpotId] = useState("");
   const [email, setEmail] = useState("");
@@ -188,18 +198,29 @@ function ApplyForm({
     if (type.spatialMode === "spots" && spotId === "") errs.spot = "Choose a spot.";
     if (!loggedIn && email.trim() === "") errs.email = "Email is required.";
 
-    if (Object.keys(errs).length > 0) {
+    // Required profile fields (still-missing only). These write directly into `fe`.
+    const profileFirst = cap.validate(fe);
+
+    if (Object.keys(errs).length > 0 || profileFirst) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
       // Scroll/focus the first errored input, in form order.
       const order = [
         ...fields.map((f) => `field.${f.id}`),
+        ...cap.asked.map((f) => `field.${f.key}`),
         "spot",
         "email",
       ];
-      const firstKey = order.find((k) => k in errs);
+      const firstKey = order.find((k) => k in errs) ?? profileFirst ?? undefined;
       if (firstKey) {
-        const el = document.getElementById(`apply-${firstKey.replace(/\./g, "-")}`);
+        // Profile-capture inputs use the `apply-profile-<key>` id; permit/spot/email
+        // use `apply-<errKey>`. Resolve whichever exists.
+        const profKey = profileFirst && firstKey === profileFirst
+          ? `apply-profile-${profileFirst.replace(/^field\./, "")}`
+          : null;
+        const el =
+          (profKey && document.getElementById(profKey)) ||
+          document.getElementById(`apply-${firstKey.replace(/\./g, "-")}`);
         el?.scrollIntoView({ block: "center" });
         el?.focus();
       }
@@ -218,6 +239,8 @@ function ApplyForm({
     const body: components["schemas"]["ApplyRequest"] = { permitTypeId: type.id, fieldValues };
     if (type.spatialMode === "spots") body.permitSpotId = spotId;
     if (!loggedIn) body.applicant = { email: email.trim() };
+    const profile = cap.payload();
+    if (Object.keys(profile).length > 0) body.profile = profile;
 
     await apiCall(() => api.POST("/applications", { body }), {
       flash,
@@ -263,6 +286,8 @@ function ApplyForm({
           idPrefix="apply-field"
         />
       ))}
+
+      <ProfileCapture cap={cap} fe={fe} />
 
       {type.spatialMode === "spots" && (
         <label className="block">

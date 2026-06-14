@@ -61,10 +61,20 @@ const permitTypes = [
   },
 ];
 
-function mountDetail(d: typeof detail = detail) {
+// The tenant's required applicant-profile schema (admin read).
+const profileSchema = {
+  fields: [
+    { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
+    { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+  ],
+  builtInFields: [],
+};
+
+function mountDetail(d: Record<string, unknown> = detail) {
   server.use(
     http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json(d)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+    http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
   );
   return renderWithProviders(<ApplicationDetail />, {
     route: "/admin/applications/a1",
@@ -129,5 +139,95 @@ describe("ApplicationDetail", () => {
     await user.click(screen.getByRole("button", { name: /request info/i }));
 
     await waitFor(() => expect(captured.body).toBe("Please send your registration."));
+  });
+});
+
+// ── Task 4.2: conditional grant + profile completeness + HM fill-in ──────────
+// An approved application whose applicant's required profile is incomplete (missing
+// mailing_address). The completeness indicator shows; the Grant action offers a
+// "Grant conditionally"; the HM can edit/fill the applicant's profile.
+const approvedIncomplete = {
+  ...detail,
+  status: "approved",
+  applicant: {
+    ...detail.applicant,
+    profileValues: { full_name: "Jane Boater" }, // mailing_address missing
+    profileComplete: false,
+  },
+};
+
+describe("ApplicationDetail — conditional grant (Phase 4)", () => {
+  it("shows the incomplete profile indicator with the missing field label", async () => {
+    mountDetail(approvedIncomplete);
+    await screen.findAllByText("Jane Boater");
+    // The indicator names the missing required field (its label, not the raw key).
+    expect(
+      await screen.findByText(/profile incomplete.*missing.*mailing address/i),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Grant conditionally for an incomplete profile and posts conditional:true", async () => {
+    let granted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/applications/a1/grant", async ({ request }) => {
+        granted = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail(approvedIncomplete);
+    await screen.findAllByText("Jane Boater");
+
+    await user.click(await screen.findByRole("button", { name: /grant conditionally/i }));
+    await waitFor(() => expect(granted).not.toBeNull());
+    expect(granted!.conditional).toBe(true);
+  });
+
+  it("HM fills in the applicant's missing profile field via PUT /admin/users/{id}/profile", async () => {
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.put("*/api/v1/admin/users/u1/profile", async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail(approvedIncomplete);
+    await screen.findAllByText("Jane Boater");
+
+    // Open the inline edit form for the applicant's profile.
+    await user.click(await screen.findByRole("button", { name: /edit profile|fill in/i }));
+
+    // Fill the missing mailing_address sub-form and save.
+    await user.type(await screen.findByLabelText("Street"), "5 Harbor Way");
+    await user.type(screen.getByLabelText("City"), "Provincetown");
+    await user.type(screen.getByLabelText("State"), "MA");
+    await user.type(screen.getByLabelText("ZIP"), "02657");
+    await user.click(screen.getByRole("button", { name: /save profile/i }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect((saved!.values as Record<string, unknown>).mailing_address).toMatchObject({
+      street: "5 Harbor Way",
+      city: "Provincetown",
+      state: "MA",
+      zip: "02657",
+    });
+  });
+
+  it("shows a plain Grant (no conditional) when the profile is complete", async () => {
+    mountDetail({
+      ...detail,
+      status: "approved",
+      applicant: {
+        ...detail.applicant,
+        profileValues: {
+          full_name: "Jane Boater",
+          mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+        },
+        profileComplete: true,
+      },
+    });
+    await screen.findAllByText("Jane Boater");
+    expect(await screen.findByText(/profile complete/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^grant$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /grant conditionally/i })).not.toBeInTheDocument();
   });
 });

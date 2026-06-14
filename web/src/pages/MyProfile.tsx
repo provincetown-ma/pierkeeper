@@ -8,21 +8,15 @@ import { apiCall } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { DynamicField, type FieldKind, type AddressValue } from "../ui/DynamicField";
+import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import {
+  isEmptyProfileValue,
+  coerceProfileValues,
+  serializeProfileValues,
+} from "../lib/profile";
 
 type ProfileField = components["schemas"]["ProfileField"];
 type MyProfile = components["schemas"]["MyProfile"];
-
-// An address value is filled iff at least its core parts (street + city + state + zip) are
-// present; a scalar is filled iff a non-empty string. Used for required-field validation.
-function isEmpty(type: ProfileField["type"], v: unknown): boolean {
-  if (type === "address") {
-    const a = (v as AddressValue | undefined) ?? {};
-    return !(a.street?.trim() && a.city?.trim() && a.state?.trim() && a.zip?.trim());
-  }
-  if (typeof v === "boolean") return false;
-  return typeof v !== "string" || v.trim() === "";
-}
 
 export default function MyProfile() {
   usePageTitle("My profile");
@@ -44,18 +38,9 @@ export default function MyProfile() {
       return;
     }
     const p = data as MyProfile | undefined;
-    setFields(p?.fields ?? []);
-    // Coerce stored scalars (jsonb numbers come back as JS numbers) to strings for the
-    // text inputs; address objects and booleans pass through.
-    const raw = (p?.values ?? {}) as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const f of p?.fields ?? []) {
-      const v = raw[f.key];
-      if (v == null) continue;
-      out[f.key] =
-        f.type === "address" || f.type === "boolean" ? v : String(v);
-    }
-    setValues(out);
+    const flds = p?.fields ?? [];
+    setFields(flds);
+    setValues(coerceProfileValues(flds, (p?.values ?? {}) as Record<string, unknown>));
     setLoaded(true);
   }, []);
 
@@ -75,7 +60,7 @@ export default function MyProfile() {
 
     const errs: Record<string, string> = {};
     for (const f of fields) {
-      if (f.requirement === "required" && isEmpty(f.type, values[f.key])) {
+      if (f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key])) {
         errs[`field.${f.key}`] = "This field is required.";
       }
     }
@@ -92,16 +77,7 @@ export default function MyProfile() {
     }
 
     // Build the values payload: number fields → numbers, others pass through.
-    const out: Record<string, unknown> = {};
-    for (const f of fields) {
-      const v = values[f.key];
-      if (f.type === "boolean") out[f.key] = !!v;
-      else if (f.type === "address") {
-        if (v && !isEmpty("address", v)) out[f.key] = v;
-      } else if (typeof v === "string" && v !== "") {
-        out[f.key] = f.type === "number" ? Number(v) : v;
-      }
-    }
+    const out = serializeProfileValues(fields, values);
 
     setBusy(true);
     await apiCall(() => api.PUT("/me/profile", { body: { values: out } }), {

@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import Apply from "./Apply";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server, loggedOutMeHandler } from "../test/server";
 
 // One active, non-mooring permit type with a single required text field. spatialMode
 // "none" so there's no spot picker; the default /auth/me is an admin (logged in), so
@@ -23,9 +23,18 @@ const aType = {
   spots: [],
 };
 
+// The logged-in apply form fetches the applicant-profile schema from /me/profile;
+// a tenant with no required profile fields asks for nothing extra.
+const emptyProfile = http.get("*/api/v1/me/profile", () =>
+  HttpResponse.json({ fields: [], values: {} }),
+);
+
 describe("Apply", () => {
   it("blocks submit with an inline error when a required field is empty", async () => {
-    server.use(http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])));
+    server.use(
+      emptyProfile,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
+    );
 
     const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
 
@@ -42,6 +51,7 @@ describe("Apply", () => {
 
   it("submits and shows the success body when the required field is filled", async () => {
     server.use(
+      emptyProfile,
       http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
       http.post("*/api/v1/applications", () =>
         HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 }),
@@ -59,5 +69,146 @@ describe("Apply", () => {
     expect(
       await screen.findByText(/Application submitted — we'll email you as it's reviewed\./),
     ).toBeInTheDocument();
+  });
+});
+
+// ── Task 4.1: apply-time profile capture ────────────────────────────────────
+// The tenant requires two profile fields: a text "full_name" and an "address"
+// "mailing_address". The apply form must collect the still-missing required
+// ones and post them under `profile`.
+const profileFields = [
+  { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
+  { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+  { key: "newsletter", label: "Newsletter", type: "boolean", requirement: "optional", builtIn: false },
+];
+
+describe("Apply — profile capture (Phase 4)", () => {
+  it("anonymous: renders the required profile fields (incl. address sub-inputs) + email, and posts profile", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
+      http.get("*/api/v1/profile-fields", () => HttpResponse.json({ fields: profileFields })),
+      http.post("*/api/v1/applications", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+
+    await screen.findByText("Kayak rack");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    // Required profile fields render: the scalar "Full name" + the address sub-form.
+    await screen.findByText("Full name");
+    expect(screen.getByText("Mailing address")).toBeInTheDocument();
+    expect(screen.getByLabelText("Street")).toBeInTheDocument();
+    expect(screen.getByLabelText("City")).toBeInTheDocument();
+    // The optional profile field is NOT rendered at apply time.
+    expect(screen.queryByText("Newsletter")).not.toBeInTheDocument();
+    // Anonymous: the email input is present.
+    expect(screen.getByPlaceholderText("you@example.com")).toBeInTheDocument();
+
+    // Fill the permit field, the profile fields, and email, then submit.
+    await user.type(document.getElementById("apply-field-f1") as HTMLInputElement, "Sea Otter");
+    await user.type(document.getElementById("apply-profile-full_name") as HTMLInputElement, "Jane Boater");
+    await user.type(screen.getByLabelText("Street"), "1 Dock St");
+    await user.type(screen.getByLabelText("City"), "Provincetown");
+    await user.type(screen.getByLabelText("State"), "MA");
+    await user.type(screen.getByLabelText("ZIP"), "02657");
+    await user.type(screen.getByPlaceholderText("you@example.com"), "jane@example.com");
+
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body!.profile).toMatchObject({
+      full_name: "Jane Boater",
+      mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+    });
+  });
+
+  it("anonymous: blocks submit when a required profile field is empty", async () => {
+    server.use(
+      loggedOutMeHandler,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
+      http.get("*/api/v1/profile-fields", () => HttpResponse.json({ fields: profileFields })),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await screen.findByText("Kayak rack");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    // Fill only the permit field + email; leave the required profile fields empty.
+    await user.type(document.getElementById("apply-field-f1") as HTMLInputElement, "Sea Otter");
+    await user.type(screen.getByPlaceholderText("you@example.com"), "jane@example.com");
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
+    // The required-field message appears for the missing profile field(s).
+    expect((await screen.findAllByText("This field is required.")).length).toBeGreaterThan(0);
+  });
+
+  it("logged-in with a complete profile: asks for no profile fields", async () => {
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
+      http.get("*/api/v1/me/profile", () =>
+        HttpResponse.json({
+          fields: profileFields,
+          values: {
+            full_name: "Test Admin",
+            mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+          },
+        }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await screen.findByText("Kayak rack");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    // The form is open (the permit field shows) but no profile field is asked for.
+    await waitFor(() => expect(document.getElementById("apply-field-f1")).not.toBeNull());
+    expect(screen.queryByText("Full name")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mailing address")).not.toBeInTheDocument();
+    expect(screen.getByText(/using your saved profile/i)).toBeInTheDocument();
+  });
+
+  it("logged-in missing one required field: asks only for that one", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([aType])),
+      http.get("*/api/v1/me/profile", () =>
+        HttpResponse.json({
+          fields: profileFields,
+          values: { full_name: "Test Admin" }, // mailing_address missing
+        }),
+      ),
+      http.post("*/api/v1/applications", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+    await screen.findByText("Kayak rack");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    // Only the missing "Mailing address" is asked for; "Full name" (already filled) is not.
+    await screen.findByText("Mailing address");
+    expect(screen.queryByText("Full name")).not.toBeInTheDocument();
+    expect(screen.getByText(/just need a couple more details/i)).toBeInTheDocument();
+
+    await user.type(document.getElementById("apply-field-f1") as HTMLInputElement, "Sea Otter");
+    await user.type(screen.getByLabelText("Street"), "2 Wharf Rd");
+    await user.type(screen.getByLabelText("City"), "Provincetown");
+    await user.type(screen.getByLabelText("State"), "MA");
+    await user.type(screen.getByLabelText("ZIP"), "02657");
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body!.profile).toMatchObject({
+      mailing_address: { street: "2 Wharf Rd", city: "Provincetown", state: "MA", zip: "02657" },
+    });
   });
 });

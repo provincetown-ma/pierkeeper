@@ -4,7 +4,9 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
+import { useFormErrors } from "../lib/formErrors";
 import { geo, type Point } from "../lib/geojson";
+import { useProfileCapture, ProfileCapture } from "../pages/ProfileCapture";
 import type { MapPick } from "./MapView";
 
 type Vessel = components["schemas"]["Vessel"];
@@ -27,11 +29,14 @@ export function ApplyPanel({
   // and the LOA is read off the typed length.
   onVesselChange?: (vesselId: string | null, loaFt: number | null) => void;
 }) {
-  const { me } = useAuth();
+  const { me, loading } = useAuth();
   const flash = useFlash();
+  const fe = useFormErrors();
+  // Wait until auth resolves so the schema is fetched from the right endpoint
+  // (logged-in /me/profile vs anonymous /profile-fields), not the loading-window guess.
+  const cap = useProfileCapture(!!me, !loading);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
   const [vesselName, setVesselName] = useState("");
   const [vesselType, setVesselType] = useState("");
   const [loaFt, setLoaFt] = useState("");
@@ -67,6 +72,14 @@ export function ApplyPanel({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+
+    // Required applicant-profile fields (still-missing only) must be filled.
+    fe.clearAll();
+    if (cap.validate(fe)) {
+      flash.error("Please fill in the highlighted profile fields.");
+      return;
+    }
+
     setBusy(true);
     // The backend application kinds are "point" and "claim_existing"; a "mooring" pick
     // means claiming a placed mooring, which the server expects as "claim_existing".
@@ -79,7 +92,8 @@ export function ApplyPanel({
       const point: Point = { type: "Point", coordinates: [pick.lng, pick.lat] };
       body.point = geo(point);
     }
-    body.phone = phone;
+    const profile = cap.payload();
+    if (Object.keys(profile).length > 0) body.profile = profile;
     if (me && vesselId) {
       // A picked vessel sizes the swing circle + links the vessel; the server snapshots
       // its name/type/LOA, so the free-text vessel object is omitted.
@@ -135,7 +149,7 @@ export function ApplyPanel({
           ) : (
             <p className="text-slate-500">Applying as <span className="font-medium">{me.email}</span></p>
           )}
-          <input className="w-full border rounded px-2 py-1" required placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <ProfileCapture cap={cap} fe={fe} idPrefix="apply-profile" />
           {me ? (
             // Logged-in: pick a registered vessel (its LOA sizes the swing circle, server-side).
             vessels.length > 0 ? (

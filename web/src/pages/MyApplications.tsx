@@ -40,6 +40,7 @@ type Permit = {
   fieldValues?: Record<string, unknown>;
   spotLabel?: string | null;
   mooringId?: string | null;
+  conditional?: boolean;
 };
 
 type Charge = {
@@ -141,15 +142,35 @@ export default function MyApplications() {
           <>
             <section className="mb-8">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">My permits (granted)</h2>
+              {/* A conditionally-granted permit needs the holder to finish their profile;
+                  completing it clears `conditional` server-side, so a refetch removes this. */}
+              {permits.some((p) => p.conditional) && (
+                <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                  <p className="font-semibold text-amber-900">Complete your profile to finalize your permit</p>
+                  <p className="mt-0.5 text-sm text-amber-800">
+                    Your harbormaster granted your permit on the condition that you finish your details.{" "}
+                    <Link to="/account/profile" className="underline font-medium" style={{ color: brand }}>
+                      Complete your profile →
+                    </Link>
+                  </p>
+                </div>
+              )}
               {permits.length === 0 ? (
                 <p className="text-slate-500">No permits yet.</p>
               ) : (
                 <ul className="divide-y rounded-xl border bg-white">
                   {permits.map((p) => (
                     <li key={p.id} className="px-4 py-3">
-                      <div className="flex justify-between items-center">
+                      <div className="flex justify-between items-center gap-2">
                         <span className="font-medium text-slate-800">{p.permitTypeName}</span>
-                        <PermitStatusBadge status={p.status} />
+                        <div className="flex items-center gap-2 shrink-0">
+                          {p.conditional && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                              Conditional
+                            </span>
+                          )}
+                          <PermitStatusBadge status={p.status} />
+                        </div>
                       </div>
                       <div className="mt-1 text-sm text-slate-500 space-x-3">
                         {p.permitNumber && <span>Permit #{p.permitNumber}</span>}

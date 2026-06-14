@@ -16,12 +16,16 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { TextField } from "../ui/TextField";
 import { PageShell } from "../ui/PageShell";
+import { DynamicField, type FieldKind, type AddressValue } from "../ui/DynamicField";
+import { useFormErrors } from "../lib/formErrors";
+import { isEmptyProfileValue, coerceProfileValues, serializeProfileValues } from "../lib/profile";
 import { StatusBadge } from "./MyApplications";
 
 type Detail = components["schemas"]["AdminApplicationDetail"];
 type ProposeRequest = components["schemas"]["ProposeRequest"];
 type AssignRequest = components["schemas"]["AssignRequest"];
 type MessageRequest = components["schemas"]["MessageRequest"];
+type ProfileField = components["schemas"]["ProfileField"];
 
 // The permit-type catalog supplies labels for the application's custom-field
 // answers (field ids are globally-unique UUIDs — flatten every type's fields).
@@ -39,6 +43,19 @@ function fmtValue(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   return String(v);
+}
+
+// Render a profile field value for display — an address collapses to a one-line
+// "street, city, state zip"; scalars use fmtValue.
+function fmtProfileValue(type: ProfileField["type"], v: unknown): string {
+  if (type === "address") {
+    const a = (v as AddressValue | undefined) ?? {};
+    const parts = [a.street, a.street2, a.city, [a.state, a.zip].filter(Boolean).join(" ")].filter(
+      (p) => p && String(p).trim(),
+    );
+    return parts.length ? parts.join(", ") : "—";
+  }
+  return fmtValue(v);
 }
 
 // Title-case a snake_case field_key (e.g. "registration_number" → "Registration number")
@@ -65,6 +82,9 @@ export default function ApplicationDetail() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
+  const [profileFields, setProfileFields] = useState<ProfileField[]>([]);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [grantPrompt, setGrantPrompt] = useState(false);
   const [mapData, setMapData] = useState<MapData | null>(null);
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(null);
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
@@ -90,6 +110,11 @@ export default function ApplicationDetail() {
       for (const f of t.fields ?? []) if (f.id) m.set(f.id, f);
     }
     setFieldLabels(m);
+
+    // The tenant's applicant-profile schema — used to label the applicant's stored
+    // values + compute which required fields are still missing for the indicator.
+    const { data: psData } = await api.GET("/admin/profile-fields");
+    setProfileFields((psData?.fields as ProfileField[]) ?? []);
 
     // The map is only needed for mooring applications.
     if (d.kind) {
@@ -214,20 +239,35 @@ export default function ApplicationDetail() {
   }
 
   // Grant — mooring apps assign at the pin (optional moved point); non-mooring apps
-  // grant with just a permit number.
-  async function grant() {
+  // grant with just a permit number. `conditional` grants despite an incomplete
+  // applicant profile (the permit is flagged conditional, clearing when they finish).
+  async function grant(conditional = false) {
     const point: Point | null =
       mooring && proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
     const body: AssignRequest = { permitNumber: permit || undefined, point: point ? geo(point) : undefined };
-    await apiCall(() => api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body }), {
-      flash,
-      success: "Permit granted.",
-      errors: {
-        422: "That location isn't allowed — move the pin to valid water.",
-        409: "Approve the application first, or the spot is already taken.",
-      },
-      onSuccess: () => nav("/admin/applications"),
-    });
+    if (conditional) body.conditional = true;
+
+    const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body });
+    if (response.status === 200 || response.status === 204) {
+      flash.success(conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.");
+      nav("/admin/applications");
+      return;
+    }
+    if (response.status === 422) {
+      flash.error("That location isn't allowed — move the pin to valid water.");
+      return;
+    }
+    if (response.status === 409) {
+      // A non-conditional grant on an incomplete profile is refused — surface the
+      // choice to grant conditionally or fill the applicant's info in first.
+      if (!conditional && profileComplete === false) {
+        setGrantPrompt(true);
+        return;
+      }
+      flash.error("Approve the application first, or the spot is already taken.");
+      return;
+    }
+    flash.error("Could not grant the permit.");
   }
 
   function revoke() {
@@ -281,6 +321,18 @@ export default function ApplicationDetail() {
     }));
   }, [detail?.fieldValues, fieldLabels]);
 
+  // Applicant profile completeness: the server-computed flag drives the grant gate;
+  // the schema cross-reference names the still-missing required fields for the HM.
+  const profileValues = (detail?.applicant.profileValues ?? {}) as Record<string, unknown>;
+  const profileComplete = detail?.applicant.profileComplete;
+  const missingProfile = useMemo(
+    () =>
+      profileFields.filter(
+        (f) => f.requirement === "required" && isEmptyProfileValue(f.type, profileValues[f.key]),
+      ),
+    [profileFields, profileValues],
+  );
+
   if (notFound) {
     return (
       <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">Application not found.</main>
@@ -332,7 +384,12 @@ export default function ApplicationDetail() {
           )}
           {status === "approved" &&
             (mooring ? (
-              <Button onClick={() => void grant()}>Assign at pin</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button onClick={() => void grant()}>Assign at pin</Button>
+                {profileComplete === false && (
+                  <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
+                )}
+              </div>
             ) : (
               <div className="flex flex-wrap items-end gap-2">
                 <TextField
@@ -342,6 +399,9 @@ export default function ApplicationDetail() {
                   placeholder="e.g. KR-2026-014"
                 />
                 <Button onClick={() => void grant()}>Grant</Button>
+                {profileComplete === false && (
+                  <Button variant="secondary" onClick={() => void grant(true)}>Grant conditionally</Button>
+                )}
               </div>
             ))}
           {status === "granted" && (
@@ -351,6 +411,24 @@ export default function ApplicationDetail() {
             <span className="text-sm text-slate-500">Proposed — awaiting the applicant's response.</span>
           )}
         </div>
+        {grantPrompt && (
+          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-medium">The applicant's profile is incomplete.</p>
+            <p className="mt-0.5">
+              Grant conditionally (they must finish their profile to finalize the permit), or fill in
+              their info below first.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button onClick={() => { setGrantPrompt(false); void grant(true); }}>Grant conditionally</Button>
+              <Button
+                variant="secondary"
+                onClick={() => { setGrantPrompt(false); setEditingProfile(true); }}
+              >
+                Fill in their info
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       <div className="grid gap-5 md:grid-cols-2">
@@ -376,6 +454,51 @@ export default function ApplicationDetail() {
             <Row label="Email verified" value={a.emailVerified ? "verified" : "unverified"} />
             <Row label="Member since" value={fmtDate(a.createdAt)} />
           </dl>
+
+          {/* Applicant profile (Phase 4): completeness indicator + stored values +
+              an inline HM fill-in form. */}
+          {profileFields.length > 0 && (
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                {profileComplete ? (
+                  <span className="text-xs font-medium text-green-700">Profile complete ✓</span>
+                ) : (
+                  <span className="text-xs font-medium text-amber-700">
+                    Profile incomplete — missing: {missingProfile.map((f) => f.label).join(", ") || "—"}
+                  </span>
+                )}
+                {!editingProfile && (
+                  <button
+                    onClick={() => setEditingProfile(true)}
+                    className="text-xs hover:underline"
+                    style={{ color: brand }}
+                  >
+                    {profileComplete ? "Edit profile" : "Fill in"}
+                  </button>
+                )}
+              </div>
+
+              {editingProfile ? (
+                <ProfileEditForm
+                  userId={a.userId}
+                  fields={profileFields}
+                  initial={profileValues}
+                  onCancel={() => setEditingProfile(false)}
+                  onSaved={() => {
+                    setEditingProfile(false);
+                    void load();
+                  }}
+                />
+              ) : (
+                <dl className="mt-2 space-y-1 text-sm">
+                  {profileFields.map((f) => (
+                    <Row key={f.key} label={f.label} value={fmtProfileValue(f.type, profileValues[f.key])} />
+                  ))}
+                </dl>
+              )}
+            </div>
+          )}
+
           <Link to={`/admin/users/${a.userId}`} className="inline-block text-sm hover:underline" style={{ color: brand }}>
             View user →
           </Link>
@@ -524,6 +647,86 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between gap-3">
       <dt className="text-slate-400">{label}</dt>
       <dd className="text-slate-800 text-right">{value}</dd>
+    </div>
+  );
+}
+
+// The HM's inline applicant-profile fill-in form: renders ALL of the tenant's
+// profile fields (prefilled with the applicant's stored values) and PUTs the merged
+// values to /admin/users/{id}/profile, then refetches the detail. Required-field
+// validation reuses the shared profile helpers (server is still the source of truth).
+function ProfileEditForm({
+  userId,
+  fields,
+  initial,
+  onCancel,
+  onSaved,
+}: {
+  userId: string;
+  fields: ProfileField[];
+  initial: Record<string, unknown>;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const flash = useFlash();
+  const fe = useFormErrors();
+  const [values, setValues] = useState<Record<string, unknown>>(() => coerceProfileValues(fields, initial));
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (busy) return;
+    fe.clearAll();
+    let firstErr: string | null = null;
+    for (const f of fields) {
+      if (f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key])) {
+        const k = `field.${f.key}`;
+        fe.setFieldError(k, "This field is required.");
+        if (!firstErr) firstErr = k;
+      }
+    }
+    if (firstErr) {
+      flash.error("Please fill in the required profile fields.");
+      return;
+    }
+
+    setBusy(true);
+    await apiCall(
+      () => api.PUT("/admin/users/{id}/profile", { params: { path: { id: userId } }, body: { values: serializeProfileValues(fields, values) } }),
+      {
+        flash,
+        success: "Applicant profile updated.",
+        errors: { 400: "Please check the required fields and try again." },
+        onSuccess: onSaved,
+      },
+    );
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-2 space-y-3 text-sm">
+      {fields.map((f) => (
+        <DynamicField
+          key={f.key}
+          field={{
+            key: f.key,
+            label: f.label,
+            type: f.type as FieldKind,
+            required: f.requirement === "required",
+            options: f.options,
+          }}
+          value={values[f.key]}
+          onChange={(val) => {
+            fe.clearField(`field.${f.key}`);
+            setValues((s) => ({ ...s, [f.key]: val }));
+          }}
+          error={fe.errors[`field.${f.key}`]}
+          idPrefix="hm-profile"
+        />
+      ))}
+      <div className="flex gap-2">
+        <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save profile"}</Button>
+        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+      </div>
     </div>
   );
 }

@@ -154,6 +154,51 @@ describe("MyApplications — message thread (Phase 4)", () => {
     expect(screen.queryByText(/requested more information/i)).not.toBeInTheDocument();
   });
 
+  it("shows the complete-your-profile prompt + a Conditional badge for a conditional permit", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          {
+            id: "p1",
+            permitTypeId: "t1",
+            permitTypeName: "Mooring permit",
+            permitNumber: "M-1",
+            status: "active",
+            conditional: true,
+          },
+        ]),
+      ),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+    );
+
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+
+    // The prominent prompt links to the profile page.
+    const prompt = await screen.findByText(/complete your profile to finalize your permit/i);
+    expect(prompt).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /profile/i });
+    expect(link).toHaveAttribute("href", "/account/profile");
+    // The permit carries a "Conditional" badge.
+    expect(screen.getByText(/^conditional$/i)).toBeInTheDocument();
+  });
+
+  it("does not show the profile prompt for a non-conditional permit", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          { id: "p2", permitTypeId: "t1", permitTypeName: "Mooring permit", status: "active", conditional: false },
+        ]),
+      ),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+    );
+
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    await screen.findByText("Mooring permit");
+    expect(screen.queryByText(/complete your profile to finalize/i)).not.toBeInTheDocument();
+  });
+
   it("keeps the proposal accept/decline UI working", async () => {
     let accepted = false;
     server.use(
