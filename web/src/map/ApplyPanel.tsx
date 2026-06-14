@@ -36,7 +36,6 @@ export function ApplyPanel({
   // (logged-in /me/profile vs anonymous /profile-fields), not the loading-window guess.
   const cap = useProfileCapture(!!me, !loading);
   const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
   const [vesselName, setVesselName] = useState("");
   const [vesselType, setVesselType] = useState("");
   const [loaFt, setLoaFt] = useState("");
@@ -101,7 +100,7 @@ export function ApplyPanel({
     } else {
       body.vessel = { name: vesselName, type: vesselType, loaFt: Number(loaFt) };
     }
-    if (!me) body.applicant = { email, displayName: name };
+    if (!me) body.applicant = { email };
 
     const { response } = await api.POST("/applications", { body });
     setBusy(false);
@@ -142,10 +141,9 @@ export function ApplyPanel({
             <div className="rounded bg-red-50 text-red-700 px-2 py-1">This mooring isn't available.</div>
           )}
           {!me ? (
-            <>
-              <input className="w-full border rounded px-2 py-1" required placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-              <input className="w-full border rounded px-2 py-1" type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </>
+            // Email is identity; the applicant's name comes from the required full_name profile field
+            // (rendered by ProfileCapture below) — no separate name input.
+            <input className="w-full border rounded px-2 py-1" type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           ) : (
             <p className="text-slate-500">Applying as <span className="font-medium">{me.email}</span></p>
           )}

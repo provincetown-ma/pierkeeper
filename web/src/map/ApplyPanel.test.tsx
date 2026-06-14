@@ -57,12 +57,13 @@ describe("ApplyPanel", () => {
       <ApplyPanel pick={pointPick} brand="#0ea5e9" onClose={() => {}} onVesselChange={vi.fn()} />,
     );
 
-    // The free-text vessel fields + email are present; no vessel picker.
-    const fullName = await screen.findByPlaceholderText("Full name");
+    // The free-text vessel fields + email are present; no vessel picker. With an empty profile
+    // schema there are no required profile fields to collect (name comes from the profile schema
+    // when the tenant requires it — here it doesn't).
+    const emailInput = await screen.findByPlaceholderText("you@example.com");
     expect(screen.queryByLabelText(/choose a vessel/i)).not.toBeInTheDocument();
 
-    await user.type(fullName, "Jane Boater");
-    await user.type(screen.getByPlaceholderText("you@example.com"), "jane@example.com");
+    await user.type(emailInput, "jane@example.com");
     await user.type(screen.getByPlaceholderText("Vessel name"), "Wanderer");
     await user.type(screen.getByPlaceholderText(/Vessel type/), "sailboat");
     await user.type(screen.getByPlaceholderText("Length overall (ft)"), "30");
