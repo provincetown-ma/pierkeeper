@@ -244,6 +244,17 @@ func permitToAPI(p applications.Permit) Permit {
 		out.PeriodEnd = &p.PeriodEnd
 	}
 	out.MooringId = parseUUIDPtr(p.MooringID)
+	// Holder/application identity is populated only by the admin tenant read; the
+	// holder-scoped /permits/mine read leaves them zero, so they're omitted there.
+	if p.HolderUserID != uuid.Nil {
+		hid := p.HolderUserID
+		out.HolderUserId = &hid
+	}
+	if p.HolderEmail != "" {
+		out.HolderEmail = &p.HolderEmail
+	}
+	out.HolderName = p.HolderName
+	out.ApplicationId = p.ApplicationID
 	return out
 }
 

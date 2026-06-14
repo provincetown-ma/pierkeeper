@@ -1278,13 +1278,25 @@ type OpenCount struct {
 
 // Permit defines model for Permit.
 type Permit struct {
+	// ApplicationId the source application this permit was granted from (admin read only)
+	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
+
 	// Conditional granted while the holder's required profile was incomplete; clears automatically when they complete it
 	Conditional *bool `json:"conditional,omitempty"`
 
 	// FieldValues the type's custom field values
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
-	Id          openapi_types.UUID      `json:"id"`
-	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+
+	// HolderEmail the permit holder's email (admin read only)
+	HolderEmail *string `json:"holderEmail,omitempty"`
+
+	// HolderName the permit holder's display name (admin read only)
+	HolderName *string `json:"holderName,omitempty"`
+
+	// HolderUserId the permit holder's user id (admin read only)
+	HolderUserId *openapi_types.UUID `json:"holderUserId,omitempty"`
+	Id           openapi_types.UUID  `json:"id"`
+	MooringId    *openapi_types.UUID `json:"mooringId,omitempty"`
 
 	// PeriodEnd ISO date (YYYY-MM-DD) or null
 	PeriodEnd *string `json:"periodEnd,omitempty"`

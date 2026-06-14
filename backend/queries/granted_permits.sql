@@ -31,10 +31,12 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
        pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label
+       COALESCE(ps.label, '') AS permit_spot_label,
+       u.email AS holder_email, u.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
 ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one

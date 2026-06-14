@@ -232,10 +232,12 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
        pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label
+       COALESCE(ps.label, '') AS permit_spot_label,
+       u.email AS holder_email, u.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
 ORDER BY pm.created_at DESC
 `
 
@@ -256,6 +258,8 @@ type ListPermitsForTenantRow struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName  string             `json:"permit_type_name"`
 	PermitSpotLabel string             `json:"permit_spot_label"`
+	HolderEmail     *string            `json:"holder_email"`
+	HolderName      *string            `json:"holder_name"`
 }
 
 func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTenantRow, error) {
@@ -284,6 +288,8 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTen
 			&i.CreatedAt,
 			&i.PermitTypeName,
 			&i.PermitSpotLabel,
+			&i.HolderEmail,
+			&i.HolderName,
 		); err != nil {
 			return nil, err
 		}

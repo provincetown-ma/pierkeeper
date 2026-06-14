@@ -651,8 +651,29 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `permitNumber`, `periodStart`/`periodEnd` as `YYYY-MM-DD` or null, `fieldValues` object,
   nullable `spotLabel`/`mooringId`) via `ListPermitsByHolder`/`ListPermitsForTenant` (JOIN
   permit_types, LEFT JOIN permit_spots). Service: `Service.ListMyPermits`/`ListTenantPermits`
-  in `applications/permits_read.go`. Covered by `TestPermitApplyE2E` (holder A sees both grants
-  active; user B sees none; admin sees the tenant's two; non-admin → 403).
+  in `applications/permits_read.go`. The **admin** read (`ListPermitsForTenant` only — it
+  `LEFT JOIN users`) additionally carries the holder's identity + the source application:
+  optional `holderUserId`/`holderEmail`/`holderName` (nullable) + nullable `applicationId` on
+  the `Permit` schema (ADDITIVE — `permitToAPI` populates them only when present, so the
+  holder-scoped `/permits/mine` path omits them). Covered by `TestPermitApplyE2E` (holder A sees
+  both grants active; user B sees none; admin sees the tenant's two **with holder/application
+  ids**, `/permits/mine` omits them; non-admin → 403).
+- **HM Permits page (`web/src/pages/AdminPermits.tsx`, `/admin/permits`, "Permits",
+  `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
+  of `GET /admin/permits`, then **client-side** search/filter (instant, no refetch): a search box
+  (case-insensitive substring over `permitNumber`/`holderName`/`holderEmail`/`permitTypeName`), a
+  **Status** filter (All/Active/Expired/Revoked/**Conditional** — Conditional matches
+  `conditional===true` regardless of status; the rest match `status`), a **Year** filter (years
+  derived from `periodStart` ?? `periodEnd`, sorted desc; a permit with neither is excluded from a
+  specific-year filter), and a **Type** filter (distinct `permitTypeName`). Each row: type ·
+  permit # · holder (`holderName ?? holderEmail`, a `<Link>` to `/admin/users/{holderUserId}` when
+  present) · period · a `PermitStatusBadge` (reused from `MyApplications.tsx`) · a "Conditional"
+  amber badge · spot/mooring label · a "View application →" link (`/admin/applications/{id}`) when
+  `applicationId` present · a **Revoke** button (active only → `window.confirm` →
+  `POST /admin/permits/{id}/revoke` → refetch). Newest-first (the read is `created_at DESC`).
+  Linked as **"Permits"** from the Harbor admin overlay (`Harbor.tsx`). Test: `AdminPermits.test.tsx`
+  (render-all, search-by-number/person, status/year narrowing, holder link, view-application link,
+  revoke POST).
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**
   the HM revokes an active permit to free its slot/spot via admin `POST /admin/permits/{id}/revoke`
   (`auth.RequireAdmin`, 204; unknown → 404, non-active → 409, non-admin → 403). `Service.RevokePermit`

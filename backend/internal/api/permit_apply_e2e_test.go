@@ -181,11 +181,14 @@ func TestPermitApplyE2E(t *testing.T) {
 
 	// --- B3: granted-permit reads (/permits/mine, /admin/permits) ---
 	type apiPermit struct {
-		ID             string `json:"id"`
-		PermitTypeName string `json:"permitTypeName"`
-		PermitNumber   string `json:"permitNumber"`
-		Status         string `json:"status"`
-		SpotLabel      string `json:"spotLabel"`
+		ID             string  `json:"id"`
+		PermitTypeName string  `json:"permitTypeName"`
+		PermitNumber   string  `json:"permitNumber"`
+		Status         string  `json:"status"`
+		SpotLabel      string  `json:"spotLabel"`
+		HolderUserID   string  `json:"holderUserId"`
+		HolderEmail    string  `json:"holderEmail"`
+		ApplicationID  *string `json:"applicationId"`
 	}
 
 	// The applicant (holder of both granted permits) sees exactly their two permits,
@@ -229,6 +232,22 @@ func TestPermitApplyE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/admin/permits"), &all)
 	if len(all) != 2 {
 		t.Fatalf("/admin/permits expected 2 permits, got %d: %+v", len(all), all)
+	}
+	// The admin read carries the holder's identity + the source application id (these
+	// were both granted from applications, so applicationId is populated).
+	for _, p := range all {
+		if p.HolderEmail == "" || p.HolderUserID == "" {
+			t.Fatalf("/admin/permits %q missing holder identity: %+v", p.PermitNumber, p)
+		}
+		if p.ApplicationID == nil || *p.ApplicationID == "" {
+			t.Fatalf("/admin/permits %q missing applicationId: %+v", p.PermitNumber, p)
+		}
+	}
+	// The holder-scoped /permits/mine read omits the admin-only holder/application fields.
+	for _, p := range mine {
+		if p.HolderEmail != "" || p.HolderUserID != "" {
+			t.Fatalf("/permits/mine should omit holder identity, got %+v", p)
+		}
 	}
 
 	// A non-admin registered user is forbidden from the admin list.

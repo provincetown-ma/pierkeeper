@@ -2174,6 +2174,20 @@ export interface components {
             mooringId?: string | null;
             /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
             conditional?: boolean;
+            /**
+             * Format: uuid
+             * @description the permit holder's user id (admin read only)
+             */
+            holderUserId?: string;
+            /** @description the permit holder's email (admin read only) */
+            holderEmail?: string;
+            /** @description the permit holder's display name (admin read only) */
+            holderName?: string | null;
+            /**
+             * Format: uuid
+             * @description the source application this permit was granted from (admin read only)
+             */
+            applicationId?: string | null;
         };
         Charge: {
             /** Format: uuid */

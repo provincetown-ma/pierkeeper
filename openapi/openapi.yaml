@@ -1714,6 +1714,10 @@ components:
         spotLabel: { type: string, nullable: true }
         mooringId: { type: string, format: uuid, nullable: true }
         conditional: { type: boolean, description: "granted while the holder's required profile was incomplete; clears automatically when they complete it" }
+        holderUserId: { type: string, format: uuid, description: "the permit holder's user id (admin read only)" }
+        holderEmail: { type: string, description: "the permit holder's email (admin read only)" }
+        holderName: { type: string, nullable: true, description: "the permit holder's display name (admin read only)" }
+        applicationId: { type: string, format: uuid, nullable: true, description: "the source application this permit was granted from (admin read only)" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]

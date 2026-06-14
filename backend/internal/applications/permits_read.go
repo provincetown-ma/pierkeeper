@@ -25,6 +25,12 @@ type Permit struct {
 	SpotLabel      *string        `json:"spotLabel"`
 	MooringID      *string        `json:"mooringId"`
 	Conditional    bool           `json:"conditional"`
+	// Holder/application identity is populated only by the admin tenant read
+	// (ListTenantPermits); the holder-scoped read (ListMyPermits) leaves them zero.
+	HolderUserID  uuid.UUID  `json:"holderUserId"`
+	HolderEmail   string     `json:"holderEmail"`
+	HolderName    *string    `json:"holderName"`
+	ApplicationID *uuid.UUID `json:"applicationId"`
 }
 
 // ListMyPermits returns the granted permits held by userID (RLS scopes to the tenant;
@@ -55,13 +61,19 @@ func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID) ([]
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListPermitsForTenant(ctx)
 		for _, r := range rows {
+			email := ""
+			if r.HolderEmail != nil {
+				email = *r.HolderEmail
+			}
 			out = append(out, Permit{
 				ID: r.ID, PermitTypeID: r.PermitTypeID, PermitTypeName: r.PermitTypeName,
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
 				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
-				Conditional: r.Conditional,
+				Conditional:  r.Conditional,
+				HolderUserID: r.HolderUserID, HolderEmail: email, HolderName: r.HolderName,
+				ApplicationID: pgUUIDPtr(r.ApplicationID),
 			})
 		}
 		return e
@@ -85,6 +97,15 @@ func dateStr(d pgtype.Date) string {
 		return ""
 	}
 	return d.Time.Format("2006-01-02")
+}
+
+// pgUUIDPtr maps a nullable pgtype.UUID to a *uuid.UUID (nil when NULL).
+func pgUUIDPtr(u pgtype.UUID) *uuid.UUID {
+	if !u.Valid {
+		return nil
+	}
+	id := uuid.UUID(u.Bytes)
+	return &id
 }
 
 // spotLabelPtr maps the COALESCE'd spot label ("" when no spot) to a nullable pointer.
