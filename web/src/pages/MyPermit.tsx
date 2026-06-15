@@ -5,6 +5,8 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { money } from "../lib/format";
+import { apiCall } from "../lib/apiCall";
+import { useFlash } from "../flash/FlashProvider";
 import { PageShell } from "../ui/PageShell";
 import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 
@@ -24,6 +26,7 @@ const PERIOD_LABEL: Record<string, string> = {
 export default function MyPermit() {
   usePageTitle("Permit");
   const brand = useBrand();
+  const flash = useFlash();
   const { id } = useParams<{ id: string }>();
 
   const [permit, setPermit] = useState<PermitDetail | null>(null);
@@ -31,6 +34,7 @@ export default function MyPermit() {
   const [fieldLabels, setFieldLabels] = useState<Map<string, string>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [renewing, setRenewing] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -64,6 +68,18 @@ export default function MyPermit() {
     void load();
   }, [load]);
 
+  async function renew() {
+    if (!id) return;
+    setRenewing(true);
+    await apiCall(() => api.POST("/permits/{id}/renew", { params: { path: { id } } }), {
+      flash,
+      success: "Renewed — your harbormaster will assign your new permit number.",
+      errors: { 409: "This permit can't be renewed right now (the renewal window is closed)." },
+      onSuccess: () => void load(),
+    });
+    setRenewing(false);
+  }
+
   const back = { to: "/applications", label: "My permits & applications" };
 
   if (!loaded) {
@@ -92,6 +108,11 @@ export default function MyPermit() {
     permit.periodStart || permit.periodEnd
       ? `${permit.periodStart ?? "—"} → ${permit.periodEnd ?? "No expiry"}`
       : "No expiry";
+  // The renewal grace end ("renew by …") = period_end + renewalGraceDays, when both are known.
+  const graceEnd =
+    permit.periodEnd && permit.renewalGraceDays != null
+      ? addDays(permit.periodEnd, permit.renewalGraceDays)
+      : null;
   const vesselParts = [
     permit.vesselName,
     permit.vesselType,
@@ -125,6 +146,41 @@ export default function MyPermit() {
         {permit.conditional && (
           <p className="mt-3 text-sm text-amber-800">
             Granted on the condition that you finish your applicant profile. It clears automatically once you complete it.
+          </p>
+        )}
+      </div>
+
+      {/* Expiry + renewal. */}
+      <div className="rounded-xl border bg-white p-5 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Expires</div>
+            <div className="text-lg font-semibold text-slate-800">
+              {permit.periodEnd ?? "No expiry"}
+            </div>
+          </div>
+          {permit.renewable && (
+            <div className="flex flex-col items-end gap-1">
+              <button
+                onClick={() => void renew()}
+                disabled={!permit.renewableNow || renewing}
+                className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: brand }}
+              >
+                {renewing ? "Renewing…" : "Renew"}
+              </button>
+              {!permit.renewableNow && (
+                <span className="text-xs text-slate-400">
+                  {permit.periodEnd ? "Renewal window closed" : "Renewal opens near expiry"}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {permit.renewable && graceEnd && (
+          <p className="mt-3 text-xs text-slate-500">
+            Renew by {graceEnd} to keep your spot. Renewing extends your term; your harbormaster
+            then assigns a new permit number.
           </p>
         )}
       </div>
@@ -196,6 +252,14 @@ export default function MyPermit() {
       </section>
     </PageShell>
   );
+}
+
+// addDays adds n days to an ISO YYYY-MM-DD date string, returning the same format (UTC, so the
+// date doesn't shift across the local timezone).
+function addDays(iso: string, n: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 function Row({ label, value }: { label: string; value: string }) {

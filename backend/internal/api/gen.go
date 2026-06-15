@@ -1401,9 +1401,18 @@ type PermitDetail struct {
 	PermitTypeName string             `json:"permitTypeName"`
 
 	// PriceCents the permit type's price in cents
-	PriceCents *int    `json:"priceCents,omitempty"`
-	SpotLabel  *string `json:"spotLabel,omitempty"`
-	Status     string  `json:"status"`
+	PriceCents *int `json:"priceCents,omitempty"`
+
+	// Renewable the permit type allows boater self-renewal
+	Renewable *bool `json:"renewable,omitempty"`
+
+	// RenewableNow the holder may renew right now (renewable + has an expiry + today <= period_end + renewalGraceDays)
+	RenewableNow *bool `json:"renewableNow,omitempty"`
+
+	// RenewalGraceDays days past period_end during which renewal stays open
+	RenewalGraceDays *int    `json:"renewalGraceDays,omitempty"`
+	SpotLabel        *string `json:"spotLabel,omitempty"`
+	Status           string  `json:"status"`
 
 	// VesselLoaFt the source application's snapshotted vessel length overall (ft)
 	VesselLoaFt *float32 `json:"vesselLoaFt,omitempty"`
@@ -2430,6 +2439,9 @@ type ServerInterface interface {
 	// One of the authenticated user's granted permits (holder-scoped detail)
 	// (GET /permits/{id})
 	GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Boater self-renews their permit (extends the term; the HM then assigns the new permit number)
+	// (POST /permits/{id}/renew)
+	RenewPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
@@ -3084,6 +3096,12 @@ func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 // One of the authenticated user's granted permits (holder-scoped detail)
 // (GET /permits/{id})
 func (_ Unimplemented) GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Boater self-renews their permit (extends the term; the HM then assigns the new permit number)
+// (POST /permits/{id}/renew)
+func (_ Unimplemented) RenewPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5472,6 +5490,32 @@ func (siw *ServerInterfaceWrapper) GetMyPermit(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// RenewPermit operation middleware
+func (siw *ServerInterfaceWrapper) RenewPermit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewPermit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPublicProfileFields operation middleware
 func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
 
@@ -6059,6 +6103,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/{id}", wrapper.GetMyPermit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/permits/{id}/renew", wrapper.RenewPermit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
@@ -10189,6 +10236,46 @@ func (response GetMyPermit404Response) VisitGetMyPermitResponse(w http.ResponseW
 	return nil
 }
 
+type RenewPermitRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RenewPermitResponseObject interface {
+	VisitRenewPermitResponse(w http.ResponseWriter) error
+}
+
+type RenewPermit204Response struct {
+}
+
+func (response RenewPermit204Response) VisitRenewPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RenewPermit401Response struct {
+}
+
+func (response RenewPermit401Response) VisitRenewPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RenewPermit404Response struct {
+}
+
+func (response RenewPermit404Response) VisitRenewPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RenewPermit409Response struct {
+}
+
+func (response RenewPermit409Response) VisitRenewPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type GetPublicProfileFieldsRequestObject struct {
 }
 
@@ -10815,6 +10902,9 @@ type StrictServerInterface interface {
 	// One of the authenticated user's granted permits (holder-scoped detail)
 	// (GET /permits/{id})
 	GetMyPermit(ctx context.Context, request GetMyPermitRequestObject) (GetMyPermitResponseObject, error)
+	// Boater self-renews their permit (extends the term; the HM then assigns the new permit number)
+	// (POST /permits/{id}/renew)
+	RenewPermit(ctx context.Context, request RenewPermitRequestObject) (RenewPermitResponseObject, error)
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
@@ -13935,6 +14025,32 @@ func (sh *strictHandler) GetMyPermit(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMyPermitResponseObject); ok {
 		if err := validResponse.VisitGetMyPermitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenewPermit operation middleware
+func (sh *strictHandler) RenewPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RenewPermitRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenewPermit(ctx, request.(RenewPermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenewPermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenewPermitResponseObject); ok {
+		if err := validResponse.VisitRenewPermitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

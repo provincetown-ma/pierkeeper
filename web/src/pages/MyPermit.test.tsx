@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
+import userEvent from "@testing-library/user-event";
 import MyPermit from "./MyPermit";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
@@ -21,6 +22,9 @@ const basePermit = {
   vesselName: "Sea Breeze",
   vesselType: "sailboat",
   vesselLoaFt: 28,
+  renewable: false,
+  renewableNow: false,
+  renewalGraceDays: 0,
 };
 
 const charges = {
@@ -85,6 +89,49 @@ describe("MyPermit", () => {
     mount({ ...basePermit, permitNumber: "" });
     expect(await screen.findByText(/Permit # pending/)).toBeInTheDocument();
     expect(screen.queryByText("#KAYAK-1")).not.toBeInTheDocument();
+  });
+
+  it("renews a renewable, in-window permit and then shows 'Permit # pending'", async () => {
+    let renewed = false;
+    server.use(
+      http.get(`*/api/v1/permits/${PERMIT_ID}`, () =>
+        HttpResponse.json(
+          renewed
+            ? { ...basePermit, permitNumber: "", periodEnd: "2027-12-31", renewable: true, renewableNow: true, renewalGraceDays: 30 }
+            : { ...basePermit, renewable: true, renewableNow: true, renewalGraceDays: 30 },
+        ),
+      ),
+      http.post(`*/api/v1/permits/${PERMIT_ID}/renew`, () => {
+        renewed = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(charges)),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+    );
+    renderWithProviders(<MyPermit />, { route: `/account/permits/${PERMIT_ID}`, path: "/account/permits/:id" });
+
+    const renew = await screen.findByRole("button", { name: "Renew" });
+    expect(renew).toBeEnabled();
+    // "renew by" hint = period_end + grace = 2027-01-30 (from 2026-12-31 + 30 days).
+    expect(screen.getByText(/Renew by 2027-01-30/)).toBeInTheDocument();
+
+    await userEvent.click(renew);
+
+    // After renew the number is cleared (pending).
+    await waitFor(() => expect(screen.getByText(/Permit # pending/)).toBeInTheDocument());
+  });
+
+  it("disables Renew when not yet in the renewal window", async () => {
+    mount({ ...basePermit, renewable: true, renewableNow: false, renewalGraceDays: 30 });
+    const renew = await screen.findByRole("button", { name: "Renew" });
+    expect(renew).toBeDisabled();
+    expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
+  });
+
+  it("shows no Renew button for a non-renewable permit", async () => {
+    mount();
+    await screen.findByText("#KAYAK-1");
+    expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
   });
 
   it("shows a not-found state when the permit isn't the caller's (404)", async () => {

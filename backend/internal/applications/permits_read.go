@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,11 @@ type PermitDetail struct {
 	VesselName    *string  `json:"vesselName"`
 	VesselType    *string  `json:"vesselType"`
 	VesselLoaFt   *float64 `json:"vesselLoaFt"`
+	// Renewal state for the boater permit page: whether the type is renewable, whether the
+	// holder may renew right now (window open), and the grace window length.
+	Renewable        bool `json:"renewable"`
+	RenewableNow     bool `json:"renewableNow"`
+	RenewalGraceDays int  `json:"renewalGraceDays"`
 }
 
 // GetMyPermit returns one granted permit held by userID (holder-scoped: RLS to the tenant
@@ -67,11 +73,14 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
 				Conditional: r.Conditional,
 			},
-			PriceCents:    int(r.PriceCents),
-			BillingPeriod: r.BillingPeriod,
-			VesselName:    emptyToNil(r.VesselName),
-			VesselType:    emptyToNil(r.VesselType),
-			VesselLoaFt:   r.VesselLoaFt,
+			PriceCents:       int(r.PriceCents),
+			BillingPeriod:    r.BillingPeriod,
+			VesselName:       emptyToNil(r.VesselName),
+			VesselType:       emptyToNil(r.VesselType),
+			VesselLoaFt:      r.VesselLoaFt,
+			Renewable:        r.Renewable,
+			RenewalGraceDays: int(r.RenewalGraceDays),
+			RenewableNow:     renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
 		}
 		return e
 	})
@@ -79,7 +88,7 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 }
 
 // emptyToNil normalizes a nullable vessel snapshot string to nil when empty (the columns
-// are NOT NULL DEFAULT '' on the application, so a non-vessel grant reads as "").
+// are NOT NULL DEFAULT ” on the application, so a non-vessel grant reads as "").
 func emptyToNil(s *string) *string {
 	if s == nil || *s == "" {
 		return nil
@@ -143,6 +152,16 @@ func decodeFieldValues(b []byte) map[string]any {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
+}
+
+// dateToPtr maps a nullable pgtype.Date to a *time.Time (nil when NULL) — used to feed
+// renewableNow the permit's period_end.
+func dateToPtr(d pgtype.Date) *time.Time {
+	if !d.Valid {
+		return nil
+	}
+	t := d.Time
+	return &t
 }
 
 // dateStr formats a nullable date column as YYYY-MM-DD, or "" when NULL.

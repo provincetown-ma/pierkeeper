@@ -186,6 +186,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
        pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       pt.renewable, pt.renewal_grace_days,
        COALESCE(ps.label, '') AS permit_spot_label,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft
 FROM permits pm
@@ -201,27 +202,29 @@ type GetPermitForHolderParams struct {
 }
 
 type GetPermitForHolderRow struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
-	ApplicationID   pgtype.UUID        `json:"application_id"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	PermitNumber    string             `json:"permit_number"`
-	Status          string             `json:"status"`
-	PeriodStart     pgtype.Date        `json:"period_start"`
-	PeriodEnd       pgtype.Date        `json:"period_end"`
-	FieldValues     []byte             `json:"field_values"`
-	MooringID       pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
-	Conditional     bool               `json:"conditional"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName  string             `json:"permit_type_name"`
-	PriceCents      int32              `json:"price_cents"`
-	BillingPeriod   string             `json:"billing_period"`
-	PermitSpotLabel string             `json:"permit_spot_label"`
-	VesselName      *string            `json:"vessel_name"`
-	VesselType      *string            `json:"vessel_type"`
-	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	PermitTypeID     uuid.UUID          `json:"permit_type_id"`
+	ApplicationID    pgtype.UUID        `json:"application_id"`
+	HolderUserID     uuid.UUID          `json:"holder_user_id"`
+	PermitNumber     string             `json:"permit_number"`
+	Status           string             `json:"status"`
+	PeriodStart      pgtype.Date        `json:"period_start"`
+	PeriodEnd        pgtype.Date        `json:"period_end"`
+	FieldValues      []byte             `json:"field_values"`
+	MooringID        pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID     pgtype.UUID        `json:"permit_spot_id"`
+	Conditional      bool               `json:"conditional"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName   string             `json:"permit_type_name"`
+	PriceCents       int32              `json:"price_cents"`
+	BillingPeriod    string             `json:"billing_period"`
+	Renewable        bool               `json:"renewable"`
+	RenewalGraceDays int32              `json:"renewal_grace_days"`
+	PermitSpotLabel  string             `json:"permit_spot_label"`
+	VesselName       *string            `json:"vessel_name"`
+	VesselType       *string            `json:"vessel_type"`
+	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
 }
 
 // One granted permit, holder-scoped (RLS to the tenant + holder_user_id = me). Mirrors
@@ -249,10 +252,71 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 		&i.PermitTypeName,
 		&i.PriceCents,
 		&i.BillingPeriod,
+		&i.Renewable,
+		&i.RenewalGraceDays,
 		&i.PermitSpotLabel,
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,
+	)
+	return i, err
+}
+
+const getPermitForRenewal = `-- name: GetPermitForRenewal :one
+SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
+       pt.name AS permit_type_name, pt.price_cents, pt.gl_code, pt.billing_period,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       u.display_name AS holder_name
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+WHERE pm.id = $1 AND pm.holder_user_id = $2
+`
+
+type GetPermitForRenewalParams struct {
+	ID           uuid.UUID `json:"id"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+}
+
+type GetPermitForRenewalRow struct {
+	ID                       uuid.UUID   `json:"id"`
+	ApplicationID            pgtype.UUID `json:"application_id"`
+	PeriodEnd                pgtype.Date `json:"period_end"`
+	MooringID                pgtype.UUID `json:"mooring_id"`
+	PermitTypeName           string      `json:"permit_type_name"`
+	PriceCents               int32       `json:"price_cents"`
+	GlCode                   string      `json:"gl_code"`
+	BillingPeriod            string      `json:"billing_period"`
+	ExpirationMode           string      `json:"expiration_mode"`
+	ExpirationIntervalMonths int32       `json:"expiration_interval_months"`
+	Renewable                bool        `json:"renewable"`
+	RenewalGraceDays         int32       `json:"renewal_grace_days"`
+	HolderName               *string     `json:"holder_name"`
+}
+
+// One permit, holder-scoped (RLS to the tenant + holder_user_id = me), with everything the
+// boater self-renewal flow needs: the current period_end (the chain anchor), the type's
+// expiration/renewal policy (expiration_mode/interval/billing_period drive the next term;
+// renewable/renewal_grace_days gate the window), the type price/GL (snapshotted onto the
+// renewal charge), the holder's display name + the source application (for the HM-notify +
+// audit event). Returns pgx.ErrNoRows when the id isn't the caller's permit (→ 404).
+func (q *Queries) GetPermitForRenewal(ctx context.Context, arg GetPermitForRenewalParams) (GetPermitForRenewalRow, error) {
+	row := q.db.QueryRow(ctx, getPermitForRenewal, arg.ID, arg.HolderUserID)
+	var i GetPermitForRenewalRow
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.PeriodEnd,
+		&i.MooringID,
+		&i.PermitTypeName,
+		&i.PriceCents,
+		&i.GlCode,
+		&i.BillingPeriod,
+		&i.ExpirationMode,
+		&i.ExpirationIntervalMonths,
+		&i.Renewable,
+		&i.RenewalGraceDays,
+		&i.HolderName,
 	)
 	return i, err
 }
@@ -439,6 +503,41 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTen
 		return nil, err
 	}
 	return items, nil
+}
+
+const renewPermit = `-- name: RenewPermit :one
+UPDATE permits
+SET status = 'active', period_start = $3, period_end = $4, permit_number = ''
+WHERE id = $1 AND holder_user_id = $2
+RETURNING permit_type_id, mooring_id
+`
+
+type RenewPermitParams struct {
+	ID           uuid.UUID   `json:"id"`
+	HolderUserID uuid.UUID   `json:"holder_user_id"`
+	PeriodStart  pgtype.Date `json:"period_start"`
+	PeriodEnd    pgtype.Date `json:"period_end"`
+}
+
+type RenewPermitRow struct {
+	PermitTypeID uuid.UUID   `json:"permit_type_id"`
+	MooringID    pgtype.UUID `json:"mooring_id"`
+}
+
+// Extend a permit by one term: set it active, advance the period (start = old period_end,
+// end = the computed next-term end), and CLEAR the permit number (→ pending; the HM assigns a
+// new one via assign-number). Holder-scoped (id + holder_user_id). Returns the type + mooring
+// so the caller can route the renewal charge/notify.
+func (q *Queries) RenewPermit(ctx context.Context, arg RenewPermitParams) (RenewPermitRow, error) {
+	row := q.db.QueryRow(ctx, renewPermit,
+		arg.ID,
+		arg.HolderUserID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+	)
+	var i RenewPermitRow
+	err := row.Scan(&i.PermitTypeID, &i.MooringID)
+	return i, err
 }
 
 const revokePermit = `-- name: RevokePermit :exec

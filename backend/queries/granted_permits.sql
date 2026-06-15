@@ -35,6 +35,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
        pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       pt.renewable, pt.renewal_grace_days,
        COALESCE(ps.label, '') AS permit_spot_label,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft
 FROM permits pm
@@ -58,6 +59,32 @@ ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one
 SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean;
+
+-- name: GetPermitForRenewal :one
+-- One permit, holder-scoped (RLS to the tenant + holder_user_id = me), with everything the
+-- boater self-renewal flow needs: the current period_end (the chain anchor), the type's
+-- expiration/renewal policy (expiration_mode/interval/billing_period drive the next term;
+-- renewable/renewal_grace_days gate the window), the type price/GL (snapshotted onto the
+-- renewal charge), the holder's display name + the source application (for the HM-notify +
+-- audit event). Returns pgx.ErrNoRows when the id isn't the caller's permit (→ 404).
+SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
+       pt.name AS permit_type_name, pt.price_cents, pt.gl_code, pt.billing_period,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       u.display_name AS holder_name
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+WHERE pm.id = $1 AND pm.holder_user_id = $2;
+
+-- name: RenewPermit :one
+-- Extend a permit by one term: set it active, advance the period (start = old period_end,
+-- end = the computed next-term end), and CLEAR the permit number (→ pending; the HM assigns a
+-- new one via assign-number). Holder-scoped (id + holder_user_id). Returns the type + mooring
+-- so the caller can route the renewal charge/notify.
+UPDATE permits
+SET status = 'active', period_start = $3, period_end = $4, permit_number = ''
+WHERE id = $1 AND holder_user_id = $2
+RETURNING permit_type_id, mooring_id;
 
 -- name: GetPermitForRevoke :one
 -- Fetch the fields the revoke flow needs: the permit's id, its type (for waitlist

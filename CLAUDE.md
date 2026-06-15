@@ -1114,8 +1114,42 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   pricing). The HM builder (`AdminPermitTypes`) has an **"Expiration & renewal"** section: an
   **Expires** select (billing-period end / Never / Every N… / End of calendar year), a number +
   **years/months** unit toggle for `interval` (stored as months — years×12), a **Renewable**
-  checkbox, and a **Renewal grace period (days)** input. **Out of scope (later slices):** the
-  renewal action, the daily expiration sweep, and new mooring statuses.
+  checkbox, and a **Renewal grace period (days)** input.
+- **Boater self-renewal (slice 2b — boater renews, HM issues the new number; no migration,
+  reuses 0041 + the assign-number flow):** during the renewal window the holder clicks **Renew**;
+  the permit's term extends, its **permit number clears (→ pending)**, a renewal `permit_fee`
+  charge is raised, and the HM is notified to assign the new number. **Endpoint:** boater
+  `POST /permits/{id}/renew` (`RequireTenant`+`RequireAuth`, holder-scoped) → **204**; **404** when
+  not the caller's permit; **409** (`ErrNotRenewable`) when the type isn't renewable / the permit
+  has no expiry / the window is closed. **Pure helpers** (`internal/applications/renewal.go`,
+  unit-tested `renewal_test.go`): `renewExpiry(currentEnd, mode, intervalMonths, billingPeriod)
+  (time.Time, bool)` — the NEXT term's end **chained off the current `period_end`** (not today):
+  `interval` → `currentEnd + N months`; `calendar_year_end` → Dec 31 of `currentEnd.Year()+1`;
+  `billing_period` → `addPeriod(currentEnd, …)`; `none` → (zero,false); and
+  `renewableNow(renewable, periodEnd*, graceDays, today) bool` — true iff `renewable && periodEnd
+  != nil && today <= periodEnd + graceDays` (early renewal allowed; grace end inclusive).
+  **Service** `RenewPermit(ctx, tid, holder, permitID)` runs in one `WithTenantTx`: loads the
+  permit + its type's expiration/renewal/price policy (`GetPermitForRenewal`, holder-scoped),
+  guards `renewableNow(...)` against `time.Now().UTC()` (helpers stay pure; today injected at the
+  edge) → else `ErrNotRenewable`; computes the new term (`period_start = old period_end`,
+  `period_end = renewExpiry(...)`); the **`RenewPermit` query** sets `status='active'`, the new
+  period, and **`permit_number=''`**; raises a renewal `permit_fee` charge (reuses `CreateCharge`,
+  type price + GL, `owed`, $0 → none); audits `permit_renewed` on the source application; then
+  **best-effort post-commit calls `notifyAdminsPermitNeedsNumber`** (the same admin email + pending
+  badge as a boater-driven grant). The HM finalizes via the existing
+  `POST /admin/permits/{id}/assign-number` (which still mirrors the number → the mooring's
+  `permit_number`/`label` for a mooring permit). **Read additions:** `GetPermitForHolder` /
+  `PermitDetail` (the `GET /permits/{id}` response) carry **`renewable`** (the type flag) +
+  **`renewableNow`** (computed in `GetMyPermit` via `renewableNow(...)`) + **`renewalGraceDays`**.
+  **Web (`MyPermit.tsx`):** an **Expires** card shows `period_end` (or "No expiry") and, when
+  `renewable`, a **Renew** button enabled only when `renewableNow` (else muted "Renewal window
+  closed"/"Renewal opens near expiry") + a "Renew by {period_end + grace} to keep your spot." hint;
+  clicking POSTs `/renew`, flashes "Renewed — your harbormaster will assign your new permit
+  number.", refetches (page then shows the new period + "Permit # pending"), and handles 409.
+  Gate: `permit_renewal_e2e_test.go` (renew extends the term, clears the number → pending-count ≥1,
+  raises a renewal charge, HM assign-number sets it; non-holder → 404; non-renewable → 409) +
+  `MyPermit.test.tsx`. **Out of scope (later slice):** the daily expiration sweep + new mooring
+  statuses.
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
   `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
   `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`

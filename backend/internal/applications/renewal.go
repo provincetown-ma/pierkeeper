@@ -1,0 +1,164 @@
+package applications
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+// ErrNotRenewable is returned when a permit can't be renewed by the holder: the type isn't
+// renewable, the permit has no expiry, or the renewal window is closed. The handler maps it
+// to 409.
+var ErrNotRenewable = errors.New("permit not renewable")
+
+// renewExpiry computes the NEXT term's end, chained from the permit's CURRENT period_end
+// (so consecutive renewals don't drift). It is pure — a function of (currentEnd, policy) —
+// so it's unit-testable. The bool is false → no renewal (a non-expiring 'none' permit isn't
+// renewable). Mirrors permitExpiry's mode switch but anchors on currentEnd, not today.
+//
+//	interval          → currentEnd + intervalMonths (requires intervalMonths >= 1; else false).
+//	calendar_year_end → Dec 31 of currentEnd.Year()+1 (the next year-end).
+//	billing_period    → addPeriod(currentEnd, billingPeriod).
+//	none              → (zero, false).
+func renewExpiry(currentEnd time.Time, mode string, intervalMonths int, billingPeriod string) (time.Time, bool) {
+	switch mode {
+	case expireNone:
+		return time.Time{}, false
+	case expireInterval:
+		if intervalMonths < 1 {
+			return time.Time{}, false
+		}
+		return currentEnd.AddDate(0, intervalMonths, 0), true
+	case expireCalendarYear:
+		return time.Date(currentEnd.Year()+1, time.December, 31, 0, 0, 0, 0, currentEnd.Location()), true
+	case expireBillingPeriod:
+		fallthrough
+	default:
+		return addPeriod(currentEnd, billingPeriod)
+	}
+}
+
+// renewableNow reports whether the holder may renew right now. It is pure (today is injected).
+// True iff the type is renewable, the permit has an expiry (periodEnd != nil), and today is on
+// or before the grace end (periodEnd + graceDays) — the holder may renew anytime up through the
+// grace end, so early renewal is allowed. A nil periodEnd (no expiry) is never renewable.
+func renewableNow(renewable bool, periodEnd *time.Time, graceDays int, today time.Time) bool {
+	if !renewable || periodEnd == nil {
+		return false
+	}
+	graceEnd := periodEnd.AddDate(0, 0, graceDays)
+	return !today.After(graceEnd)
+}
+
+// RenewPermit (boater, holder-scoped) extends the holder's permit by one term: it sets the
+// permit active, advances the period (start = old end, end = renewExpiry(old end, …)), and
+// CLEARS the permit number (→ pending — the HM must assign a new one via the existing
+// assign-number flow). It raises a renewal permit_fee charge for the new term (snapshotting
+// the type price + GL code; $0 → no charge) and best-effort notifies the HM that a number is
+// needed. All DB work runs in one WithTenantTx (RLS); the notify is post-commit.
+//
+// Guards (→ ErrNotRenewable, handler 409): the type isn't renewable, the permit has no expiry,
+// or the renewal window is closed (today > period_end + renewal_grace_days). An unknown permit
+// (or not the caller's) → ErrNotFound (handler 404).
+func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID) error {
+	today := time.Now().UTC()
+	var (
+		holderName string
+		typeName   string
+	)
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		p, e := q.GetPermitForRenewal(ctx, gen.GetPermitForRenewalParams{ID: permitID, HolderUserID: holder})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+
+		// The window check needs an expiry; a NULL period_end is never renewable.
+		var endPtr *time.Time
+		if p.PeriodEnd.Valid {
+			t := p.PeriodEnd.Time
+			endPtr = &t
+		}
+		if !renewableNow(p.Renewable, endPtr, int(p.RenewalGraceDays), today) {
+			return ErrNotRenewable
+		}
+
+		newEnd, ok := renewExpiry(*endPtr, p.ExpirationMode, int(p.ExpirationIntervalMonths), p.BillingPeriod)
+		if !ok {
+			// The type's policy yields no next term (e.g. 'none' or interval < 1) — not renewable.
+			return ErrNotRenewable
+		}
+
+		// Extend the term and clear the number (→ pending). period_start = the old period_end so
+		// the new term chains cleanly off the prior one.
+		if _, e := q.RenewPermit(ctx, gen.RenewPermitParams{
+			ID:           permitID,
+			HolderUserID: holder,
+			PeriodStart:  pgDate(*endPtr),
+			PeriodEnd:    pgDate(newEnd),
+		}); e != nil {
+			return e
+		}
+
+		// Raise the renewal permit_fee charge (offline; 'owed') for the new term, snapshotting the
+		// type price + GL code — same shape as the grant charge. Skip a free ($0) type.
+		if p.PriceCents > 0 {
+			if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+				TenantID:     tenantID,
+				HolderUserID: holder,
+				Kind:         "permit_fee",
+				PermitID:     pgUUID(&permitID),
+				Description:  p.PermitTypeName + " permit renewal",
+				AmountCents:  p.PriceCents,
+				GlCode:       p.GlCode,
+			}); e != nil {
+				return e
+			}
+		}
+
+		// Audit on the source application (convention #11), when there is one (null for backfilled
+		// permits). Mirrors AssignPermitNumber's permit-level (from_status NULL) event.
+		if p.ApplicationID.Valid {
+			if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+				TenantID:      tenantID,
+				ApplicationID: uuid.UUID(p.ApplicationID.Bytes),
+				FromStatus:    nil,
+				ToStatus:      eventPermitRenewed,
+				ActorUserID:   pgUUID(&holder),
+				ActorKind:     "applicant",
+				Note:          "permit renewed; new term ends " + newEnd.Format("2006-01-02"),
+			}); e != nil {
+				return e
+			}
+		}
+
+		holderName = nameOrEmpty(p.HolderName)
+		typeName = p.PermitTypeName
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// Best-effort, after commit: the renewed permit's number is now pending; the HM must assign
+	// a new one (reuses the existing pending badge + assign-number flow).
+	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
+	return nil
+}
+
+// eventPermitRenewed is the audit action recorded on a permit's source application when the
+// holder renews it. A permit-level entry (from_status NULL), like the assign-number/revoke audits.
+const eventPermitRenewed = "permit_renewed"
+
+// nameOrEmpty dereferences a nullable holder-name string ("" when nil).
+func nameOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

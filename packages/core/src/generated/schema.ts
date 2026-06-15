@@ -967,6 +967,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/permits/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Boater self-renews their permit (extends the term; the HM then assigns the new permit number) */
+        post: operations["renewPermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vessel-types": {
         parameters: {
             query?: never;
@@ -2298,6 +2315,12 @@ export interface components {
              * @description the source application's snapshotted vessel length overall (ft)
              */
             vesselLoaFt?: number | null;
+            /** @description the permit type allows boater self-renewal */
+            renewable?: boolean;
+            /** @description the holder may renew right now (renewable + has an expiry + today <= period_end + renewalGraceDays) */
+            renewableNow?: boolean;
+            /** @description days past period_end during which renewal stays open */
+            renewalGraceDays?: number;
         };
         Charge: {
             /** Format: uuid */
@@ -5362,6 +5385,47 @@ export interface operations {
             };
             /** @description permit not found or not the holder's */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    renewPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description renewed (term extended; permit number cleared → pending) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description permit not found or not the holder's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not renewable */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

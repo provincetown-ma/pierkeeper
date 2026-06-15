@@ -305,12 +305,34 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 		MooringId: base.MooringId, Conditional: base.Conditional,
 		PriceCents: &p.PriceCents, BillingPeriod: &p.BillingPeriod,
 		VesselName: p.VesselName, VesselType: p.VesselType,
+		Renewable: &p.Renewable, RenewableNow: &p.RenewableNow, RenewalGraceDays: &p.RenewalGraceDays,
 	}
 	if p.VesselLoaFt != nil {
 		v := float32(*p.VesselLoaFt)
 		out.VesselLoaFt = &v
 	}
 	return out
+}
+
+// RenewPermit lets a boater self-renew their permit (holder-scoped): it extends the term and
+// clears the permit number (→ pending; the HM assigns a new one). The tenant comes from context
+// (convention #4); ErrNotRenewable → 409 (window closed / non-renewable), ErrNotFound → 404.
+func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) (RenewPermitResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return RenewPermit401Response{}, nil
+	}
+	err := s.apps.RenewPermit(ctx, t.ID, id.SubjectID, req.Id)
+	switch {
+	case errors.Is(err, applications.ErrNotFound):
+		return RenewPermit404Response{}, nil
+	case errors.Is(err, applications.ErrNotRenewable):
+		return RenewPermit409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return RenewPermit204Response{}, nil
 }
 
 func (s *Server) ListPermits(ctx context.Context, _ ListPermitsRequestObject) (ListPermitsResponseObject, error) {

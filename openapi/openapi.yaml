@@ -797,6 +797,16 @@ paths:
         "200": { description: permit, content: { application/json: { schema: { $ref: "#/components/schemas/PermitDetail" } } } }
         "401": { description: not authenticated }
         "404": { description: permit not found or not the holder's }
+  /permits/{id}/renew:
+    post:
+      operationId: renewPermit
+      summary: Boater self-renews their permit (extends the term; the HM then assigns the new permit number)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: renewed (term extended; permit number cleared → pending) }
+        "401": { description: not authenticated }
+        "404": { description: permit not found or not the holder's }
+        "409": { description: not renewable, or the renewal window is closed }
   /vessel-types:
     get:
       operationId: listVesselTypes
@@ -1786,6 +1796,9 @@ components:
         vesselName: { type: string, nullable: true, description: "the source application's snapshotted vessel name" }
         vesselType: { type: string, nullable: true, description: "the source application's snapshotted vessel type" }
         vesselLoaFt: { type: number, format: float, nullable: true, description: "the source application's snapshotted vessel length overall (ft)" }
+        renewable: { type: boolean, description: "the permit type allows boater self-renewal" }
+        renewableNow: { type: boolean, description: "the holder may renew right now (renewable + has an expiry + today <= period_end + renewalGraceDays)" }
+        renewalGraceDays: { type: integer, description: "days past period_end during which renewal stays open" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]
