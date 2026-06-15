@@ -30,6 +30,10 @@ export const MOORING_STATUS_COLORS = {
   applied_for: "#f59e0b", // amber
   assigned: "#2563eb", // blue
   inactive: "#94a3b8", // slate
+  expired_reserved: "#f97316", // orange — held during the renewal grace (still public)
+  expired: "#9ca3af", // muted gray — lapsed permit (admin-only, behind the show-expired toggle)
+  removed: "#6b7280", // darker gray — physically removed (admin-only)
+  derelict: "#7c2d12", // dark red/brown — derelict (admin-only)
   default: "#64748b", // slate — status absent/unknown
 } as const;
 
@@ -71,8 +75,30 @@ export const MOORING_STATUS_LABELS: Record<MooringStatus, string> = {
   applied_for: "Applied for",
   assigned: "Assigned",
   inactive: "Inactive",
+  expired_reserved: "Expired – reserved",
+  expired: "Expired",
+  removed: "Removed",
+  derelict: "Derelict",
   default: "Mooring",
 };
+
+// HIDDEN_MOORING_STATUSES are the expiration statuses the public map never shows; on the admin
+// map they're hidden by default and revealed by the "Show expired & derelict" toggle.
+export const HIDDEN_MOORING_STATUSES = ["expired", "removed", "derelict"] as const;
+
+// MOORING_STATUS_OPTIONS is the full set of statuses the HM may assign in the harbor editor's
+// mooring status selector (so they can mark a mooring Removed/Derelict or re-list it Available).
+// "default" is not a real status (it's the absent-status color fallback), so it's excluded.
+export const MOORING_STATUS_OPTIONS = [
+  "available",
+  "applied_for",
+  "assigned",
+  "inactive",
+  "expired_reserved",
+  "expired",
+  "removed",
+  "derelict",
+] as const;
 
 // The depth color ramp (shallow → deep), defined ONCE so the legend gradient roughly
 // matches the server-rendered ST_ColorMap (shallow = warm red/orange = caution, deep =

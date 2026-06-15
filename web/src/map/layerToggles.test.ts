@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { presentToggleGroups } from "./layerToggles";
+import { presentToggleGroups, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
+import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
 const baseSettings: MapData["settings"] = {
@@ -65,5 +66,48 @@ describe("presentToggleGroups", () => {
       mooringBlocks: fc(3),
     };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual(["depth", "eelgrass", "mooring-blocks"]);
+  });
+});
+
+// A FeatureCollection of moorings with the given statuses.
+function moorings(...statuses: string[]): MapData["moorings"] {
+  return {
+    type: "FeatureCollection",
+    features: statuses.map((status) => ({ type: "Feature", geometry: { type: "Point", coordinates: [0, 0] }, properties: { status } })),
+  } as MapData["moorings"];
+}
+
+describe("hasHiddenStatusMoorings", () => {
+  const base = (m: MapData["moorings"]): MapData => ({ settings: baseSettings, restrictedAreas: {}, mooringFields: {}, moorings: m });
+
+  it("is true iff ≥1 expired/removed/derelict mooring is present", () => {
+    expect(hasHiddenStatusMoorings(base(moorings("expired")))).toBe(true);
+    expect(hasHiddenStatusMoorings(base(moorings("removed")))).toBe(true);
+    expect(hasHiddenStatusMoorings(base(moorings("derelict")))).toBe(true);
+    expect(hasHiddenStatusMoorings(base(moorings("available", "assigned", "derelict")))).toBe(true);
+  });
+
+  it("is false for only visible statuses (incl. expired_reserved, which stays public)", () => {
+    expect(hasHiddenStatusMoorings(base(moorings("available", "assigned", "applied_for", "inactive", "expired_reserved")))).toBe(false);
+    expect(hasHiddenStatusMoorings(base(moorings()))).toBe(false);
+    expect(hasHiddenStatusMoorings(base({} as MapData["moorings"]))).toBe(false);
+  });
+});
+
+describe("mooringStatusFilter", () => {
+  it("excludes the three hidden statuses by default (showHidden=false)", () => {
+    const f = mooringStatusFilter(false);
+    expect(f).toEqual(["!", ["in", ["get", "status"], ["literal", [...HIDDEN_MOORING_STATUSES]]]]);
+    // the literal lists exactly expired/removed/derelict.
+    const literal = (f as ["!", ["in", unknown, ["literal", string[]]]])[1][2][1];
+    expect(literal).toEqual(["expired", "removed", "derelict"]);
+  });
+
+  it("returns null (show all) when showHidden=true", () => {
+    expect(mooringStatusFilter(true)).toBeNull();
+  });
+
+  it("governs the dot, label, and swing-circle mooring layers", () => {
+    expect([...MOORING_FILTER_LAYERS]).toEqual(["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"]);
   });
 });

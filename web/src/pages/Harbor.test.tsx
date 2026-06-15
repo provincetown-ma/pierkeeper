@@ -39,6 +39,17 @@ describe("Harbor admin nav", () => {
     expect(await screen.findByText("2")).toBeInTheDocument();
   });
 
+  it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {
+    renderWithProviders(<Harbor />);
+    // The legend is always rendered (independent of the map). expired_reserved is public
+    // (a held spot); the fully-hidden expired/removed/derelict statuses are NOT in the legend.
+    expect(await screen.findByText("Expired – reserved")).toBeInTheDocument();
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByText("Restricted area")).toBeInTheDocument();
+    expect(screen.queryByText("Derelict")).not.toBeInTheDocument();
+    expect(screen.queryByText("Removed")).not.toBeInTheDocument();
+  });
+
   it("hides the admin groups from a non-admin boater but keeps My account", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })));
     renderWithProviders(<Harbor />);

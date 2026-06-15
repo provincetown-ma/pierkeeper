@@ -223,9 +223,10 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				feat(c.GeomJson, map[string]any{"id": c.ID.String(), "name": c.Name}))
 		}
 
-		// moorings (owner info gated by policy). The public map HIDES expired/removed/derelict
-		// moorings (ListPublicMoorings); the admin harbor editor reads all via ListMoorings.
-		ms, e := q.ListPublicMoorings(ctx)
+		// moorings (owner info gated by policy). Admins read ALL moorings (ListMoorings) so
+		// the harbor map shows the hidden expiration statuses (expired/removed/derelict); the
+		// public map reads ListPublicMoorings, which hides those (expired_reserved stays visible).
+		ms, e := listMooringsForMap(ctx, q, asAdmin)
 		if e != nil {
 			return e
 		}
@@ -284,6 +285,60 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 		return nil
 	})
 	return out, err
+}
+
+// mapMooring is the common shape the /map mooring loop consumes, so the admin (ListMoorings,
+// all statuses) and public (ListPublicMoorings, hidden statuses excluded) reads converge.
+type mapMooring struct {
+	ID              uuid.UUID
+	GeomJson        string
+	ReservedRadiusM *float64
+	Status          string
+	OwnerUserID     pgtype.UUID
+	Label           string
+	PermitNumber    string
+	HolderName      string
+	VesselName      string
+	VesselType      string
+	VesselLoaFt     *float64
+	OwnerName       *string
+	OwnerEmail      *string
+}
+
+// listMooringsForMap reads the tenant's moorings for the /map payload: admins see ALL of them
+// (ListMoorings — including the hidden expired/removed/derelict statuses), while the public read
+// excludes those (ListPublicMoorings). Both queries select the same columns, normalized here.
+func listMooringsForMap(ctx context.Context, q *gen.Queries, asAdmin bool) ([]mapMooring, error) {
+	if asAdmin {
+		rows, e := q.ListMoorings(ctx)
+		if e != nil {
+			return nil, e
+		}
+		out := make([]mapMooring, len(rows))
+		for i, m := range rows {
+			out[i] = mapMooring{
+				ID: m.ID, GeomJson: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM, Status: m.Status,
+				OwnerUserID: m.OwnerUserID, Label: m.Label, PermitNumber: m.PermitNumber, HolderName: m.HolderName,
+				VesselName: m.VesselName, VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt,
+				OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
+			}
+		}
+		return out, nil
+	}
+	rows, e := q.ListPublicMoorings(ctx)
+	if e != nil {
+		return nil, e
+	}
+	out := make([]mapMooring, len(rows))
+	for i, m := range rows {
+		out[i] = mapMooring{
+			ID: m.ID, GeomJson: m.GeomJson, ReservedRadiusM: m.ReservedRadiusM, Status: m.Status,
+			OwnerUserID: m.OwnerUserID, Label: m.Label, PermitNumber: m.PermitNumber, HolderName: m.HolderName,
+			VesselName: m.VesselName, VesselType: m.VesselType, VesselLoaFt: m.VesselLoaFt,
+			OwnerName: m.OwnerName, OwnerEmail: m.OwnerEmail,
+		}
+	}
+	return out, nil
 }
 
 // AsMap renders MapData into the loosely-typed structure the generated API response

@@ -276,7 +276,8 @@ PostGIS spatial domain + interactive maps.
   `removed`/`derelict` [migration 0042, the expiration engine — see Applications/lifecycle]),
   `mooring_fields` (Polygon — renamed from `claim_boxes` in migration 0030). Restricted/moorings/fields are
   tenant-wide (not per-harbor). The public `GET /map` hides `expired`/`removed`/`derelict` moorings
-  (`ListPublicMoorings`); the admin harbor editor reads all (`ListMoorings`).
+  (`ListPublicMoorings`, `expired_reserved` stays visible — a held spot); the admin harbor editor AND
+  an **admin's `GET /map`** read all statuses (`ListMoorings`) — see the slice-3b map UI below.
 - **Geometry never crosses the sqlc boundary as a Go type** — reads use
   `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
@@ -469,10 +470,14 @@ PostGIS spatial domain + interactive maps.
   **inline-editable name** (blur → name-only PUT) plus an **edit** button (→ `startEdit`).
 - **Moorings are color-coded by status** (`map/featureStyles.ts` `MOORING_STATUS_COLORS`, the
   single source — `available` green `#22c55e`, `applied_for` amber `#f59e0b`, `assigned` blue
-  `#2563eb`, `inactive` slate `#94a3b8`, `default` slate `#64748b` for an absent status, e.g.
-  under the `fully_hidden` ownership policy). `MapView`'s `moorings-pt` paints `circle-color` via
+  `#2563eb`, `inactive` slate `#94a3b8`, **plus the expiration statuses (slice 3b)**:
+  `expired_reserved` orange `#f97316` (held in the renewal grace — public), `expired` muted gray
+  `#9ca3af`, `removed` darker gray `#6b7280`, `derelict` dark red/brown `#7c2d12`, and `default`
+  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `MapView`'s
+  `moorings-pt` paints `circle-color` via
   a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
-  reserved-radius **swing circles stay brand-colored** (status-independent). Each dot also carries
+  reserved-radius **swing circles stay brand-colored** (status-independent), but carry the
+  mooring's `status` so the show-expired filter (below) hides them too. Each dot also carries
   a **two-line text label** (`moorings-label` symbol layer, `minzoom 13`, collision-managed +
   `text-optional`, white halo): line 1 = the mooring `label` (number/name) + the permit-holder
   name, line 2 = the boat name + length — holder/boat only for `assigned` moorings
@@ -489,10 +494,28 @@ PostGIS spatial domain + interactive maps.
   **pill** (`MOORING_STATUS_LABELS`) + the `label` header, then — for `assigned` — vessel
   (name · type · LOA) · **Owner: {holderName}** · Permit # (+ admin-only `ownerEmail`). The
   **Harbor static legend** (bottom-left) is the matching status key (Available/Applied for/
-  Assigned/Inactive swatches + Restricted area), driven by `MOORING_STATUS_COLORS`/`_LABELS`.
-  Backend exposure is unchanged: `spatial.ownerProps` already surfaces the raw `status` for all
-  moorings under `occupancy_only` (default) + `owner_names_public`; `fully_hidden` exposes none
-  (→ the slate fallback).
+  Assigned/Inactive + **Expired – reserved** swatches + Restricted area), driven by
+  `MOORING_STATUS_COLORS`/`_LABELS`. Backend exposure is unchanged: `spatial.ownerProps` already
+  surfaces the raw `status` for all moorings under `occupancy_only` (default) + `owner_names_public`;
+  `fully_hidden` exposes none (→ the slate fallback).
+- **Expired/derelict map UI (slice 3b — the final expiration slice).** Hidden statuses
+  (`expired`/`removed`/`derelict`) are off the public map (`ListPublicMoorings`) and **hidden by
+  default even for admins**; an **admin's `GET /map` reads `ListMoorings`** (all statuses) so they're
+  available behind a toggle. `spatial.GetMap` branches the mooring read on `asAdmin` via
+  `listMooringsForMap` (admin → `ListMoorings`, public → `ListPublicMoorings`; both normalized to a
+  shared `mapMooring` shape). No contract change (the FeatureCollection already carries `status`).
+  The **"Show expired & derelict"** map toggle (`layerToggles.ts`) is **data-driven** — it renders
+  only when `hasHiddenStatusMoorings(data)` (≥1 expired/removed/derelict feature, effectively
+  admin-only since the public read excludes them; mirrors `presentToggleGroups`'s pattern). It flips a
+  MapLibre **filter** on the mooring layers (`MOORING_FILTER_LAYERS` = `moorings-pt`/`moorings-label`/
+  the two `mooring-circles-*` layers) via `mooringStatusFilter(showHidden)` (`null` = show all, else
+  `["!",["in",["get","status"],["literal",[expired,removed,derelict]]]]`) — `expired_reserved` is never
+  filtered. `hasHiddenStatusMoorings` + `mooringStatusFilter` are pure + unit-tested; the MapLibre
+  apply is the jsdom carve-out. The HM marks a mooring **Removed**/**Derelict** or re-lists it
+  **Available** via the **harbor editor's status selector** (`AdminHarbor`), now offering the full set
+  (`MOORING_STATUS_OPTIONS`) with friendly labels (`MOORING_STATUS_LABELS`) — `UpdateMooring`'s partial
+  COALESCE `status` already accepts any valid status, so no backend change. This **completes the
+  expiration feature** (slices 2a/2b/3a/3b).
 - **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
   red, mooring-field green dashed, + the select-mode handle styling; `MOORING_STATUS_COLORS` for
   the status-coded mooring dots), shared by `useMapEditor` AND `MapView.renderHarborLayers` (the

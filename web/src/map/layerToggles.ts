@@ -1,7 +1,39 @@
 import type maplibregl from "maplibre-gl";
 import type { MapData } from "./useMapData";
-import { FEATURE_STYLES, depthRampGradient } from "./featureStyles";
+import { FEATURE_STYLES, depthRampGradient, HIDDEN_MOORING_STATUSES, MOORING_STATUS_COLORS } from "./featureStyles";
 import { loadLayerPrefs, saveLayerPref, layerVisible } from "./layerPrefs";
+
+// The mooring layers a "show expired & derelict" filter governs (the dot, its label, and its
+// faint swing circles — so a hidden mooring hides entirely).
+export const MOORING_FILTER_LAYERS = ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"] as const;
+
+// hasHiddenStatusMoorings reports whether the /map data carries ANY expired/removed/derelict
+// mooring — the data-driven gate for showing the "Show expired & derelict" toggle (mirrors the
+// `present(data)` pattern; effectively admin-only, since the public read excludes those statuses).
+// Pure (no MapLibre), so it's the unit-testable core.
+export function hasHiddenStatusMoorings(data: MapData): boolean {
+  const features = (data.moorings as { features?: { properties?: { status?: unknown } }[] } | undefined)?.features ?? [];
+  const hidden: readonly string[] = HIDDEN_MOORING_STATUSES;
+  return features.some((f) => hidden.includes(String(f.properties?.status ?? "")));
+}
+
+// mooringStatusFilter builds the MapLibre filter expression for the mooring layers. When
+// `showHidden` is false (default), it EXCLUDES the expired/removed/derelict statuses; when true,
+// it returns null (no filter → every mooring shows). expired_reserved is never filtered (it's a
+// held spot, always shown). Pure + unit-tested.
+export function mooringStatusFilter(showHidden: boolean): unknown[] | null {
+  if (showHidden) return null;
+  // ["!", ["in", ["get","status"], ["literal", [...hidden]]]]
+  return ["!", ["in", ["get", "status"], ["literal", [...HIDDEN_MOORING_STATUSES]]]];
+}
+
+// applyMooringStatusFilter sets/clears the filter on every mooring layer present on the map.
+export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolean): void {
+  const filter = mooringStatusFilter(showHidden);
+  for (const id of MOORING_FILTER_LAYERS) {
+    if (map.getLayer(id)) map.setFilter(id, filter as maplibregl.FilterSpecification | null);
+  }
+}
 
 // A toggle group = one user-facing checkbox that controls one or more MapLibre layers,
 // plus a `swatch` that previews the layer's map color (so the panel doubles as a legend).
@@ -91,8 +123,13 @@ export function addLayerToggles(
   opts: { data: MapData; brand?: string; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
 ) {
   const groups = presentToggleGroups(opts.data);
-  if (groups.length === 0) return; // nothing to toggle
+  // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
+  // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
+  const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
+  if (groups.length === 0 && !showExpiredToggle) return; // nothing to toggle
   const brand = opts.brand ?? "#0f172a";
+  // Hidden statuses are hidden by default even for admins; the toggle reveals them.
+  if (showExpiredToggle) applyMooringStatusFilter(map, false);
 
   const root = document.createElement("div");
   root.className = "maplibregl-ctrl";
@@ -201,6 +238,39 @@ export function addLayerToggles(
 
     row.appendChild(cb);
     row.appendChild(swatchEl(g, brand));
+    row.appendChild(text);
+    wrap.appendChild(row);
+  }
+
+  // "Show expired & derelict" — toggles a MapLibre filter on the mooring layers rather than a
+  // layer's visibility (hidden statuses off by default; expired_reserved always shown). Surfaced
+  // only when the data contains a hidden-status mooring (admin-only in practice).
+  if (showExpiredToggle) {
+    const row = document.createElement("label");
+    row.style.display = "flex";
+    row.style.alignItems = "center";
+    row.style.gap = "8px";
+    row.style.cursor = "pointer";
+    row.style.whiteSpace = "nowrap";
+    row.style.padding = "2px 0";
+    row.style.marginTop = "4px";
+    row.style.borderTop = "1px solid #f1f5f9";
+    row.style.paddingTop = "6px";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = false; // hidden by default
+    cb.style.cursor = "pointer";
+    cb.style.margin = "0";
+    cb.style.accentColor = brand;
+    cb.onchange = () => applyMooringStatusFilter(map, cb.checked);
+
+    const text = document.createElement("span");
+    text.textContent = "Show expired & derelict";
+    text.style.flex = "1 1 auto";
+
+    row.appendChild(cb);
+    row.appendChild(swatchEl({ swatch: { kind: "dot", color: MOORING_STATUS_COLORS.expired } } as ToggleGroup, brand));
     row.appendChild(text);
     wrap.appendChild(row);
   }

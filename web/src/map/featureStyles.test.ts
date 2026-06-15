@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, mooringMarkerText } from "./featureStyles";
+import { FEATURE_STYLES, selectModeFlags, DEPTH_RAMP, depthRampGradient, MOORING_STATUS_COLORS, MOORING_STATUS_LABELS, mooringStatusColor, mooringMarkerText, HIDDEN_MOORING_STATUSES, MOORING_STATUS_OPTIONS } from "./featureStyles";
 
 describe("FEATURE_STYLES", () => {
   it("restricted is red with a translucent fill", () => {
@@ -29,6 +29,43 @@ describe("MOORING_STATUS_COLORS", () => {
     expect(mooringStatusColor("")).toBe(MOORING_STATUS_COLORS.default);
     expect(mooringStatusColor("bogus")).toBe(MOORING_STATUS_COLORS.default);
     expect(mooringStatusColor("default")).toBe(MOORING_STATUS_COLORS.default);
+  });
+
+  it("expiration statuses (slice 3b) have distinct colors + labels + working mooringStatusColor", () => {
+    expect(MOORING_STATUS_COLORS.expired_reserved).toBe("#f97316");
+    expect(MOORING_STATUS_COLORS.expired).toBe("#9ca3af");
+    expect(MOORING_STATUS_COLORS.removed).toBe("#6b7280");
+    expect(MOORING_STATUS_COLORS.derelict).toBe("#7c2d12");
+    expect(MOORING_STATUS_LABELS.expired_reserved).toBe("Expired – reserved");
+    expect(MOORING_STATUS_LABELS.expired).toBe("Expired");
+    expect(MOORING_STATUS_LABELS.removed).toBe("Removed");
+    expect(MOORING_STATUS_LABELS.derelict).toBe("Derelict");
+    // mooringStatusColor resolves them (not the default fallback).
+    for (const s of ["expired_reserved", "expired", "removed", "derelict"] as const) {
+      expect(mooringStatusColor(s)).toBe(MOORING_STATUS_COLORS[s]);
+    }
+    // every non-default color is distinct (all 8 real statuses).
+    const reals = MOORING_STATUS_OPTIONS.map((s) => MOORING_STATUS_COLORS[s]);
+    expect(new Set(reals).size).toBe(reals.length);
+  });
+
+  it("HIDDEN_MOORING_STATUSES are exactly expired/removed/derelict (expired_reserved stays public)", () => {
+    expect([...HIDDEN_MOORING_STATUSES]).toEqual(["expired", "removed", "derelict"]);
+    expect(HIDDEN_MOORING_STATUSES).not.toContain("expired_reserved");
+  });
+
+  it("MOORING_STATUS_OPTIONS covers the editable set incl. the new statuses, excludes 'default'", () => {
+    expect([...MOORING_STATUS_OPTIONS]).toEqual([
+      "available", "applied_for", "assigned", "inactive", "expired_reserved", "expired", "removed", "derelict",
+    ]);
+    expect(MOORING_STATUS_OPTIONS).not.toContain("default");
+  });
+});
+
+describe("mooringMarkerText (expiration statuses)", () => {
+  it("renders the bare label for expired/removed/derelict (no holder/boat lines)", () => {
+    expect(mooringMarkerText({ label: "Mooring 4", status: "expired" })).toBe("Mooring 4");
+    expect(mooringMarkerText({ label: "Mooring 5", status: "derelict", holderName: "x", vesselName: "y" })).toBe("Mooring 5");
   });
 });
 

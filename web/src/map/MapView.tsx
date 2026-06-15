@@ -336,6 +336,10 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
           "applied_for", MOORING_STATUS_COLORS.applied_for,
           "assigned", MOORING_STATUS_COLORS.assigned,
           "inactive", MOORING_STATUS_COLORS.inactive,
+          "expired_reserved", MOORING_STATUS_COLORS.expired_reserved,
+          "expired", MOORING_STATUS_COLORS.expired,
+          "removed", MOORING_STATUS_COLORS.removed,
+          "derelict", MOORING_STATUS_COLORS.derelict,
           MOORING_STATUS_COLORS.default,
         ],
       },
@@ -373,7 +377,11 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       const c = (mf.geometry as GeoJSON.Point | undefined)?.coordinates;
       if (!c) return null;
       const r = (mf.properties?.reservedRadiusM as number | undefined) ?? def;
-      return circlePolygon(c[0], c[1], r);
+      const circle = circlePolygon(c[0], c[1], r);
+      if (!circle) return null;
+      // Carry the mooring's status so the "show expired & derelict" filter hides the circle too.
+      circle.properties = { ...(circle.properties ?? {}), status: mf.properties?.status };
+      return circle;
     })
     .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
   upsertSource(map, "mooring-circles", { type: "FeatureCollection", features: circleFeatures });

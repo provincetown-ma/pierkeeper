@@ -11,7 +11,7 @@ import { useFlash } from "../flash/FlashProvider";
 import type { components } from "@harbor/core";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
-import { FEATURE_STYLES } from "../map/featureStyles";
+import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 
@@ -492,7 +492,7 @@ export default function AdminHarbor() {
                 <label className="block text-xs font-medium text-slate-600">Status
                   <select className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.status}
                     onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
-                    {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+                    {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
                 <label className="block text-xs font-medium text-slate-600">Owner
@@ -575,7 +575,7 @@ export default function AdminHarbor() {
                 <label className="block mb-1">Status
                   <select className="w-full border rounded px-2 py-1" value={mooringOpts.status}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
-                    {["available", "assigned", "applied_for", "inactive"].map((s) => <option key={s}>{s}</option>)}
+                    {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
                 <label className="block mb-1">Owner
