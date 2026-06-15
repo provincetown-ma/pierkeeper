@@ -3,8 +3,10 @@ package applications
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -31,6 +33,58 @@ type Permit struct {
 	HolderEmail   string     `json:"holderEmail"`
 	HolderName    *string    `json:"holderName"`
 	ApplicationID *uuid.UUID `json:"applicationId"`
+}
+
+// PermitDetail is the read DTO for the boater-facing single-permit page: the Permit
+// fields plus the permit type's price/billing period and the source application's vessel
+// snapshot (nullable when granted from a non-vessel application).
+type PermitDetail struct {
+	Permit
+	PriceCents    int      `json:"priceCents"`
+	BillingPeriod string   `json:"billingPeriod"`
+	VesselName    *string  `json:"vesselName"`
+	VesselType    *string  `json:"vesselType"`
+	VesselLoaFt   *float64 `json:"vesselLoaFt"`
+}
+
+// GetMyPermit returns one granted permit held by userID (holder-scoped: RLS to the tenant
+// + holder_user_id = me). ErrNotFound when the id isn't the caller's permit.
+func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uuid.UUID) (PermitDetail, error) {
+	var out PermitDetail
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		r, e := q.GetPermitForHolder(ctx, gen.GetPermitForHolderParams{ID: permitID, HolderUserID: userID})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if e != nil {
+			return e
+		}
+		out = PermitDetail{
+			Permit: Permit{
+				ID: r.ID, PermitTypeID: r.PermitTypeID, PermitTypeName: r.PermitTypeName,
+				PermitNumber: r.PermitNumber, Status: r.Status,
+				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
+				FieldValues: decodeFieldValues(r.FieldValues),
+				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				Conditional: r.Conditional,
+			},
+			PriceCents:    int(r.PriceCents),
+			BillingPeriod: r.BillingPeriod,
+			VesselName:    emptyToNil(r.VesselName),
+			VesselType:    emptyToNil(r.VesselType),
+			VesselLoaFt:   r.VesselLoaFt,
+		}
+		return e
+	})
+	return out, err
+}
+
+// emptyToNil normalizes a nullable vessel snapshot string to nil when empty (the columns
+// are NOT NULL DEFAULT '' on the application, so a non-vessel grant reads as "").
+func emptyToNil(s *string) *string {
+	if s == nil || *s == "" {
+		return nil
+	}
+	return s
 }
 
 // ListMyPermits returns the granted permits held by userID (RLS scopes to the tenant;

@@ -23,6 +23,7 @@ import AdminProfileFields from "./pages/AdminProfileFields";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
+import MyPermit from "./pages/MyPermit";
 import MyVessels from "./pages/MyVessels";
 import MyInsurance from "./pages/MyInsurance";
 import AdminApplications from "./pages/AdminApplications";
@@ -164,6 +165,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyInsurance />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/permits/:id"
+            element={
+              <RequireAuth>
+                <MyPermit />
               </RequireAuth>
             }
           />

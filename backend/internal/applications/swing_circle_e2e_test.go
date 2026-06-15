@@ -145,10 +145,10 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	}
 
 	// --- 2. Grant: reserved_radius_m set from R_c = SwingRadiusM(40, 5) ---
-	if e := svc.Approve(ctx, sc.tid, appID, sc.callerID, ""); e != nil {
+	if e := svc.Approve(ctx, sc.tid, appID, sc.callerID, "", ""); e != nil {
 		t.Fatalf("Approve: %v", e)
 	}
-	if e := svc.Assign(ctx, sc.tid, appID, sc.callerID, "", applications.AssignOpts{PermitNumber: "SWING-1"}); e != nil {
+	if e := svc.Assign(ctx, sc.tid, appID, sc.callerID, "", "", applications.AssignOpts{PermitNumber: "SWING-1"}); e != nil {
 		t.Fatalf("Assign(grant): %v", e)
 	}
 	wantRadius := spatial.SwingRadiusM(40, 5)
@@ -184,7 +184,7 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit second app: %v", err)
 	}
-	if e := svc.StartReview(ctx, sc.tid, app2, sc.callerID, ""); e != nil {
+	if e := svc.StartReview(ctx, sc.tid, app2, sc.callerID, "", ""); e != nil {
 		t.Fatalf("StartReview app2: %v", e)
 	}
 	// Propose at the same point must be rejected — proving Propose sizes R_c (at radius 0 it'd pass).
@@ -193,10 +193,10 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 		t.Fatalf("Propose at R_c-conflicting point: want ErrInvalidPlacement, got %v", e)
 	}
 	// Grant at the same point must also be rejected — proving grant sizes R_c.
-	if e := svc.Approve(ctx, sc.tid, app2, sc.callerID, ""); e != nil {
+	if e := svc.Approve(ctx, sc.tid, app2, sc.callerID, "", ""); e != nil {
 		t.Fatalf("Approve app2: %v", e)
 	}
-	if e := svc.Assign(ctx, sc.tid, app2, sc.callerID, "", applications.AssignOpts{Point: &proposePoint, PermitNumber: "SWING-2"}); !isInvalidPlacement(e) {
+	if e := svc.Assign(ctx, sc.tid, app2, sc.callerID, "", "", applications.AssignOpts{Point: &proposePoint, PermitNumber: "SWING-2"}); !isInvalidPlacement(e) {
 		t.Fatalf("Assign at R_c-conflicting point: want ErrInvalidPlacement, got %v", e)
 	}
 
@@ -278,10 +278,10 @@ func TestGrantMooringFromUnderReviewE2E(t *testing.T) {
 		t.Fatalf("Submit: %v", err)
 	}
 	// Start review, then grant directly — NO Approve in between.
-	if e := svc.StartReview(ctx, sc.tid, appID, sc.callerID, ""); e != nil {
+	if e := svc.StartReview(ctx, sc.tid, appID, sc.callerID, "", ""); e != nil {
 		t.Fatalf("StartReview: %v", e)
 	}
-	if e := svc.Assign(ctx, sc.tid, appID, sc.callerID, "", applications.AssignOpts{PermitNumber: "UR-GRANT-1"}); e != nil {
+	if e := svc.Assign(ctx, sc.tid, appID, sc.callerID, "", "", applications.AssignOpts{PermitNumber: "UR-GRANT-1"}); e != nil {
 		t.Fatalf("Assign(grant) from under_review: %v", e)
 	}
 

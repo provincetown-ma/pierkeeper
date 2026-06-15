@@ -38,7 +38,10 @@ func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, app
 // and opens the type's waitlist flag (so subsequent NEW applications auto-waitlist — B1).
 // waitlisted_at is (re)stamped now() so the app joins the back of the line. There is NO
 // retroactive sweep of other submitted apps — only this one moves.
-func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
+// host conforms to the adminAppTransition fn signature; Waitlist never grants, so it's
+// unused (no granted permit link).
+func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
+	_ = host
 	var toEmail, typeName string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
@@ -71,7 +74,7 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName)
+	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil)
 	return nil
 }
 
@@ -87,7 +90,7 @@ func (s *Service) Offer(ctx context.Context, tenantID, appID, admin uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName)
+	s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil)
 	return nil
 }
 
@@ -109,7 +112,7 @@ func (s *Service) OfferNext(ctx context.Context, tenantID, permitTypeID, admin u
 		return err
 	}
 	if offered {
-		s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName)
+		s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil)
 	}
 	return nil
 }
@@ -163,7 +166,7 @@ func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenant
 // AcceptOffer (applicant) accepts the offered spot. For a mooring type the application goes
 // to `approved` (the HM finalizes placement + permit number in the workspace); for any other
 // spatial mode it goes straight to `granted` (which mints the permit). Position-holding ends.
-func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
@@ -191,7 +194,7 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 		return err
 	}
 	// transition handles the granted side-effects (grantPermit) + event + email atomically.
-	return s.transition(ctx, tenantID, appID, to, userID, "", "applicant", nil)
+	return s.transition(ctx, tenantID, appID, to, userID, "", "applicant", host, nil)
 }
 
 // DeclineOffer (applicant) declines the offered spot. If stay is true the application returns
@@ -253,7 +256,7 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		return err
 	}
 	if nextOffered {
-		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType)
+		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil)
 	}
 	return nil
 }

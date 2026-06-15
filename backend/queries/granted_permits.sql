@@ -26,6 +26,23 @@ LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 WHERE pm.holder_user_id = $1
 ORDER BY pm.created_at DESC;
 
+-- name: GetPermitForHolder :one
+-- One granted permit, holder-scoped (RLS to the tenant + holder_user_id = me). Mirrors
+-- ListPermitsByHolder's columns and adds the permit type's price/billing_period plus the
+-- source application's vessel snapshot for the boater-facing permit detail page. Returns
+-- pgx.ErrNoRows when the id isn't the caller's permit (→ 404 in the service).
+SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
+       pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
+       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.id = $1 AND pm.holder_user_id = $2;
+
 -- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,

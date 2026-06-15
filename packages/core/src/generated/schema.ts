@@ -950,6 +950,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/permits/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the authenticated user's granted permits (holder-scoped detail) */
+        get: operations["getMyPermit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vessel-types": {
         parameters: {
             query?: never;
@@ -2224,6 +2241,41 @@ export interface components {
              * @description the source application this permit was granted from (admin read only)
              */
             applicationId?: string | null;
+        };
+        PermitDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            permitTypeId: string;
+            permitTypeName: string;
+            permitNumber?: string;
+            status: string;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodStart?: string | null;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodEnd?: string | null;
+            /** @description the type's custom field values */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+            spotLabel?: string | null;
+            /** Format: uuid */
+            mooringId?: string | null;
+            /** @description granted while the holder's required profile was incomplete; clears automatically when they complete it */
+            conditional?: boolean;
+            /** @description the permit type's price in cents */
+            priceCents?: number;
+            /** @description the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual) */
+            billingPeriod?: string;
+            /** @description the source application's snapshotted vessel name */
+            vesselName?: string | null;
+            /** @description the source application's snapshotted vessel type */
+            vesselType?: string | null;
+            /**
+             * Format: float
+             * @description the source application's snapshotted vessel length overall (ft)
+             */
+            vesselLoaFt?: number | null;
         };
         Charge: {
             /** Format: uuid */
@@ -5252,6 +5304,42 @@ export interface operations {
             };
             /** @description not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMyPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitDetail"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description permit not found or not the holder's */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

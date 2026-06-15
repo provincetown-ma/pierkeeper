@@ -1330,6 +1330,43 @@ type Permit struct {
 	Status         string             `json:"status"`
 }
 
+// PermitDetail defines model for PermitDetail.
+type PermitDetail struct {
+	// BillingPeriod the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual)
+	BillingPeriod *string `json:"billingPeriod,omitempty"`
+
+	// Conditional granted while the holder's required profile was incomplete; clears automatically when they complete it
+	Conditional *bool `json:"conditional,omitempty"`
+
+	// FieldValues the type's custom field values
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id          openapi_types.UUID      `json:"id"`
+	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
+
+	// PeriodEnd ISO date (YYYY-MM-DD) or null
+	PeriodEnd *string `json:"periodEnd,omitempty"`
+
+	// PeriodStart ISO date (YYYY-MM-DD) or null
+	PeriodStart    *string            `json:"periodStart,omitempty"`
+	PermitNumber   *string            `json:"permitNumber,omitempty"`
+	PermitTypeId   openapi_types.UUID `json:"permitTypeId"`
+	PermitTypeName string             `json:"permitTypeName"`
+
+	// PriceCents the permit type's price in cents
+	PriceCents *int    `json:"priceCents,omitempty"`
+	SpotLabel  *string `json:"spotLabel,omitempty"`
+	Status     string  `json:"status"`
+
+	// VesselLoaFt the source application's snapshotted vessel length overall (ft)
+	VesselLoaFt *float32 `json:"vesselLoaFt,omitempty"`
+
+	// VesselName the source application's snapshotted vessel name
+	VesselName *string `json:"vesselName,omitempty"`
+
+	// VesselType the source application's snapshotted vessel type
+	VesselType *string `json:"vesselType,omitempty"`
+}
+
 // PermitField defines model for PermitField.
 type PermitField struct {
 	// HmAssigned filled by the harbormaster at grant, not the applicant
@@ -2312,6 +2349,9 @@ type ServerInterface interface {
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(w http.ResponseWriter, r *http.Request)
+	// One of the authenticated user's granted permits (holder-scoped detail)
+	// (GET /permits/{id})
+	GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
@@ -2960,6 +3000,12 @@ func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 // The authenticated user's granted permits
 // (GET /permits/mine)
 func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One of the authenticated user's granted permits (holder-scoped detail)
+// (GET /permits/{id})
+func (_ Unimplemented) GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5322,6 +5368,32 @@ func (siw *ServerInterfaceWrapper) ListMyPermits(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyPermit operation middleware
+func (siw *ServerInterfaceWrapper) GetMyPermit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyPermit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPublicProfileFields operation middleware
 func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
 
@@ -5906,6 +5978,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/permits/{id}", wrapper.GetMyPermit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
@@ -9998,6 +10073,44 @@ func (response ListMyPermits401Response) VisitListMyPermitsResponse(w http.Respo
 	return nil
 }
 
+type GetMyPermitRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetMyPermitResponseObject interface {
+	VisitGetMyPermitResponse(w http.ResponseWriter) error
+}
+
+type GetMyPermit200JSONResponse PermitDetail
+
+func (response GetMyPermit200JSONResponse) VisitGetMyPermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyPermit401Response struct {
+}
+
+func (response GetMyPermit401Response) VisitGetMyPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMyPermit404Response struct {
+}
+
+func (response GetMyPermit404Response) VisitGetMyPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetPublicProfileFieldsRequestObject struct {
 }
 
@@ -10621,6 +10734,9 @@ type StrictServerInterface interface {
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(ctx context.Context, request ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error)
+	// One of the authenticated user's granted permits (holder-scoped detail)
+	// (GET /permits/{id})
+	GetMyPermit(ctx context.Context, request GetMyPermitRequestObject) (GetMyPermitResponseObject, error)
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
@@ -13715,6 +13831,32 @@ func (sh *strictHandler) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyPermitsResponseObject); ok {
 		if err := validResponse.VisitListMyPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyPermit operation middleware
+func (sh *strictHandler) GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetMyPermitRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyPermit(ctx, request.(GetMyPermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyPermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyPermitResponseObject); ok {
+		if err := validResponse.VisitGetMyPermitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

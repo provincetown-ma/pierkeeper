@@ -181,6 +181,82 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 	return id, err
 }
 
+const getPermitForHolder = `-- name: GetPermitForHolder :one
+SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
+       pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
+       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.id = $1 AND pm.holder_user_id = $2
+`
+
+type GetPermitForHolderParams struct {
+	ID           uuid.UUID `json:"id"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+}
+
+type GetPermitForHolderRow struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
+	ApplicationID   pgtype.UUID        `json:"application_id"`
+	HolderUserID    uuid.UUID          `json:"holder_user_id"`
+	PermitNumber    string             `json:"permit_number"`
+	Status          string             `json:"status"`
+	PeriodStart     pgtype.Date        `json:"period_start"`
+	PeriodEnd       pgtype.Date        `json:"period_end"`
+	FieldValues     []byte             `json:"field_values"`
+	MooringID       pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
+	Conditional     bool               `json:"conditional"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName  string             `json:"permit_type_name"`
+	PriceCents      int32              `json:"price_cents"`
+	BillingPeriod   string             `json:"billing_period"`
+	PermitSpotLabel string             `json:"permit_spot_label"`
+	VesselName      *string            `json:"vessel_name"`
+	VesselType      *string            `json:"vessel_type"`
+	VesselLoaFt     *float64           `json:"vessel_loa_ft"`
+}
+
+// One granted permit, holder-scoped (RLS to the tenant + holder_user_id = me). Mirrors
+// ListPermitsByHolder's columns and adds the permit type's price/billing_period plus the
+// source application's vessel snapshot for the boater-facing permit detail page. Returns
+// pgx.ErrNoRows when the id isn't the caller's permit (→ 404 in the service).
+func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolderParams) (GetPermitForHolderRow, error) {
+	row := q.db.QueryRow(ctx, getPermitForHolder, arg.ID, arg.HolderUserID)
+	var i GetPermitForHolderRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.PermitTypeID,
+		&i.ApplicationID,
+		&i.HolderUserID,
+		&i.PermitNumber,
+		&i.Status,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.FieldValues,
+		&i.MooringID,
+		&i.PermitSpotID,
+		&i.Conditional,
+		&i.CreatedAt,
+		&i.PermitTypeName,
+		&i.PriceCents,
+		&i.BillingPeriod,
+		&i.PermitSpotLabel,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+	)
+	return i, err
+}
+
 const getPermitForRevoke = `-- name: GetPermitForRevoke :one
 SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE id = $1
 `

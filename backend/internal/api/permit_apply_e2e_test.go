@@ -257,4 +257,52 @@ func TestPermitApplyE2E(t *testing.T) {
 	if r := userB.get("/api/v1/admin/permits"); r.StatusCode != 403 {
 		t.Fatalf("/admin/permits as non-admin expected 403, got %d", r.StatusCode)
 	}
+
+	// --- GET /permits/{id}: holder-scoped single-permit detail ---
+	type apiPermitDetail struct {
+		ID             string   `json:"id"`
+		PermitTypeName string   `json:"permitTypeName"`
+		PermitNumber   string   `json:"permitNumber"`
+		Status         string   `json:"status"`
+		PeriodStart    *string  `json:"periodStart"`
+		PeriodEnd      *string  `json:"periodEnd"`
+		SpotLabel      *string  `json:"spotLabel"`
+		PriceCents     int      `json:"priceCents"`
+		BillingPeriod  string   `json:"billingPeriod"`
+		VesselName     *string  `json:"vesselName"`
+		VesselType     *string  `json:"vesselType"`
+		VesselLoaFt    *float64 `json:"vesselLoaFt"`
+	}
+	kayakID := byNumber["KAYAK-1"].ID
+	var detail apiPermitDetail
+	decode(t, user.get("/api/v1/permits/"+kayakID), &detail)
+	if detail.ID != kayakID {
+		t.Fatalf("permit detail id = %q, want %q", detail.ID, kayakID)
+	}
+	if detail.PermitNumber != "KAYAK-1" || detail.PermitTypeName != "Kayak rack" || detail.Status != "active" {
+		t.Fatalf("permit detail core wrong: %+v", detail)
+	}
+	if detail.PriceCents != 12000 || detail.BillingPeriod != "monthly" {
+		t.Fatalf("permit detail type price/period wrong: priceCents=%d billingPeriod=%q", detail.PriceCents, detail.BillingPeriod)
+	}
+	if detail.PeriodStart == nil || *detail.PeriodStart == "" {
+		t.Fatalf("permit detail periodStart should be set, got %v", detail.PeriodStart)
+	}
+	if detail.SpotLabel == nil || *detail.SpotLabel != "Slot 1" {
+		t.Fatalf("permit detail spotLabel = %v, want Slot 1", detail.SpotLabel)
+	}
+
+	// A DIFFERENT user can't read A's permit by id → 404 (holder-scoped).
+	if r := userB.get("/api/v1/permits/" + kayakID); r.StatusCode != 404 {
+		t.Fatalf("GET /permits/{id} for non-holder expected 404, got %d", r.StatusCode)
+	}
+	// An unknown id → 404.
+	if r := user.get("/api/v1/permits/00000000-0000-0000-0000-000000000000"); r.StatusCode != 404 {
+		t.Fatalf("GET /permits/{unknown} expected 404, got %d", r.StatusCode)
+	}
+	// Unauthenticated → 401.
+	anon := e.client(t, ptown)
+	if r := anon.get("/api/v1/permits/" + kayakID); r.StatusCode != 401 {
+		t.Fatalf("GET /permits/{id} unauthenticated expected 401, got %d", r.StatusCode)
+	}
 }

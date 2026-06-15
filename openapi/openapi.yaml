@@ -788,6 +788,15 @@ paths:
       responses:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: not authenticated }
+  /permits/{id}:
+    get:
+      operationId: getMyPermit
+      summary: One of the authenticated user's granted permits (holder-scoped detail)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: permit, content: { application/json: { schema: { $ref: "#/components/schemas/PermitDetail" } } } }
+        "401": { description: not authenticated }
+        "404": { description: permit not found or not the holder's }
   /vessel-types:
     get:
       operationId: listVesselTypes
@@ -1749,6 +1758,26 @@ components:
         holderEmail: { type: string, description: "the permit holder's email (admin read only)" }
         holderName: { type: string, nullable: true, description: "the permit holder's display name (admin read only)" }
         applicationId: { type: string, format: uuid, nullable: true, description: "the source application this permit was granted from (admin read only)" }
+    PermitDetail:
+      type: object
+      required: [id, permitTypeId, permitTypeName, status]
+      properties:
+        id: { type: string, format: uuid }
+        permitTypeId: { type: string, format: uuid }
+        permitTypeName: { type: string }
+        permitNumber: { type: string }
+        status: { type: string }
+        periodStart: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        periodEnd: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
+        spotLabel: { type: string, nullable: true }
+        mooringId: { type: string, format: uuid, nullable: true }
+        conditional: { type: boolean, description: "granted while the holder's required profile was incomplete; clears automatically when they complete it" }
+        priceCents: { type: integer, description: "the permit type's price in cents" }
+        billingPeriod: { type: string, description: "the permit type's billing frequency (one_time|daily|weekly|monthly|seasonal|annual)" }
+        vesselName: { type: string, nullable: true, description: "the source application's snapshotted vessel name" }
+        vesselType: { type: string, nullable: true, description: "the source application's snapshotted vessel type" }
+        vesselLoaFt: { type: number, format: float, nullable: true, description: "the source application's snapshotted vessel length overall (ft)" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]

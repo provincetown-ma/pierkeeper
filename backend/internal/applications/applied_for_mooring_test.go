@@ -117,7 +117,7 @@ func TestGrantFlipsAppliedForMooringInPlace(t *testing.T) {
 	// Grant moving the point slightly (HM dragged the pin) — still inside the field, and the
 	// self-exclusion lets the re-validation pass against its own placeholder.
 	moved := pt(-70.1776, 42.0456)
-	if e := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{Point: &moved, PermitNumber: "AF-1"}); e != nil {
+	if e := f.svc.Assign(ctx, f.tenant, id, admin, "", "", applications.AssignOpts{Point: &moved, PermitNumber: "AF-1"}); e != nil {
 		t.Fatalf("grant: %v", e)
 	}
 	midAfter := appMooringID(t, f, id)
@@ -171,7 +171,7 @@ func TestRejectDeletesAppliedForMooring(t *testing.T) {
 	if mid == nil {
 		t.Fatalf("expected linked applied_for mooring")
 	}
-	if e := f.svc.Reject(ctx, f.tenant, id, admin, "no"); e != nil {
+	if e := f.svc.Reject(ctx, f.tenant, id, admin, "", "no"); e != nil {
 		t.Fatalf("reject point: %v", e)
 	}
 	var exists bool
@@ -190,7 +190,7 @@ func TestRejectDeletesAppliedForMooring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("submit claim: %v", err)
 	}
-	if e := f.svc.Reject(ctx, f.tenant, cid, admin, "no"); e != nil {
+	if e := f.svc.Reject(ctx, f.tenant, cid, admin, "", "no"); e != nil {
 		t.Fatalf("reject claim: %v", e)
 	}
 	var status string
@@ -268,11 +268,11 @@ func TestWaitlistedPointAppReservesNothing(t *testing.T) {
 	}
 	var owner uuid.UUID
 	_ = f.superPool.QueryRow(ctx, `SELECT user_id FROM permit_applications WHERE id=$1`, id).Scan(&owner)
-	if e := f.svc.AcceptOffer(ctx, f.tenant, id, owner); e != nil {
+	if e := f.svc.AcceptOffer(ctx, f.tenant, id, owner, ""); e != nil {
 		t.Fatalf("accept offer: %v", e)
 	}
 	// AcceptOffer for a mooring type goes to approved; the HM then grants.
-	if e := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "WL-1"}); e != nil {
+	if e := f.svc.Assign(ctx, f.tenant, id, admin, "", "", applications.AssignOpts{PermitNumber: "WL-1"}); e != nil {
 		t.Fatalf("grant waitlisted point: %v", e)
 	}
 	var n int

@@ -76,7 +76,16 @@ func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, 
 	})
 }
 
-func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName string) {
+// permitLink builds the boater-facing permit detail URL for a tenant host, mirroring
+// resetLink: the granted status email links straight to the holder's permit page.
+func (s *Service) permitLink(host string, permitID uuid.UUID) string {
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/account/permits/" + permitID.String()
+}
+
+// sendStatus emails the applicant a status update. host + permitID are threaded only for
+// the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
+// (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).
+func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName, host string, permitID uuid.UUID) {
 	if to == "" {
 		return
 	}
@@ -85,6 +94,7 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 	// status arms; the waitlist/offer arms override them so the mail reads correctly.
 	subject := name + " application update"
 	heading := "Application update"
+	var btn *email.Button
 	var line string
 	switch status {
 	case StatusApproved:
@@ -93,6 +103,9 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		line = "Your " + name + " application was not approved."
 	case StatusGranted:
 		line = "Your " + name + " application has been granted."
+		if permitID != uuid.Nil && host != "" {
+			btn = &email.Button{Text: "View your permit", URL: s.permitLink(host, permitID)}
+		}
 	case StatusProposed:
 		line = "The harbor master has proposed a location for your " + name + ". Sign in to review and accept or decline it."
 	case StatusOffered:
@@ -111,6 +124,7 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		Preheader: line,
 		Heading:   heading,
 		Body:      []string{line},
+		Button:    btn,
 	})
 }
 

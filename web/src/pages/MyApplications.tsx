@@ -161,27 +161,30 @@ export default function MyApplications() {
               ) : (
                 <ul className="divide-y rounded-xl border bg-white">
                   {permits.map((p) => (
-                    <li key={p.id} className="px-4 py-3">
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="font-medium text-slate-800">{p.permitTypeName}</span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {p.conditional && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                              Conditional
-                            </span>
-                          )}
-                          <PermitStatusBadge status={p.status} />
+                    <li key={p.id}>
+                      <Link to={`/account/permits/${p.id}`} className="block px-4 py-3 hover:bg-slate-50">
+                        <div className="flex justify-between items-center gap-2">
+                          <span className="font-medium text-slate-800">{p.permitTypeName}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {p.conditional && (
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                Conditional
+                              </span>
+                            )}
+                            <PermitStatusBadge status={p.status} />
+                            <span className="text-slate-400" aria-hidden>→</span>
+                          </div>
                         </div>
-                      </div>
-                      <div className="mt-1 text-sm text-slate-500 space-x-3">
-                        {p.permitNumber ? (
-                          <span>Permit #{p.permitNumber}</span>
-                        ) : (
-                          <span className="text-slate-400">Permit # pending</span>
-                        )}
-                        <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
-                        {p.spotLabel && <span>{p.spotLabel}</span>}
-                      </div>
+                        <div className="mt-1 text-sm text-slate-500 space-x-3">
+                          {p.permitNumber ? (
+                            <span>Permit #{p.permitNumber}</span>
+                          ) : (
+                            <span className="text-slate-400">Permit # pending</span>
+                          )}
+                          <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
+                          {p.spotLabel && <span>{p.spotLabel}</span>}
+                        </div>
+                      </Link>
                     </li>
                   ))}
                 </ul>

@@ -714,6 +714,29 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   holder-scoped `/permits/mine` path omits them). Covered by `TestPermitApplyE2E` (holder A sees
   both grants active; user B sees none; admin sees the tenant's two **with holder/application
   ids**, `/permits/mine` omits them; non-admin → 403).
+- **Boater permit detail read (`GET /permits/{id}`):** holder-scoped single-permit read
+  (`RequireTenant`+`RequireAuth`) → a **`PermitDetail`** schema = the `Permit` fields **plus**
+  the permit type's `priceCents` + `billingPeriod` and the source application's vessel snapshot
+  (`vesselName`/`vesselType`/`vesselLoaFt`, nullable). Backed by `GetPermitForHolder`
+  (`queries/granted_permits.sql`, `WHERE pm.id=$1 AND pm.holder_user_id=$2` + `JOIN permit_types`
+  + `LEFT JOIN permit_spots`/`permit_applications`) → `applications.Service.GetMyPermit`
+  (`permits_read.go`, `WithTenantTx`; `pgx.ErrNoRows` → `ErrNotFound` → **404** when the id isn't
+  the caller's). Handler `GetMyPermit` (`internal/api/application_handlers.go`, `permitDetailToAPI`).
+  Powers the boater permit page. Covered by `TestPermitApplyE2E` (holder gets the detail incl.
+  permit #, period, spot, type price/period; another user → 404; unknown id → 404; unauth → 401).
+- **Boater permit page (`web/src/pages/MyPermit.tsx`, `/account/permits/:id`, "Permit",
+  `RequireAuth`):** the single granted-permit view — a prominent **permit number** header (or
+  "Permit # pending" when empty), type name + `PermitStatusBadge` (reused from `MyApplications`),
+  a "Conditional" badge, the period (`periodStart → periodEnd`, "No expiry" when null), the vessel
+  line (name · type · LOA), labeled custom field values (labels resolved from the public
+  `GET /apply/permit-types` catalog; unresolved ids fall back to the raw key), the spot/mooring
+  label, and a **Cost** section from `GET /charges/mine` filtered to this permit (`charge.permitId`)
+  — balance-due total + each charge (description · amount · `ChargeStatusBadge`) via the `money`
+  helper. `PageShell.backLink` → `/applications`. Each permit row in **`MyApplications.tsx`**
+  ("My permits (granted)") links to `/account/permits/{id}` (whole-row `Link`). The webui
+  `routeTable` gains `/account/permits/:id` ("Permit"). Test: `MyPermit.test.tsx` (MSW + RTL —
+  prominent number, status/period/vessel, this-permit charges only, "Permit # pending", 404
+  not-found state).
 - **HM Permits page (`web/src/pages/AdminPermits.tsx`, `/admin/permits`, "Permits",
   `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
   of `GET /admin/permits`, then **client-side** search/filter (instant, no refetch): a search box
@@ -844,6 +867,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `CountOpenApplications` (it reads as "waiting on the boater," not needs-action). All mail is
   best-effort (a failure never rolls back the tx).
 - **Email** (Postmark via `Mailer`) on submit/approve/reject/grant/propose; best-effort.
+  The **granted** status email carries a **"View your permit" CTA** linking straight to the
+  holder's permit page — `transition` captures the minted `grantedPermitID` and threads it +
+  the tenant `host` into `sendStatus`, which builds `<origin>/account/permits/<id>` via the
+  `permitLink(host, permitID)` helper (sibling of `resetLink`). `host` is threaded through the
+  transition methods (`Approve`/`Reject`/`StartReview`/`Accept`/`Decline`/`Assign`/`AcceptOffer`,
+  via `adminAppTransition` passing `hostFrom(ctx)`); non-grant arms pass `host=""`/`uuid.Nil` so
+  the button is omitted. Asserted by `transition_test.go` (`capMailer` captures the granted
+  email's HTML + text both containing `/account/permits/`).
   Transactional copy **names the permit type** (e.g. "Your Kayak rack application…", "New
   Kayak rack application") rather than hardcoding "mooring" — `Submit` captures the type name
   (from `GetActivePermitType`/`GetMooringPermitTypeID`, both now select `name`) and the
@@ -878,7 +909,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   returns the count of open applications (submitted/under_review/proposed) for the in-app
   badge on the admin's "Review applications" link (`Harbor.tsx`).
 - **Endpoints:** public `POST /applications` (`tenancy.RequireTenant`, auth optional),
-  authed `GET /applications/mine` + `GET /permits/mine` + `POST /applications/{id}/withdraw` +
+  authed `GET /applications/mine` + `GET /permits/mine` + `GET /permits/{id}` (holder-scoped
+  `PermitDetail`) + `POST /applications/{id}/withdraw` +
   `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2) +
   **`GET`/`POST /applications/{id}/messages`** (owner-scoped thread read/reply),
   admin `GET /admin/applications` + `GET /admin/applications/{id}` (the rich `AdminApplicationDetail`) +
@@ -917,7 +949,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   round-trip are MSW-tested (`ApplyPanel.test.tsx`). `/applications`
   (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
   two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
-  (type name, permit #, active/expired/revoked badge, period, spot label) and **"Pending
+  (type name, permit #, active/expired/revoked badge, period, spot label — each row is a
+  whole-row `Link` to the boater permit page `/account/permits/{id}`) and **"Pending
   applications"** from `GET /applications/mine`, now showing each application's
   `permitTypeName` (any permit type, not just mooring) alongside kind/status + the
   counter-proposal accept/decline UI. **Waitlist UI (Slice 2, C1 — built):**

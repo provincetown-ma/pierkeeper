@@ -646,14 +646,14 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 	return out, err
 }
 
-func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, "admin", nil)
+func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, "admin", host, nil)
 }
-func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, "admin", nil)
+func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, "admin", host, nil)
 }
-func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, "admin", nil)
+func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, "admin", host, nil)
 }
 
 // Propose records the harbor master's suggested location (validated) + optional permit
@@ -714,24 +714,24 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		return err
 	}
 	_ = host
-	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName)
+	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName, "", uuid.Nil)
 	return nil
 }
 
 // Accept (applicant) accepts a proposed location → assigned at the proposed point.
-func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	return s.transition(ctx, tenantID, appID, StatusGranted, userID, "", "applicant", nil)
+	return s.transition(ctx, tenantID, appID, StatusGranted, userID, "", "applicant", host, nil)
 }
 
 // Decline (applicant) rejects a proposed location → back to under_review.
-func (s *Service) Decline(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
+func (s *Service) Decline(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, userID, "", "applicant", nil)
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, userID, "", "applicant", host, nil)
 }
 
 // requireOwner verifies the application belongs to userID (for applicant actions).
@@ -765,20 +765,23 @@ type AssignOpts struct {
 	FieldValues map[string]any
 }
 
-func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
-	return s.transition(ctx, tenantID, appID, StatusGranted, admin, note, "admin", &opts)
+func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string, opts AssignOpts) error {
+	return s.transition(ctx, tenantID, appID, StatusGranted, admin, note, "admin", host, &opts)
 }
 
 // transition validates the move, applies mooring-status effects, records the event,
 // and emails the applicant (best-effort, after commit) — all in one tx. opts is non-nil
 // only for assign (the moved location + permit number); actorKind is "admin" or "applicant".
-func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind string, opts *AssignOpts) error {
+func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind, host string, opts *AssignOpts) error {
 	var toEmail, typeName string
 	// needsNumber: this grant landed without a permit number on a boater-driven path
 	// (a waitlist-offer accept or a numberless counter-proposal) — the HM must assign one
 	// to finalize. Captured for the post-commit admin notification.
 	var needsNumber bool
 	var holderName string
+	// grantedPermitID is the permit minted on a granted transition; threaded to the granted
+	// status email so it can link the holder straight to their permit page.
+	var grantedPermitID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -1030,6 +1033,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			if e != nil {
 				return e
 			}
+			grantedPermitID = permitID
 
 			// Raise the permit-fee charge (offline; status 'owed') for this grant. Skip
 			// entirely when the type is free ($0). The charge references the new permit;
@@ -1061,7 +1065,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, to, typeName)
+	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID)
 	if needsNumber {
 		// Best-effort, after commit: a boater-driven grant landed without a number; the HM
 		// must assign one in Permits to finalize.

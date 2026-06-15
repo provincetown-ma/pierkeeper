@@ -3,6 +3,7 @@ package applications_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -19,11 +20,11 @@ func TestGrantRequiresPermitNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The HM grant must carry a permit number (every permit has one — it's also the mooring's name).
-	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", applications.AssignOpts{}); !errors.Is(err, applications.ErrPermitNumberRequired) {
+	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", "", applications.AssignOpts{}); !errors.Is(err, applications.ErrPermitNumberRequired) {
 		t.Fatalf("grant without permit number: want ErrPermitNumberRequired, got %v", err)
 	}
 	// With a number it succeeds.
-	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", applications.AssignOpts{PermitNumber: "P-9"}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", "", applications.AssignOpts{PermitNumber: "P-9"}); err != nil {
 		t.Fatalf("grant with permit number: %v", err)
 	}
 }
@@ -37,11 +38,19 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Approve(ctx, f.tenant, id, admin, "looks good"); err != nil {
+	if err := f.svc.Approve(ctx, f.tenant, id, admin, "", "looks good"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "app.localhost", "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatalf("assign: %v", err)
+	}
+	// The granted status email links straight to the holder's permit page (the
+	// /account/permits/{id} CTA), built from the tenant host like resetLink.
+	f.mailer.mu.Lock()
+	grantMail := f.mailer.last
+	f.mailer.mu.Unlock()
+	if !strings.Contains(grantMail.HTMLBody, "/account/permits/") || !strings.Contains(grantMail.TextBody, "/account/permits/") {
+		t.Fatalf("granted email missing permit link CTA:\nHTML=%s\nTEXT=%s", grantMail.HTMLBody, grantMail.TextBody)
 	}
 	// a new assigned mooring exists near the point, owned by the applicant
 	var n int
@@ -51,7 +60,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 		t.Fatalf("expected 1 assigned mooring at the point, got %d", n)
 	}
 	// illegal transition: assign again
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); !errors.Is(err, applications.ErrIllegalTransition) {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", "", applications.AssignOpts{}); !errors.Is(err, applications.ErrIllegalTransition) {
 		t.Fatalf("expected ErrIllegalTransition, got %v", err)
 	}
 }
@@ -69,7 +78,7 @@ func TestAssignPointDirectlyFromSubmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Grant directly from submitted (no Approve / Start review hop).
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatalf("assign from submitted: %v", err)
 	}
 	var status string
@@ -101,10 +110,10 @@ func TestAssignClaimExistingAssignsTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Approve(ctx, f.tenant, id, admin, ""); err != nil {
+	if err := f.svc.Approve(ctx, f.tenant, id, admin, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var status string
@@ -121,7 +130,7 @@ func TestRejectClaimExistingReleasesMooring(t *testing.T) {
 	admin := f.adminID
 	mid := f.mooringID
 	id, _, _ := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindClaimExisting, MooringID: &mid, ApplicantEmail: "a@x.test"}))
-	if err := f.svc.Reject(ctx, f.tenant, id, admin, "no"); err != nil {
+	if err := f.svc.Reject(ctx, f.tenant, id, admin, "", "no"); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
 	var status string

@@ -157,8 +157,9 @@ func parseUUIDPtr(p *string) *uuid.UUID {
 	return nil
 }
 
-// adminAppTransition is the shared body of the four admin transition handlers.
-func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *string, fn func(ctx context.Context, tenantID, appID, admin uuid.UUID, note string) error) error {
+// adminAppTransition is the shared body of the four admin transition handlers. host is
+// threaded so the granted status email can link straight to the holder's permit page.
+func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *string, fn func(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error) error {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI {
@@ -168,7 +169,7 @@ func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *
 	if note != nil {
 		n = *note
 	}
-	return fn(ctx, t.ID, appID, id.SubjectID, n)
+	return fn(ctx, t.ID, appID, id.SubjectID, hostFrom(ctx), n)
 }
 
 func noteOf(b *TransitionRequest) *string {
@@ -274,6 +275,42 @@ func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject
 		out = append(out, permitToAPI(p))
 	}
 	return ListMyPermits200JSONResponse(out), nil
+}
+
+func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) (GetMyPermitResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || id.Realm != auth.RealmTenant {
+		return GetMyPermit401Response{}, nil
+	}
+	p, err := s.apps.GetMyPermit(ctx, t.ID, id.SubjectID, req.Id)
+	if errors.Is(err, applications.ErrNotFound) {
+		return GetMyPermit404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetMyPermit200JSONResponse(permitDetailToAPI(p)), nil
+}
+
+// permitDetailToAPI maps a service PermitDetail to the generated API model — the Permit
+// fields plus the type price/period and the nullable vessel snapshot.
+func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
+	base := permitToAPI(p.Permit)
+	out := PermitDetail{
+		Id: base.Id, PermitTypeId: base.PermitTypeId, PermitTypeName: base.PermitTypeName,
+		PermitNumber: base.PermitNumber, Status: base.Status,
+		PeriodStart: base.PeriodStart, PeriodEnd: base.PeriodEnd,
+		FieldValues: base.FieldValues, SpotLabel: base.SpotLabel,
+		MooringId: base.MooringId, Conditional: base.Conditional,
+		PriceCents: &p.PriceCents, BillingPeriod: &p.BillingPeriod,
+		VesselName: p.VesselName, VesselType: p.VesselType,
+	}
+	if p.VesselLoaFt != nil {
+		v := float32(*p.VesselLoaFt)
+		out.VesselLoaFt = &v
+	}
+	return out
 }
 
 func (s *Server) ListPermits(ctx context.Context, _ ListPermitsRequestObject) (ListPermitsResponseObject, error) {
@@ -633,7 +670,7 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 	if !okT || !okI || id.Realm != auth.RealmTenant {
 		return AcceptProposal401Response{}, nil
 	}
-	err := s.apps.Accept(ctx, t.ID, req.Id, id.SubjectID)
+	err := s.apps.Accept(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -654,7 +691,7 @@ func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequest
 	if !okT || !okI || id.Realm != auth.RealmTenant {
 		return DeclineProposal401Response{}, nil
 	}
-	err := s.apps.Decline(ctx, t.ID, req.Id, id.SubjectID)
+	err := s.apps.Decline(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return DeclineProposal403Response{}, nil
@@ -693,7 +730,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			opts.FieldValues = *req.Body.FieldValues
 		}
 	}
-	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, note, opts)
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):

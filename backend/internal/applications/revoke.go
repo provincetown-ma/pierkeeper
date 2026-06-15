@@ -76,7 +76,7 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 		return err
 	}
 	if nextOffered {
-		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType)
+		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil)
 	}
 	return nil
 }
