@@ -1,0 +1,193 @@
+package applications
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+// Mooring lifecycle statuses driven by the expiration sweep (migration 0042). The base set
+// (available/applied_for/assigned/inactive) lives in migration 0014; these are the
+// expiration additions. removed/derelict are set by HM actions in slice 3b (not the sweep).
+const (
+	mooringAssigned        = "assigned"
+	mooringAppliedFor      = "applied_for"
+	mooringExpiredReserved = "expired_reserved" // permit lapsed into its renewal grace window
+	mooringExpired         = "expired"          // permit fully lapsed, no waitlist taker (hidden)
+)
+
+// ProcessExpirations runs the daily expiration sweep for one tenant, evaluated against
+// `today`. It is idempotent (running it twice on the same day is a no-op): permit expiry is
+// guarded to status='active' and mooring transitions are set to a target status the second
+// run resolves to the same value. Everything happens in ONE WithTenantTx so RLS scopes the
+// reads/writes to the tenant and the whole sweep is atomic.
+//
+// For each active, dated permit the three phases are, by where `today` falls relative to
+// period_end and the renewal grace window (graceEnd = period_end + renewal_grace_days, only
+// for a renewable type):
+//   - today ≤ period_end  : still valid (e.g. just renewed). If its mooring is sitting at
+//     expired_reserved from a prior grace phase, restore it to 'assigned'. Else no-op.
+//   - period_end < today ≤ graceEnd : in the renewal grace window. An 'assigned' mooring is
+//     reserved as 'expired_reserved'; the permit stays 'active'.
+//   - today > graceEnd    : lapsed (not renewed). Expire the permit, then free the spot:
+//     a mooring permit hands the freed mooring to the next waitlisted applicant (offer it +
+//     mooring → applied_for) or, if none, hides the mooring ('expired'); a spots/none/area
+//     permit offers the freed capacity to the top waitlisted applicant (existing
+//     offerTopWaitlisted path — the spot is auto-assigned at grant).
+//
+// Post-commit it emails any applicant who was offered a freed mooring/spot. It returns the
+// number of dated active permits the sweep inspected (the manual-sweep endpoint surfaces this).
+func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, today time.Time) (int, error) {
+	today = today.UTC()
+	// Offers raised this sweep, emailed after commit (best-effort, like the other status arms).
+	type offer struct{ email, typeName string }
+	var offers []offer
+	var processed int
+
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		permits, e := q.ListExpiringPermits(ctx)
+		if e != nil {
+			return e
+		}
+		processed = len(permits)
+		for _, p := range permits {
+			if !p.PeriodEnd.Valid {
+				continue // defensive; the query already filters NULL period_end
+			}
+			periodEnd := p.PeriodEnd.Time.UTC()
+			grace := 0
+			if p.Renewable {
+				grace = int(p.RenewalGraceDays)
+			}
+			graceEnd := periodEnd.AddDate(0, 0, grace)
+
+			switch {
+			case !today.After(periodEnd):
+				// Still valid (today ≤ period_end). A renewed permit whose mooring was reserved
+				// during a prior grace phase is restored to 'assigned'.
+				if e := s.restoreReservedMooring(ctx, q, p.MooringID); e != nil {
+					return e
+				}
+
+			case !today.After(graceEnd):
+				// In grace (period_end < today ≤ graceEnd): reserve an 'assigned' mooring as
+				// expired_reserved; the permit stays active (a renewal restores it above).
+				if e := s.reserveExpiringMooring(ctx, q, p.MooringID); e != nil {
+					return e
+				}
+
+			default:
+				// Lapsed (today > graceEnd): expire the permit + free the spot.
+				if e := q.ExpirePermit(ctx, p.ID); e != nil {
+					return e
+				}
+				em, tn, offered, e := s.freeSpotForExpiredPermit(ctx, q, tenantID, p)
+				if e != nil {
+					return e
+				}
+				if offered {
+					offers = append(offers, offer{em, tn})
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, o := range offers {
+		s.sendStatus(ctx, tenantID, o.email, StatusOffered, o.typeName, "", uuid.Nil)
+	}
+	return processed, nil
+}
+
+// restoreReservedMooring flips a mooring that is sitting at expired_reserved back to assigned
+// (the holder renewed before grace ran out). No-op when there's no mooring or it isn't
+// currently expired_reserved (so a normal 'assigned' mooring is left untouched).
+func (s *Service) restoreReservedMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) error {
+	if !mooringID.Valid {
+		return nil
+	}
+	mid := uuid.UUID(mooringID.Bytes)
+	st, e := q.GetMooringStatus(ctx, mid)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	if st != mooringExpiredReserved {
+		return nil
+	}
+	return q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringAssigned})
+}
+
+// reserveExpiringMooring flips an 'assigned' mooring to expired_reserved while its permit is in
+// the renewal grace window. No-op when there's no mooring or it isn't currently 'assigned' (so
+// it's idempotent — a second sweep on an already-expired_reserved mooring leaves it alone).
+func (s *Service) reserveExpiringMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) error {
+	if !mooringID.Valid {
+		return nil
+	}
+	mid := uuid.UUID(mooringID.Bytes)
+	st, e := q.GetMooringStatus(ctx, mid)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	if st != mooringAssigned {
+		return nil
+	}
+	return q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpiredReserved})
+}
+
+// freeSpotForExpiredPermit frees the capacity of a just-expired permit and tries to hand it to
+// the next in line. Returns the offered applicant's email + type name (and offered=true) when
+// an offer was raised, so the caller can email after commit.
+//   - mooring permit (mooring_id set): offerFreedMooring hands the EXACT freed mooring to the
+//     next waitlisted applicant (mooring → applied_for, app gets offered_mooring_id); if the
+//     waitlist is empty the mooring is hidden ('expired').
+//   - spots/none/area: offer the freed capacity to the top waitlisted applicant via the
+//     existing offerTopWaitlisted (the spot is auto-assigned at grant — no mooring change).
+func (s *Service) freeSpotForExpiredPermit(ctx context.Context, q *gen.Queries, tenantID uuid.UUID, p gen.ListExpiringPermitsRow) (email, typeName string, offered bool, err error) {
+	if p.SpatialMode == spatialMooring && p.MooringID.Valid {
+		mid := uuid.UUID(p.MooringID.Bytes)
+		em, tn, ok, e := s.offerFreedMooring(ctx, q, tenantID, mid, p.PermitTypeID)
+		if e != nil {
+			return "", "", false, e
+		}
+		if !ok {
+			// No taker: hide the freed mooring until the HM acts (slice 3b).
+			if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpired}); e != nil {
+				return "", "", false, e
+			}
+		}
+		return em, tn, ok, nil
+	}
+	// spots / none / area: offer the freed capacity to the top waitlisted applicant (system).
+	return s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")
+}
+
+// SweepAllTenants runs ProcessExpirations for every tenant. Tenant rows live in the non-RLS
+// tenants table, read via the plain (non-tenant) Queries(); the per-tenant sweep then runs
+// inside WithTenantTx. Best-effort per tenant: a failure for one tenant is logged and the
+// sweep continues with the next.
+func (s *Service) SweepAllTenants(ctx context.Context, today time.Time) error {
+	tenants, err := s.store.Queries().ListTenants(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tenants {
+		if _, e := s.ProcessExpirations(ctx, t.ID, today); e != nil {
+			log.Printf("expiration sweep failed for tenant %s: %v", t.ID, e)
+		}
+	}
+	return nil
+}

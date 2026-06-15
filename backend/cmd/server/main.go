@@ -85,6 +85,24 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	// Daily permit-expiration sweep: run once on startup, then every 24h. Per-tenant inside
+	// WithTenantTx (RLS). Best-effort — errors are logged, never fatal — and non-blocking so it
+	// doesn't delay serving. Untested-by-design (the tested logic lives in the service).
+	go func() {
+		runSweep := func() {
+			if err := appsvc.SweepAllTenants(context.Background(), time.Now().UTC()); err != nil {
+				log.Printf("expiration sweep error: %v", err)
+			}
+		}
+		runSweep()
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			runSweep()
+		}
+	}()
+
 	log.Printf("harbor-master listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())
 }

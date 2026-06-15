@@ -97,7 +97,7 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
-       a.created_at, a.application_number, a.vessel_id,
+       a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
@@ -195,3 +195,41 @@ WHERE id = $1;
 -- Delete a point application's placeholder mooring on reject/withdraw. Guarded to status
 -- 'applied_for' so an already-granted (assigned) mooring is never removed.
 DELETE FROM moorings WHERE id = $1 AND status = 'applied_for';
+
+-- ---------- expiration engine (slice 3a) ----------
+
+-- name: ListExpiringPermits :many
+-- Every active permit that has an expiry date (period_end), joined to its type's renewal +
+-- spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
+-- RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+-- never lapse and are excluded.
+SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.permit_spot_id,
+       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
+FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+WHERE p.status = 'active' AND p.period_end IS NOT NULL;
+
+-- name: ExpirePermit :exec
+-- Flip an ACTIVE permit to 'expired'. Guarded to status='active' so a re-run of the sweep
+-- (idempotent) never double-expires; 0 rows affected when already expired/revoked.
+UPDATE permits SET status = 'expired' WHERE id = $1 AND status = 'active';
+
+-- name: SetMooringStatus :exec
+-- Set a mooring's lifecycle status (used by the expiration sweep to drive assigned →
+-- expired_reserved → expired/applied_for, and back to assigned on renewal). RLS-scoped.
+UPDATE moorings SET status = $2 WHERE id = $1;
+
+-- name: GetMooringStatus :one
+SELECT status FROM moorings WHERE id = $1;
+
+-- name: OfferFreedMooring :exec
+-- Offer the exact freed mooring to a waitlisted application: stamp the specific mooring id
+-- and flip the application to 'offered'. The mooring itself is set to 'applied_for' (reserved
+-- for this offer) separately. RLS-scoped.
+UPDATE permit_applications
+SET offered_mooring_id = $2, status = 'offered', updated_at = now()
+WHERE id = $1;
+
+-- name: ClearOfferedMooring :exec
+-- Clear the freed-mooring offer pointer once the offer is granted (accepted) or re-offered to
+-- the next in line (declined). RLS-scoped.
+UPDATE permit_applications SET offered_mooring_id = NULL, updated_at = now() WHERE id = $1;

@@ -223,8 +223,9 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				feat(c.GeomJson, map[string]any{"id": c.ID.String(), "name": c.Name}))
 		}
 
-		// moorings (owner info gated by policy)
-		ms, e := q.ListMoorings(ctx)
+		// moorings (owner info gated by policy). The public map HIDES expired/removed/derelict
+		// moorings (ListPublicMoorings); the admin harbor editor reads all via ListMoorings.
+		ms, e := q.ListPublicMoorings(ctx)
 		if e != nil {
 			return e
 		}

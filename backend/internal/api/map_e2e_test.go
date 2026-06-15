@@ -110,6 +110,34 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail}
 }
 
+// anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.
+func (e *mapEnv) anon(t *testing.T, host string) *client {
+	c := e.client(t, host)
+	c.ensureCSRF()
+	return c
+}
+
+// publicMapHasMooring reports whether the public /map FeatureCollection includes the mooring id
+// (the public read hides expired/removed/derelict moorings).
+func (e *mapEnv) publicMapHasMooring(t *testing.T, host, mooringID string) bool {
+	t.Helper()
+	c := e.client(t, host)
+	var m struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	decode(t, c.get("/api/v1/map"), &m)
+	for _, f := range m.Moorings.Features {
+		if id, _ := f.Properties["id"].(string); id == mooringID {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *mapEnv) client(t *testing.T, host string) *client {
 	jar, _ := cookiejar.New(nil)
 	addr := e.addr

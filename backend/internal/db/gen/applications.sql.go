@@ -102,6 +102,17 @@ func (q *Queries) ClaimMooringIfAvailable(ctx context.Context, id uuid.UUID) (uu
 	return id_2, err
 }
 
+const clearOfferedMooring = `-- name: ClearOfferedMooring :exec
+UPDATE permit_applications SET offered_mooring_id = NULL, updated_at = now() WHERE id = $1
+`
+
+// Clear the freed-mooring offer pointer once the offer is granted (accepted) or re-offered to
+// the next in line (declined). RLS-scoped.
+func (q *Queries) ClearOfferedMooring(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearOfferedMooring, id)
+	return err
+}
+
 const countOpenApplications = `-- name: CountOpenApplications :one
 SELECT count(*)::int FROM permit_applications
 WHERE status IN ('submitted', 'under_review', 'proposed')
@@ -266,6 +277,17 @@ func (q *Queries) DeleteAppliedForMooring(ctx context.Context, id uuid.UUID) err
 	return err
 }
 
+const expirePermit = `-- name: ExpirePermit :exec
+UPDATE permits SET status = 'expired' WHERE id = $1 AND status = 'active'
+`
+
+// Flip an ACTIVE permit to 'expired'. Guarded to status='active' so a re-run of the sweep
+// (idempotent) never double-expires; 0 rows affected when already expired/revoked.
+func (q *Queries) ExpirePermit(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, expirePermit, id)
+	return err
+}
+
 const getActivePermitType = `-- name: GetActivePermitType :one
 SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity
 FROM permit_types WHERE id = $1
@@ -336,7 +358,7 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
-       a.created_at, a.application_number, a.vessel_id,
+       a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
        a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
@@ -362,6 +384,7 @@ type GetApplicationForAdminRow struct {
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	ApplicationNumber        int32              `json:"application_number"`
 	VesselID                 pgtype.UUID        `json:"vessel_id"`
+	OfferedMooringID         pgtype.UUID        `json:"offered_mooring_id"`
 	PermitTypeID             uuid.UUID          `json:"permit_type_id"`
 	FieldValues              []byte             `json:"field_values"`
 	PermitSpotID             pgtype.UUID        `json:"permit_spot_id"`
@@ -395,6 +418,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.CreatedAt,
 		&i.ApplicationNumber,
 		&i.VesselID,
+		&i.OfferedMooringID,
 		&i.PermitTypeID,
 		&i.FieldValues,
 		&i.PermitSpotID,
@@ -449,6 +473,17 @@ func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitT
 		&i.Capacity,
 	)
 	return i, err
+}
+
+const getMooringStatus = `-- name: GetMooringStatus :one
+SELECT status FROM moorings WHERE id = $1
+`
+
+func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getMooringStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const getPermitSpot = `-- name: GetPermitSpot :one
@@ -727,6 +762,59 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicati
 	return items, nil
 }
 
+const listExpiringPermits = `-- name: ListExpiringPermits :many
+
+SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.permit_spot_id,
+       pt.renewable, pt.renewal_grace_days, pt.spatial_mode
+FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
+WHERE p.status = 'active' AND p.period_end IS NOT NULL
+`
+
+type ListExpiringPermitsRow struct {
+	ID               uuid.UUID   `json:"id"`
+	PermitTypeID     uuid.UUID   `json:"permit_type_id"`
+	PeriodEnd        pgtype.Date `json:"period_end"`
+	MooringID        pgtype.UUID `json:"mooring_id"`
+	PermitSpotID     pgtype.UUID `json:"permit_spot_id"`
+	Renewable        bool        `json:"renewable"`
+	RenewalGraceDays int32       `json:"renewal_grace_days"`
+	SpatialMode      string      `json:"spatial_mode"`
+}
+
+// ---------- expiration engine (slice 3a) ----------
+// Every active permit that has an expiry date (period_end), joined to its type's renewal +
+// spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
+// RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
+// never lapse and are excluded.
+func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermitsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiringPermits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiringPermitsRow
+	for rows.Next() {
+		var i ListExpiringPermitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PermitTypeID,
+			&i.PeriodEnd,
+			&i.MooringID,
+			&i.PermitSpotID,
+			&i.Renewable,
+			&i.RenewalGraceDays,
+			&i.SpatialMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFieldsForPermitType = `-- name: ListFieldsForPermitType :many
 SELECT id, label, field_type, required, options, hm_assigned FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position
@@ -837,6 +925,25 @@ func (q *Queries) NextApplicationNumber(ctx context.Context) (int32, error) {
 	return column_1, err
 }
 
+const offerFreedMooring = `-- name: OfferFreedMooring :exec
+UPDATE permit_applications
+SET offered_mooring_id = $2, status = 'offered', updated_at = now()
+WHERE id = $1
+`
+
+type OfferFreedMooringParams struct {
+	ID               uuid.UUID   `json:"id"`
+	OfferedMooringID pgtype.UUID `json:"offered_mooring_id"`
+}
+
+// Offer the exact freed mooring to a waitlisted application: stamp the specific mooring id
+// and flip the application to 'offered'. The mooring itself is set to 'applied_for' (reserved
+// for this offer) separately. RLS-scoped.
+func (q *Queries) OfferFreedMooring(ctx context.Context, arg OfferFreedMooringParams) error {
+	_, err := q.db.Exec(ctx, offerFreedMooring, arg.ID, arg.OfferedMooringID)
+	return err
+}
+
 const releaseMooring = `-- name: ReleaseMooring :exec
 UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for'
 `
@@ -889,5 +996,21 @@ type SetApplicationStatusParams struct {
 
 func (q *Queries) SetApplicationStatus(ctx context.Context, arg SetApplicationStatusParams) error {
 	_, err := q.db.Exec(ctx, setApplicationStatus, arg.ID, arg.Status)
+	return err
+}
+
+const setMooringStatus = `-- name: SetMooringStatus :exec
+UPDATE moorings SET status = $2 WHERE id = $1
+`
+
+type SetMooringStatusParams struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status"`
+}
+
+// Set a mooring's lifecycle status (used by the expiration sweep to drive assigned →
+// expired_reserved → expired/applied_for, and back to assigned on renewal). RLS-scoped.
+func (q *Queries) SetMooringStatus(ctx context.Context, arg SetMooringStatusParams) error {
+	_, err := q.db.Exec(ctx, setMooringStatus, arg.ID, arg.Status)
 	return err
 }

@@ -271,9 +271,12 @@ PostGIS spatial domain + interactive maps.
   display layers, `geom geometry(Geometry,4326)` + `properties jsonb`),
   **`harbors`** (many per tenant: `name` + MultiPolygon — e.g. West Neck, Coecles, Deering;
   migration 0020 replaced the old single `harbor_boundary`), `restricted_areas` (Polygon),
-  `moorings` (Point + reserved radius + status + optional `owner_user_id`), `mooring_fields`
-  (Polygon — renamed from `claim_boxes` in migration 0030). Restricted/moorings/fields are
-  tenant-wide (not per-harbor).
+  `moorings` (Point + reserved radius + status + optional `owner_user_id`; `status` is
+  `available`/`applied_for`/`assigned`/`inactive` [0014] **plus** `expired_reserved`/`expired`/
+  `removed`/`derelict` [migration 0042, the expiration engine — see Applications/lifecycle]),
+  `mooring_fields` (Polygon — renamed from `claim_boxes` in migration 0030). Restricted/moorings/fields are
+  tenant-wide (not per-harbor). The public `GET /map` hides `expired`/`removed`/`derelict` moorings
+  (`ListPublicMoorings`); the admin harbor editor reads all (`ListMoorings`).
 - **Geometry never crosses the sqlc boundary as a Go type** — reads use
   `ST_AsGeoJSON(geom)::text`, writes use `ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(...)),4326)`.
   The API exchanges GeoJSON. No sqlc geometry override needed (no query selects a raw
@@ -770,6 +773,54 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   reaches `CreatePermit`. Apps that picked a spot at submit are unchanged. Covered by
   `TestRevokePermitE2E` (revoke frees a fixed-1 slot; auto_offer true→offered / false→waitlisted;
   grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403).
+- **Permit expiration engine (slice 3a, `internal/applications/expiration.go`):** a **daily sweep**
+  expires lapsed permits, drives mooring statuses through grace→expired, and hands a freed mooring to
+  the next waitlisted applicant. **Migration 0042** widens the moorings `status` CHECK with four new
+  statuses — **`expired_reserved`** (permit in its renewal grace window; mooring still reserved),
+  **`expired`** (permit fully lapsed, no taker; hidden from the public map), and **`removed`/`derelict`**
+  (set by HM buttons in slice 3b, not the sweep) — and adds **`permit_applications.offered_mooring_id`**
+  (`uuid REFERENCES moorings(id) ON DELETE SET NULL`): the exact freed mooring handed to a waitlisted
+  applicant. (Down: rewrite new-status moorings → `inactive` before narrowing the CHECK, mirroring 0026/0037.)
+  - **`ProcessExpirations(ctx, tenantID, today)`** runs in ONE `WithTenantTx` (RLS), **idempotent**, and
+    is pure-`today`-driven (injectable for tests). `ListExpiringPermits` = active permits with a non-null
+    `period_end` joined to their type's `renewable`/`renewal_grace_days`/`spatial_mode` (+ `mooring_id`/
+    `permit_spot_id`/`permit_type_id`). For each: `graceEnd = period_end + (renewable ? grace_days : 0)`.
+    **today ≤ period_end** (still valid / just renewed) → an `expired_reserved` mooring goes back to
+    **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent). **period_end < today ≤
+    graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`.
+    **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
+    free the spot: a **mooring** permit → `offerFreedMooring` (offered → mooring `applied_for`; no taker →
+    mooring **`expired`**); a **spots** permit → `offerTopWaitlisted` (the spot auto-assigns at grant); a
+    **none/area** permit → `offerTopWaitlisted`. Returns the processed count.
+  - **`SweepAllTenants(ctx, today)`** lists tenants via the non-RLS `store.Queries().ListTenants` and runs
+    `ProcessExpirations` per tenant (best-effort: log + continue on error). A **daily ticker** in
+    `cmd/server/main.go` (a goroutine: run once on startup, then a 24h `time.Ticker`; non-blocking;
+    errors logged) drives it. The ticker is untested-by-design (the tested logic lives in the service).
+  - **Manual run:** `POST /admin/permits/run-expiration-sweep` (`auth.RequireAdmin`) → `{processed}` runs
+    `ProcessExpirations` for the current tenant (`time.Now().UTC()`); non-admin → 403.
+  - **Exact-spot hand-off (`offerFreedMooring` in `waitlist.go`):** offers the EXACT freed mooring to the
+    next `NextWaitlisted` applicant — stamps `offered_mooring_id` + flips to `offered` (`OfferFreedMooring`),
+    sets the mooring `applied_for`, writes a **system** offer event (`actor_kind='system'`), emails the
+    applicant; empty waitlist → no-op. **`AcceptOffer`** branches: when the offered app has
+    `offered_mooring_id` (an exact-spot offer) it grants **directly at that mooring** (`acceptFreedMooringOffer`):
+    `AssignExistingMooring` (→ `assigned`, owner = applicant, **empty `permit_number` ⇒ pending**), mint the
+    permit with `mooring_id = offered_mooring_id` + empty number + the conditional-profile gate, point the
+    app at the inherited mooring, `ClearOfferedMooring`, status → `granted`, and `notifyAdminsPermitNeedsNumber`
+    so the HM assigns the new number. The non-exact-spot mooring accept (→ `approved`) and non-mooring accept
+    (→ `granted`) paths are unchanged. **`DeclineOffer`** with an `offered_mooring_id` **re-offers that same
+    freed mooring** to the next in line (`offerFreedMooring`); no taker → mooring `expired`; the declining
+    app's pointer is cleared (`stay` → waitlisted preserving FIFO, `leave` → withdrawn).
+  - **Public-map hiding:** the public `GET /map` mooring read switched from `ListMoorings` to
+    **`ListPublicMoorings`** (excludes `expired`/`removed`/`derelict`; keeps
+    `available`/`applied_for`/`assigned`/`inactive`/`expired_reserved`). The **admin harbor editor**
+    (`/admin/moorings`) still reads ALL via `ListMoorings`. (Slice 3b adds an admin "show expired" toggle +
+    the expired/removed/derelict map colors + the remove/derelict buttons — the **map UI is the NEXT slice**.)
+  - **Tests:** migration 0042 up/down reversibility (`internal/db/migrate_expiration_test.go`); the sweep
+    e2e (`internal/api/expiration_sweep_e2e_test.go`, injected `today`): grace→`expired_reserved`+renew→
+    `assigned`; lapsed-no-waitlist→permit `expired`+mooring `expired` (hidden from public `/map`); lapsed+
+    waitlist→exact-spot `offered` (mooring `applied_for`)→accept grants at it with a pending number→decline-
+    stay re-offers the same mooring to the next; idempotent re-runs; non-mooring lapsed+waitlist→
+    `offerTopWaitlisted`; plus the manual endpoint (200 + processed count + actually expires; non-admin 403).
 - **Pending the HM's permit number (`internal/applications/assign_number.go`):** the HM assigns a permit
   number at grant, but **boater-driven grants** — a boater accepting a waitlist **offer** (non-mooring →
   granted directly) or a counter-proposal the HM left without a number — happen with the HM absent, so they
@@ -916,6 +967,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   admin `GET /admin/applications` + `GET /admin/applications/{id}` (the rich `AdminApplicationDetail`) +
   `GET /admin/permits` + `GET /admin/permits/pending-count` (active permits awaiting an HM number) +
   `POST /admin/permits/{id}/revoke` (frees a slot + optional auto-offer) +
+  `POST /admin/permits/run-expiration-sweep` (manual expiration sweep → `{processed}`) +
   `POST /admin/permits/{id}/assign-number` (fills a numberless/pending permit + mirrors the mooring label) +
   `GET /admin/waitlist?permitTypeId=…` +
   `POST /admin/applications/{id}/{start-review|approve|reject|grant|waitlist|offer}` +

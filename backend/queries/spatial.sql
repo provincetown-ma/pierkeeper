@@ -77,11 +77,26 @@ WHERE id = $1;
 DELETE FROM mooring_fields WHERE id = $1;
 
 -- name: ListMoorings :many
+-- ALL moorings incl. the hidden expiration statuses (expired/removed/derelict). Used by the
+-- admin harbor editor (which must see everything). The public /map uses ListPublicMoorings.
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
        m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
        u.display_name AS owner_name, u.email AS owner_email
 FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
+ORDER BY m.created_at;
+
+-- name: ListPublicMoorings :many
+-- The public-map mooring read: HIDES expired/removed/derelict moorings (a lapsed/removed
+-- mooring shouldn't appear on the visitor map). expired_reserved stays visible (it's still a
+-- reserved spot in its grace period). Slice 3b adds a "show expired" admin toggle that will
+-- read all moorings via ListMoorings. Otherwise identical to ListMoorings.
+SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
+       m.owner_user_id, m.label, m.permit_number, m.holder_name,
+       m.vessel_name, m.vessel_type, m.vessel_loa_ft,
+       u.display_name AS owner_name, u.email AS owner_email
+FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
+WHERE m.status NOT IN ('expired','removed','derelict')
 ORDER BY m.created_at;
 
 -- name: CreateMooring :one

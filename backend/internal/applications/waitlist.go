@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
 
 // raiseWaitlistFee creates the offline waitlist-fee charge (status 'owed') for an application
@@ -163,15 +165,64 @@ func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenant
 	return em, tn, true, nil
 }
 
-// AcceptOffer (applicant) accepts the offered spot. For a mooring type the application goes
-// to `approved` (the HM finalizes placement + permit number in the workspace); for any other
-// spatial mode it goes straight to `granted` (which mints the permit). Position-holding ends.
+// offerFreedMooring offers the EXACT freed mooring to the next WAITLISTED applicant for the
+// permit type, within the caller's tx. Used by the expiration sweep (a lapsed mooring permit's
+// mooring is handed straight down the line) and by DeclineOffer (re-offer the same freed
+// mooring to the next in line). On a successful offer it: stamps offered_mooring_id +
+// flips the app to 'offered' (OfferFreedMooring), sets the mooring to 'applied_for' (reserved
+// for this offer), writes a system offer event, and returns the applicant email + type name
+// (offered=true) so the caller can email after commit. Empty waitlist → offered=false (no-op).
+func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantID, mooringID, typeID uuid.UUID) (email, typeName string, offered bool, err error) {
+	nextID, e := q.NextWaitlisted(ctx, typeID)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", "", false, nil // empty waitlist → no-op
+	} else if e != nil {
+		return "", "", false, e
+	}
+	app, e := q.GetApplicationForAdmin(ctx, nextID)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return "", "", false, ErrBadRequest
+	} else if e != nil {
+		return "", "", false, e
+	}
+	if !CanTransition(app.Status, StatusOffered) {
+		return "", "", false, ErrIllegalTransition
+	}
+	// Stamp the exact freed mooring + flip to offered (one update).
+	if e := q.OfferFreedMooring(ctx, gen.OfferFreedMooringParams{ID: nextID, OfferedMooringID: pgUUID(&mooringID)}); e != nil {
+		return "", "", false, e
+	}
+	// Reserve the mooring for this offer.
+	if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mooringID, Status: mooringAppliedFor}); e != nil {
+		return "", "", false, e
+	}
+	// System-driven offer event (actor_user_id NULL, kind 'system'), like auto-advance.
+	from := app.Status
+	if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		TenantID: tenantID, ApplicationID: nextID, FromStatus: &from, ToStatus: StatusOffered,
+		ActorUserID: pgUUID(nil), ActorKind: "system",
+	}); e != nil {
+		return "", "", false, e
+	}
+	return app.ApplicantEmail, app.PermitTypeName, true, nil
+}
+
+// AcceptOffer (applicant) accepts the offered spot. Three paths:
+//   - EXACT-SPOT mooring offer (offered_mooring_id set — a freed mooring handed down the line
+//     by the expiration sweep / a re-offer): the applicant inherits that exact mooring +
+//     coordinates. Grant DIRECTLY at it (acceptFreedMooringOffer) with an empty (pending)
+//     permit number — the HM assigns the new number afterward.
+//   - other mooring type (no offered_mooring_id): → `approved` (the HM finalizes placement +
+//     number in the workspace).
+//   - any non-mooring spatial mode: → `granted` (mints the permit; spot auto-assigned at grant).
+// Position-holding ends in every case.
 func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	// Resolve the target status from the type's spatial mode before transitioning.
+	// Resolve the path from the application + the type's spatial mode before transitioning.
 	var to string
+	var exactMooring bool
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -184,7 +235,11 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 			return e
 		}
 		if gi.SpatialMode == spatialMooring {
-			to = StatusApproved
+			if app.OfferedMooringID.Valid {
+				exactMooring = true
+			} else {
+				to = StatusApproved
+			}
 		} else {
 			to = StatusGranted
 		}
@@ -193,8 +248,109 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 	if err != nil {
 		return err
 	}
+	if exactMooring {
+		return s.acceptFreedMooringOffer(ctx, tenantID, appID, userID, host)
+	}
 	// transition handles the granted side-effects (grantPermit) + event + email atomically.
 	return s.transition(ctx, tenantID, appID, to, userID, "", "applicant", host, nil)
+}
+
+// acceptFreedMooringOffer grants an exact-spot mooring offer (offered_mooring_id set) directly
+// at the freed mooring, in ONE tx: assign the mooring to the holder (AssignExistingMooring →
+// 'assigned', owner = applicant, EMPTY permit_number ⇒ pending), mint the permit referencing
+// that mooring with an empty number, flip the app to 'granted', clear offered_mooring_id, and
+// write the event. The empty number is the pending signal — the HM assigns the real number
+// afterward (notifyAdminsPermitNeedsNumber, post-commit). The applicant inherits the exact spot.
+func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
+	var toEmail, typeName, holderName string
+	var grantedPermitID uuid.UUID
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplicationForAdmin(ctx, appID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadRequest
+		} else if e != nil {
+			return e
+		}
+		if !app.OfferedMooringID.Valid {
+			return ErrBadRequest
+		}
+		if !CanTransition(app.Status, StatusGranted) {
+			return ErrIllegalTransition
+		}
+		toEmail = app.ApplicantEmail
+		typeName = app.PermitTypeName
+		if app.ApplicantName != nil {
+			holderName = *app.ApplicantName
+		}
+		gi, e := q.GetPermitTypeGrantInfo(ctx, app.PermitTypeID)
+		if e != nil {
+			return e
+		}
+		mid := uuid.UUID(app.OfferedMooringID.Bytes)
+		// Size the swing radius from the application's snapshotted vessel LOA (nil → NULL).
+		var reservedRadius *float64
+		if app.VesselLoaFt != nil {
+			r := spatial.SwingRadiusM(*app.VesselLoaFt, tenantAllowanceM(ctx, q, tenantID))
+			reservedRadius = &r
+		}
+		// Assign the freed mooring to the new holder with an EMPTY permit number (pending).
+		if e := q.AssignExistingMooring(ctx, gen.AssignExistingMooringParams{
+			ID: mid, OwnerUserID: pgUUID(&userID),
+			PermitNumber: "", HolderName: holderName,
+			VesselName: app.VesselName, VesselType: app.VesselType, VesselLoaFt: app.VesselLoaFt,
+			ReservedRadiusM: reservedRadius,
+		}); e != nil {
+			return e
+		}
+		// Point the application at the inherited mooring and clear the offer pointer.
+		if e := q.SetApplicationMooring(ctx, gen.SetApplicationMooringParams{ID: appID, MooringID: pgUUID(&mid)}); e != nil {
+			return e
+		}
+		if e := q.ClearOfferedMooring(ctx, appID); e != nil {
+			return e
+		}
+		// Mint the permit at the freed mooring with an empty (pending) number. Conditional
+		// follows the holder's profile completeness, mirroring the normal grant arm.
+		pschema, e := loadProfileSchema(ctx, q)
+		if e != nil {
+			return e
+		}
+		pvalues, e := loadProfileValues(ctx, q, app.UserID)
+		if e != nil {
+			return e
+		}
+		conditional := !profile.ProfileComplete(pschema, pvalues)
+		permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), "", &mid, nil, conditional, app.FieldValues)
+		if e != nil {
+			return e
+		}
+		grantedPermitID = permitID
+		// Raise the permit-fee charge (offline; status 'owed') for this grant; skip when free.
+		if gi.PriceCents > 0 {
+			if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+				TenantID: tenantID, HolderUserID: app.UserID, Kind: "permit_fee",
+				PermitID: pgUUID(&permitID), Description: gi.Name + " permit",
+				AmountCents: gi.PriceCents, GlCode: gi.GlCode,
+			}); e != nil {
+				return e
+			}
+		}
+		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusGranted}); e != nil {
+			return e
+		}
+		from := app.Status
+		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusGranted,
+			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.sendStatus(ctx, tenantID, toEmail, StatusGranted, typeName, host, grantedPermitID)
+	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
+	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
+	return nil
 }
 
 // DeclineOffer (applicant) declines the offered spot. If stay is true the application returns
@@ -227,11 +383,36 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		// applicant (system actor). NextWaitlisted only selects status='waitlisted', and this
 		// app is still 'offered' here — so even a decline-to-stay (which would make this app
 		// waitlisted again) can't re-offer itself.
-		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, nil, "system")
-		if e != nil {
-			return e
+		//
+		// EXACT-SPOT decline (offered_mooring_id set — a freed mooring handed to this app):
+		// re-offer that SAME freed mooring to the next in line; if there's no taker, the freed
+		// mooring is hidden ('expired'). Then clear THIS app's pointer so it no longer holds it.
+		if app.OfferedMooringID.Valid {
+			mid := uuid.UUID(app.OfferedMooringID.Bytes)
+			var em, tn string
+			var ok bool
+			em, tn, ok, e = s.offerFreedMooring(ctx, q, tenantID, mid, permitTypeID)
+			if e != nil {
+				return e
+			}
+			nextEmail, nextType, nextOffered = em, tn, ok
+			if !ok {
+				if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpired}); e != nil {
+					return e
+				}
+			}
+			if e := q.ClearOfferedMooring(ctx, appID); e != nil {
+				return e
+			}
+		} else {
+			var em, tn string
+			var ok bool
+			em, tn, ok, e = s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, nil, "system")
+			if e != nil {
+				return e
+			}
+			nextEmail, nextType, nextOffered = em, tn, ok
 		}
-		nextEmail, nextType, nextOffered = em, tn, ok
 
 		// Status-only update. For stay this is critical: SetApplicationStatus does NOT touch
 		// waitlisted_at, so the original timestamp (and thus FIFO position) is preserved —

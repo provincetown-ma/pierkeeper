@@ -2232,6 +2232,9 @@ type ServerInterface interface {
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request)
+	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+	// (POST /admin/permits/run-expiration-sweep)
+	RunExpirationSweep(w http.ResponseWriter, r *http.Request)
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it
 	// (POST /admin/permits/{id}/assign-number)
 	AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2694,6 +2697,12 @@ func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request) {
 // Count of active permits awaiting an HM permit number (admin badge)
 // (GET /admin/permits/pending-count)
 func (_ Unimplemented) GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+// (POST /admin/permits/run-expiration-sweep)
+func (_ Unimplemented) RunExpirationSweep(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3996,6 +4005,20 @@ func (siw *ServerInterfaceWrapper) GetPendingPermitNumberCount(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPendingPermitNumberCount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RunExpirationSweep operation middleware
+func (siw *ServerInterfaceWrapper) RunExpirationSweep(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunExpirationSweep(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5898,6 +5921,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/permits/pending-count", wrapper.GetPendingPermitNumberCount)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permits/run-expiration-sweep", wrapper.RunExpirationSweep)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/permits/{id}/assign-number", wrapper.AssignPermitNumber)
 	})
 	r.Group(func(r chi.Router) {
@@ -7577,6 +7603,46 @@ type GetPendingPermitNumberCount403Response struct {
 }
 
 func (response GetPendingPermitNumberCount403Response) VisitGetPendingPermitNumberCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RunExpirationSweepRequestObject struct {
+}
+
+type RunExpirationSweepResponseObject interface {
+	VisitRunExpirationSweepResponse(w http.ResponseWriter) error
+}
+
+type RunExpirationSweep200JSONResponse struct {
+	// Processed number of permits inspected by the sweep
+	Processed int `json:"processed"`
+}
+
+func (response RunExpirationSweep200JSONResponse) VisitRunExpirationSweepResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunExpirationSweep401Response struct {
+}
+
+func (response RunExpirationSweep401Response) VisitRunExpirationSweepResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RunExpirationSweep403Response struct {
+}
+
+func (response RunExpirationSweep403Response) VisitRunExpirationSweepResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -10695,6 +10761,9 @@ type StrictServerInterface interface {
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(ctx context.Context, request GetPendingPermitNumberCountRequestObject) (GetPendingPermitNumberCountResponseObject, error)
+	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+	// (POST /admin/permits/run-expiration-sweep)
+	RunExpirationSweep(ctx context.Context, request RunExpirationSweepRequestObject) (RunExpirationSweepResponseObject, error)
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it
 	// (POST /admin/permits/{id}/assign-number)
 	AssignPermitNumber(ctx context.Context, request AssignPermitNumberRequestObject) (AssignPermitNumberResponseObject, error)
@@ -12107,6 +12176,30 @@ func (sh *strictHandler) GetPendingPermitNumberCount(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPendingPermitNumberCountResponseObject); ok {
 		if err := validResponse.VisitGetPendingPermitNumberCountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RunExpirationSweep operation middleware
+func (sh *strictHandler) RunExpirationSweep(w http.ResponseWriter, r *http.Request) {
+	var request RunExpirationSweepRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RunExpirationSweep(ctx, request.(RunExpirationSweepRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunExpirationSweep")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunExpirationSweepResponseObject); ok {
+		if err := validResponse.VisitRunExpirationSweepResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

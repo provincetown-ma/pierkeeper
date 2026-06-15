@@ -43,6 +43,7 @@ sql:
       - "migrations/0039_application_number.up.sql"
       - "migrations/0040_hm_assigned_fields.up.sql"
       - "migrations/0041_permit_type_expiration.up.sql"
+      - "migrations/0042_expiration_statuses.up.sql"
     queries: "queries"
     gen:
       go:

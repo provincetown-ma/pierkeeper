@@ -168,6 +168,7 @@ type PermitApplication struct {
 	VesselID             pgtype.UUID        `json:"vessel_id"`
 	VesselDraftFt        *float64           `json:"vessel_draft_ft"`
 	ApplicationNumber    int32              `json:"application_number"`
+	OfferedMooringID     pgtype.UUID        `json:"offered_mooring_id"`
 }
 
 type PermitApplicationEvent struct {

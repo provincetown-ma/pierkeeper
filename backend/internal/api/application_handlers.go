@@ -371,6 +371,20 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 	return RevokePermit204Response{}, nil
 }
 
+// RunExpirationSweep manually runs the permit expiration sweep for the current tenant (the
+// daily ticker runs it for all tenants automatically). The tenant comes from context.
+func (s *Server) RunExpirationSweep(ctx context.Context, _ RunExpirationSweepRequestObject) (RunExpirationSweepResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	processed, err := s.apps.ProcessExpirations(ctx, t.ID, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	return RunExpirationSweep200JSONResponse{Processed: processed}, nil
+}
+
 // AssignPermitNumber assigns a permit number to a numberless ("pending") permit, finalizing
 // a boater-driven grant. The tenant comes from context (convention #4).
 func (s *Server) AssignPermitNumber(ctx context.Context, req AssignPermitNumberRequestObject) (AssignPermitNumberResponseObject, error) {

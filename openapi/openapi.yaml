@@ -932,6 +932,14 @@ paths:
         "403": { description: forbidden }
         "404": { description: permit not found }
         "409": { description: permit not active }
+  /admin/permits/run-expiration-sweep:
+    post:
+      operationId: runExpirationSweep
+      summary: HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+      responses:
+        "200": { description: swept, content: { application/json: { schema: { type: object, required: [processed], properties: { processed: { type: integer, description: "number of permits inspected by the sweep" } } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/permits/{id}/assign-number:
     post:
       operationId: assignPermitNumber
