@@ -979,9 +979,12 @@ type AreaUpdate struct {
 // AssignRequest defines model for AssignRequest.
 type AssignRequest struct {
 	// Conditional grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)
-	Conditional  *bool   `json:"conditional,omitempty"`
-	Note         *string `json:"note,omitempty"`
-	PermitNumber *string `json:"permitNumber,omitempty"`
+	Conditional *bool `json:"conditional,omitempty"`
+
+	// FieldValues HM-assigned field values, keyed by field id (set at grant)
+	FieldValues  *map[string]interface{} `json:"fieldValues,omitempty"`
+	Note         *string                 `json:"note,omitempty"`
+	PermitNumber *string                 `json:"permitNumber,omitempty"`
 
 	// Point GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)
 	Point *map[string]interface{} `json:"point,omitempty"`
@@ -1324,8 +1327,10 @@ type Permit struct {
 
 // PermitField defines model for PermitField.
 type PermitField struct {
-	Id    *openapi_types.UUID `json:"id,omitempty"`
-	Label string              `json:"label"`
+	// HmAssigned filled by the harbormaster at grant, not the applicant
+	HmAssigned *bool               `json:"hmAssigned,omitempty"`
+	Id         *openapi_types.UUID `json:"id,omitempty"`
+	Label      string              `json:"label"`
 
 	// Options choices for type=select
 	Options  *[]string       `json:"options,omitempty"`
@@ -6019,6 +6024,14 @@ type GrantApplication204Response struct {
 
 func (response GrantApplication204Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type GrantApplication400Response struct {
+}
+
+func (response GrantApplication400Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
 	return nil
 }
 

@@ -179,7 +179,10 @@ function ApplyForm({
   const set = (id: string, v: string | boolean) => setValues((s) => ({ ...s, [id]: v }));
 
   // Fields without an id can't be answered (they're keyed by id on submit); skip them.
-  const fields = useMemo(() => type.fields.filter((f) => f.id), [type.fields]);
+  // HM-assigned fields are filled by the harbormaster at grant, NOT the applicant — they're
+  // excluded from inputs/validation/submit and shown read-only below so the applicant sees them.
+  const fields = useMemo(() => type.fields.filter((f) => f.id && !f.hmAssigned), [type.fields]);
+  const hmFields = useMemo(() => type.fields.filter((f) => f.id && f.hmAssigned), [type.fields]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -285,6 +288,12 @@ function ApplyForm({
           error={fe.errors[`field.${f.id}`]}
           idPrefix="apply-field"
         />
+      ))}
+
+      {hmFields.map((f) => (
+        <p key={f.id} className="text-xs text-slate-500">
+          {f.label}: assigned by the harbormaster
+        </p>
       ))}
 
       <ProfileCapture cap={cap} fe={fe} />

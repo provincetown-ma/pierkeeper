@@ -29,7 +29,7 @@ type ProfileField = components["schemas"]["ProfileField"];
 
 // The permit-type catalog supplies labels for the application's custom-field
 // answers (field ids are globally-unique UUIDs — flatten every type's fields).
-type PermitField = { id?: string; label: string; type: string };
+type PermitField = { id?: string; label: string; type: string; required?: boolean; options?: string[]; hmAssigned?: boolean };
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -90,6 +90,10 @@ export default function ApplicationDetail() {
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
   const [message, setMessage] = useState("");
+  // HM-assigned fields for this application's permit type (the HM fills them at grant) +
+  // the values the HM enters, keyed by field id (sent as AssignRequest.fieldValues).
+  const [hmFields, setHmFields] = useState<PermitField[]>([]);
+  const [hmValues, setHmValues] = useState<Record<string, unknown>>({});
 
   usePageTitle("Application review");
 
@@ -105,11 +109,16 @@ export default function ApplicationDetail() {
 
     // Resolve custom-field labels by flattening every permit type's fields.
     const { data: ptData } = await api.GET("/admin/permit-types");
+    const types = (ptData as { name?: string; fields?: PermitField[] }[]) ?? [];
     const m = new Map<string, PermitField>();
-    for (const t of (ptData as { fields?: PermitField[] }[]) ?? []) {
+    for (const t of types) {
       for (const f of t.fields ?? []) if (f.id) m.set(f.id, f);
     }
     setFieldLabels(m);
+
+    // The HM-assigned fields for THIS application's permit type — the HM fills them at grant.
+    const myType = types.find((t) => t.name === d.permitTypeName);
+    setHmFields((myType?.fields ?? []).filter((f) => f.id && f.hmAssigned));
 
     // The tenant's applicant-profile schema — used to label the applicant's stored
     // values + compute which required fields are still missing for the indicator.
@@ -243,6 +252,7 @@ export default function ApplicationDetail() {
       mooring && proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
     const body: AssignRequest = { permitNumber: permit || undefined, point: point ? geo(point) : undefined };
     if (conditional) body.conditional = true;
+    if (hmFields.length > 0) body.fieldValues = hmValues;
 
     const { response } = await api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body });
     if (response.status === 200 || response.status === 204) {
@@ -254,6 +264,10 @@ export default function ApplicationDetail() {
     }
     if (response.status === 422) {
       flash.error("That location isn't allowed — move the pin to valid water.");
+      return;
+    }
+    if (response.status === 400) {
+      flash.error("Fill in the required harbormaster-assigned fields.");
       return;
     }
     if (response.status === 409) {
@@ -409,6 +423,26 @@ export default function ApplicationDetail() {
             <span className="text-sm text-slate-500">Proposed — awaiting the applicant's response.</span>
           )}
         </div>
+        {isPending && hmFields.length > 0 && (
+          <div className="mt-3 space-y-2 border-t pt-3">
+            <p className="text-sm font-medium text-slate-700">Harbormaster-assigned fields</p>
+            {hmFields.map((f) => (
+              <DynamicField
+                key={f.id}
+                field={{
+                  key: f.id!,
+                  label: f.label,
+                  type: f.type as FieldKind,
+                  required: !!f.required,
+                  options: f.options ?? undefined,
+                }}
+                value={hmValues[f.id!]}
+                onChange={(v) => setHmValues((prev) => ({ ...prev, [f.id!]: v }))}
+                idPrefix="hm-field"
+              />
+            ))}
+          </div>
+        )}
         {grantPrompt && (
           <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <p className="font-medium">The applicant's profile is incomplete.</p>

@@ -650,12 +650,17 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 		if req.Body.Conditional != nil {
 			opts.Conditional = *req.Body.Conditional
 		}
+		if req.Body.FieldValues != nil {
+			opts.FieldValues = *req.Body.FieldValues
+		}
 	}
 	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
+	case errors.Is(err, applications.ErrBadRequest):
+		return GrantApplication400Response{}, nil
 	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete):
 		return GrantApplication409Response{}, nil
 	case err != nil:

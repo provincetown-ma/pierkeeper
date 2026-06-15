@@ -49,6 +49,47 @@ describe("Apply", () => {
     expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
   });
 
+  it("renders an hm_assigned field as a read-only note (no input) and submits without it", async () => {
+    // A type with one applicant field + one REQUIRED hm_assigned field. The applicant must
+    // not see an input for the hm field, and must be able to submit without filling it.
+    const typeWithHM = {
+      ...aType,
+      fields: [
+        { id: "f1", label: "Boat name", type: "text", required: true },
+        { id: "hm1", label: "Sticker color", type: "select", required: true, options: ["red", "blue"], hmAssigned: true },
+      ],
+    };
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      emptyProfile,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([typeWithHM])),
+      http.post("*/api/v1/applications", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "a1", status: "submitted" }, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply", path: "/apply" });
+
+    await screen.findByText("Kayak rack");
+    await user.click(screen.getByRole("button", { name: /^apply$/i }));
+
+    // The hm_assigned field shows as a read-only note, NOT an input.
+    expect(
+      await screen.findByText(/Sticker color: assigned by the harbormaster/i),
+    ).toBeInTheDocument();
+    expect(document.getElementById("apply-field-hm1")).toBeNull();
+
+    // Fill only the applicant field and submit — the required hm field does not block it.
+    await user.type(document.getElementById("apply-field-f1") as HTMLInputElement, "Sea Otter");
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    await waitFor(() => expect(body).not.toBeNull());
+    const fv = body!.fieldValues as Record<string, unknown>;
+    expect(fv.f1).toBe("Sea Otter");
+    expect(fv.hm1).toBeUndefined();
+  });
+
   it("submits and shows the success body when the required field is filled", async () => {
     server.use(
       emptyProfile,

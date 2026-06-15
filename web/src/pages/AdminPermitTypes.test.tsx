@@ -162,6 +162,44 @@ describe("AdminPermitTypes", () => {
     expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Mooring permit");
   });
 
+  it("round-trips the 'Assigned by harbormaster' checkbox on a custom field", async () => {
+    let posted: { fields?: { label: string; hmAssigned?: boolean }[] } | null = null;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
+      }),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+
+    // Add a custom field and flag it HM-assigned.
+    await user.click(screen.getByRole("button", { name: /add field/i }));
+    await user.type(document.getElementById("pt-field-0-label") as HTMLInputElement, "Sticker color");
+    const hmCheckbox = screen.getByLabelText(/assigned by harbormaster/i);
+    await user.click(hmCheckbox);
+    // The helper text appears once checked.
+    expect(
+      screen.getByText(/the harbormaster fills this when granting/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted).not.toBeNull();
+    expect(posted!.fields).toEqual([
+      expect.objectContaining({ label: "Sticker color", hmAssigned: true }),
+    ]);
+  });
+
   it("shows an inline slug error on a 409 conflict", async () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),

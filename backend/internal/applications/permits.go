@@ -56,7 +56,9 @@ func pgDate(t time.Time) pgtype.Date {
 // picked at submit). A waitlisted spots-application with no chosen spot is auto-assigned an
 // available spot at grant, passed here as spotID. conditional marks the permit as granted
 // while the holder's required applicant profile was incomplete (it auto-clears on completion).
-func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, permitNumber string, mooringID, spotID *uuid.UUID, conditional bool) (uuid.UUID, error) {
+// fieldValues holds the merged jsonb (applicant values + the HM-assigned values filled at
+// grant) to stamp onto the granted permit's field_values.
+func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, permitNumber string, mooringID, spotID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
 	today := time.Now().UTC()
 	start := pgDate(today)
 	end := pgtype.Date{} // NULL unless the period has a defined length
@@ -80,7 +82,7 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		Status:        "active",
 		PeriodStart:   start,
 		PeriodEnd:     end,
-		FieldValues:   app.FieldValues,
+		FieldValues:   fieldValues,
 		MooringID:     pgUUID(mooringID),
 		PermitSpotID:  permitSpot,
 		Conditional:   conditional,

@@ -1980,6 +1980,8 @@ export interface components {
             required?: boolean;
             /** @description choices for type=select */
             options?: string[];
+            /** @description filled by the harbormaster at grant, not the applicant */
+            hmAssigned?: boolean;
         };
         PermitSpot: {
             /** Format: uuid */
@@ -2400,6 +2402,10 @@ export interface components {
             } | null;
             /** @description grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409) */
             conditional?: boolean;
+            /** @description HM-assigned field values, keyed by field id (set at grant) */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
         };
         OpenCount: {
             count: number;
@@ -6456,6 +6462,13 @@ export interface operations {
         responses: {
             /** @description ok */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid HM-assigned field values */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

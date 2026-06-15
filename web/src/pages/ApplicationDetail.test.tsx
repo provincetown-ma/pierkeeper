@@ -191,6 +191,45 @@ describe("ApplicationDetail", () => {
     await waitFor(() => expect(granted).not.toBeNull());
   });
 
+  it("renders an hm_assigned input and includes its value in the /grant body", async () => {
+    // The Kayak rack type carries a required HM-assigned field the HM fills at grant.
+    const typesWithHM = [
+      {
+        id: "t1",
+        name: "Kayak rack",
+        fields: [
+          { id: "f1", label: "Boat name", type: "text" },
+          { id: "hm1", label: "Sticker color", type: "select", required: true, options: ["red", "blue"], hmAssigned: true },
+        ],
+      },
+    ];
+    let granted: Record<string, unknown> | null = null;
+    server.use(
+      http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(typesWithHM)),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
+      http.post("*/api/v1/admin/applications/a1/grant", async ({ request }) => {
+        granted = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = renderWithProviders(<ApplicationDetail />, {
+      route: "/admin/applications/a1",
+      path: "/admin/applications/:id",
+    });
+    await screen.findAllByText("Jane Boater");
+
+    // The HM-assigned section + its input render (a select keyed by the field id).
+    expect(await screen.findByText(/harbormaster-assigned fields/i)).toBeInTheDocument();
+    const colorInput = document.getElementById("hm-field-hm1") as HTMLSelectElement;
+    expect(colorInput).not.toBeNull();
+    await user.selectOptions(colorInput, "blue");
+
+    await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
+    await waitFor(() => expect(granted).not.toBeNull());
+    expect(granted!.fieldValues).toMatchObject({ hm1: "blue" });
+  });
+
   it("posts request-info with the typed body and refetches", async () => {
     // Capture the POSTed body to assert request-info fires with the composed text.
     const captured: { body?: string } = {};

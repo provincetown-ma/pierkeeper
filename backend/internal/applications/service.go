@@ -757,6 +757,10 @@ type AssignOpts struct {
 	// marking permits.conditional=true. A non-conditional grant on an incomplete profile is
 	// refused (ErrProfileIncomplete → 409).
 	Conditional bool
+	// FieldValues holds the harbormaster's values for the type's HM-assigned custom fields
+	// (keyed by field id). Validated against the type's hm_assigned subset and merged onto the
+	// application's stored field_values, landing on the granted permit's field_values.
+	FieldValues map[string]any
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, note string, opts AssignOpts) error {
@@ -980,7 +984,27 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				conditional = true
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID, conditional)
+			// HM-assigned fields: the harbormaster fills these at grant (the applicant never
+			// provided them). Validate the supplied values against the type's hm_assigned subset
+			// (required missing/invalid → 400) and merge them onto the application's stored
+			// field_values so applicant + HM values both land on the granted permit.
+			var hmInput map[string]any
+			if opts != nil {
+				hmInput = opts.FieldValues
+			}
+			hmDefs, e := s.hmAssignedDefs(ctx, q, app.PermitTypeID)
+			if e != nil {
+				return e
+			}
+			if e := fields.ValidateFieldValues(hmDefs, hmInput); e != nil {
+				return ErrBadRequest
+			}
+			mergedFieldValues, e := mergeHMFieldValues(app.FieldValues, hmDefs, hmInput)
+			if e != nil {
+				return e
+			}
+
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID, conditional, mergedFieldValues)
 			if e != nil {
 				return e
 			}

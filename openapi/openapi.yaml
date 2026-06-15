@@ -1101,6 +1101,7 @@ paths:
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/AssignRequest" } } } }
       responses:
         "204": { description: ok }
+        "400": { description: invalid HM-assigned field values }
         "409": { description: illegal transition or spot unavailable }
         "403": { description: forbidden }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -1595,6 +1596,7 @@ components:
         type: { type: string, enum: [text, number, date, select, boolean] }
         required: { type: boolean }
         options: { type: array, items: { type: string }, description: "choices for type=select" }
+        hmAssigned: { type: boolean, description: "filled by the harbormaster at grant, not the applicant" }
     PermitSpot:
       type: object
       required: [label, geom]
@@ -1883,6 +1885,7 @@ components:
         permitNumber: { type: string }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)" }
         conditional: { type: boolean, description: "grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)" }
+        fieldValues: { type: object, additionalProperties: true, description: "HM-assigned field values, keyed by field id (set at grant)" }
     OpenCount:
       type: object
       required: [count]

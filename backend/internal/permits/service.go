@@ -39,12 +39,13 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 
 // Field is one typed piece of information a permit captures (e.g. a slip number).
 type Field struct {
-	ID       uuid.UUID `json:"id"`
-	Label    string    `json:"label"`
-	Type     string    `json:"type"`
-	Required bool      `json:"required"`
-	Options  []string  `json:"options"`
-	Position int       `json:"position"`
+	ID         uuid.UUID `json:"id"`
+	Label      string    `json:"label"`
+	Type       string    `json:"type"`
+	Required   bool      `json:"required"`
+	Options    []string  `json:"options"`
+	HMAssigned bool      `json:"hmAssigned"` // filled by the HM at grant, not the applicant
+	Position   int       `json:"position"`
 }
 
 // Spot is one placed, selectable location for a spatial_mode='spots' permit type.
@@ -83,10 +84,11 @@ type PermitType struct {
 }
 
 type FieldInput struct {
-	Label    string
-	Type     string
-	Required bool
-	Options  []string
+	Label      string
+	Type       string
+	Required   bool
+	Options    []string
+	HMAssigned bool
 }
 
 type SpotInput struct {
@@ -144,7 +146,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 		for _, f := range fields {
 			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
 				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), Position: int(f.Position),
+				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		bySpot := map[uuid.UUID][]Spot{}
@@ -284,7 +286,7 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 		for _, f := range fields {
 			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
 				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), Position: int(f.Position),
+				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		bySpot := map[uuid.UUID][]ApplySpot{}
@@ -345,7 +347,7 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 			}
 			myFields = append(myFields, Field{
 				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), Position: int(f.Position),
+				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		var mySpots []ApplySpot
@@ -667,7 +669,7 @@ func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, field
 	for i, f := range fields {
 		if err := q.InsertPermitTypeField(ctx, gen.InsertPermitTypeFieldParams{
 			TenantID: tid, PermitTypeID: ptID, Label: f.Label, FieldType: f.Type,
-			Required: f.Required, Options: encodeOptions(f.Options), Position: int32(i),
+			Required: f.Required, Options: encodeOptions(f.Options), HmAssigned: f.HMAssigned, Position: int32(i),
 		}); err != nil {
 			return err
 		}

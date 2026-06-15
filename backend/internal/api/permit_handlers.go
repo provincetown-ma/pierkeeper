@@ -36,9 +36,9 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		out.AreaGeom = &m
 	}
 	for _, f := range p.Fields {
-		id, req, opts := f.ID, f.Required, f.Options
+		id, req, opts, hm := f.ID, f.Required, f.Options, f.HMAssigned
 		out.Fields = append(out.Fields, PermitField{
-			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts,
+			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts, HmAssigned: &hm,
 		})
 	}
 	for _, sp := range p.Spots {
@@ -116,7 +116,8 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 				return permits.CreateInput{}, false // a dropdown needs choices
 			}
 			req := f.Required != nil && *f.Required
-			fields = append(fields, permits.FieldInput{Label: f.Label, Type: string(f.Type), Required: req, Options: opts})
+			hm := f.HmAssigned != nil && *f.HmAssigned
+			fields = append(fields, permits.FieldInput{Label: f.Label, Type: string(f.Type), Required: req, Options: opts, HMAssigned: hm})
 		}
 	}
 
@@ -216,9 +217,9 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 		Fields:       make([]PermitField, 0, len(p.Fields)),
 	}
 	for _, f := range p.Fields {
-		id, req, opts := f.ID, f.Required, f.Options
+		id, req, opts, hm := f.ID, f.Required, f.Options, f.HMAssigned
 		out.Fields = append(out.Fields, PermitField{
-			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts,
+			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts, HmAssigned: &hm,
 		})
 	}
 	for _, sp := range p.Spots {

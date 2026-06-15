@@ -1002,7 +1002,24 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     polygon). GL code is still the accounting category, snapshotted onto invoice lines at
     purchase (later).
   - `permit_type_fields`: the typed custom-field schema — `label, field_type
-    (text|number|date|select|boolean), required, options jsonb (dropdown choices), position`.
+    (text|number|date|select|boolean), required, options jsonb (dropdown choices),
+    **hm_assigned** (migration 0040, default false), position`.
+- **HM-assigned fields (migration 0040):** a custom field can be flagged **`hm_assigned`** — the
+  applicant does NOT fill it; the **harbormaster fills it when granting** the permit, and the
+  applicant sees the value afterward on their granted permit (e.g. a "Sticker color" / "Slip
+  letter"). Distinct from the dedicated, universal **permit number**. `hmAssigned` is on
+  `PermitField` (used for both `PermitType` reads and `PermitTypeInput` writes — the builder
+  round-trips it). It is **excluded from apply** — `Submit`'s `fieldDefs` skips `hm_assigned`
+  (a required HM-assigned field never blocks submit, and the stored application `field_values`
+  carries only applicant values), and the Apply form renders it as a **read-only note**
+  ("{label}: assigned by the harbormaster"), not an input. It is **filled at grant** via
+  `AssignRequest.fieldValues` (→ `AssignOpts.FieldValues`): the grant tx validates the supplied
+  values against the type's **hm_assigned subset** (`hmAssignedDefs` + `fields.ValidateFieldValues`;
+  required missing/invalid → 400) and **merges** them onto the application's stored `field_values`
+  (`mergeHMFieldValues`, hm-keys only), so applicant + HM values both land on `permits.field_values`.
+  The HM workspace (`ApplicationWorkspace`) renders a `DynamicField` input per hm_assigned field
+  (keyed by field id) alongside the permit-number input; granted-permit label resolution surfaces
+  the values automatically (no extra display work).
   - `permit_spots`: individual selectable spots for `spatial_mode='spots'` (e.g. each kayak-
     rack slot) — `label + geom(Point)`, GiST-indexed.
 - **Service** (`internal/permits/service.go`): a `PermitType` **aggregate** (core + fields +

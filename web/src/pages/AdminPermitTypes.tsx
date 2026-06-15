@@ -20,7 +20,7 @@ type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 
 type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean";
-type Field = { id?: string; label: string; type: FieldType; required: boolean; options: string[] };
+type Field = { id?: string; label: string; type: FieldType; required: boolean; options: string[]; hmAssigned: boolean };
 type SpatialMode = "none" | "area" | "spots" | "mooring";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
@@ -75,7 +75,7 @@ function toDraft(p: PermitType): Draft {
     waitlistEnabled: p.waitlistMode !== "none",
     waitlistMode: p.waitlistMode === "none" ? "always" : p.waitlistMode,
     waitlistAutoOffer: p.waitlistAutoOffer,
-    fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [] })),
+    fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [], hmAssigned: !!f.hmAssigned })),
     spots: p.spots.map((s) => ({ label: s.label, geom: s.geom })),
   };
 }
@@ -154,7 +154,7 @@ export default function AdminPermitTypes() {
   function addField() {
     if (!draft) return;
     fe.clearPrefix("field.");
-    up({ fields: [...draft.fields, { label: "", type: "text", required: false, options: [] }] });
+    up({ fields: [...draft.fields, { label: "", type: "text", required: false, options: [], hmAssigned: false }] });
   }
   function updField(i: number, patch: Partial<Field>) {
     if (!draft) return;
@@ -259,6 +259,7 @@ export default function AdminPermitTypes() {
         type: f.type,
         required: f.required,
         options: f.type === "select" ? f.options.map((o) => o.trim()).filter(Boolean) : undefined,
+        hmAssigned: f.hmAssigned,
       })),
       spots: draft.spatialMode === "spots" ? draft.spots.map((s) => ({ label: s.label, geom: s.geom })) : undefined,
     };
@@ -449,6 +450,10 @@ export default function AdminPermitTypes() {
                       <button type="button" onClick={() => removeField(i)} className="text-red-600 text-xs hover:underline">remove</button>
                     </div>
                     <FieldError msg={fe.errors[`field.${i}.label`]} />
+                    <label className="flex items-center gap-1 text-xs text-slate-600">
+                      <input type="checkbox" checked={f.hmAssigned} onChange={(e) => updField(i, { hmAssigned: e.target.checked })} /> Assigned by harbormaster
+                    </label>
+                    {f.hmAssigned && <p className="text-xs text-slate-400">The harbormaster fills this when granting; applicants don't.</p>}
                     {f.type === "select" && (
                       <>
                         <input id={`pt-field-${i}-options`} className={`w-full rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`} placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => { fe.clearField(`field.${i}.options`); updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) }); }} />

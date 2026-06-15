@@ -23,7 +23,7 @@ FROM permit_types WHERE id = $1;
 SELECT spatial_mode, billing_period, price_cents, gl_code, name FROM permit_types WHERE id = $1;
 
 -- name: ListFieldsForPermitType :many
-SELECT id, field_type, required, options FROM permit_type_fields
+SELECT id, label, field_type, required, options, hm_assigned FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position;
 
 -- name: GetPermitSpot :one

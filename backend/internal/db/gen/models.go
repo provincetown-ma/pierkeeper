@@ -221,6 +221,7 @@ type PermitTypeField struct {
 	Options      []byte             `json:"options"`
 	Position     int32              `json:"position"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	HmAssigned   bool               `json:"hm_assigned"`
 }
 
 type PlatformAdmin struct {

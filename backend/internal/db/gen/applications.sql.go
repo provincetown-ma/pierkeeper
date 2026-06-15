@@ -720,15 +720,17 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicati
 }
 
 const listFieldsForPermitType = `-- name: ListFieldsForPermitType :many
-SELECT id, field_type, required, options FROM permit_type_fields
+SELECT id, label, field_type, required, options, hm_assigned FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position
 `
 
 type ListFieldsForPermitTypeRow struct {
-	ID        uuid.UUID `json:"id"`
-	FieldType string    `json:"field_type"`
-	Required  bool      `json:"required"`
-	Options   []byte    `json:"options"`
+	ID         uuid.UUID `json:"id"`
+	Label      string    `json:"label"`
+	FieldType  string    `json:"field_type"`
+	Required   bool      `json:"required"`
+	Options    []byte    `json:"options"`
+	HmAssigned bool      `json:"hm_assigned"`
 }
 
 func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid.UUID) ([]ListFieldsForPermitTypeRow, error) {
@@ -742,9 +744,11 @@ func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid
 		var i ListFieldsForPermitTypeRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Label,
 			&i.FieldType,
 			&i.Required,
 			&i.Options,
+			&i.HmAssigned,
 		); err != nil {
 			return nil, err
 		}

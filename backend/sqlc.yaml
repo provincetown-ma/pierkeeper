@@ -41,6 +41,7 @@ sql:
       - "migrations/0037_application_messages.up.sql"
       - "migrations/0038_applicant_profile.up.sql"
       - "migrations/0039_application_number.up.sql"
+      - "migrations/0040_hm_assigned_fields.up.sql"
     queries: "queries"
     gen:
       go:
