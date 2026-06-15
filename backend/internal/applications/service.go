@@ -30,6 +30,8 @@ var (
 	ErrIllegalTransition  = errors.New("illegal status transition")
 	ErrSoldOut            = errors.New("sold out — applications closed")
 	ErrNotFound           = errors.New("not found")
+	// ErrPermitNumberRequired: a harbor master granting a permit must assign a permit number.
+	ErrPermitNumberRequired = errors.New("permit number is required to grant")
 	// ErrProfileIncomplete is returned when granting a permit non-conditionally to a holder
 	// whose required applicant profile is incomplete (→ 409).
 	ErrProfileIncomplete = errors.New("applicant profile is incomplete")
@@ -825,6 +827,14 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				if opts.PermitNumber != "" {
 					permit = opts.PermitNumber
 				}
+			}
+
+			// A harbor master must assign a permit number when granting (every permit carries
+			// one — it's also the mooring's name on the map). Enforced only on the HM grant
+			// (actorKind "admin"); boater-driven grants — accepting a counter-proposal or a
+			// waitlist offer — carry the number the HM set earlier (or none) and aren't blocked.
+			if actorKind == "admin" && permit == "" {
+				return ErrPermitNumberRequired
 			}
 
 			// The granted permit instance + any spatial target depend on the permit type's

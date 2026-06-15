@@ -45,21 +45,35 @@ describe("AdminApplications queue", () => {
     expect(screen.queryByRole("button", { name: /start review/i })).not.toBeInTheDocument();
   });
 
-  it("clicking Approve POSTs to /admin/applications/{id}/grant (not /approve)", async () => {
+  it("Approve reveals a permit-number input; Grant POSTs /grant with it (never /approve)", async () => {
     let grantedId: string | null = null;
+    let sentPermit: string | null = null;
     let approveHit = false;
+    const { user } = mount([submittedApp]);
+    // Registered after mount so these take precedence over mount's default grant handler.
     server.use(
       http.post("*/api/v1/admin/applications/:id/approve", () => {
         approveHit = true;
         return new HttpResponse(null, { status: 204 });
       }),
+      http.post("*/api/v1/admin/applications/:id/grant", async ({ params, request }) => {
+        grantedId = params.id as string;
+        const body = (await request.json()) as { permitNumber?: string };
+        sentPermit = body.permitNumber ?? null;
+        return new HttpResponse(null, { status: 204 });
+      }),
     );
-    const { user } = mount([submittedApp], (id) => {
-      grantedId = id;
-    });
     await screen.findByText("Jane Boater");
+
+    // Approve reveals the permit-number input; Grant is disabled until it's filled.
     await user.click(screen.getByRole("button", { name: /^approve$/i }));
+    const input = await screen.findByPlaceholderText(/permit number/i);
+    expect(screen.getByRole("button", { name: /^grant$/i })).toBeDisabled();
+    await user.type(input, "P-2026-1");
+    await user.click(screen.getByRole("button", { name: /^grant$/i }));
+
     await waitFor(() => expect(grantedId).toBe("a1"));
+    expect(sentPermit).toBe("P-2026-1");
     expect(approveHit).toBe(false);
   });
 

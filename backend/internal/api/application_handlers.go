@@ -659,7 +659,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	switch {
 	case errors.As(err, &inv):
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrBadRequest):
+	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrPermitNumberRequired):
 		return GrantApplication400Response{}, nil
 	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete):
 		return GrantApplication409Response{}, nil

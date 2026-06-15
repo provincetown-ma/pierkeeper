@@ -769,13 +769,16 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   + `pointReserved` (point), both false for waitlisted/offered. **Self-exclusion:** `ValidateMooringPoint`
   takes a nullable `exclude_mooring_id` (the app's own placeholder) so grant/propose re-validation of a
   point doesn't report `too_close` against itself; all other callers pass NULL (no exclusion).
-- **Permit number = the mooring's name (built):** the HM assigns a `permitNumber` at grant for
-  EVERY type incl. moorings (the workspace shows the permit-number input for moorings too, not just
-  non-mooring). For moorings the grant sets the mooring's **`label` = the permit number** (so it's the
-  mooring's name on the map marker — `AssignPointMooring`/`AssignExistingMooring` `label = CASE WHEN
-  $3<>'' THEN $3 ELSE label END`; `CreateAssignedMooring` uses the permit number as the label, falling
-  back to "Mooring N" when none was assigned). The applied-for placeholder keeps its "Mooring N" label
-  until grant.
+- **Permit number = the mooring's name (built):** the HM **must** assign a `permitNumber` at grant for
+  EVERY type incl. moorings — the workspace shows a **required** permit-number input for all types and
+  the queue's quick-**Approve** reveals an inline permit-number input → Grant. Server-enforced: the
+  grant arm rejects an empty number with **`ErrPermitNumberRequired` → 400**, but ONLY on the HM grant
+  (`actorKind=="admin"`) — boater-driven grants (accepting a counter-proposal / waitlist offer) carry
+  the number the HM set earlier (`proposed_permit_number`) or none and are NOT blocked. For moorings the
+  grant sets the mooring's **`label` = the permit number** (so it's the mooring's name on the map marker
+  — `AssignPointMooring`/`AssignExistingMooring` `label = CASE WHEN $3<>'' THEN $3 ELSE label END`;
+  `CreateAssignedMooring` uses the permit number as the label, falling back to "Mooring N"). The
+  applied-for placeholder keeps its "Mooring N" label until grant.
 - **Approval workspace (Slice 2):** **grant** accepts an optional moved `point` (the HM's
   final location, re-validated → 422) + a `permitNumber`; the mooring snapshots the
   applicant's vessel (name/type/LOA), holder name, and permit number (moorings columns,

@@ -248,9 +248,14 @@ export default function ApplicationDetail() {
   // grant with just a permit number. `conditional` grants despite an incomplete
   // applicant profile (the permit is flagged conditional, clearing when they finish).
   async function grant(conditional = false) {
+    // Every permit carries a number the HM assigns at grant (it's also the mooring's map name).
+    if (!permit.trim()) {
+      flash.error("Assign a permit number before granting.");
+      return;
+    }
     const point: Point | null =
       mooring && proposed ? { type: "Point", coordinates: [proposed.lng, proposed.lat] } : null;
-    const body: AssignRequest = { permitNumber: permit || undefined, point: point ? geo(point) : undefined };
+    const body: AssignRequest = { permitNumber: permit.trim(), point: point ? geo(point) : undefined };
     if (conditional) body.conditional = true;
     if (hmFields.length > 0) body.fieldValues = hmValues;
 
@@ -394,7 +399,7 @@ export default function ApplicationDetail() {
           {isPending && (
             <>
               <TextField
-                label={mooring ? "Permit number (becomes the mooring's name)" : "Permit number (optional)"}
+                label={mooring ? "Permit number (required — the mooring's name)" : "Permit number (required)"}
                 value={permit}
                 onChange={(e) => setPermit(e.target.value)}
                 placeholder={mooring ? "e.g. M-2026-014" : "e.g. KR-2026-014"}

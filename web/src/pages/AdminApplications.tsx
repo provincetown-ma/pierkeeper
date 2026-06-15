@@ -71,10 +71,11 @@ const kindLabel = (k: string) => (k === "waitlist_fee" ? "Waitlist fee" : "Permi
 // replaces the old runtime-interpolated `/admin/applications/{id}/${verb}` path
 // (which the typed client couldn't check, hence the former `as never`).
 //
-// "Approve" is the single terminal action — it GRANTS the permit directly (empty-body
-// POST /grant), not a separate `/approve` hop. There is no Start-review gate anymore.
+// "Approve" is the single terminal action — it GRANTS the permit directly (POST /grant with
+// the HM-assigned permit number), not a separate `/approve` hop. There is no Start-review gate.
 const ACTION_ROUTES = {
-  approve: (id: string) => api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: {} }),
+  approve: (id: string, permitNumber: string) =>
+    api.POST("/admin/applications/{id}/grant", { params: { path: { id } }, body: { permitNumber } }),
   waitlist: (id: string) => api.POST("/admin/applications/{id}/waitlist", { params: { path: { id } } }),
   reject: (id: string) => api.POST("/admin/applications/{id}/reject", { params: { path: { id } } }),
 } as const;
@@ -157,10 +158,11 @@ export default function AdminApplications() {
     void load();
   }, [load]);
 
-  async function act(id: string, verb: ActionVerb) {
-    // Approve grants directly. A 409 means the applicant's profile is incomplete (or a
-    // spot raced) — send the HM to the workspace to grant conditionally / fill it in.
-    await apiCall(() => ACTION_ROUTES[verb](id), {
+  async function act(id: string, verb: ActionVerb, permitNumber = "") {
+    // Approve grants directly with the HM-assigned permit number. A 409 means the applicant's
+    // profile is incomplete (or a spot raced) — send the HM to the workspace to grant
+    // conditionally / fill it in.
+    await apiCall(() => (verb === "approve" ? ACTION_ROUTES.approve(id, permitNumber) : ACTION_ROUTES[verb](id)), {
       flash,
       success: verb === "approve" ? "Permit granted." : "Application updated.",
       errors: {
@@ -273,9 +275,13 @@ function QueueRow({
   app: QueueApp;
   fieldLabels: Map<string, PermitField>;
   brand: string;
-  onAct: (id: string, verb: ActionVerb) => Promise<void>;
+  onAct: (id: string, verb: ActionVerb, permitNumber?: string) => Promise<void>;
 }) {
   const mooring = isMooring(app);
+  // Approve collects a permit number inline (every permit needs one — it's also the mooring's
+  // map name). Clicking Approve reveals the input; other actions fire immediately.
+  const [granting, setGranting] = useState(false);
+  const [permitNo, setPermitNo] = useState("");
   const fields = useMemo(() => {
     const fv = app.fieldValues ?? {};
     return Object.entries(fv).map(([fid, val]) => ({
@@ -325,13 +331,42 @@ function QueueRow({
       </div>
 
       {(ACTIONS[app.status] ?? []).length > 0 && (
-        <div className="mt-3 flex gap-2">
-          {(ACTIONS[app.status] ?? []).map((a2) => (
-            <button key={a2.verb} onClick={() => void onAct(app.id, a2.verb)}
-              className="rounded border px-2 py-1 text-sm hover:bg-slate-50" style={{ color: brand, borderColor: brand }}>
-              {a2.label}
-            </button>
-          ))}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {granting ? (
+            <>
+              <input
+                autoFocus
+                value={permitNo}
+                onChange={(e) => setPermitNo(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && permitNo.trim()) void onAct(app.id, "approve", permitNo.trim()); }}
+                placeholder={mooring ? "Permit number (e.g. M-2026-014)" : "Permit number"}
+                className="rounded border px-2 py-1 text-sm"
+                style={{ borderColor: brand }}
+              />
+              <button
+                disabled={!permitNo.trim()}
+                onClick={() => void onAct(app.id, "approve", permitNo.trim())}
+                className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40"
+                style={{ background: brand, borderColor: brand }}
+              >
+                Grant
+              </button>
+              <button onClick={() => { setGranting(false); setPermitNo(""); }} className="text-sm text-slate-400 hover:text-slate-600">
+                Cancel
+              </button>
+            </>
+          ) : (
+            (ACTIONS[app.status] ?? []).map((a2) => (
+              <button
+                key={a2.verb}
+                onClick={() => (a2.verb === "approve" ? setGranting(true) : void onAct(app.id, a2.verb))}
+                className="rounded border px-2 py-1 text-sm hover:bg-slate-50"
+                style={{ color: brand, borderColor: brand }}
+              >
+                {a2.label}
+              </button>
+            ))
+          )}
         </div>
       )}
 

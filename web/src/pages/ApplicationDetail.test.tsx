@@ -187,6 +187,7 @@ describe("ApplicationDetail", () => {
       applicant: { ...detail.applicant, profileComplete: true },
     });
     await screen.findAllByText("Jane Boater");
+    await user.type(screen.getByPlaceholderText(/M-2026/), "M-1"); // permit number is required
     await user.click(await screen.findByRole("button", { name: /approve & place mooring/i }));
     await waitFor(() => expect(granted).not.toBeNull());
   });
@@ -225,6 +226,7 @@ describe("ApplicationDetail", () => {
     expect(colorInput).not.toBeNull();
     await user.selectOptions(colorInput, "blue");
 
+    await user.type(screen.getByPlaceholderText(/KR-2026/), "KR-1"); // permit number is required
     await user.click(screen.getByRole("button", { name: /approve & issue permit/i }));
     await waitFor(() => expect(granted).not.toBeNull());
     expect(granted!.fieldValues).toMatchObject({ hm1: "blue" });
@@ -285,6 +287,7 @@ describe("ApplicationDetail — conditional grant (Phase 4)", () => {
     const { user } = mountDetail(approvedIncomplete);
     await screen.findAllByText("Jane Boater");
 
+    await user.type(screen.getByPlaceholderText(/2026/), "C-1"); // permit number is required
     await user.click(await screen.findByRole("button", { name: /grant conditionally/i }));
     await waitFor(() => expect(granted).not.toBeNull());
     expect(granted!.conditional).toBe(true);

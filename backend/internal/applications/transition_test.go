@@ -10,6 +10,24 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 )
 
+func TestGrantRequiresPermitNumber(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	p := pt(-70.178, 42.046)
+	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The HM grant must carry a permit number (every permit has one — it's also the mooring's name).
+	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", applications.AssignOpts{}); !errors.Is(err, applications.ErrPermitNumberRequired) {
+		t.Fatalf("grant without permit number: want ErrPermitNumberRequired, got %v", err)
+	}
+	// With a number it succeeds.
+	if err := f.svc.Assign(ctx, f.tenant, id, f.adminID, "", applications.AssignOpts{PermitNumber: "P-9"}); err != nil {
+		t.Fatalf("grant with permit number: %v", err)
+	}
+}
+
 func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -22,7 +40,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	if err := f.svc.Approve(ctx, f.tenant, id, admin, "looks good"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
 	// a new assigned mooring exists near the point, owned by the applicant
@@ -51,7 +69,7 @@ func TestAssignPointDirectlyFromSubmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Grant directly from submitted (no Approve / Start review hop).
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatalf("assign from submitted: %v", err)
 	}
 	var status string
@@ -86,7 +104,7 @@ func TestAssignClaimExistingAssignsTarget(t *testing.T) {
 	if err := f.svc.Approve(ctx, f.tenant, id, admin, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var status string
