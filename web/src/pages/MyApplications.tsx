@@ -174,7 +174,11 @@ export default function MyApplications() {
                         </div>
                       </div>
                       <div className="mt-1 text-sm text-slate-500 space-x-3">
-                        {p.permitNumber && <span>Permit #{p.permitNumber}</span>}
+                        {p.permitNumber ? (
+                          <span>Permit #{p.permitNumber}</span>
+                        ) : (
+                          <span className="text-slate-400">Permit # pending</span>
+                        )}
                         <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
                         {p.spotLabel && <span>{p.spotLabel}</span>}
                       </div>

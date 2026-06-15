@@ -774,6 +774,11 @@ func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, 
 // only for assign (the moved location + permit number); actorKind is "admin" or "applicant".
 func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind string, opts *AssignOpts) error {
 	var toEmail, typeName string
+	// needsNumber: this grant landed without a permit number on a boater-driven path
+	// (a waitlist-offer accept or a numberless counter-proposal) — the HM must assign one
+	// to finalize. Captured for the post-commit admin notification.
+	var needsNumber bool
+	var holderName string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -835,6 +840,13 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			// waitlist offer — carry the number the HM set earlier (or none) and aren't blocked.
 			if actorKind == "admin" && permit == "" {
 				return ErrPermitNumberRequired
+			}
+			// A boater-driven grant with no number is allowed but lands "pending the HM's
+			// number" (the empty permit_number IS the pending signal). Flag it so the admins
+			// get a post-commit notification to assign the number.
+			if actorKind != "admin" && permit == "" {
+				needsNumber = true
+				holderName = holder
 			}
 
 			// The granted permit instance + any spatial target depend on the permit type's
@@ -1050,6 +1062,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		return err
 	}
 	s.sendStatus(ctx, tenantID, toEmail, to, typeName)
+	if needsNumber {
+		// Best-effort, after commit: a boater-driven grant landed without a number; the HM
+		// must assign one in Permits to finalize.
+		s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
+	}
 	return nil
 }
 

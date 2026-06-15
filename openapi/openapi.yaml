@@ -913,6 +913,35 @@ paths:
         "403": { description: forbidden }
         "404": { description: permit not found }
         "409": { description: permit not active }
+  /admin/permits/{id}/assign-number:
+    post:
+      operationId: assignPermitNumber
+      summary: HM assigns a permit number to a numberless (pending) permit, finalizing it
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permitNumber]
+              properties:
+                permitNumber: { type: string, description: "the permit number to assign (non-empty)" }
+      responses:
+        "204": { description: assigned }
+        "400": { description: empty permit number }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: permit not found }
+        "409": { description: permit already has a number }
+  /admin/permits/pending-count:
+    get:
+      operationId: getPendingPermitNumberCount
+      summary: Count of active permits awaiting an HM permit number (admin badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/PendingCount" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /charges/mine:
     get:
       operationId: getMyCharges
@@ -1887,6 +1916,11 @@ components:
         conditional: { type: boolean, description: "grant even though the holder's required profile is incomplete (marks the permit conditional); a non-conditional grant on an incomplete profile is refused (409)" }
         fieldValues: { type: object, additionalProperties: true, description: "HM-assigned field values, keyed by field id (set at grant)" }
     OpenCount:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer }
+    PendingCount:
       type: object
       required: [count]
       properties:

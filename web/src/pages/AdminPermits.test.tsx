@@ -59,6 +59,24 @@ const permits = [
     holderName: "Pat Smith",
     applicationId: null,
   },
+  // p4: a boater-accepted grant pending the HM's number (empty permitNumber, active).
+  {
+    id: "p4",
+    permitTypeId: "t2",
+    permitTypeName: "Kayak rack",
+    permitNumber: "",
+    status: "active",
+    periodStart: "2026-05-01",
+    periodEnd: "2026-09-01",
+    fieldValues: {},
+    spotLabel: "Slot 9",
+    mooringId: null,
+    conditional: false,
+    holderUserId: "u4",
+    holderEmail: "lee@x.test",
+    holderName: "Lee Waitlist",
+    applicationId: "a4",
+  },
 ];
 
 function mockList() {
@@ -82,10 +100,12 @@ describe("AdminPermits", () => {
     const holderLink = screen.getByRole("link", { name: "Jane Doe" });
     expect(holderLink).toHaveAttribute("href", "/admin/users/u1");
 
-    // View application link only for the permit that has applicationId (p1 → a1).
+    // View application links for the permits that carry an applicationId (p1 → a1, p4 → a4).
     const appLinks = screen.getAllByRole("link", { name: /View application/i });
-    expect(appLinks).toHaveLength(1);
-    expect(appLinks[0]).toHaveAttribute("href", "/admin/applications/a1");
+    expect(appLinks).toHaveLength(2);
+    expect(appLinks.map((l) => l.getAttribute("href"))).toEqual(
+      expect.arrayContaining(["/admin/applications/a1", "/admin/applications/a4"]),
+    );
   });
 
   it("search filters by permit number and by person name (case-insensitive)", async () => {
@@ -155,5 +175,30 @@ describe("AdminPermits", () => {
     await user.click(revokeButtons[0]);
 
     await waitFor(() => expect(revoked).toBe("p1"));
+  });
+
+  it("shows a Pending # badge and an Assign # control that POSTs assign-number", async () => {
+    let assigned: { id: string; permitNumber: string } | null = null;
+    server.use(
+      http.get("*/api/v1/admin/permits", () => HttpResponse.json(permits)),
+      http.post("*/api/v1/admin/permits/:id/assign-number", async ({ params, request }) => {
+        const body = (await request.json()) as { permitNumber: string };
+        assigned = { id: params.id as string, permitNumber: body.permitNumber };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    await screen.findByText("MOOR-1");
+
+    // The numberless permit shows the Pending # badge (and never a "Permit " label).
+    expect(screen.getByText("Pending #")).toBeInTheDocument();
+
+    // Fill the inline Assign # input for the pending permit and submit.
+    const input = screen.getByLabelText(/Assign permit number for Kayak rack/i);
+    await user.type(input, "KAYAK-99");
+    await user.click(screen.getByRole("button", { name: "Assign #" }));
+
+    await waitFor(() => expect(assigned).toEqual({ id: "p4", permitNumber: "KAYAK-99" }));
   });
 });

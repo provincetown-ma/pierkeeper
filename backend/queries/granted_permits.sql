@@ -53,6 +53,24 @@ SELECT id, tenant_id, permit_type_id, application_id, status FROM permits WHERE 
 -- so re-revoking a revoked/expired permit is a no-op (0 rows affected).
 UPDATE permits SET status = 'revoked' WHERE id = $1 AND status = 'active';
 
+-- name: AssignPermitNumber :one
+-- Fill an EMPTY permit number on an active permit (the "pending the HM's number" signal),
+-- finalizing a boater-driven grant. Guarded to permit_number='' so it only ever fills a
+-- pending permit (re-assigning an already-numbered permit affects 0 rows → 404/409 by the
+-- service). Returns mooring_id (to mirror the number onto the mooring's label) +
+-- application_id (for the audit event; null for backfilled permits).
+UPDATE permits SET permit_number = $2 WHERE id = $1 AND permit_number = '' RETURNING mooring_id, application_id;
+
+-- name: SetMooringPermitNumber :exec
+-- Mirror an assigned mooring's permit number + map label to the HM-assigned number (the
+-- permit number IS the mooring's name on the map).
+UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1;
+
+-- name: CountPendingPermitNumber :one
+-- Active permits awaiting an HM permit number (an empty permit_number = pending). Drives the
+-- admin "Permits" nav badge.
+SELECT COUNT(*) FROM permits WHERE status = 'active' AND permit_number = '';
+
 -- name: GetPermitTypeWaitlistAutoOffer :one
 -- Whether a permit type auto-offers the freed slot to the next waitlisted applicant
 -- (used by the revoke flow). False → the HM offers manually.

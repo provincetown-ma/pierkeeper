@@ -747,6 +747,34 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   reaches `CreatePermit`. Apps that picked a spot at submit are unchanged. Covered by
   `TestRevokePermitE2E` (revoke frees a fixed-1 slot; auto_offer true→offered / false→waitlisted;
   grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403).
+- **Pending the HM's permit number (`internal/applications/assign_number.go`):** the HM assigns a permit
+  number at grant, but **boater-driven grants** — a boater accepting a waitlist **offer** (non-mooring →
+  granted directly) or a counter-proposal the HM left without a number — happen with the HM absent, so they
+  grant with an **empty `permit_number`**. An **empty `permit_number` on an active permit = "pending a
+  number"** (DISTINCT from `permits.conditional`, the profile flag — no new column). When `transition`'s
+  grant arm resolves `permit == ""` AND `actorKind != "admin"` (the HM-grant requirement stays
+  `actorKind=="admin"` only), it flags `needsNumber` and, **post-commit** (best-effort, like the other
+  emails), calls `notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)`
+  (`internal/applications/email.go`, mirrors `notifyAdminsReplied` — emails the municipality's active
+  admins, no button). The permit stays `active` and counts toward capacity. The HM finalizes via admin
+  `POST /admin/permits/{id}/assign-number {permitNumber}` (`auth.RequireAdmin`, 204; empty → 400; already
+  numbered / unknown → 409 — the guarded update fills only an empty number). `Service.AssignPermitNumber`
+  (one `WithTenantTx`): `AssignPermitNumber` (`UPDATE permits SET permit_number=$2 WHERE id=$1 AND
+  permit_number='' RETURNING mooring_id, application_id`; 0 rows → `ErrIllegalTransition`/409); when the
+  permit targets a mooring, **mirrors the number onto the mooring's `permit_number` + map `label`**
+  (`SetMooringPermitNumber` — the permit number IS the mooring's name); audits `permit_number_assigned`
+  on the source application (convention #11). The **`GET /admin/permits/pending-count`** endpoint
+  (`auth.RequireAdmin`, `{count}`, mirrors `open-count`; `CountPendingPermitNumber` =
+  `status='active' AND permit_number=''`) feeds the **Permits** nav-link badge. Covered by
+  `TestPendingPermitNumberE2E` (boater offer-accept on a none-mode type → numberless active permit;
+  pending-count ≥1; assign → 204 + number set + count drops; empty → 400; already-numbered → 409;
+  non-admin → 403) + `TestAssignPermitNumberMooringE2E` (numberless mooring grant via a numberless
+  proposal → assign also sets the mooring `permit_number`+`label`).
+  **Web:** `AdminPermits.tsx` renders a **"Pending #"** amber badge + an inline **Assign #** input/button
+  (`POST …/assign-number` → refetch) for a numberless active permit; `Harbor.tsx`'s Permits nav link gets
+  a pending-count badge (the `badge` field generalized to `"open" | "pendingPermits"` so both nav badges
+  coexist); `MyApplications.tsx`'s granted-permit row shows **"Permit # pending"** (muted) until the HM
+  assigns it (auto-appears on refetch). The webui `routeMeta` is unaffected (no new pages).
 - **Generalized application DTOs (B3):** `Application` + `QueueApplication` now also carry
   `permitTypeName` + `fieldValues` (the `ListMyApplications`/`ListApplicationsForQueue`/
   `GetApplicationForAdmin` queries JOIN `permit_types` for the name; `field_values` jsonb →
@@ -854,7 +882,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `POST /applications/{id}/{accept-offer|decline-offer}` (waitlist offer responses, B2) +
   **`GET`/`POST /applications/{id}/messages`** (owner-scoped thread read/reply),
   admin `GET /admin/applications` + `GET /admin/applications/{id}` (the rich `AdminApplicationDetail`) +
-  `GET /admin/permits` + `POST /admin/permits/{id}/revoke` (frees a slot + optional auto-offer) +
+  `GET /admin/permits` + `GET /admin/permits/pending-count` (active permits awaiting an HM number) +
+  `POST /admin/permits/{id}/revoke` (frees a slot + optional auto-offer) +
+  `POST /admin/permits/{id}/assign-number` (fills a numberless/pending permit + mirrors the mooring label) +
   `GET /admin/waitlist?permitTypeId=…` +
   `POST /admin/applications/{id}/{start-review|approve|reject|grant|waitlist|offer}` +
   **`POST /admin/applications/{id}/messages`** (plain HM message) + **`POST

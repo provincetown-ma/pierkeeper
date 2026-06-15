@@ -202,6 +202,22 @@ describe("MyApplications — message thread (Phase 4)", () => {
     expect(screen.queryByText(/complete your profile to finalize/i)).not.toBeInTheDocument();
   });
 
+  it("shows 'Permit # pending' for a granted permit with no number yet", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          { id: "p3", permitTypeId: "t2", permitTypeName: "Kayak rack", permitNumber: "", status: "active", conditional: false },
+        ]),
+      ),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+    );
+
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    await screen.findByText("Kayak rack");
+    expect(screen.getByText(/Permit # pending/i)).toBeInTheDocument();
+  });
+
   it("keeps the proposal accept/decline UI working", async () => {
     let accepted = false;
     server.use(

@@ -153,6 +153,42 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 	}
 }
 
+// notifyAdminsPermitNeedsNumber emails the municipality's active admins that a permit was
+// issued via a boater-driven path (a waitlist offer accept, or a numberless counter-proposal)
+// and now needs a permit number — an empty permit_number is the "pending" signal. Best-effort,
+// after commit. Mirrors notifyAdminsReplied (no button — the host isn't threaded here).
+func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uuid.UUID, holderName, typeName string) {
+	var emails []string
+	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		rows, e := q.ListTenantAdmins(ctx)
+		for _, r := range rows {
+			if r.Status == "active" {
+				emails = append(emails, r.Email)
+			}
+		}
+		return e
+	})
+	if len(emails) == 0 {
+		return
+	}
+	name := typeNameOr(typeName)
+	who := holderName
+	if who == "" {
+		who = "an applicant"
+	}
+	subject := "A " + name + " permit needs a permit number"
+	line := "A " + name + " permit was issued to " + who + " via the waitlist and needs a permit number — assign it in Permits to finalize it."
+	htmlBody, textBody := email.Render(email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "A permit needs a permit number.",
+		Heading:   subject,
+		Body:      []string{line},
+	})
+	for _, to := range emails {
+		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+	}
+}
+
 func (s *Service) sendRendered(ctx context.Context, to, subject string, m email.Message) {
 	htmlBody, textBody := email.Render(m)
 	_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // best-effort

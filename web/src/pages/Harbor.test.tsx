@@ -10,6 +10,7 @@ beforeEach(() => {
   server.use(
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
     http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })),
+    http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 2 })),
   );
 });
 
@@ -32,6 +33,10 @@ describe("Harbor admin nav", () => {
 
     // The open-applications count badges the Review link (fetched after mount).
     expect(await screen.findByText("3")).toBeInTheDocument();
+
+    // The pending-permit-number count badges the Permits link.
+    expect(screen.getByRole("link", { name: /Permits/ })).toHaveAttribute("href", "/admin/permits");
+    expect(await screen.findByText("2")).toBeInTheDocument();
   });
 
   it("hides the admin groups from a non-admin boater but keeps My account", async () => {

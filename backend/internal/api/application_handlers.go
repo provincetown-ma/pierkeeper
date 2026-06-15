@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -309,6 +310,44 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 		return nil, err
 	}
 	return RevokePermit204Response{}, nil
+}
+
+// AssignPermitNumber assigns a permit number to a numberless ("pending") permit, finalizing
+// a boater-driven grant. The tenant comes from context (convention #4).
+func (s *Server) AssignPermitNumber(ctx context.Context, req AssignPermitNumberRequestObject) (AssignPermitNumberResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	if req.Body == nil || strings.TrimSpace(req.Body.PermitNumber) == "" {
+		return AssignPermitNumber400Response{}, nil
+	}
+	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.SubjectID, req.Body.PermitNumber)
+	switch {
+	case errors.Is(err, applications.ErrBadRequest):
+		return AssignPermitNumber400Response{}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		// Guarded update affected 0 rows: the permit already has a number, or is unknown.
+		return AssignPermitNumber409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return AssignPermitNumber204Response{}, nil
+}
+
+// GetPendingPermitNumberCount returns the count of active permits awaiting an HM permit
+// number (the "Permits" nav badge).
+func (s *Server) GetPendingPermitNumberCount(ctx context.Context, _ GetPendingPermitNumberCountRequestObject) (GetPendingPermitNumberCountResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	n, err := s.apps.PendingCount(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	return GetPendingPermitNumberCount200JSONResponse{Count: n}, nil
 }
 
 func (s *Server) GetOpenApplicationCount(ctx context.Context, _ GetOpenApplicationCountRequestObject) (GetOpenApplicationCountResponseObject, error) {

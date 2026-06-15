@@ -1291,6 +1291,11 @@ type OpenCount struct {
 	Count int `json:"count"`
 }
 
+// PendingCount defines model for PendingCount.
+type PendingCount struct {
+	Count int `json:"count"`
+}
+
 // Permit defines model for Permit.
 type Permit struct {
 	// ApplicationId the source application this permit was granted from (admin read only)
@@ -1803,6 +1808,12 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// AssignPermitNumberJSONBody defines parameters for AssignPermitNumber.
+type AssignPermitNumberJSONBody struct {
+	// PermitNumber the permit number to assign (non-empty)
+	PermitNumber string `json:"permitNumber"`
+}
+
 // SaveProfileSchemaJSONBody defines parameters for SaveProfileSchema.
 type SaveProfileSchemaJSONBody struct {
 	Fields []ProfileFieldInput `json:"fields"`
@@ -1890,6 +1901,9 @@ type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
+
+// AssignPermitNumberJSONRequestBody defines body for AssignPermitNumber for application/json ContentType.
+type AssignPermitNumberJSONRequestBody AssignPermitNumberJSONBody
 
 // SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
@@ -2091,6 +2105,12 @@ type ServerInterface interface {
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request)
+	// Count of active permits awaiting an HM permit number (admin badge)
+	// (GET /admin/permits/pending-count)
+	GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request)
+	// HM assigns a permit number to a numberless (pending) permit, finalizing it
+	// (POST /admin/permits/{id}/assign-number)
+	AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2538,6 +2558,18 @@ func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Reques
 // All granted permits for the tenant (admin)
 // (GET /admin/permits)
 func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Count of active permits awaiting an HM permit number (admin badge)
+// (GET /admin/permits/pending-count)
+func (_ Unimplemented) GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM assigns a permit number to a numberless (pending) permit, finalizing it
+// (POST /admin/permits/{id}/assign-number)
+func (_ Unimplemented) AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3808,6 +3840,46 @@ func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPermits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPendingPermitNumberCount operation middleware
+func (siw *ServerInterfaceWrapper) GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPendingPermitNumberCount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AssignPermitNumber operation middleware
+func (siw *ServerInterfaceWrapper) AssignPermitNumber(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AssignPermitNumber(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5629,6 +5701,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/permits/pending-count", wrapper.GetPendingPermitNumberCount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permits/{id}/assign-number", wrapper.AssignPermitNumber)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/permits/{id}/revoke", wrapper.RevokePermit)
 	})
 	r.Group(func(r chi.Router) {
@@ -7263,6 +7341,100 @@ type ListPermits403Response struct {
 
 func (response ListPermits403Response) VisitListPermitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type GetPendingPermitNumberCountRequestObject struct {
+}
+
+type GetPendingPermitNumberCountResponseObject interface {
+	VisitGetPendingPermitNumberCountResponse(w http.ResponseWriter) error
+}
+
+type GetPendingPermitNumberCount200JSONResponse PendingCount
+
+func (response GetPendingPermitNumberCount200JSONResponse) VisitGetPendingPermitNumberCountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPendingPermitNumberCount401Response struct {
+}
+
+func (response GetPendingPermitNumberCount401Response) VisitGetPendingPermitNumberCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPendingPermitNumberCount403Response struct {
+}
+
+func (response GetPendingPermitNumberCount403Response) VisitGetPendingPermitNumberCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AssignPermitNumberRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *AssignPermitNumberJSONRequestBody
+}
+
+type AssignPermitNumberResponseObject interface {
+	VisitAssignPermitNumberResponse(w http.ResponseWriter) error
+}
+
+type AssignPermitNumber204Response struct {
+}
+
+func (response AssignPermitNumber204Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AssignPermitNumber400Response struct {
+}
+
+func (response AssignPermitNumber400Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type AssignPermitNumber401Response struct {
+}
+
+func (response AssignPermitNumber401Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AssignPermitNumber403Response struct {
+}
+
+func (response AssignPermitNumber403Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AssignPermitNumber404Response struct {
+}
+
+func (response AssignPermitNumber404Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type AssignPermitNumber409Response struct {
+}
+
+func (response AssignPermitNumber409Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -10242,6 +10414,12 @@ type StrictServerInterface interface {
 	// All granted permits for the tenant (admin)
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
+	// Count of active permits awaiting an HM permit number (admin badge)
+	// (GET /admin/permits/pending-count)
+	GetPendingPermitNumberCount(ctx context.Context, request GetPendingPermitNumberCountRequestObject) (GetPendingPermitNumberCountResponseObject, error)
+	// HM assigns a permit number to a numberless (pending) permit, finalizing it
+	// (POST /admin/permits/{id}/assign-number)
+	AssignPermitNumber(ctx context.Context, request AssignPermitNumberRequestObject) (AssignPermitNumberResponseObject, error)
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
@@ -11621,6 +11799,63 @@ func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPermitsResponseObject); ok {
 		if err := validResponse.VisitListPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPendingPermitNumberCount operation middleware
+func (sh *strictHandler) GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request) {
+	var request GetPendingPermitNumberCountRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPendingPermitNumberCount(ctx, request.(GetPendingPermitNumberCountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPendingPermitNumberCount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPendingPermitNumberCountResponseObject); ok {
+		if err := validResponse.VisitGetPendingPermitNumberCountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AssignPermitNumber operation middleware
+func (sh *strictHandler) AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request AssignPermitNumberRequestObject
+
+	request.Id = id
+
+	var body AssignPermitNumberJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AssignPermitNumber(ctx, request.(AssignPermitNumberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AssignPermitNumber")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AssignPermitNumberResponseObject); ok {
+		if err := validResponse.VisitAssignPermitNumberResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

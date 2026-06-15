@@ -12,6 +12,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const assignPermitNumber = `-- name: AssignPermitNumber :one
+UPDATE permits SET permit_number = $2 WHERE id = $1 AND permit_number = '' RETURNING mooring_id, application_id
+`
+
+type AssignPermitNumberParams struct {
+	ID           uuid.UUID `json:"id"`
+	PermitNumber string    `json:"permit_number"`
+}
+
+type AssignPermitNumberRow struct {
+	MooringID     pgtype.UUID `json:"mooring_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+// Fill an EMPTY permit number on an active permit (the "pending the HM's number" signal),
+// finalizing a boater-driven grant. Guarded to permit_number=” so it only ever fills a
+// pending permit (re-assigning an already-numbered permit affects 0 rows → 404/409 by the
+// service). Returns mooring_id (to mirror the number onto the mooring's label) +
+// application_id (for the audit event; null for backfilled permits).
+func (q *Queries) AssignPermitNumber(ctx context.Context, arg AssignPermitNumberParams) (AssignPermitNumberRow, error) {
+	row := q.db.QueryRow(ctx, assignPermitNumber, arg.ID, arg.PermitNumber)
+	var i AssignPermitNumberRow
+	err := row.Scan(&i.MooringID, &i.ApplicationID)
+	return i, err
+}
+
 const countActivePermitsForType = `-- name: CountActivePermitsForType :one
 SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active'
 `
@@ -32,6 +58,19 @@ SELECT COUNT(*) FROM permit_applications WHERE permit_type_id = $1
 // ALL applications of this type — the other RESTRICT FK that blocks deleting the type.
 func (q *Queries) CountApplicationsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countApplicationsForType, permitTypeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPendingPermitNumber = `-- name: CountPendingPermitNumber :one
+SELECT COUNT(*) FROM permits WHERE status = 'active' AND permit_number = ''
+`
+
+// Active permits awaiting an HM permit number (an empty permit_number = pending). Drives the
+// admin "Permits" nav badge.
+func (q *Queries) CountPendingPermitNumber(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingPermitNumber)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -334,6 +373,22 @@ UPDATE permits SET status = 'revoked' WHERE id = $1 AND status = 'active'
 // so re-revoking a revoked/expired permit is a no-op (0 rows affected).
 func (q *Queries) RevokePermit(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokePermit, id)
+	return err
+}
+
+const setMooringPermitNumber = `-- name: SetMooringPermitNumber :exec
+UPDATE moorings SET permit_number = $2, label = $2 WHERE id = $1
+`
+
+type SetMooringPermitNumberParams struct {
+	ID           uuid.UUID `json:"id"`
+	PermitNumber string    `json:"permit_number"`
+}
+
+// Mirror an assigned mooring's permit number + map label to the HM-assigned number (the
+// permit number IS the mooring's name on the map).
+func (q *Queries) SetMooringPermitNumber(ctx context.Context, arg SetMooringPermitNumberParams) error {
+	_, err := q.db.Exec(ctx, setMooringPermitNumber, arg.ID, arg.PermitNumber)
 	return err
 }
 

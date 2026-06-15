@@ -37,6 +37,8 @@ export default function AdminPermits() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [year, setYear] = useState("all");
   const [type, setType] = useState("all");
+  // Per-permit draft permit-number for the inline "Assign #" control (keyed by permit id).
+  const [numberDraft, setNumberDraft] = useState<Record<string, string>>({});
 
   async function load() {
     const { data } = await api.GET("/admin/permits");
@@ -83,6 +85,26 @@ export default function AdminPermits() {
       return true;
     });
   }, [permits, query, status, year, type]);
+
+  async function assignNumber(id: string) {
+    const permitNumber = (numberDraft[id] ?? "").trim();
+    if (!permitNumber) return;
+    await apiCall(
+      () => api.POST("/admin/permits/{id}/assign-number", { params: { path: { id } }, body: { permitNumber } }),
+      {
+        flash,
+        success: "Permit number assigned.",
+        onSuccess: () => {
+          setNumberDraft((d) => {
+            const next = { ...d };
+            delete next[id];
+            return next;
+          });
+          void load();
+        },
+      },
+    );
+  }
 
   async function revoke(id: string) {
     if (!window.confirm("Revoke this permit? This frees the slot.")) return;
@@ -174,7 +196,13 @@ export default function AdminPermits() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium text-slate-800">{p.permitTypeName}</span>
-                          {p.permitNumber && <span className="text-sm text-slate-500">{p.permitNumber}</span>}
+                          {p.permitNumber ? (
+                            <span className="text-sm text-slate-500">{p.permitNumber}</span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
+                              Pending #
+                            </span>
+                          )}
                           <PermitStatusBadge status={p.status} />
                           {p.conditional && (
                             <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
@@ -202,6 +230,31 @@ export default function AdminPermits() {
                             </Link>
                           )}
                         </div>
+                        {!p.permitNumber && p.status === "active" && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void assignNumber(p.id);
+                            }}
+                            className="mt-2 flex items-center gap-2"
+                          >
+                            <input
+                              type="text"
+                              value={numberDraft[p.id] ?? ""}
+                              onChange={(e) => setNumberDraft((d) => ({ ...d, [p.id]: e.target.value }))}
+                              placeholder="Permit #"
+                              aria-label={`Assign permit number for ${p.permitTypeName}`}
+                              className="rounded-md border border-slate-300 px-2 py-1 text-xs focus:border-slate-400 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!(numberDraft[p.id] ?? "").trim()}
+                              className="rounded-md border border-slate-800 bg-slate-800 px-3 py-1 text-xs font-medium text-white disabled:opacity-40"
+                            >
+                              Assign #
+                            </button>
+                          </form>
+                        )}
                       </div>
                       {p.status === "active" && (
                         <button
