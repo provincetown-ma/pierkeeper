@@ -1029,7 +1029,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, permit, mooringID, spotID, conditional, mergedFieldValues)
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, spotID, conditional, mergedFieldValues)
 			if e != nil {
 				return e
 			}

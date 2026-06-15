@@ -2079,6 +2079,17 @@ export interface components {
             capacity: number;
             /** @description when a spot opens, automatically offer it to the next in line */
             waitlistAutoOffer: boolean;
+            /**
+             * @description how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year
+             * @enum {string}
+             */
+            expirationMode: "billing_period" | "none" | "interval" | "calendar_year_end";
+            /** @description months after the grant date a permit expires when expirationMode=interval (>= 1) */
+            expirationIntervalMonths: number;
+            /** @description whether a permit of this type can be renewed (the renewal action is a later slice) */
+            renewable: boolean;
+            /** @description days after expiry a holder may still renew before losing the spot (used by later slices; >= 0) */
+            renewalGraceDays: number;
             /** @description active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited) */
             sold: number;
             /** @description the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited) */
@@ -2157,6 +2168,17 @@ export interface components {
             capacity?: number;
             /** @description auto-offer an opened spot to the next in line (default false) */
             waitlistAutoOffer?: boolean;
+            /**
+             * @description how a granted permit expires (default billing_period = unchanged behavior)
+             * @enum {string}
+             */
+            expirationMode?: "billing_period" | "none" | "interval" | "calendar_year_end";
+            /** @description months after grant a permit expires when expirationMode=interval (>= 1; default 0) */
+            expirationIntervalMonths?: number;
+            /** @description whether permits of this type can renew (default false) */
+            renewable?: boolean;
+            /** @description days after expiry a holder may still renew (>= 0; default 0) */
+            renewalGraceDays?: number;
             fields?: components["schemas"]["PermitField"][];
             spots?: components["schemas"]["PermitSpot"][];
         };

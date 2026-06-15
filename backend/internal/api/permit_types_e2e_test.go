@@ -31,6 +31,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots", "waitlistFeeCents", 5000,
 		"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 10, "waitlistAutoOffer", true,
+		"expirationMode", "interval", "expirationIntervalMonths", 24, "renewable", true, "renewalGraceDays", 30,
 		"fields", []any{
 			obj("label", "Vessel color", "type", "text", "required", true),
 			obj("label", "Size", "type", "select", "required", false, "options", []string{"S", "M", "L"}),
@@ -47,9 +48,13 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
 		WaitlistMode      string `json:"waitlistMode"`
 		CapacityMode      string `json:"capacityMode"`
-		Capacity          int    `json:"capacity"`
-		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
-		Fields            []struct {
+		Capacity                 int    `json:"capacity"`
+		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
+		ExpirationMode           string `json:"expirationMode"`
+		ExpirationIntervalMonths int    `json:"expirationIntervalMonths"`
+		Renewable                bool   `json:"renewable"`
+		RenewalGraceDays         int    `json:"renewalGraceDays"`
+		Fields                   []struct {
 			Label    string   `json:"label"`
 			Type     string   `json:"type"`
 			Required bool     `json:"required"`
@@ -69,6 +74,9 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if created.WaitlistMode != "when_full" || created.CapacityMode != "fixed" || created.Capacity != 10 || !created.WaitlistAutoOffer {
 		t.Fatalf("create capacity/waitlist policy not echoed: %+v", created)
 	}
+	if created.ExpirationMode != "interval" || created.ExpirationIntervalMonths != 24 || !created.Renewable || created.RenewalGraceDays != 30 {
+		t.Fatalf("create expiration/renewal policy not echoed: %+v", created)
+	}
 	if len(created.Fields) != 2 || created.Fields[0].Label != "Vessel color" || !created.Fields[0].Required {
 		t.Fatalf("fields not returned: %+v", created.Fields)
 	}
@@ -84,6 +92,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		"name", "Kayak rack", "priceCents", 15000, "glCode", "4200-KAYAK", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 7500,
 		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0, "waitlistAutoOffer", false,
+		"expirationMode", "calendar_year_end", "expirationIntervalMonths", 0, "renewable", false, "renewalGraceDays", 0,
 		"fields", []any{obj("label", "Notes", "type", "text")},
 		"spots", []any{},
 	)
@@ -97,11 +106,15 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		SpatialMode       string `json:"spatialMode"`
 		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
 		WaitlistMode      string `json:"waitlistMode"`
-		CapacityMode      string `json:"capacityMode"`
-		Capacity          int    `json:"capacity"`
-		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
-		Fields            []any  `json:"fields"`
-		Spots             []any  `json:"spots"`
+		CapacityMode             string `json:"capacityMode"`
+		Capacity                 int    `json:"capacity"`
+		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
+		ExpirationMode           string `json:"expirationMode"`
+		ExpirationIntervalMonths int    `json:"expirationIntervalMonths"`
+		Renewable                bool   `json:"renewable"`
+		RenewalGraceDays         int    `json:"renewalGraceDays"`
+		Fields                   []any  `json:"fields"`
+		Spots                    []any  `json:"spots"`
 	}
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
 	// Besides the built-in Mooring type (spatial_mode='mooring'), only the Kayak rack we built.
@@ -112,11 +125,15 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		SpatialMode       string `json:"spatialMode"`
 		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
 		WaitlistMode      string `json:"waitlistMode"`
-		CapacityMode      string `json:"capacityMode"`
-		Capacity          int    `json:"capacity"`
-		WaitlistAutoOffer bool   `json:"waitlistAutoOffer"`
-		Fields            []any  `json:"fields"`
-		Spots             []any  `json:"spots"`
+		CapacityMode             string `json:"capacityMode"`
+		Capacity                 int    `json:"capacity"`
+		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
+		ExpirationMode           string `json:"expirationMode"`
+		ExpirationIntervalMonths int    `json:"expirationIntervalMonths"`
+		Renewable                bool   `json:"renewable"`
+		RenewalGraceDays         int    `json:"renewalGraceDays"`
+		Fields                   []any  `json:"fields"`
+		Spots                    []any  `json:"spots"`
 	}
 	for _, p := range list {
 		if p.SpatialMode != "mooring" {
@@ -135,6 +152,9 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	}
 	if pt.WaitlistMode != "none" || pt.CapacityMode != "unlimited" || pt.Capacity != 0 || pt.WaitlistAutoOffer {
 		t.Fatalf("update capacity/waitlist policy not applied: %+v", pt)
+	}
+	if pt.ExpirationMode != "calendar_year_end" || pt.ExpirationIntervalMonths != 0 || pt.Renewable || pt.RenewalGraceDays != 0 {
+		t.Fatalf("update expiration/renewal policy not applied: %+v", pt)
 	}
 	if len(pt.Fields) != 1 || len(pt.Spots) != 0 {
 		t.Fatalf("field/spot replace wrong: fields=%d spots=%d", len(pt.Fields), len(pt.Spots))
@@ -170,6 +190,16 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
 		"capacityMode", "fixed", "capacity", 0)); c != 400 {
 		t.Fatalf("fixed+capacity:0 expected 400, got %d", c)
+	}
+	// interval expiration mode requires a positive interval (>= 1 month).
+	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+		"expirationMode", "interval", "expirationIntervalMonths", 0)); c != 400 {
+		t.Fatalf("interval mode with 0 months expected 400, got %d", c)
+	}
+	// negative grace days rejected.
+	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+		"renewalGraceDays", -1)); c != 400 {
+		t.Fatalf("negative renewalGraceDays expected 400, got %d", c)
 	}
 
 	// --- non-admin -> 403 ---

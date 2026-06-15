@@ -7,6 +7,7 @@
 SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
        waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
        created_at
 FROM permit_types ORDER BY created_at;
 
@@ -15,6 +16,7 @@ FROM permit_types ORDER BY created_at;
 SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
        COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
        waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
        created_at
 FROM permit_types WHERE slug = $1;
 
@@ -25,8 +27,12 @@ SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
 -- name: CreatePermitType :one
 INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
-                          waitlist_mode, capacity_mode, capacity, waitlist_auto_offer, area_geom)
+                          waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
+                          expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
+                          area_geom)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+        sqlc.arg(expiration_mode), sqlc.arg(expiration_interval_months),
+        sqlc.arg(renewable), sqlc.arg(renewal_grace_days),
         CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END)
 RETURNING id;
@@ -46,6 +52,10 @@ UPDATE permit_types SET
   capacity_mode  = COALESCE(sqlc.narg(capacity_mode), capacity_mode),
   capacity       = COALESCE(sqlc.narg(capacity), capacity),
   waitlist_auto_offer = COALESCE(sqlc.narg(waitlist_auto_offer), waitlist_auto_offer),
+  expiration_mode = COALESCE(sqlc.narg(expiration_mode), expiration_mode),
+  expiration_interval_months = COALESCE(sqlc.narg(expiration_interval_months), expiration_interval_months),
+  renewable      = COALESCE(sqlc.narg(renewable), renewable),
+  renewal_grace_days = COALESCE(sqlc.narg(renewal_grace_days), renewal_grace_days),
   area_geom      = CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN area_geom
                         ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END
 WHERE id = $1;

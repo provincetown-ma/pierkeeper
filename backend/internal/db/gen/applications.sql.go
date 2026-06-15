@@ -468,18 +468,24 @@ func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpo
 }
 
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
-SELECT spatial_mode, billing_period, price_cents, gl_code, name FROM permit_types WHERE id = $1
+SELECT spatial_mode, billing_period, price_cents, gl_code, name,
+       expiration_mode, expiration_interval_months
+FROM permit_types WHERE id = $1
 `
 
 type GetPermitTypeGrantInfoRow struct {
-	SpatialMode   string `json:"spatial_mode"`
-	BillingPeriod string `json:"billing_period"`
-	PriceCents    int32  `json:"price_cents"`
-	GlCode        string `json:"gl_code"`
-	Name          string `json:"name"`
+	SpatialMode              string `json:"spatial_mode"`
+	BillingPeriod            string `json:"billing_period"`
+	PriceCents               int32  `json:"price_cents"`
+	GlCode                   string `json:"gl_code"`
+	Name                     string `json:"name"`
+	ExpirationMode           string `json:"expiration_mode"`
+	ExpirationIntervalMonths int32  `json:"expiration_interval_months"`
 }
 
-// The spatial/billing facts needed when granting an application of this type (RLS-scoped).
+// The spatial/billing/expiration facts needed when granting an application of this type
+// (RLS-scoped). billing_period drives pricing; expiration_mode/expiration_interval_months
+// drive the granted permit's period_end (expiry) via permitExpiry.
 func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (GetPermitTypeGrantInfoRow, error) {
 	row := q.db.QueryRow(ctx, getPermitTypeGrantInfo, id)
 	var i GetPermitTypeGrantInfoRow
@@ -489,6 +495,8 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 		&i.PriceCents,
 		&i.GlCode,
 		&i.Name,
+		&i.ExpirationMode,
+		&i.ExpirationIntervalMonths,
 	)
 	return i, err
 }

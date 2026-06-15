@@ -19,8 +19,12 @@ SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity
 FROM permit_types WHERE id = $1;
 
 -- name: GetPermitTypeGrantInfo :one
--- The spatial/billing facts needed when granting an application of this type (RLS-scoped).
-SELECT spatial_mode, billing_period, price_cents, gl_code, name FROM permit_types WHERE id = $1;
+-- The spatial/billing/expiration facts needed when granting an application of this type
+-- (RLS-scoped). billing_period drives pricing; expiration_mode/expiration_interval_months
+-- drive the granted permit's period_end (expiry) via permitExpiry.
+SELECT spatial_mode, billing_period, price_cents, gl_code, name,
+       expiration_mode, expiration_interval_months
+FROM permit_types WHERE id = $1;
 
 -- name: ListFieldsForPermitType :many
 SELECT id, label, field_type, required, options, hm_assigned FROM permit_type_fields

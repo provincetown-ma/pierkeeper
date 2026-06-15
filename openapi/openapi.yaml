@@ -1644,7 +1644,7 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, slug, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, sold, waitlistCount, fields, spots]
+      required: [id, name, slug, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1661,6 +1661,10 @@ components:
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
         waitlistAutoOffer: { type: boolean, description: "when a spot opens, automatically offer it to the next in line" }
+        expirationMode: { type: string, enum: [billing_period, none, interval, calendar_year_end], description: "how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year" }
+        expirationIntervalMonths: { type: integer, description: "months after the grant date a permit expires when expirationMode=interval (>= 1)" }
+        renewable: { type: boolean, description: "whether a permit of this type can be renewed (the renewal action is a later slice)" }
+        renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew before losing the spot (used by later slices; >= 0)" }
         sold: { type: integer, description: "active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)" }
         capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)" }
         waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
@@ -1711,6 +1715,10 @@ components:
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "capacity model (default unlimited)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0; default 0)" }
         waitlistAutoOffer: { type: boolean, description: "auto-offer an opened spot to the next in line (default false)" }
+        expirationMode: { type: string, enum: [billing_period, none, interval, calendar_year_end], description: "how a granted permit expires (default billing_period = unchanged behavior)" }
+        expirationIntervalMonths: { type: integer, description: "months after grant a permit expires when expirationMode=interval (>= 1; default 0)" }
+        renewable: { type: boolean, description: "whether permits of this type can renew (default false)" }
+        renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew (>= 0; default 0)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
     ApplyRequest:

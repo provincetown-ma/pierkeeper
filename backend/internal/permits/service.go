@@ -72,6 +72,13 @@ type PermitType struct {
 	CapacityMode      string    `json:"capacityMode"` // unlimited | fixed | inventory
 	Capacity          int       `json:"capacity"`     // >= 0
 	WaitlistAutoOffer bool      `json:"waitlistAutoOffer"`
+	// Expiration & renewal policy (slice 2a). ExpirationMode: billing_period (default;
+	// unchanged behavior) | none | interval | calendar_year_end. ExpirationIntervalMonths
+	// applies to interval mode. Renewable/RenewalGraceDays configure the (later) renewal slices.
+	ExpirationMode           string `json:"expirationMode"`
+	ExpirationIntervalMonths int    `json:"expirationIntervalMonths"`
+	Renewable                bool   `json:"renewable"`
+	RenewalGraceDays         int    `json:"renewalGraceDays"`
 	// Sold/CapacityTotal/WaitlistCount are computed (read-only) for the HM catalog view.
 	// Sold = active permits (fixed/unlimited) or taken spots (inventory). CapacityTotal is
 	// the effective "of N" denominator — capacity (fixed) / total spots (inventory) / nil
@@ -106,6 +113,10 @@ type CreateInput struct {
 	WaitlistMode, CapacityMode string
 	Capacity                   int
 	WaitlistAutoOffer          bool
+	ExpirationMode             string
+	ExpirationIntervalMonths   int
+	Renewable                  bool
+	RenewalGraceDays           int
 	AreaGeomJSON               *string // nil = none
 	Fields                     []FieldInput
 	Spots                      []SpotInput
@@ -121,6 +132,10 @@ type UpdateInput struct {
 	WaitlistMode, CapacityMode *string
 	Capacity                   *int
 	WaitlistAutoOffer          *bool
+	ExpirationMode             *string
+	ExpirationIntervalMonths   *int
+	Renewable                  *bool
+	RenewalGraceDays           *int
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
 	Spots                      *[]SpotInput  // non-nil = replace the whole set
@@ -170,6 +185,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				WaitlistFeeCents: int(r.WaitlistFeeCents),
 				WaitlistMode:     r.WaitlistMode, CapacityMode: r.CapacityMode,
 				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
+				ExpirationMode: r.ExpirationMode, ExpirationIntervalMonths: int(r.ExpirationIntervalMonths),
+				Renewable: r.Renewable, RenewalGraceDays: int(r.RenewalGraceDays),
 				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
 				Fields: byField[r.ID], Spots: bySpot[r.ID],
 			}
@@ -407,7 +424,8 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 			TenantID: tid, Name: "Mooring permit", Slug: "mooring-permit", Description: "", PriceCents: 0,
 			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
 			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
-			AreaGeom: nil,
+			ExpirationMode: "billing_period",
+			AreaGeom:       nil,
 		})
 		return err
 	})
@@ -433,7 +451,11 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
 			CapacityMode: defaultStr(in.CapacityMode, "unlimited"),
 			Capacity:     int32(in.Capacity), WaitlistAutoOffer: in.WaitlistAutoOffer,
-			AreaGeom: areaArg(in.SpatialMode, in.AreaGeomJSON),
+			ExpirationMode:           defaultStr(in.ExpirationMode, "billing_period"),
+			ExpirationIntervalMonths: int32(in.ExpirationIntervalMonths),
+			Renewable:                in.Renewable,
+			RenewalGraceDays:         int32(in.RenewalGraceDays),
+			AreaGeom:                 areaArg(in.SpatialMode, in.AreaGeomJSON),
 		})
 		if e != nil {
 			return e
@@ -468,6 +490,16 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		v := int32(*in.Capacity)
 		capacity = &v
 	}
+	var expInterval *int32
+	if in.ExpirationIntervalMonths != nil {
+		v := int32(*in.ExpirationIntervalMonths)
+		expInterval = &v
+	}
+	var graceDays *int32
+	if in.RenewalGraceDays != nil {
+		v := int32(*in.RenewalGraceDays)
+		graceDays = &v
+	}
 	// Normalize + format-validate a supplied slug. The DB's (tenant_id, slug) unique
 	// constraint is the only collision check — a row never conflicts with itself, so
 	// re-saving an unchanged slug is fine (no hand-rolled exclude-self pre-check).
@@ -489,6 +521,8 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
 			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
+			ExpirationMode: in.ExpirationMode, ExpirationIntervalMonths: expInterval,
+			Renewable: in.Renewable, RenewalGraceDays: graceDays,
 			AreaGeom: areaArg(mode, in.AreaGeomJSON),
 		}); e != nil {
 			return e

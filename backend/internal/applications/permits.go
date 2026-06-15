@@ -42,6 +42,39 @@ func addPeriod(today time.Time, billingPeriod string) (time.Time, bool) {
 	}
 }
 
+// Permit-type expiration modes (mirrors permit_types.expiration_mode).
+const (
+	expireBillingPeriod = "billing_period"
+	expireNone          = "none"
+	expireInterval      = "interval"
+	expireCalendarYear  = "calendar_year_end"
+)
+
+// permitExpiry computes a granted permit's expiry (period_end) on `today` from the permit
+// type's expiration policy. It is pure — a function of (today, policy) with no time.Now()
+// inside — so it's unit-testable. The bool is false → NULL period_end (no expiry).
+//   billing_period    → addPeriod(today, billingPeriod) (today's behavior; the default).
+//   none              → never expires.
+//   interval          → today + intervalMonths (requires intervalMonths >= 1; else NULL).
+//   calendar_year_end → Dec 31 of today's year.
+func permitExpiry(today time.Time, mode string, intervalMonths int, billingPeriod string) (time.Time, bool) {
+	switch mode {
+	case expireNone:
+		return time.Time{}, false
+	case expireInterval:
+		if intervalMonths < 1 {
+			return time.Time{}, false
+		}
+		return today.AddDate(0, intervalMonths, 0), true
+	case expireCalendarYear:
+		return time.Date(today.Year(), time.December, 31, 0, 0, 0, 0, today.Location()), true
+	case expireBillingPeriod:
+		fallthrough
+	default:
+		return addPeriod(today, billingPeriod)
+	}
+}
+
 // pgDate wraps a time.Time as a valid pgtype.Date (date-only).
 func pgDate(t time.Time) pgtype.Date {
 	return pgtype.Date{Time: t, Valid: true}
@@ -57,12 +90,14 @@ func pgDate(t time.Time) pgtype.Date {
 // available spot at grant, passed here as spotID. conditional marks the permit as granted
 // while the holder's required applicant profile was incomplete (it auto-clears on completion).
 // fieldValues holds the merged jsonb (applicant values + the HM-assigned values filled at
-// grant) to stamp onto the granted permit's field_values.
-func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, permitNumber string, mooringID, spotID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
+// grant) to stamp onto the granted permit's field_values. expirationMode +
+// expirationIntervalMonths (with billingPeriod) drive the computed expiry (period_end) via
+// permitExpiry — the default 'billing_period' reproduces the legacy addPeriod behavior.
+func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, expirationMode string, expirationIntervalMonths int, permitNumber string, mooringID, spotID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
 	today := time.Now().UTC()
 	start := pgDate(today)
-	end := pgtype.Date{} // NULL unless the period has a defined length
-	if e, ok := addPeriod(today, billingPeriod); ok {
+	end := pgtype.Date{} // NULL unless the policy defines an expiry
+	if e, ok := permitExpiry(today, expirationMode, expirationIntervalMonths, billingPeriod); ok {
 		end = pgDate(e)
 	}
 

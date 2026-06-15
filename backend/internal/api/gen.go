@@ -229,6 +229,30 @@ func (e PermitTypeCapacityMode) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypeExpirationMode.
+const (
+	PermitTypeExpirationModeBillingPeriod   PermitTypeExpirationMode = "billing_period"
+	PermitTypeExpirationModeCalendarYearEnd PermitTypeExpirationMode = "calendar_year_end"
+	PermitTypeExpirationModeInterval        PermitTypeExpirationMode = "interval"
+	PermitTypeExpirationModeNone            PermitTypeExpirationMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeExpirationMode enum.
+func (e PermitTypeExpirationMode) Valid() bool {
+	switch e {
+	case PermitTypeExpirationModeBillingPeriod:
+		return true
+	case PermitTypeExpirationModeCalendarYearEnd:
+		return true
+	case PermitTypeExpirationModeInterval:
+		return true
+	case PermitTypeExpirationModeNone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeSpatialMode.
 const (
 	PermitTypeSpatialModeArea    PermitTypeSpatialMode = "area"
@@ -319,6 +343,30 @@ func (e PermitTypeInputCapacityMode) Valid() bool {
 	case Inventory:
 		return true
 	case Unlimited:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputExpirationMode.
+const (
+	PermitTypeInputExpirationModeBillingPeriod   PermitTypeInputExpirationMode = "billing_period"
+	PermitTypeInputExpirationModeCalendarYearEnd PermitTypeInputExpirationMode = "calendar_year_end"
+	PermitTypeInputExpirationModeInterval        PermitTypeInputExpirationMode = "interval"
+	PermitTypeInputExpirationModeNone            PermitTypeInputExpirationMode = "none"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputExpirationMode enum.
+func (e PermitTypeInputExpirationMode) Valid() bool {
+	switch e {
+	case PermitTypeInputExpirationModeBillingPeriod:
+		return true
+	case PermitTypeInputExpirationModeCalendarYearEnd:
+		return true
+	case PermitTypeInputExpirationModeInterval:
+		return true
+	case PermitTypeInputExpirationModeNone:
 		return true
 	default:
 		return false
@@ -1406,9 +1454,15 @@ type PermitType struct {
 	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
 
 	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)
-	CapacityTotal *int          `json:"capacityTotal,omitempty"`
-	Description   *string       `json:"description,omitempty"`
-	Fields        []PermitField `json:"fields"`
+	CapacityTotal *int    `json:"capacityTotal,omitempty"`
+	Description   *string `json:"description,omitempty"`
+
+	// ExpirationIntervalMonths months after the grant date a permit expires when expirationMode=interval (>= 1)
+	ExpirationIntervalMonths int `json:"expirationIntervalMonths"`
+
+	// ExpirationMode how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year
+	ExpirationMode PermitTypeExpirationMode `json:"expirationMode"`
+	Fields         []PermitField            `json:"fields"`
 
 	// GlCode GL accounting code
 	GlCode string             `json:"glCode"`
@@ -1417,6 +1471,12 @@ type PermitType struct {
 
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
+
+	// Renewable whether a permit of this type can be renewed (the renewal action is a later slice)
+	Renewable bool `json:"renewable"`
+
+	// RenewalGraceDays days after expiry a holder may still renew before losing the spot (used by later slices; >= 0)
+	RenewalGraceDays int `json:"renewalGraceDays"`
 
 	// Slug URL slug, unique per municipality (for deep linking)
 	Slug string `json:"slug"`
@@ -1445,6 +1505,9 @@ type PermitTypeBillingPeriod string
 // PermitTypeCapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
 type PermitTypeCapacityMode string
 
+// PermitTypeExpirationMode how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year
+type PermitTypeExpirationMode string
+
 // PermitTypeSpatialMode defines model for PermitType.SpatialMode.
 type PermitTypeSpatialMode string
 
@@ -1463,10 +1526,22 @@ type PermitTypeInput struct {
 	// CapacityMode capacity model (default unlimited)
 	CapacityMode *PermitTypeInputCapacityMode `json:"capacityMode,omitempty"`
 	Description  *string                      `json:"description,omitempty"`
-	Fields       *[]PermitField               `json:"fields,omitempty"`
-	GlCode       string                       `json:"glCode"`
-	Name         string                       `json:"name"`
-	PriceCents   int                          `json:"priceCents"`
+
+	// ExpirationIntervalMonths months after grant a permit expires when expirationMode=interval (>= 1; default 0)
+	ExpirationIntervalMonths *int `json:"expirationIntervalMonths,omitempty"`
+
+	// ExpirationMode how a granted permit expires (default billing_period = unchanged behavior)
+	ExpirationMode *PermitTypeInputExpirationMode `json:"expirationMode,omitempty"`
+	Fields         *[]PermitField                 `json:"fields,omitempty"`
+	GlCode         string                         `json:"glCode"`
+	Name           string                         `json:"name"`
+	PriceCents     int                            `json:"priceCents"`
+
+	// Renewable whether permits of this type can renew (default false)
+	Renewable *bool `json:"renewable,omitempty"`
+
+	// RenewalGraceDays days after expiry a holder may still renew (>= 0; default 0)
+	RenewalGraceDays *int `json:"renewalGraceDays,omitempty"`
 
 	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
 	Slug        *string                    `json:"slug,omitempty"`
@@ -1488,6 +1563,9 @@ type PermitTypeInputBillingPeriod string
 
 // PermitTypeInputCapacityMode capacity model (default unlimited)
 type PermitTypeInputCapacityMode string
+
+// PermitTypeInputExpirationMode how a granted permit expires (default billing_period = unchanged behavior)
+type PermitTypeInputExpirationMode string
 
 // PermitTypeInputSpatialMode defines model for PermitTypeInput.SpatialMode.
 type PermitTypeInputSpatialMode string

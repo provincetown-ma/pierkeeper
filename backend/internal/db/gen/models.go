@@ -192,23 +192,27 @@ type PermitSpot struct {
 }
 
 type PermitType struct {
-	ID                uuid.UUID          `json:"id"`
-	TenantID          uuid.UUID          `json:"tenant_id"`
-	Name              string             `json:"name"`
-	Description       string             `json:"description"`
-	PriceCents        int32              `json:"price_cents"`
-	GlCode            string             `json:"gl_code"`
-	Active            bool               `json:"active"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	BillingPeriod     string             `json:"billing_period"`
-	SpatialMode       string             `json:"spatial_mode"`
-	AreaGeom          interface{}        `json:"area_geom"`
-	WaitlistFeeCents  int32              `json:"waitlist_fee_cents"`
-	WaitlistMode      string             `json:"waitlist_mode"`
-	CapacityMode      string             `json:"capacity_mode"`
-	Capacity          int32              `json:"capacity"`
-	WaitlistAutoOffer bool               `json:"waitlist_auto_offer"`
-	Slug              string             `json:"slug"`
+	ID                       uuid.UUID          `json:"id"`
+	TenantID                 uuid.UUID          `json:"tenant_id"`
+	Name                     string             `json:"name"`
+	Description              string             `json:"description"`
+	PriceCents               int32              `json:"price_cents"`
+	GlCode                   string             `json:"gl_code"`
+	Active                   bool               `json:"active"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	BillingPeriod            string             `json:"billing_period"`
+	SpatialMode              string             `json:"spatial_mode"`
+	AreaGeom                 interface{}        `json:"area_geom"`
+	WaitlistFeeCents         int32              `json:"waitlist_fee_cents"`
+	WaitlistMode             string             `json:"waitlist_mode"`
+	CapacityMode             string             `json:"capacity_mode"`
+	Capacity                 int32              `json:"capacity"`
+	WaitlistAutoOffer        bool               `json:"waitlist_auto_offer"`
+	Slug                     string             `json:"slug"`
+	ExpirationMode           string             `json:"expiration_mode"`
+	ExpirationIntervalMonths int32              `json:"expiration_interval_months"`
+	Renewable                bool               `json:"renewable"`
+	RenewalGraceDays         int32              `json:"renewal_grace_days"`
 }
 
 type PermitTypeField struct {

@@ -19,6 +19,10 @@ const aPermitType = {
   capacityMode: "unlimited",
   capacity: 0,
   waitlistAutoOffer: false,
+  expirationMode: "billing_period",
+  expirationIntervalMonths: 0,
+  renewable: false,
+  renewalGraceDays: 0,
   sold: 0,
   waitlistCount: 0,
   fields: [],
@@ -219,5 +223,79 @@ describe("AdminPermitTypes", () => {
     expect(
       await screen.findByText("That link is already taken — pick another."),
     ).toBeInTheDocument();
+  });
+
+  it("round-trips an interval expiration (N years → months) with renewal + grace days", async () => {
+    let posted: {
+      expirationMode?: string;
+      expirationIntervalMonths?: number;
+      renewable?: boolean;
+      renewalGraceDays?: number;
+    } | null = null;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
+      }),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+
+    // Set Expires → "Every N…", then 5 years (→ 60 months).
+    await user.selectOptions(screen.getByLabelText(/^Expires$/i), "interval");
+    const intervalInput = document.getElementById("pt-expirationInterval") as HTMLInputElement;
+    await user.clear(intervalInput);
+    await user.type(intervalInput, "5");
+    // Default unit is years; keep it.
+
+    // Renewable + grace days.
+    await user.click(screen.getByLabelText(/can be renewed/i));
+    const grace = document.getElementById("pt-renewalGraceDays") as HTMLInputElement;
+    await user.clear(grace);
+    await user.type(grace, "45");
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted).not.toBeNull();
+    expect(posted!.expirationMode).toBe("interval");
+    expect(posted!.expirationIntervalMonths).toBe(60);
+    expect(posted!.renewable).toBe(true);
+    expect(posted!.renewalGraceDays).toBe(45);
+  });
+
+  it("round-trips calendar_year_end expiration", async () => {
+    let posted: { expirationMode?: string; expirationIntervalMonths?: number; renewable?: boolean } | null = null;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
+      }),
+      mapHandler,
+    );
+
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: detailRoutes,
+    });
+
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.selectOptions(screen.getByLabelText(/^Expires$/i), "calendar_year_end");
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted!.expirationMode).toBe("calendar_year_end");
+    expect(posted!.expirationIntervalMonths).toBe(0);
+    expect(posted!.renewable).toBe(false);
   });
 });

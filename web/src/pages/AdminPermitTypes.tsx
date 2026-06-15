@@ -24,6 +24,8 @@ type Field = { id?: string; label: string; type: FieldType; required: boolean; o
 type SpatialMode = "none" | "area" | "spots" | "mooring";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
+type ExpirationMode = "billing_period" | "none" | "interval" | "calendar_year_end";
+type IntervalUnit = "months" | "years";
 
 // The server's permit-type read shape (from the OpenAPI contract). The mutable
 // editor state below is a narrower local Draft, not this generated type.
@@ -47,9 +49,25 @@ type Draft = {
   waitlistEnabled: boolean;
   waitlistMode: WaitlistMode;
   waitlistAutoOffer: boolean;
+  expirationMode: ExpirationMode;
+  expirationInterval: string; // the number input value, in expirationIntervalUnit
+  expirationIntervalUnit: IntervalUnit;
+  renewable: boolean;
+  renewalGraceDays: string;
   fields: Field[];
   spots: EditorSpot[];
 };
+
+// Months <-> the (number, unit) UI pair: prefer whole years when the months divide evenly.
+function monthsToInterval(months: number): { value: string; unit: IntervalUnit } {
+  if (months > 0 && months % 12 === 0) return { value: String(months / 12), unit: "years" };
+  return { value: months > 0 ? String(months) : "1", unit: "months" };
+}
+function intervalToMonths(value: string, unit: IntervalUnit): number {
+  const n = parseInt(value, 10);
+  if (Number.isNaN(n) || n < 1) return 0;
+  return unit === "years" ? n * 12 : n;
+}
 
 const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
 const waitlistLabel = (m: WaitlistMode) =>
@@ -60,6 +78,7 @@ function blankDraft(): Draft {
     id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
+    expirationMode: "billing_period", expirationInterval: "1", expirationIntervalUnit: "years", renewable: false, renewalGraceDays: "0",
     fields: [], spots: [],
   };
 }
@@ -75,6 +94,11 @@ function toDraft(p: PermitType): Draft {
     waitlistEnabled: p.waitlistMode !== "none",
     waitlistMode: p.waitlistMode === "none" ? "always" : p.waitlistMode,
     waitlistAutoOffer: p.waitlistAutoOffer,
+    expirationMode: p.expirationMode,
+    expirationInterval: monthsToInterval(p.expirationIntervalMonths).value,
+    expirationIntervalUnit: monthsToInterval(p.expirationIntervalMonths).unit,
+    renewable: p.renewable,
+    renewalGraceDays: (p.renewalGraceDays ?? 0).toString(),
     fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [], hmAssigned: !!f.hmAssigned })),
     spots: p.spots.map((s) => ({ label: s.label, geom: s.geom })),
   };
@@ -200,6 +224,16 @@ export default function AdminPermitTypes() {
       errs.capacity = "Enter a number of 1 or more.";
     }
 
+    // expiration & renewal (mirror the server)
+    const expirationIntervalMonths = intervalToMonths(draft.expirationInterval, draft.expirationIntervalUnit);
+    if (draft.expirationMode === "interval" && expirationIntervalMonths < 1) {
+      errs.expirationInterval = "Enter a number of 1 or more.";
+    }
+    const renewalGraceDays = Math.round(Number(draft.renewalGraceDays || "0"));
+    if (draft.renewable && (Number.isNaN(renewalGraceDays) || renewalGraceDays < 0)) {
+      errs.renewalGraceDays = "Enter a number of 0 or more.";
+    }
+
     draft.fields.forEach((f, i) => {
       if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
       if (f.type === "select" && f.options.filter((o) => o.trim()).length === 0) {
@@ -216,7 +250,7 @@ export default function AdminPermitTypes() {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
       // Scroll/focus the first errored input, in form order.
-      const order = ["name", "slug", "glCode", "priceDollars", "waitlistFeeDollars", "capacity"];
+      const order = ["name", "slug", "glCode", "priceDollars", "waitlistFeeDollars", "capacity", "expirationInterval", "renewalGraceDays"];
       draft.fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
       const firstKey = order.find((k) => k in errs);
       const idFor = (k: string) =>
@@ -254,6 +288,10 @@ export default function AdminPermitTypes() {
       capacity: capacityMode === "fixed" ? capacityNum : 0,
       waitlistMode,
       waitlistAutoOffer: waitlistMode !== "none" ? draft.waitlistAutoOffer : false,
+      expirationMode: draft.expirationMode,
+      expirationIntervalMonths: draft.expirationMode === "interval" ? expirationIntervalMonths : 0,
+      renewable: draft.renewable,
+      renewalGraceDays: draft.renewable ? renewalGraceDays : 0,
       fields: draft.fields.map((f) => ({
         label: f.label.trim(),
         type: f.type,
@@ -537,6 +575,71 @@ export default function AdminPermitTypes() {
                     </div>
                   </div>
                 </div>
+              )}
+            </div>
+
+            {/* expiration & renewal */}
+            <div className="border-t pt-4">
+              <span className="font-medium text-slate-700 block mb-2">Expiration &amp; renewal</span>
+              <label className="block mb-3">
+                <span className="block text-sm text-slate-600 mb-1">Expires</span>
+                <select
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  value={draft.expirationMode}
+                  onChange={(e) => up({ expirationMode: e.target.value as ExpirationMode })}
+                >
+                  <option value="billing_period">When the billing period ends</option>
+                  <option value="none">Never</option>
+                  <option value="interval">Every N…</option>
+                  <option value="calendar_year_end">End of calendar year</option>
+                </select>
+              </label>
+
+              {draft.expirationMode === "interval" && (
+                <label className="flex items-center gap-2 text-sm text-slate-600 mb-3">
+                  <span>Expires every</span>
+                  <input
+                    id="pt-expirationInterval"
+                    type="number"
+                    min="1"
+                    step="1"
+                    className={`w-20 rounded-lg border px-2 py-1 ${fieldBorder(fe.errors.expirationInterval)}`}
+                    value={draft.expirationInterval}
+                    onChange={(e) => { fe.clearField("expirationInterval"); up({ expirationInterval: e.target.value }); }}
+                  />
+                  <select
+                    className="rounded-lg border border-slate-300 px-2 py-1"
+                    value={draft.expirationIntervalUnit}
+                    onChange={(e) => up({ expirationIntervalUnit: e.target.value as IntervalUnit })}
+                  >
+                    <option value="months">months</option>
+                    <option value="years">years</option>
+                  </select>
+                  <FieldError msg={fe.errors.expirationInterval} />
+                </label>
+              )}
+
+              <label className="flex items-center gap-2 text-sm text-slate-600 mb-2">
+                <input type="checkbox" checked={draft.renewable} onChange={(e) => up({ renewable: e.target.checked })} />
+                Permits of this type can be renewed
+              </label>
+
+              {draft.renewable && (
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Renewal grace period (days)</span>
+                  <input
+                    id="pt-renewalGraceDays"
+                    type="number"
+                    min="0"
+                    step="1"
+                    className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.renewalGraceDays)}`}
+                    value={draft.renewalGraceDays}
+                    onChange={(e) => { fe.clearField("renewalGraceDays"); up({ renewalGraceDays: e.target.value }); }}
+                    placeholder="0"
+                  />
+                  <FieldError msg={fe.errors.renewalGraceDays} />
+                  <span className="block text-xs text-slate-400 mt-1">Days after expiry a holder may still renew before losing the spot.</span>
+                </label>
               )}
             </div>
 

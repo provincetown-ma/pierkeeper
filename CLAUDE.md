@@ -1094,6 +1094,28 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   update; `area_geom` is kept consistent with the resolved `spatial_mode` (cleared when not
   `area`). Geometry follows the house rule (`ST_AsGeoJSON` read / `ST_GeomFromGeoJSON` write;
   area reads wrap `COALESCE(...,'')` since the column is nullable).
+- **Permit-type expiration & renewal policy (slice 2a — config + per-grant expiry; migration
+  0041):** `permit_types` carries how its granted permits expire + whether they renew —
+  `expiration_mode` (`billing_period`|`none`|`interval`|`calendar_year_end`),
+  `expiration_interval_months` (int, for `interval`), `renewable` (bool), `renewal_grace_days`
+  (int — days past expiry a holder may still renew; **used by later slices**). All `NOT NULL`
+  with defaults (`billing_period`/0/false/0), so existing + newly-seeded types are **UNCHANGED**
+  until edited. Threaded through `PermitType`/`CreateInput`/`UpdateInput`, the `PermitType` +
+  `PermitTypeInput` OpenAPI schemas (output always-present; input optional w/ defaults), and
+  `CreatePermitType`/`UpdatePermitType`/`ListPermitTypes`/`GetPermitTypeBySlug` (Create plain
+  values, Update `sqlc.narg` COALESCE partials). **Validation** (400): `interval` requires
+  `expirationIntervalMonths >= 1`; `renewalGraceDays >= 0`; `expirationIntervalMonths >= 0`.
+  **Expiry computed at grant:** `applications.permitExpiry(today, mode, intervalMonths,
+  billingPeriod) (time.Time, bool)` (pure, no `time.Now()` inside — `internal/applications/permits.go`)
+  drives the granted permit's `period_end`: `billing_period` → `addPeriod` (legacy behavior);
+  `none` → NULL (never expires); `interval` → `today + intervalMonths` (NULL if < 1); `calendar_year_end`
+  → Dec 31 of the grant year. `grantPermit` reads the policy from the extended `GetPermitTypeGrantInfo`
+  (now also selects `expiration_mode`/`expiration_interval_months`; `billing_period` still drives
+  pricing). The HM builder (`AdminPermitTypes`) has an **"Expiration & renewal"** section: an
+  **Expires** select (billing-period end / Never / Every N… / End of calendar year), a number +
+  **years/months** unit toggle for `interval` (stored as months — years×12), a **Renewable**
+  checkbox, and a **Renewal grace period (days)** input. **Out of scope (later slices):** the
+  renewal action, the daily expiration sweep, and new mooring statuses.
 - **Endpoints** (`auth.RequireAdmin`): `GET/POST /admin/permit-types`,
   `PUT/DELETE /admin/permit-types/{id}`. POST and **PUT both return 200 + the full
   `PermitType`** (PUT was 204 before 0031). **DELETE is guarded:** `permits.permit_type_id`

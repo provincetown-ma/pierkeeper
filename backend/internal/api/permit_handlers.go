@@ -25,7 +25,11 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		CapacityMode:      PermitTypeCapacityMode(p.CapacityMode),
 		Capacity:          p.Capacity,
 		WaitlistAutoOffer: p.WaitlistAutoOffer,
-		Sold:              p.Sold,
+		ExpirationMode:           PermitTypeExpirationMode(p.ExpirationMode),
+		ExpirationIntervalMonths: p.ExpirationIntervalMonths,
+		Renewable:                p.Renewable,
+		RenewalGraceDays:         p.RenewalGraceDays,
+		Sold:                     p.Sold,
 		CapacityTotal:     p.CapacityTotal,
 		WaitlistCount:     p.WaitlistCount,
 		Fields:            make([]PermitField, 0, len(p.Fields)),
@@ -102,6 +106,34 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		return permits.CreateInput{}, false
 	}
 
+	// Expiration & renewal policy (slice 2a). Default 'billing_period' = unchanged behavior.
+	expirationMode := "billing_period"
+	if b.ExpirationMode != nil {
+		if !b.ExpirationMode.Valid() {
+			return permits.CreateInput{}, false
+		}
+		expirationMode = string(*b.ExpirationMode)
+	}
+	expirationIntervalMonths := 0
+	if b.ExpirationIntervalMonths != nil {
+		if *b.ExpirationIntervalMonths < 0 {
+			return permits.CreateInput{}, false
+		}
+		expirationIntervalMonths = *b.ExpirationIntervalMonths
+	}
+	// interval mode requires a positive interval (>= 1 month).
+	if expirationMode == "interval" && expirationIntervalMonths < 1 {
+		return permits.CreateInput{}, false
+	}
+	renewable := b.Renewable != nil && *b.Renewable
+	renewalGraceDays := 0
+	if b.RenewalGraceDays != nil {
+		if *b.RenewalGraceDays < 0 {
+			return permits.CreateInput{}, false
+		}
+		renewalGraceDays = *b.RenewalGraceDays
+	}
+
 	fields := []permits.FieldInput{}
 	if b.Fields != nil {
 		for _, f := range *b.Fields {
@@ -149,6 +181,8 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
+		ExpirationMode: expirationMode, ExpirationIntervalMonths: expirationIntervalMonths,
+		Renewable: renewable, RenewalGraceDays: renewalGraceDays,
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
 	}, true
 }
@@ -313,6 +347,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
 	waitlistFee := in.WaitlistFeeCents
 	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
+	expMode, expInterval, renewable, graceDays := in.ExpirationMode, in.ExpirationIntervalMonths, in.Renewable, in.RenewalGraceDays
 	fields, spots := in.Fields, in.Spots
 	// Carry the slug through only when the client sent one — omitting it leaves the slug
 	// unchanged (a rename without a slug keeps the existing slug).
@@ -324,6 +359,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		Name: &name, Slug: slug, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
+		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		Fields: &fields, Spots: &spots,
 	})
 	switch {
