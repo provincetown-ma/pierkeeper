@@ -87,3 +87,15 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 	}
 	return ValidateMooring200JSONResponse{Valid: res.Valid, Reasons: res.Reasons, RadiusM: f32p(res.RadiusM), MinDepthM: f32p(res.MinDepthM)}, nil
 }
+
+func (s *Server) GetDepthAt(ctx context.Context, req GetDepthAtRequestObject) (GetDepthAtResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return GetDepthAt404Response{}, nil
+	}
+	d, err := s.spatial.DepthAtPoint(ctx, t.ID, float64(req.Params.Lng), float64(req.Params.Lat))
+	if err != nil {
+		return nil, err
+	}
+	return GetDepthAt200JSONResponse{DepthM: f32p(d)}, nil
+}

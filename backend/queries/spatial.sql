@@ -185,6 +185,26 @@ SELECT id FROM mooring_fields
 WHERE ST_Covers(geom, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326))
 ORDER BY created_at LIMIT 1;
 
+-- name: DepthAtPoint :one
+-- Surveyed depth-below-MLLW (meters) at a single 4326 point, for the live hover readout.
+-- Same safety-critical convention as ValidateMooringPoint: depth = low_water_offset_m −
+-- elevation (the raster stores NAVD88 elevations, negative-down). The point is transformed
+-- into the survey's native CRS and sampled with ST_Value over the covering tile
+-- (exclude_nodata_value defaults true → NODATA returns NULL). Returns no row when there's no
+-- survey, and depth_m NULL when the point is off-coverage / NODATA. RLS scopes both tables.
+WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     d AS (
+       SELECT (sv.low_water_offset_m - ST_Value(t.rast,
+                 ST_Transform(p.geom, sv.source_srid)))::float8 AS depth_m
+       FROM (sv CROSS JOIN p)
+       LEFT JOIN depth_raster_tiles t
+         ON t.survey_id = sv.id
+         AND ST_Intersects(t.rast, ST_Transform(p.geom, sv.source_srid))
+       LIMIT 1
+     )
+SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1;
+
 -- name: ListTenantUsersForPicker :many
 SELECT id, email, display_name FROM users WHERE status = 'active' ORDER BY email;
 

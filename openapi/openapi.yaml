@@ -468,6 +468,21 @@ paths:
         "200": { description: tile, content: { image/png: { schema: { type: string, format: binary } } } }
         "204": { description: tile outside the survey coverage }
         "404": { description: no tenant / no survey }
+  /map/depth-at:
+    get:
+      operationId: getDepthAt
+      summary: Surveyed depth-below-MLLW at a single point (public; tenant required)
+      description: >
+        Returns the conservative low-water depth (meters, low_water_offset − elevation) at the
+        given lng/lat from the tenant's bathymetry survey, for the live depth-on-hover readout.
+        depthM is null when there is no survey or the point is outside coverage. 404 in platform
+        context (no tenant).
+      parameters:
+        - { name: lng, in: query, required: true, schema: { type: number }, description: "Longitude (WGS84)." }
+        - { name: lat, in: query, required: true, schema: { type: number }, description: "Latitude (WGS84)." }
+      responses:
+        "200": { description: depth, content: { application/json: { schema: { $ref: "#/components/schemas/DepthAtResult" } } } }
+        "404": { description: platform context (no tenant) }
   /moorings/validate:
     post:
       operationId: validateMooring
@@ -1445,6 +1460,14 @@ components:
             `in_restricted_area`, `too_close_to_mooring`, `too_shallow` (draft + safety
             margin exceeds the shallowest depth the swing circle sweeps).
           items: { type: string }
+    DepthAtResult:
+      type: object
+      required: [depthM]
+      properties:
+        depthM:
+          type: number
+          nullable: true
+          description: "Conservative low-water depth (m) at the point (low_water_offset − elevation); null when no survey / outside coverage."
     GeomInput:
       type: object
       required: [geom]

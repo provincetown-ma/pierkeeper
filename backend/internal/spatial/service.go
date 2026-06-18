@@ -96,6 +96,26 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 	return res, err
 }
 
+// DepthAtPoint returns the surveyed depth-below-MLLW (meters) at a single 4326 lng/lat for the
+// live hover readout, or nil when there is no survey or the point is outside coverage. Runs
+// under RLS. The point is marshaled to GeoJSON to match the query's text input.
+func (s *Service) DepthAtPoint(ctx context.Context, tenantID uuid.UUID, lng, lat float64) (*float64, error) {
+	var depth *float64
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		pt, _ := json.Marshal(map[string]any{"type": "Point", "coordinates": []float64{lng, lat}})
+		row, e := q.DepthAtPoint(ctx, string(pt))
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil // no survey
+		} else if e != nil {
+			return e
+		}
+		// off-coverage/NODATA → NULL → nil
+		depth = row
+		return nil
+	})
+	return depth, err
+}
+
 // ReasonsFor maps the placement-validation booleans to reason codes. Shared by the
 // validate endpoint and the apply flow so the codes live in exactly one place. The first
 // boolean is "inside a mooring field" (the placement gate); the last is "too shallow for

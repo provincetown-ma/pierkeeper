@@ -538,6 +538,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/map/depth-at": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Surveyed depth-below-MLLW at a single point (public; tenant required)
+         * @description Returns the conservative low-water depth (meters, low_water_offset − elevation) at the given lng/lat from the tenant's bathymetry survey, for the live depth-on-hover readout. depthM is null when there is no survey or the point is outside coverage. 404 in platform context (no tenant).
+         */
+        get: operations["getDepthAt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/moorings/validate": {
         parameters: {
             query?: never;
@@ -1828,6 +1848,10 @@ export interface components {
             minDepthM?: number;
             /** @description Placement-failure reason codes (empty when valid): `outside_mooring_field` (the point is not inside any mooring field — the field is the placement gate), `in_restricted_area`, `too_close_to_mooring`, `too_shallow` (draft + safety margin exceeds the shallowest depth the swing circle sweeps). */
             reasons: string[];
+        };
+        DepthAtResult: {
+            /** @description Conservative low-water depth (m) at the point (low_water_offset − elevation); null when no survey / outside coverage. */
+            depthM: number | null;
         };
         GeomInput: {
             /** @description GeoJSON geometry */
@@ -4028,6 +4052,38 @@ export interface operations {
                 content?: never;
             };
             /** @description no tenant / no survey */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getDepthAt: {
+        parameters: {
+            query: {
+                /** @description Longitude (WGS84). */
+                lng: number;
+                /** @description Latitude (WGS84). */
+                lat: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description depth */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthAtResult"];
+                };
+            };
+            /** @description platform context (no tenant) */
             404: {
                 headers: {
                     [name: string]: unknown;

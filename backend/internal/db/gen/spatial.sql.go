@@ -213,6 +213,34 @@ func (q *Queries) DeleteSurveyFeaturesByKind(ctx context.Context, arg DeleteSurv
 	return err
 }
 
+const depthAtPoint = `-- name: DepthAtPoint :one
+WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom),
+     sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
+     d AS (
+       SELECT (sv.low_water_offset_m - ST_Value(t.rast,
+                 ST_Transform(p.geom, sv.source_srid)))::float8 AS depth_m
+       FROM (sv CROSS JOIN p)
+       LEFT JOIN depth_raster_tiles t
+         ON t.survey_id = sv.id
+         AND ST_Intersects(t.rast, ST_Transform(p.geom, sv.source_srid))
+       LIMIT 1
+     )
+SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1
+`
+
+// Surveyed depth-below-MLLW (meters) at a single 4326 point, for the live hover readout.
+// Same safety-critical convention as ValidateMooringPoint: depth = low_water_offset_m −
+// elevation (the raster stores NAVD88 elevations, negative-down). The point is transformed
+// into the survey's native CRS and sampled with ST_Value over the covering tile
+// (exclude_nodata_value defaults true → NODATA returns NULL). Returns no row when there's no
+// survey, and depth_m NULL when the point is off-coverage / NODATA. RLS scopes both tables.
+func (q *Queries) DepthAtPoint(ctx context.Context, point interface{}) (*float64, error) {
+	row := q.db.QueryRow(ctx, depthAtPoint, point)
+	var depth_m *float64
+	err := row.Scan(&depth_m)
+	return depth_m, err
+}
+
 const depthTileHasContent = `-- name: DepthTileHasContent :one
 WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)

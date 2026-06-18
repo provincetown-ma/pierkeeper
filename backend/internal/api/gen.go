@@ -1136,6 +1136,12 @@ type DeclineOfferRequest struct {
 	Stay bool `json:"stay"`
 }
 
+// DepthAtResult defines model for DepthAtResult.
+type DepthAtResult struct {
+	// DepthM Conservative low-water depth (m) at the point (low_water_offset − elevation); null when no survey / outside coverage.
+	DepthM *float32 `json:"depthM"`
+}
+
 // DepthSurvey defines model for DepthSurvey.
 type DepthSurvey struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -2035,6 +2041,15 @@ type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// GetDepthAtParams defines parameters for GetDepthAt.
+type GetDepthAtParams struct {
+	// Lng Longitude (WGS84).
+	Lng float32 `form:"lng" json:"lng"`
+
+	// Lat Latitude (WGS84).
+	Lat float32 `form:"lat" json:"lat"`
+}
+
 // SaveMyProfileJSONBody defines parameters for SaveMyProfile.
 type SaveMyProfileJSONBody struct {
 	Values map[string]interface{} `json:"values"`
@@ -2507,6 +2522,9 @@ type ServerInterface interface {
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
+	// Surveyed depth-below-MLLW at a single point (public; tenant required)
+	// (GET /map/depth-at)
+	GetDepthAt(w http.ResponseWriter, r *http.Request, params GetDepthAtParams)
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
@@ -3173,6 +3191,12 @@ func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, i
 // The full harbor render payload (public; tenant required)
 // (GET /map)
 func (_ Unimplemented) GetMap(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Surveyed depth-below-MLLW at a single point (public; tenant required)
+// (GET /map/depth-at)
+func (_ Unimplemented) GetDepthAt(w http.ResponseWriter, r *http.Request, params GetDepthAtParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5539,6 +5563,52 @@ func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// GetDepthAt operation middleware
+func (siw *ServerInterfaceWrapper) GetDepthAt(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetDepthAtParams
+
+	// ------------- Required query parameter "lng" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "lng", r.URL.Query(), &params.Lng, runtime.BindQueryParameterOptions{Type: "number", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lng"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lng", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "lat" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "lat", r.URL.Query(), &params.Lat, runtime.BindQueryParameterOptions{Type: "number", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "lat"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "lat", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDepthAt(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetDepthTile operation middleware
 func (siw *ServerInterfaceWrapper) GetDepthTile(w http.ResponseWriter, r *http.Request) {
 
@@ -6316,6 +6386,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/map/depth-at", wrapper.GetDepthAt)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map/depth-tiles/{z}/{x}/{y}", wrapper.GetDepthTile)
@@ -10438,6 +10511,36 @@ func (response GetMap404Response) VisitGetMapResponse(w http.ResponseWriter) err
 	return nil
 }
 
+type GetDepthAtRequestObject struct {
+	Params GetDepthAtParams
+}
+
+type GetDepthAtResponseObject interface {
+	VisitGetDepthAtResponse(w http.ResponseWriter) error
+}
+
+type GetDepthAt200JSONResponse DepthAtResult
+
+func (response GetDepthAt200JSONResponse) VisitGetDepthAtResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDepthAt404Response struct {
+}
+
+func (response GetDepthAt404Response) VisitGetDepthAtResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetDepthTileRequestObject struct {
 	Z int    `json:"z"`
 	X int    `json:"x"`
@@ -11346,6 +11449,9 @@ type StrictServerInterface interface {
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
+	// Surveyed depth-below-MLLW at a single point (public; tenant required)
+	// (GET /map/depth-at)
+	GetDepthAt(ctx context.Context, request GetDepthAtRequestObject) (GetDepthAtResponseObject, error)
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(ctx context.Context, request GetDepthTileRequestObject) (GetDepthTileResponseObject, error)
@@ -14429,6 +14535,32 @@ func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMapResponseObject); ok {
 		if err := validResponse.VisitGetMapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDepthAt operation middleware
+func (sh *strictHandler) GetDepthAt(w http.ResponseWriter, r *http.Request, params GetDepthAtParams) {
+	var request GetDepthAtRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDepthAt(ctx, request.(GetDepthAtRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDepthAt")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDepthAtResponseObject); ok {
+		if err := validResponse.VisitGetDepthAtResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
