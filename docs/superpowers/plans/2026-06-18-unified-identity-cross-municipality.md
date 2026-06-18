@@ -58,7 +58,7 @@
 
 # PHASE A — Schema & migrations
 
-Goal: land the identity/membership/global-data schema with full backfill, regenerate sqlc, keep the build green. Auth still functions via the Phase-B rework — so **Phase A and Phase B are committed together at the Phase-B boundary** (the migration that drops `users.password_hash` breaks the current auth code). To keep steps green, Phase A first lands *additive* migrations (new tables + new columns + backfill) and defers the *destructive* drops to a task that lands alongside the Phase-B code.
+Goal: land the identity/membership/global-data schema with full backfill, regenerate sqlc, and keep the **FULL** test suite (`go test ./...`) green at every step. Per the PHASING PRINCIPLE below, Phase A is **strictly additive** — it adds nullable columns + backfill + new tables only. No NOT NULL, no UNIQUE, no column drops, no RLS changes here: every enforcement/destructive change is deferred to the migration that lands together with its code rework (`users` → migration 0050 in Phase B; vessels/insurance → migration 0052 in Phase C). This keeps existing INSERTs working and the generated sqlc structs stable, so nothing breaks at runtime or compile-time during Phase A.
 
 ### Task A1: Migration 0045 — create `identities` (additive)
 
@@ -184,114 +184,97 @@ git add backend/migrations/0045_* backend/sqlc.yaml backend/internal/db/migrate_
 git commit -m "feat(auth): migration 0045 — global identities table + email-collapse backfill"
 ```
 
-### Task A2: Migration 0046 — `users` → membership (additive add `identity_id`, defer drops)
+> **PHASING PRINCIPLE (revised during execution — read this).** Phase A must keep the FULL
+> test suite green (`go test ./...`), not just the migration package. A migration that either
+> (a) makes an existing column NOT NULL while current INSERT sites don't supply it, or
+> (b) drops a column the generated sqlc code + Go still reference, breaks runtime/compile
+> until the corresponding code rework. So **Phase A is strictly ADDITIVE**: add nullable
+> columns + backfill only. Every *enforcement* (NOT NULL, UNIQUE) and every *destructive drop*
+> (tenant_id/user_id, RLS) is deferred to the migration that lands **together with its code
+> rework** — `users` enforcement → migration 0050 (Phase B, after `CreateUser` is reworked);
+> vessels/insurance drops → migration 0052 (Phase C, with the vessel/insurance query+service
+> rework). This was learned from A2/A3 and is the rule for the rest of the plan.
+
+### Task A2: Migration 0046 — `users` → membership (ADDITIVE: nullable `identity_id` + backfill) ✅ DONE
 
 **Files:** `backend/migrations/0046_users_membership.up/down.sql`; `backend/sqlc.yaml`; test in `migrate_identity_test.go`.
 
-- [ ] **Step 1: Up migration (additive only — drops deferred to Task B-final)**
+- [x] **Step 1: Up migration (ADDITIVE only — NOT NULL + UNIQUE deferred to migration 0050)**
 
 ```sql
 -- 0046_users_membership.up.sql
 -- users becomes a per-municipality MEMBERSHIP that links to a global identity.
--- Additive here: add identity_id + backfill + uniqueness. The credential/profile columns
--- (password_hash, email_verified_at, display_name, profile_values) are DROPPED in 0051
--- (lands with the auth rework so the app keeps compiling). email stays, denormalized.
+-- ADD the nullable identity_id + backfill ONLY. NOT NULL + UNIQUE(tenant_id, identity_id)
+-- are enforced in migration 0050 (Phase B, once CreateUser supplies identity_id) — kept
+-- nullable here so existing INSERTs keep working and the FULL suite stays green. The dead
+-- credential/profile columns (password_hash, email_verified_at, display_name, profile_values)
+-- are dropped in 0050 too. email stays, denormalized.
 ALTER TABLE users ADD COLUMN identity_id uuid REFERENCES identities(id);
 
 UPDATE users u SET identity_id = i.id
 FROM identities i WHERE i.email = lower(u.email);
-
-ALTER TABLE users ALTER COLUMN identity_id SET NOT NULL;
-ALTER TABLE users ADD CONSTRAINT users_tenant_identity_unique UNIQUE (tenant_id, identity_id);
 ```
 
-- [ ] **Step 2: Down migration**
+- [x] **Step 2: Down migration** — `ALTER TABLE users DROP COLUMN IF EXISTS identity_id;`
+- [x] **Step 3: sqlc list** — `migrations/0046_users_membership.up.sql` added after 0045.
+- [x] **Step 4: Test** — `TestMigration0046UsersMembership`: identity_id added + backfilled (every row matches its email's identity; same-email cross-tenant users share one identity_id; column nullable); up→down→up clean. FULL `go test ./...` green.
+- [x] **Step 5: Commit** `feat(auth): migration 0046 — users.identity_id membership link + backfill (nullable; NOT NULL/UNIQUE deferred to Phase B)` (commit 2f4e289).
 
-```sql
--- 0046_users_membership.down.sql
-ALTER TABLE users DROP CONSTRAINT IF EXISTS users_tenant_identity_unique;
-ALTER TABLE users DROP COLUMN IF EXISTS identity_id;
-```
-
-- [ ] **Step 3: sqlc list** — add `migrations/0046_users_membership.up.sql`.
-- [ ] **Step 4: Test** — extend the reversibility test: after 0046, every `users` row has a non-null `identity_id` matching its email's identity; up→down→up clean.
-- [ ] **Step 5: Commit**
-
-```bash
-git commit -am "feat(auth): migration 0046 — users.identity_id membership link + backfill"
-```
-
-### Task A3: Migration 0047 — `vessels` global
+### Task A3: Migration 0047 — `vessels` ADDITIVE prep (add `identity_id` + denorm type; NO drops)
 
 **Files:** `backend/migrations/0047_vessels_global.up/down.sql`; `backend/sqlc.yaml`; test.
+
+ADDITIVE ONLY (per the phasing principle): add the new columns + backfill. `tenant_id`/`user_id`
+stay, RLS stays, `identity_id` stays nullable — so vessels remains tenant-scoped and the current
+`internal/vessels` code + gen queries keep compiling and running. The destructive part (drop
+`tenant_id`/`user_id`, drop RLS, `identity_id` NOT NULL) moves to **migration 0052 in Phase C**,
+landing together with the vessel query/service rework (Task C1) so build + the full suite stay green.
 
 - [ ] **Step 1: Up migration**
 
 ```sql
 -- 0047_vessels_global.up.sql
--- vessels become GLOBAL (identity-owned). Drop tenant scoping + RLS; visibility to an HM
--- is derived from usage (applications/permits referencing the vessel). Denormalize the
--- type name/slug so any HM can display the type without a cross-tenant catalog read; keep
--- vessel_type_id (origin type) for the owner's edit/smart-form schema rendering.
+-- ADDITIVE prep for global vessels: add the identity owner + denormalized type name/slug
+-- (so any HM can later display the type without a cross-tenant catalog read), and backfill.
+-- vessel_type_id is retained (origin type, for the owner's edit/smart-form schema rendering).
+-- tenant_id/user_id/RLS are intentionally LEFT IN PLACE — dropped in migration 0052 (Phase C)
+-- alongside the vessel code rework, so the additive phase keeps the full suite green.
 ALTER TABLE vessels ADD COLUMN identity_id uuid REFERENCES identities(id);
 ALTER TABLE vessels ADD COLUMN vessel_type_name text NOT NULL DEFAULT '';
 ALTER TABLE vessels ADD COLUMN vessel_type_slug text NOT NULL DEFAULT '';
 
--- Backfill identity_id from the owning membership's identity.
+-- Backfill identity_id from the owning membership's identity (user_id still present).
 UPDATE vessels v SET identity_id = u.identity_id
 FROM users u WHERE u.id = v.user_id;
 
 -- Backfill denormalized type name/slug from the (still tenant-scoped) catalog.
 UPDATE vessels v SET vessel_type_name = vt.name, vessel_type_slug = vt.slug
 FROM vessel_types vt WHERE vt.id = v.vessel_type_id;
-
-ALTER TABLE vessels ALTER COLUMN identity_id SET NOT NULL;
-
--- Drop tenant scoping + RLS (vessels are no longer tenant-scoped).
-ALTER TABLE vessels DISABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS tenant_isolation ON vessels;
-ALTER TABLE vessels DROP COLUMN tenant_id;
-ALTER TABLE vessels DROP COLUMN user_id;
 ```
 
-> Order matters: backfill `identity_id` from `user_id` BEFORE dropping `user_id`. `vessel_type_id` is retained (FK to the per-tenant `vessel_types`).
+> `identity_id` is left NULLABLE here (any vessel created during the additive window via the
+> unchanged `CreateVessel` will have NULL identity_id; migration 0052 backfills NULLs from
+> `user_id` then sets NOT NULL, after C1 reworks `CreateVessel` to supply it).
 
-- [ ] **Step 2: Down migration (shape-reversible)**
+- [ ] **Step 2: Down migration (drop the added columns)**
 
 ```sql
--- 0047_vessels_global.down.sql
--- Re-add tenant scoping. Lossy: tenant_id is recovered from the identity's first membership;
--- user_id from the same. Re-enables RLS. (Pre-migration exact ownership not guaranteed.)
-ALTER TABLE vessels ADD COLUMN user_id uuid;
-ALTER TABLE vessels ADD COLUMN tenant_id uuid;
-
-UPDATE vessels v SET user_id = u.id, tenant_id = u.tenant_id
-FROM users u WHERE u.identity_id = v.identity_id
-  AND u.id = (SELECT id FROM users u2 WHERE u2.identity_id = v.identity_id ORDER BY created_at LIMIT 1);
-
-ALTER TABLE vessels ALTER COLUMN user_id SET NOT NULL;
-ALTER TABLE vessels ALTER COLUMN tenant_id SET NOT NULL;
-ALTER TABLE vessels ADD CONSTRAINT vessels_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id);
-ALTER TABLE vessels ADD CONSTRAINT vessels_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
-ALTER TABLE vessels ENABLE ROW LEVEL SECURITY;
-ALTER TABLE vessels FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON vessels
-  USING (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
-  WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::uuid);
-ALTER TABLE vessels DROP COLUMN identity_id;
-ALTER TABLE vessels DROP COLUMN vessel_type_name;
-ALTER TABLE vessels DROP COLUMN vessel_type_slug;
+-- 0047_vessels_global.down.sql — drop only the additive columns (tenant_id/user_id/RLS were
+-- never touched in the up; they're handled in 0052).
+ALTER TABLE vessels DROP COLUMN IF EXISTS vessel_type_slug;
+ALTER TABLE vessels DROP COLUMN IF EXISTS vessel_type_name;
+ALTER TABLE vessels DROP COLUMN IF EXISTS identity_id;
 ```
 
 - [ ] **Step 3: sqlc list** — add `0047_vessels_global.up.sql`.
-- [ ] **Step 4: Test** — structural up→down→up; after up, a seeded vessel has `identity_id` set + `vessel_type_name` matching its catalog row + no `tenant_id` column.
-- [ ] **Step 5: Commit** `feat(vessels): migration 0047 — vessels become global (identity-owned, denormalized type)`
+- [ ] **Step 4: Test** — structural up→down→up; after up, a seeded vessel has `identity_id` backfilled (matching its old `user_id`'s identity) + `vessel_type_name`/`vessel_type_slug` matching its catalog row; `tenant_id`/`user_id` STILL present (not dropped here). Run the FULL `go test ./...` after — must stay green (vessels code unchanged).
+- [ ] **Step 5: Commit** `feat(vessels): migration 0047 — additive prep for global vessels (identity_id + denorm type)`
 
-### Task A4: Migration 0048 — `insurance_policies` global
+### Task A4: Migration 0048 — `insurance_policies` ADDITIVE prep (add `identity_id`; NO drops)
 
-Mirror Task A3 for `insurance_policies` (add `identity_id`, backfill from `user_id`→identity, drop RLS + `tenant_id` + `user_id`; down re-adds). No denormalized columns needed.
+Mirror Task A3, additive only: `ALTER TABLE insurance_policies ADD COLUMN identity_id uuid REFERENCES identities(id);` then backfill `UPDATE insurance_policies ip SET identity_id = u.identity_id FROM users u WHERE u.id = ip.user_id;`. `tenant_id`/`user_id`/RLS stay (dropped in 0052, Phase C). No denormalized columns needed. Down: `ALTER TABLE insurance_policies DROP COLUMN IF EXISTS identity_id;`.
 
-- [ ] up/down + sqlc list + reversibility test + commit `feat(vessels): migration 0048 — insurance_policies global`.
+- [ ] up/down + sqlc list (`0048_insurance_global.up.sql`) + reversibility test (identity_id backfilled from user_id; tenant_id still present) + FULL `go test ./...` green + commit `feat(vessels): migration 0048 — additive prep for global insurance (identity_id)`.
 
 ### Task A5: Migration 0049 — `auth_handoff_tokens` + `identity_auth_tokens`
 
@@ -341,21 +324,19 @@ CREATE INDEX identity_auth_tokens_identity_idx ON identity_auth_tokens (identity
 - [ ] **Step 4: Test** — structural reversibility (both tables created/dropped).
 - [ ] **Step 5: Commit** `feat(auth): migration 0049 — handoff + identity-wide auth tokens`
 
-### Task A6: Run all migrations + sqlc generate; fix compile
+### Task A6: Run all migrations + sqlc generate; verify build + FULL suite green
 
-- [ ] **Step 1:** `cd backend && make generate` (regenerates `internal/db/gen/*` + `internal/api/gen.go` + TS). NOTE: at this point auth code still references dropped columns? No — Phase A only ADDED columns (drops are deferred to Task B-final / migration 0050+0051). So `gen` now has `identity_id` on users/vessels/insurance, new identities/handoff models, and the OLD columns still present. The app compiles unchanged.
-- [ ] **Step 2:** `go build ./...` — expect success (additive only).
-- [ ] **Step 3:** `go test ./internal/db/ -timeout 300s` — all migration + isolation tests green (isolation test unchanged: vessels/insurance still have `tenant_id` until 0047/0048… wait — 0047/0048 DID drop `tenant_id`). **Correction:** 0047/0048 are destructive for vessels/insurance. So after A3/A4 the isolation test's vessels/insurance assertions break. → **Move the isolation-test update into Phase A** (Task A7) so the suite is green at the Phase-A boundary.
-- [ ] **Step 4:** Commit any regen: `git commit -am "chore(gen): regenerate sqlc/gen + TS after identity schema"`
+- [ ] **Step 1:** `cd backend && make generate` (regenerates `internal/db/gen/*` + `internal/api/gen.go` + TS). Phase A is ADDITIVE only: `gen` now has the nullable `identity_id` on users/vessels/insurance + the new identities/handoff/identity-token models, and ALL the old columns (`tenant_id`/`user_id`/credential cols) are STILL present. So existing Go + gen structs are unaffected — the app compiles unchanged.
+- [ ] **Step 2:** `go build ./...` — expect success (additive only; no columns dropped, no NOT NULL added).
+- [ ] **Step 3:** `go test ./... -timeout 600s` — the **FULL** suite stays green (vessels/insurance still tenant-scoped with RLS + tenant_id/user_id; the isolation test is unchanged and passes; user/vessel INSERTs still work because nothing was dropped or made NOT NULL).
+- [ ] **Step 4:** Commit any regen: `git commit -am "chore(gen): regenerate sqlc/gen + TS after additive identity schema"`
 
-### Task A7: Update `isolation_test.go` for global vessels/insurance
+### Task A7: (REMOVED — moved to Phase C)
 
-**Files:** `backend/internal/db/isolation_test.go`
-
-- [ ] **Step 1:** Remove `vessels`/`insurance_policies` from the tenant-scoped isolation assertions (they no longer carry `tenant_id`; querying it errors). Keep all other tables (users/applications/permits/moorings/…) asserted.
-- [ ] **Step 2:** Add a focused usage-link test stub `TestVesselVisibilityByUsage` (filled in Phase C, Task C-iso). For now assert vessels has no `tenant_id` column (schema-level) so the intent is recorded.
-- [ ] **Step 3:** `go test ./internal/db/ -timeout 300s` green.
-- [ ] **Step 4:** Commit `test(db): vessels/insurance leave tenant-scoped isolation set (global)`
+The isolation-test update for global vessels/insurance is deferred to Phase C (Task C-iso),
+because vessels/insurance only become global (lose `tenant_id`/RLS) in **migration 0052**,
+which lands with the Phase-C code rework. During Phase A they remain tenant-scoped, so
+`isolation_test.go` stays unchanged and green. No work in Phase A.
 
 ---
 
@@ -766,20 +747,30 @@ r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect
 
 - [ ] **Step 7:** `go build ./...`; commit `feat(auth): apex memberships + handoff + accept endpoints`.
 
-### Task B-final: Migration 0050/0051 — drop dead user-credential columns + drop legacy auth
+### Task B-final: Migration 0050/0051 — finalize `users` + drop dead columns + drop legacy auth
 
-**Files:** `backend/migrations/0050_drop_user_credentials.up/down.sql`, `backend/migrations/0051_drop_legacy_auth.up/down.sql`, `backend/sqlc.yaml`
+**Files:** `backend/migrations/0050_users_finalize.up/down.sql`, `backend/migrations/0051_drop_legacy_auth.up/down.sql`, `backend/sqlc.yaml`
 
-- [ ] **Step 1: 0050 up** — now that the app reads identities, drop the dead columns:
+**Prerequisite:** this lands AFTER Task B4 reworks `CreateUser`→`CreateMembership` to supply `identity_id`. Only then is it safe to enforce NOT NULL (every live INSERT now supplies it).
+
+- [ ] **Step 1: 0050 up** — enforce the deferred `users` constraints (from A2) AND drop the dead credential columns now that the app reads identities:
 
 ```sql
--- 0050_drop_user_credentials.up.sql
+-- 0050_users_finalize.up.sql
+-- Enforce the membership constraints deferred from 0046 (now that CreateMembership supplies
+-- identity_id), backfilling any rows created during the additive window, then drop the dead
+-- credential/profile columns (now owned by identities).
+UPDATE users u SET identity_id = i.id
+FROM identities i WHERE u.identity_id IS NULL AND i.email = lower(u.email);
+ALTER TABLE users ALTER COLUMN identity_id SET NOT NULL;
+ALTER TABLE users ADD CONSTRAINT users_tenant_identity_unique UNIQUE (tenant_id, identity_id);
+
 ALTER TABLE users DROP COLUMN password_hash;
 ALTER TABLE users DROP COLUMN email_verified_at;
 ALTER TABLE users DROP COLUMN display_name;
 ALTER TABLE users DROP COLUMN profile_values;
 ```
-Down: re-add the columns (nullable; data not restored — documented lossy).
+Down: drop the unique constraint, drop NOT NULL (`ALTER COLUMN identity_id DROP NOT NULL`), and re-add the four columns (nullable; data not restored — documented lossy).
 
 - [ ] **Step 2: 0051 up** — drop `platform_admins`, `platform_auth_tokens`, AND the legacy tenant-scoped `auth_tokens` (all folded into identities + the non-RLS `identity_auth_tokens`). Down: recreate the three tables (shape only, incl. re-enabling `auth_tokens` RLS as in 0009). Verify no remaining query/code references them (`grep -rn "platform_admins\|platform_auth_tokens\|auth_tokens\b" backend/` returns only the migration files) before dropping.
 
@@ -802,9 +793,37 @@ Down: re-add the columns (nullable; data not restored — documented lossy).
 
 Goal: repoint vessels/insurance/profile reads+writes to the identity; HM reads become usage-link-scoped; add the cross-tenant visibility tests (hard gate).
 
-### Task C1: Vessel + insurance self-service → identity
+### Task C1: Migration 0052 (vessels/insurance global) + self-service → identity
 
-**Files:** `internal/vessels/*.go`, `queries/vessels.sql`
+**Files:** `backend/migrations/0052_vessels_insurance_global.up/down.sql`, `backend/sqlc.yaml`, `internal/vessels/*.go`, `queries/vessels.sql`, `internal/api/vessel_handlers.go`
+
+**This task lands the destructive vessels/insurance migration TOGETHER with the query+Go rework**, in one commit, so build + the full suite stay green (dropping `tenant_id`/`user_id` regenerates the gen structs, which breaks the vessels Go until it's repointed — so they must change together).
+
+- [ ] **Step 0 — Migration 0052 (the deferred destructive drops from A3/A4):**
+
+```sql
+-- 0052_vessels_insurance_global.up.sql
+-- Finalize vessels + insurance_policies as GLOBAL (identity-owned). Backfill any identity_id
+-- created during the additive window, enforce NOT NULL, drop tenant scoping + RLS. Visibility
+-- to an HM is now derived from usage links (Task C2), not a tenant_id column.
+UPDATE vessels v SET identity_id = u.identity_id
+  FROM users u WHERE v.identity_id IS NULL AND u.id = v.user_id;
+ALTER TABLE vessels ALTER COLUMN identity_id SET NOT NULL;
+ALTER TABLE vessels DISABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON vessels;
+ALTER TABLE vessels DROP COLUMN tenant_id;
+ALTER TABLE vessels DROP COLUMN user_id;
+
+UPDATE insurance_policies ip SET identity_id = u.identity_id
+  FROM users u WHERE ip.identity_id IS NULL AND u.id = ip.user_id;
+ALTER TABLE insurance_policies ALTER COLUMN identity_id SET NOT NULL;
+ALTER TABLE insurance_policies DISABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON insurance_policies;
+ALTER TABLE insurance_policies DROP COLUMN tenant_id;
+ALTER TABLE insurance_policies DROP COLUMN user_id;
+```
+
+Down (shape-reversible, lossy — mirror the A3-down approach that was moved here): re-add `tenant_id`/`user_id` (nullable→backfill from the identity's oldest membership→NOT NULL), re-add the FKs, re-enable + re-create the `tenant_isolation` RLS policy on both tables, drop NOT NULL on `identity_id`. Add `0052_vessels_insurance_global.up.sql` to `sqlc.yaml`. Add a reversibility test.
 
 - [ ] **Step 1:** Repoint `vessels.Service` self-service methods (`ListMine`/`Get`/`Create`/`Update`/`Delete`, insurance CRUD) from `user_id` to `identity_id`. The acting key is `auth.Identity.IdentityID` (global), NOT `MembershipID`. Update handlers in `internal/api/vessel_handlers.go` to pass `id.IdentityID`.
 - [ ] **Step 2:** `Create`/`Update` must set the denormalized `vessel_type_name`/`vessel_type_slug` from the chosen origin type. Reading the origin type's schema for validation runs under `WithTenantTx(originTenant)` — for a NEW vessel, the origin tenant is the current host's tenant; for an edit, it's the vessel's origin type's tenant. Add a `GetVesselTypeForIdentityEdit` path: resolve the type's tenant from `vessel_type_id` (a non-RLS lookup of `vessel_types.tenant_id`), then `WithTenantTx(thatTenant)` to read fields + validate. **Write the failing test first** (`internal/vessels` DB-backed test): a person edits their vessel while the request host is a DIFFERENT tenant than the vessel's origin type → the edit validates against the origin schema and succeeds.
