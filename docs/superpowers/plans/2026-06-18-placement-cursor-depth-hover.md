@@ -327,8 +327,10 @@ func TestDepthAtE2E(t *testing.T) {
 	}
 
 	// --- apex (no tenant) → 404 ---
-	apex := e.client(t, e.platformHost)
-	rr := apex.get(fmt.Sprintf("/api/v1/map/depth-at?lng=%v&lat=%v", inLng, inLat))
+	// NOTE: there is no e.platformHost field; existing map/auth tests use the literal apex
+	// host "harbor.app". Use that const here.
+	apexClient := e.client(t, "harbor.app")
+	rr := apexClient.get(fmt.Sprintf("/api/v1/map/depth-at?lng=%v&lat=%v", inLng, inLat))
 	if rr.StatusCode != 404 {
 		t.Fatalf("apex depth-at: want 404, got %d", rr.StatusCode)
 	}
@@ -341,7 +343,7 @@ func coords(g map[string]any) (lng, lat float64) {
 }
 ```
 
-> Implementer adaptation: confirm the helpers/fields actually exist with these names in `depth_e2e_test.go` / the test harness — `e.platformHost`, `e.adminEmail`, `e.adminPass`, `e.superPool`, `e.client`, `c.get`, `decode`, `obj`, `postMultipart`, `utm6348ToGeoJSON`, `buildDepthGeoTIFF`. Adjust names to match (e.g. the apex host may be `e.apex` or a const). `coords` may collide if a same-named helper exists — rename to `pointCoords` if so. The ±0.2 tolerance absorbs reprojection sampling; tighten/loosen against the first green run. If `ST_Value` samples a shallow-block cell at the chosen point, move `inGeo` deeper into the fill (away from cells 2..5 → use a higher x/y within coverage).
+> Implementer adaptation: these helpers/fields exist with these exact names in the `api_test` package — `e.adminEmail`, `e.adminPass`, `e.superPool`, `e.client`, `c.get`, `decode`, `obj`, `postMultipart`, `utm6348ToGeoJSON`, `buildDepthGeoTIFF`. The apex host is the literal `"harbor.app"` (there is no `e.platformHost` field). `coords` may collide if a same-named helper exists — rename to `pointCoords` if so. The ±0.2 tolerance absorbs reprojection sampling; tighten/loosen against the first green run. If `ST_Value` samples a shallow-block cell at the chosen point, move `inGeo` deeper into the fill (away from cells 2..5 → use a higher x/y within coverage).
 
 - [ ] **Step 2: Run it to verify it passes (the handler exists from Task 4)**
 
