@@ -383,3 +383,102 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	})
 }
+
+// TestAuthChooserAndHandoff exercises the apex municipality chooser + cross-host handoff:
+// memberships listing, the public known-municipalities directory, minting a handoff token for a
+// tenant the identity belongs to (and refusing one it doesn't), and consuming the token at the
+// target host to mint a fresh session.
+func TestAuthChooserAndHandoff(t *testing.T) {
+	e := setupAPI(t)
+	const ptown = "provincetown.localhost"
+	glouID, err := e.authsvc.TenantIDBySlug(context.Background(), "glou")
+	if err != nil {
+		t.Fatalf("resolve glou: %v", err)
+	}
+
+	// A boater registers at ptown — minting a global identity + a ptown membership (role user).
+	c := e.client(t, ptown)
+	c.ensureCSRF()
+	if r := c.post("/api/v1/auth/register", obj("email", "chooser@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+
+	t.Run("memberships_lists_the_identitys_municipalities", func(t *testing.T) {
+		r := c.get("/api/v1/auth/memberships")
+		if r.StatusCode != 200 {
+			t.Fatalf("memberships: %d", r.StatusCode)
+		}
+		var ml struct {
+			Identity struct {
+				Email string `json:"email"`
+			} `json:"identity"`
+			Municipalities []struct {
+				Slug string `json:"slug"`
+				Role string `json:"role"`
+				Host string `json:"host"`
+			} `json:"municipalities"`
+			IsPlatformAdmin bool `json:"isPlatformAdmin"`
+		}
+		decode(t, r, &ml)
+		if ml.Identity.Email != "chooser@ptown.test" || ml.IsPlatformAdmin {
+			t.Fatalf("unexpected identity header: %+v", ml)
+		}
+		if len(ml.Municipalities) != 1 || ml.Municipalities[0].Slug != "ptown" || ml.Municipalities[0].Role != "user" {
+			t.Fatalf("expected one ptown(user) membership, got %+v", ml.Municipalities)
+		}
+		if ml.Municipalities[0].Host != ptown {
+			t.Fatalf("membership host: want %s, got %s", ptown, ml.Municipalities[0].Host)
+		}
+	})
+
+	t.Run("known_municipalities_lists_hosted_tenants", func(t *testing.T) {
+		r := e.client(t, "harbor.app").get("/api/v1/auth/known-municipalities")
+		if r.StatusCode != 200 {
+			t.Fatalf("known-municipalities: %d", r.StatusCode)
+		}
+		var ks []struct {
+			Name string `json:"name"`
+			Host string `json:"host"`
+		}
+		decode(t, r, &ks)
+		if len(ks) != 2 { // ptown + glou both have a primary domain
+			t.Fatalf("expected 2 known municipalities, got %d: %+v", len(ks), ks)
+		}
+	})
+
+	t.Run("handoff_refused_for_a_tenant_without_membership", func(t *testing.T) {
+		if r := c.post("/api/v1/auth/handoff", obj("tenantId", glouID.String())); r.StatusCode != 400 {
+			t.Fatalf("handoff to a non-member tenant should 400, got %d", r.StatusCode)
+		}
+	})
+
+	t.Run("handoff_then_accept_mints_a_session_at_the_target", func(t *testing.T) {
+		// Mint a handoff for ptown (the identity's membership).
+		r := c.post("/api/v1/auth/handoff", obj("tenantId", e.tenantA.String()))
+		if r.StatusCode != 200 {
+			t.Fatalf("handoff: %d", r.StatusCode)
+		}
+		var h struct {
+			Host  string `json:"host"`
+			Token string `json:"token"`
+		}
+		decode(t, r, &h)
+		if h.Host != ptown || h.Token == "" {
+			t.Fatalf("unexpected handoff: %+v", h)
+		}
+		// A fresh client (no session) consumes the token at the target host → gets a session.
+		fresh := e.client(t, ptown)
+		if r := fresh.get("/api/v1/auth/accept?token=" + h.Token); r.StatusCode >= 400 && r.StatusCode != 404 {
+			t.Fatalf("accept: %d", r.StatusCode)
+		}
+		if r := fresh.get("/api/v1/auth/me"); r.StatusCode != 200 {
+			t.Fatalf("me after accept should be 200 (session minted), got %d", r.StatusCode)
+		}
+		// The token is single-use: a replay fails to authenticate a second fresh client.
+		fresh2 := e.client(t, ptown)
+		fresh2.get("/api/v1/auth/accept?token=" + h.Token)
+		if r := fresh2.get("/api/v1/auth/me"); r.StatusCode != 401 {
+			t.Fatalf("replayed handoff token must not mint a session, got me=%d", r.StatusCode)
+		}
+	})
+}

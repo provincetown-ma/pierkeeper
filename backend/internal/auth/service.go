@@ -256,9 +256,36 @@ func (s *Service) VerifyEmail(ctx context.Context, rawToken string) error {
 	return s.store.Queries().SetIdentityVerified(ctx, identityID)
 }
 
-// ListMemberships lists an identity's navigable tenant memberships (for the apex chooser).
-func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]gen.ListMembershipsForIdentityRow, error) {
-	return s.store.Queries().ListMembershipsForIdentity(ctx, pgUUID(identityID))
+// MembershipRow is one navigable tenant membership for the apex chooser.
+type MembershipRow struct {
+	TenantID uuid.UUID
+	Slug     string
+	Name     string
+	Role     string
+	Host     string
+}
+
+// ListMemberships lists an identity's navigable tenant memberships (for the apex chooser). This
+// reads `users` CROSS-TENANT, which the NOBYPASSRLS app role can't do on the plain pool — so it
+// goes through the SECURITY DEFINER identity_memberships() function (migration 0051), which
+// bypasses RLS yet returns ONLY the passed identity's rows. Hand-written pgx because sqlc's
+// analyzer can't infer a RETURNS TABLE function's columns.
+func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]MembershipRow, error) {
+	rows, err := s.store.Pool().Query(ctx,
+		`SELECT tenant_id, slug, name, role, host FROM identity_memberships($1)`, identityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MembershipRow
+	for rows.Next() {
+		var m MembershipRow
+		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Role, &m.Host); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 // Resolve builds the request principal for identityID at the current host (identity + the

@@ -119,6 +119,32 @@ paths:
       responses:
         "204": { description: password set }
         "400": { description: invalid or expired token }
+  /auth/memberships:
+    get:
+      operationId: getMemberships
+      summary: The authenticated identity's navigable municipality memberships (apex chooser)
+      responses:
+        "200": { description: memberships, content: { application/json: { schema: { $ref: "#/components/schemas/MembershipList" } } } }
+        "401": { description: not authenticated }
+  /auth/handoff:
+    post:
+      operationId: createHandoff
+      summary: Mint a one-time cross-host handoff token for a tenant the identity belongs to
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HandoffRequest" }
+      responses:
+        "200": { description: handoff, content: { application/json: { schema: { $ref: "#/components/schemas/HandoffResponse" } } } }
+        "400": { description: no membership at that tenant / bad request }
+        "401": { description: not authenticated }
+  /auth/known-municipalities:
+    get:
+      operationId: listKnownMunicipalities
+      summary: Public directory of municipalities with a primary host (apex chooser empty state)
+      responses:
+        "200": { description: municipalities, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/KnownMunicipality" } } } } }
 
   /admin/users:
     get:
@@ -1353,6 +1379,44 @@ components:
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
+    Membership:
+      type: object
+      required: [tenantId, slug, name, role, host]
+      properties:
+        tenantId: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        role: { type: string, description: "admin | user" }
+        host: { type: string, description: "the tenant's primary hostname" }
+    MembershipList:
+      type: object
+      required: [identity, municipalities, isPlatformAdmin]
+      properties:
+        identity:
+          type: object
+          required: [displayName, email]
+          properties:
+            displayName: { type: string }
+            email: { type: string }
+        municipalities: { type: array, items: { $ref: "#/components/schemas/Membership" } }
+        isPlatformAdmin: { type: boolean }
+    HandoffRequest:
+      type: object
+      required: [tenantId]
+      properties:
+        tenantId: { type: string, format: uuid }
+    HandoffResponse:
+      type: object
+      required: [host, token]
+      properties:
+        host: { type: string, description: "redirect target host" }
+        token: { type: string, description: "one-time handoff token for GET /auth/accept" }
+    KnownMunicipality:
+      type: object
+      required: [name, host]
+      properties:
+        name: { type: string }
+        host: { type: string }
     AdminUser:
       type: object
       required: [id, email, role, status, emailVerified]

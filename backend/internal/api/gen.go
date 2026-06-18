@@ -1173,6 +1173,20 @@ type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
 }
 
+// HandoffRequest defines model for HandoffRequest.
+type HandoffRequest struct {
+	TenantId openapi_types.UUID `json:"tenantId"`
+}
+
+// HandoffResponse defines model for HandoffResponse.
+type HandoffResponse struct {
+	// Host redirect target host
+	Host string `json:"host"`
+
+	// Token one-time handoff token for GET /auth/accept
+	Token string `json:"token"`
+}
+
 // Harbor defines model for Harbor.
 type Harbor struct {
 	// Geom GeoJSON MultiPolygon
@@ -1233,6 +1247,12 @@ type InsurancePolicyInput struct {
 	InsuredName   string  `json:"insuredName"`
 	PolicyNumber  *string `json:"policyNumber,omitempty"`
 	Provider      *string `json:"provider,omitempty"`
+}
+
+// KnownMunicipality defines model for KnownMunicipality.
+type KnownMunicipality struct {
+	Host string `json:"host"`
+	Name string `json:"name"`
 }
 
 // Location defines model for Location.
@@ -1322,6 +1342,28 @@ type Me struct {
 
 	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
+}
+
+// Membership defines model for Membership.
+type Membership struct {
+	// Host the tenant's primary hostname
+	Host string `json:"host"`
+	Name string `json:"name"`
+
+	// Role admin | user
+	Role     string             `json:"role"`
+	Slug     string             `json:"slug"`
+	TenantId openapi_types.UUID `json:"tenantId"`
+}
+
+// MembershipList defines model for MembershipList.
+type MembershipList struct {
+	Identity struct {
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+	} `json:"identity"`
+	IsPlatformAdmin bool         `json:"isPlatformAdmin"`
+	Municipalities  []Membership `json:"municipalities"`
 }
 
 // MessageRequest defines model for MessageRequest.
@@ -2168,6 +2210,9 @@ type DeclineOfferJSONRequestBody = DeclineOfferRequest
 // PostApplicantMessageJSONRequestBody defines body for PostApplicantMessage for application/json ContentType.
 type PostApplicantMessageJSONRequestBody = MessageRequest
 
+// CreateHandoffJSONRequestBody defines body for CreateHandoff for application/json ContentType.
+type CreateHandoffJSONRequestBody = HandoffRequest
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -2482,6 +2527,12 @@ type ServerInterface interface {
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
+	// Mint a one-time cross-host handoff token for a tenant the identity belongs to
+	// (POST /auth/handoff)
+	CreateHandoff(w http.ResponseWriter, r *http.Request)
+	// Public directory of municipalities with a primary host (apex chooser empty state)
+	// (GET /auth/known-municipalities)
+	ListKnownMunicipalities(w http.ResponseWriter, r *http.Request)
 	// Log in (tenant host = tenant user; apex = super-admin)
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -2491,6 +2542,9 @@ type ServerInterface interface {
 	// The current authenticated principal
 	// (GET /auth/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// The authenticated identity's navigable municipality memberships (apex chooser)
+	// (GET /auth/memberships)
+	GetMemberships(w http.ResponseWriter, r *http.Request)
 	// Self-register a tenant user (tenant host only)
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
@@ -3112,6 +3166,18 @@ func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Mint a one-time cross-host handoff token for a tenant the identity belongs to
+// (POST /auth/handoff)
+func (_ Unimplemented) CreateHandoff(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Public directory of municipalities with a primary host (apex chooser empty state)
+// (GET /auth/known-municipalities)
+func (_ Unimplemented) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Log in (tenant host = tenant user; apex = super-admin)
 // (POST /auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
@@ -3127,6 +3193,12 @@ func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
 // The current authenticated principal
 // (GET /auth/me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated identity's navigable municipality memberships (apex chooser)
+// (GET /auth/memberships)
+func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5334,6 +5406,34 @@ func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// CreateHandoff operation middleware
+func (siw *ServerInterfaceWrapper) CreateHandoff(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateHandoff(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListKnownMunicipalities operation middleware
+func (siw *ServerInterfaceWrapper) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListKnownMunicipalities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
 
@@ -5367,6 +5467,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMemberships operation middleware
+func (siw *ServerInterfaceWrapper) GetMemberships(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMemberships(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6348,6 +6462,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/auth/csrf", wrapper.GetCsrf)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/handoff", wrapper.CreateHandoff)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/auth/known-municipalities", wrapper.ListKnownMunicipalities)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/login", wrapper.Login)
 	})
 	r.Group(func(r chi.Router) {
@@ -6355,6 +6475,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/me", wrapper.GetMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/register", wrapper.Register)
@@ -10079,6 +10202,65 @@ func (response GetCsrf200JSONResponse) VisitGetCsrfResponse(w http.ResponseWrite
 	return err
 }
 
+type CreateHandoffRequestObject struct {
+	Body *CreateHandoffJSONRequestBody
+}
+
+type CreateHandoffResponseObject interface {
+	VisitCreateHandoffResponse(w http.ResponseWriter) error
+}
+
+type CreateHandoff200JSONResponse HandoffResponse
+
+func (response CreateHandoff200JSONResponse) VisitCreateHandoffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateHandoff400Response struct {
+}
+
+func (response CreateHandoff400Response) VisitCreateHandoffResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateHandoff401Response struct {
+}
+
+func (response CreateHandoff401Response) VisitCreateHandoffResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListKnownMunicipalitiesRequestObject struct {
+}
+
+type ListKnownMunicipalitiesResponseObject interface {
+	VisitListKnownMunicipalitiesResponse(w http.ResponseWriter) error
+}
+
+type ListKnownMunicipalities200JSONResponse []KnownMunicipality
+
+func (response ListKnownMunicipalities200JSONResponse) VisitListKnownMunicipalitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
 }
@@ -10149,6 +10331,35 @@ type GetMe401Response struct {
 }
 
 func (response GetMe401Response) VisitGetMeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMembershipsRequestObject struct {
+}
+
+type GetMembershipsResponseObject interface {
+	VisitGetMembershipsResponse(w http.ResponseWriter) error
+}
+
+type GetMemberships200JSONResponse MembershipList
+
+func (response GetMemberships200JSONResponse) VisitGetMembershipsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMemberships401Response struct {
+}
+
+func (response GetMemberships401Response) VisitGetMembershipsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
@@ -11409,6 +11620,12 @@ type StrictServerInterface interface {
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
+	// Mint a one-time cross-host handoff token for a tenant the identity belongs to
+	// (POST /auth/handoff)
+	CreateHandoff(ctx context.Context, request CreateHandoffRequestObject) (CreateHandoffResponseObject, error)
+	// Public directory of municipalities with a primary host (apex chooser empty state)
+	// (GET /auth/known-municipalities)
+	ListKnownMunicipalities(ctx context.Context, request ListKnownMunicipalitiesRequestObject) (ListKnownMunicipalitiesResponseObject, error)
 	// Log in (tenant host = tenant user; apex = super-admin)
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -11418,6 +11635,9 @@ type StrictServerInterface interface {
 	// The current authenticated principal
 	// (GET /auth/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// The authenticated identity's navigable municipality memberships (apex chooser)
+	// (GET /auth/memberships)
+	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
 	// Self-register a tenant user (tenant host only)
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
@@ -14127,6 +14347,61 @@ func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CreateHandoff operation middleware
+func (sh *strictHandler) CreateHandoff(w http.ResponseWriter, r *http.Request) {
+	var request CreateHandoffRequestObject
+
+	var body CreateHandoffJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateHandoff(ctx, request.(CreateHandoffRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateHandoff")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateHandoffResponseObject); ok {
+		if err := validResponse.VisitCreateHandoffResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListKnownMunicipalities operation middleware
+func (sh *strictHandler) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
+	var request ListKnownMunicipalitiesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListKnownMunicipalities(ctx, request.(ListKnownMunicipalitiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListKnownMunicipalities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListKnownMunicipalitiesResponseObject); ok {
+		if err := validResponse.VisitListKnownMunicipalitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Login operation middleware
 func (sh *strictHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var request LoginRequestObject
@@ -14199,6 +14474,30 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMemberships operation middleware
+func (sh *strictHandler) GetMemberships(w http.ResponseWriter, r *http.Request) {
+	var request GetMembershipsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMemberships(ctx, request.(GetMembershipsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMemberships")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMembershipsResponseObject); ok {
+		if err := validResponse.VisitGetMembershipsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

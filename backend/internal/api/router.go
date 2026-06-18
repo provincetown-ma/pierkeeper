@@ -55,6 +55,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/resend-verification", si.ResendVerification)
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
+		// Apex municipality chooser + cross-host handoff (the principal is populated by
+		// auth.LoadIdentity above; these handlers self-check IdentityFrom).
+		r.Get("/auth/memberships", si.GetMemberships)
+		r.Post("/auth/handoff", si.CreateHandoff)
+		r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
+		r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect (not in the spec)
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.

@@ -32,17 +32,10 @@ SELECT profile_values FROM identities WHERE id = $1;
 -- name: UpdateIdentityProfileValues :exec
 UPDATE identities SET profile_values = $2 WHERE id = $1;
 
--- name: ListMembershipsForIdentity :many
--- All NAVIGABLE tenant memberships for a global identity (tenant name/slug + primary host),
--- for the apex chooser. Non-RLS (cross-tenant) — run via store.Queries(). A tenant with NO
--- primary domain is EXCLUDED (the inner join on the primary domain drops it) — the chooser
--- can't hand off to a hostless tenant, so it must not appear as a navigable card.
-SELECT u.tenant_id, t.slug, t.name, u.role, d.hostname AS host
-FROM users u
-JOIN tenants t ON t.id = u.tenant_id
-JOIN tenant_domains d ON d.tenant_id = t.id AND d.is_primary
-WHERE u.identity_id = $1 AND u.status = 'active'
-ORDER BY t.name;
+-- NOTE: the cross-tenant membership read for the apex chooser does NOT live here — `users` is
+-- FORCE RLS and sqlc's analyzer can't infer columns from the SECURITY DEFINER identity_memberships()
+-- table-function (and Postgres rejects a column-def list for a RETURNS TABLE function). It is a
+-- hand-written pgx query in internal/auth (Service.ListMemberships) calling identity_memberships($1).
 
 -- name: GetMembership :one
 -- The membership (if any) for an identity at a tenant. Filters on tenant_id too so it is

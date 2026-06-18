@@ -144,6 +144,7 @@ func (q *Queries) GetIdentityProfileValues(ctx context.Context, id uuid.UUID) ([
 }
 
 const getMembership = `-- name: GetMembership :one
+
 SELECT id, tenant_id, identity_id, email, role, status
 FROM users WHERE identity_id = $1 AND tenant_id = $2
 `
@@ -162,6 +163,10 @@ type GetMembershipRow struct {
 	Status     string      `json:"status"`
 }
 
+// NOTE: the cross-tenant membership read for the apex chooser does NOT live here — `users` is
+// FORCE RLS and sqlc's analyzer can't infer columns from the SECURITY DEFINER identity_memberships()
+// table-function (and Postgres rejects a column-def list for a RETURNS TABLE function). It is a
+// hand-written pgx query in internal/auth (Service.ListMemberships) calling identity_memberships($1).
 // The membership (if any) for an identity at a tenant. Filters on tenant_id too so it is
 // correct whether or not it runs inside WithTenantTx.
 func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (GetMembershipRow, error) {
@@ -224,53 +229,6 @@ func (q *Queries) ListKnownMunicipalities(ctx context.Context) ([]ListKnownMunic
 	for rows.Next() {
 		var i ListKnownMunicipalitiesRow
 		if err := rows.Scan(&i.Name, &i.Host); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listMembershipsForIdentity = `-- name: ListMembershipsForIdentity :many
-SELECT u.tenant_id, t.slug, t.name, u.role, d.hostname AS host
-FROM users u
-JOIN tenants t ON t.id = u.tenant_id
-JOIN tenant_domains d ON d.tenant_id = t.id AND d.is_primary
-WHERE u.identity_id = $1 AND u.status = 'active'
-ORDER BY t.name
-`
-
-type ListMembershipsForIdentityRow struct {
-	TenantID uuid.UUID `json:"tenant_id"`
-	Slug     string    `json:"slug"`
-	Name     string    `json:"name"`
-	Role     string    `json:"role"`
-	Host     string    `json:"host"`
-}
-
-// All NAVIGABLE tenant memberships for a global identity (tenant name/slug + primary host),
-// for the apex chooser. Non-RLS (cross-tenant) — run via store.Queries(). A tenant with NO
-// primary domain is EXCLUDED (the inner join on the primary domain drops it) — the chooser
-// can't hand off to a hostless tenant, so it must not appear as a navigable card.
-func (q *Queries) ListMembershipsForIdentity(ctx context.Context, identityID pgtype.UUID) ([]ListMembershipsForIdentityRow, error) {
-	rows, err := q.db.Query(ctx, listMembershipsForIdentity, identityID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListMembershipsForIdentityRow
-	for rows.Next() {
-		var i ListMembershipsForIdentityRow
-		if err := rows.Scan(
-			&i.TenantID,
-			&i.Slug,
-			&i.Name,
-			&i.Role,
-			&i.Host,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

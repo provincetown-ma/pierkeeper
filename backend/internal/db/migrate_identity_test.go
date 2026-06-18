@@ -837,3 +837,122 @@ func TestMigration0050AuditActorIdentity(t *testing.T) {
 		t.Fatalf("after re-applying 0050, audit actor FK should reference identities, got %q", got)
 	}
 }
+
+// functionExists reports whether a function with the given name exists.
+func functionExists(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name string) bool {
+	t.Helper()
+	var exists bool
+	if err := pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = $1)`, name).Scan(&exists); err != nil {
+		t.Fatalf("check function %s: %v", name, err)
+	}
+	return exists
+}
+
+// TestMigration0051IdentityMembershipsFn proves migration 0051: the SECURITY DEFINER
+// identity_memberships() function is created (it returns only the passed identity's memberships,
+// bypassing the users RLS that the app role cannot), and the down (drop) is shape-reversible with
+// a clean up -> down -> up round-trip. It also asserts the function returns ONLY that identity's
+// rows across tenants.
+func TestMigration0051IdentityMembershipsFn(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0050 — the function does not exist yet.
+	if err := m.Migrate(50); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 50: %v", err)
+	}
+	if functionExists(ctx, t, superPool, "identity_memberships") {
+		t.Fatalf("before 0051, identity_memberships already exists")
+	}
+
+	// Step up to 0051 — creates the function.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0051: %v", err)
+	}
+	if !functionExists(ctx, t, superPool, "identity_memberships") {
+		t.Fatalf("after 0051 up, identity_memberships does not exist")
+	}
+
+	// Seed two identities each with a membership at the same tenant, and assert the function
+	// returns ONLY the queried identity's row (filtered, not all rows).
+	t1 := time.Date(2021, 6, 15, 12, 0, 0, 0, time.UTC)
+	var tenant, idA, idB string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('fn-a','Alpha',$1) RETURNING id`, t1).Scan(&tenant); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'alpha.localhost',true)`, tenant); err != nil {
+		t.Fatalf("insert domain: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email,status,profile_values,created_at) VALUES ('a@x.io','active','{}',$1) RETURNING id`, t1).Scan(&idA); err != nil {
+		t.Fatalf("insert identity A: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email,status,profile_values,created_at) VALUES ('b@x.io','active','{}',$1) RETURNING id`, t1).Scan(&idB); err != nil {
+		t.Fatalf("insert identity B: %v", err)
+	}
+	for _, who := range []struct{ email, id string }{{"a@x.io", idA}, {"b@x.io", idB}} {
+		if _, err := superPool.Exec(ctx,
+			`INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,$3,'user','active')`,
+			tenant, who.id, who.email); err != nil {
+			t.Fatalf("insert membership %s: %v", who.email, err)
+		}
+	}
+	var gotTenant, gotSlug string
+	rows, err := superPool.Query(ctx, `SELECT tenant_id, slug FROM identity_memberships($1)`, idA)
+	if err != nil {
+		t.Fatalf("call identity_memberships: %v", err)
+	}
+	n := 0
+	for rows.Next() {
+		n++
+		if err := rows.Scan(&gotTenant, &gotSlug); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+	}
+	rows.Close()
+	if n != 1 || gotTenant != tenant || gotSlug != "fn-a" {
+		t.Fatalf("identity_memberships(A) should return exactly A's one membership, got n=%d slug=%q", n, gotSlug)
+	}
+
+	// Structural up -> down -> up reversibility for 0051.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0051: %v", err)
+	}
+	if functionExists(ctx, t, superPool, "identity_memberships") {
+		t.Fatalf("after 0051 down, identity_memberships still exists")
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0051: %v", err)
+	}
+	if !functionExists(ctx, t, superPool, "identity_memberships") {
+		t.Fatalf("after re-applying 0051, identity_memberships does not exist")
+	}
+}
