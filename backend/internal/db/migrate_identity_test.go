@@ -528,3 +528,130 @@ func TestMigration0047VesselsAdditive(t *testing.T) {
 		}
 	}
 }
+
+// TestMigration0048InsuranceAdditive proves migration 0048: insurance_policies gains a NULLABLE
+// identity_id (the global owner) backfilled from the owning membership's identity. The phase is
+// STRICTLY ADDITIVE — tenant_id and user_id stay in place (RLS untouched); the destructive drops
+// are deferred to migration 0052 (Phase C, alongside the insurance code rework). No denormalized
+// columns are needed (insurance has no per-tenant catalog). The down (drop the added column) is
+// shape-reversible with a clean up -> down -> up round-trip.
+func TestMigration0048InsuranceAdditive(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0047 — identities + users.identity_id exist; insurance_policies has no identity_id yet.
+	if err := m.Migrate(47); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 47: %v", err)
+	}
+	if columnExists(ctx, t, superPool, "insurance_policies", "identity_id") {
+		t.Fatalf("before 0048, insurance_policies.identity_id already exists")
+	}
+
+	t1 := time.Date(2021, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	// Seed a tenant, an identity, a user membership (set identity_id — the insurance backfill reads
+	// through it), and an insurance_policy owned by that user (insured_name is NOT NULL — 0032).
+	var tenant string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('ins-a','Alpha',$1) RETURNING id`,
+		t1).Scan(&tenant); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
+
+	var identityID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email, password_hash, display_name, is_platform_admin, status, profile_values, created_at)
+		 VALUES ('ada@x.io','HASH','Ada',false,'active','{}',$1) RETURNING id`,
+		t1).Scan(&identityID); err != nil {
+		t.Fatalf("insert identity: %v", err)
+	}
+
+	var userID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id, email, role, password_hash, display_name, status, profile_values, identity_id, created_at)
+		 VALUES ($1,'ada@x.io','user','HASH','Ada','active','{}',$2,$3) RETURNING id`,
+		tenant, identityID, t1).Scan(&userID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	var policyID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO insurance_policies (tenant_id, user_id, insured_name, provider, policy_number)
+		 VALUES ($1,$2,'Ada Fleet','Acme','PN-1') RETURNING id`,
+		tenant, userID).Scan(&policyID); err != nil {
+		t.Fatalf("insert insurance_policy: %v", err)
+	}
+
+	// Step up to 0048 — adds + backfills identity_id.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0048: %v", err)
+	}
+	if !columnExists(ctx, t, superPool, "insurance_policies", "identity_id") {
+		t.Fatalf("after 0048 up, insurance_policies.identity_id does not exist")
+	}
+
+	// identity_id backfilled to the owning membership's identity.
+	var gotIdentity string
+	if err := superPool.QueryRow(ctx,
+		`SELECT identity_id FROM insurance_policies WHERE id=$1`, policyID).Scan(&gotIdentity); err != nil {
+		t.Fatalf("read insurance_policy after backfill: %v", err)
+	}
+	if gotIdentity != identityID {
+		t.Fatalf("insurance_policy identity_id: want %q (owner's identity), got %q", identityID, gotIdentity)
+	}
+
+	// ADDITIVE phase: tenant_id and user_id STILL EXIST (not dropped here — deferred to 0052).
+	if !columnExists(ctx, t, superPool, "insurance_policies", "tenant_id") {
+		t.Fatalf("after 0048, insurance_policies.tenant_id must still exist (drop deferred to 0052)")
+	}
+	if !columnExists(ctx, t, superPool, "insurance_policies", "user_id") {
+		t.Fatalf("after 0048, insurance_policies.user_id must still exist (drop deferred to 0052)")
+	}
+
+	// Structural up -> down -> up reversibility for 0048.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0048: %v", err)
+	}
+	if columnExists(ctx, t, superPool, "insurance_policies", "identity_id") {
+		t.Fatalf("after 0048 down, insurance_policies.identity_id still exists")
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0048: %v", err)
+	}
+	if !columnExists(ctx, t, superPool, "insurance_policies", "identity_id") {
+		t.Fatalf("after re-applying 0048, insurance_policies.identity_id does not exist")
+	}
+
+	// Re-backfill is deterministic across the round-trip.
+	if err := superPool.QueryRow(ctx,
+		`SELECT identity_id FROM insurance_policies WHERE id=$1`, policyID).Scan(&gotIdentity); err != nil {
+		t.Fatalf("re-read insurance_policy after round-trip: %v", err)
+	}
+	if gotIdentity != identityID {
+		t.Fatalf("after round-trip: insurance_policy identity_id want %q, got %q", identityID, gotIdentity)
+	}
+}
