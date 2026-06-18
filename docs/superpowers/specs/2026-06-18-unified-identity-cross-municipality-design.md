@@ -87,6 +87,16 @@ strictly host-scoped; cross-host movement is an explicit, single-use token hando
 - **drops** `tenant_id`; replaces `user_id` with `identity_id`
 - field_values remain keyed by `field_key`, validated against the origin type's schema
 
+**Editing a vessel across hosts (origin-type schema read).** `vessel_type_fields` stays
+tenant-scoped + RLS, but a global vessel can be edited by its owner from *any* host. So the
+owner's edit/validate path must read the **origin type's** schema regardless of the current
+host: the vessel knows its `vessel_type_id` → origin tenant, and the read runs under
+`WithTenantTx(originTenant)` authorized by "the caller owns this vessel." Display elsewhere
+needs no catalog read (the denormalized `vessel_type_name`/`vessel_type_slug` cover it); only
+the owner's own edit/validate resolves the origin schema. The plan must specify this
+origin-tenant schema read so "global vessel, tenant-scoped schema" doesn't trip
+implementation.
+
 **`insurance_policies` → global** (no RLS): **drops** `tenant_id`, replaces `user_id`
 with `identity_id`.
 
@@ -148,7 +158,9 @@ On success, establishes a host-scoped session carrying `identity_id`.
 **Chooser logic = count total destinations** (`memberships + 1 if super-admin`):
 
 - **0** → friendly empty state listing known municipalities, each linking to its host to
-  visit & apply (applying creates the membership).
+  visit & apply (applying creates the membership). The list source is the public
+  `tenants`/`tenant_domains` directory (non-RLS, read at the apex) — exposed via a small
+  public "known municipalities" read; only name + primary host, no tenant-internal data.
 - **exactly 1** → **seamless auto-handoff**: the apex immediately mints a token and 302s to
   that destination (subdomain, or the dashboard if the one destination is super-admin).
   The user never sees a chooser — looks like a plain login.
@@ -208,6 +220,13 @@ row via a usage link rooted at their tenant," enforced by RLS on the tenant-scop
 `permit_applications`/`permits` the joins start from. New tests assert a T-admin cannot read
 a vessel/policy used only at another tenant. The cross-tenant isolation test stays green for
 everything still tenant-scoped (memberships, applications, permits, moorings, …).
+
+> **Load-bearing risk.** This moves a hard DB-enforced boundary (RLS, with a `WHERE
+> tenant_id` backstop) to **application-query discipline** — there is no longer any
+> `tenant_id` backstop on `vessels`/`insurance_policies`. Every HM-facing read of a global
+> row MUST start from a usage join rooted at a tenant-scoped table; no query may select a
+> global vessel/policy by id alone for an HM. The plan treats the §7 usage-link isolation
+> tests as a **hard gate equal in weight to the existing cross-tenant isolation test**.
 
 **Writes:** vessel/insurance/profile writes are always the owning identity on their own
 data (self-service). The existing HM "edit a user's profile" write now writes the global
@@ -300,7 +319,11 @@ usage-link visibility tests).
   municipalities).
 - **Password reset / claim tokens** move to the identity realm (single-use, expiring,
   hashed — convention #16); one reset changes the one global credential.
-- **Email change** updates the identity + re-syncs denormalized `users.email`.
+- **Email change** updates the identity + re-syncs denormalized `users.email`. Because
+  `UNIQUE(tenant_id, email)` remains on `users`, a change colliding with another identity's
+  membership email at the same tenant is rejected (surfaced as a validation error, not a
+  raw constraint 500) — the identity's `email` UNIQUE is the primary guard; the per-tenant
+  unique is the backstop.
 - **Super-admin with zero memberships** → single destination → seamless to the dashboard.
 - **Token race** (two clicks) → first consumes, second 401s gracefully (chooser reissues).
 - **CSRF** unchanged: handoff POST uses the apex session CSRF; `/auth/accept` is a one-time-
