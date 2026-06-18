@@ -316,7 +316,7 @@ func TestMigration0046UsersMembership(t *testing.T) {
 		t.Fatalf("before 0046, users.identity_id already exists")
 	}
 
-	// Step up to 0046 — adds + backfills + constrains identity_id.
+	// Step up to 0046 — adds + backfills identity_id (NOT NULL/UNIQUE deferred to 0050).
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("step up 0046: %v", err)
 	}
