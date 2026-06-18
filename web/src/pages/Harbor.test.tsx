@@ -29,7 +29,7 @@ describe("Harbor admin nav", () => {
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/admin/users");
     expect(screen.getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
     expect(screen.getByRole("link", { name: "Applicant fields" })).toHaveAttribute("href", "/admin/profile-fields");
-    expect(screen.getByRole("link", { name: "Harbor map" })).toHaveAttribute("href", "/admin/harbor");
+    expect(screen.getByRole("link", { name: "Harbor Settings" })).toHaveAttribute("href", "/admin/harbor");
 
     // The open-applications count badges the Review link (fetched after mount).
     expect(await screen.findByText("3")).toBeInTheDocument();

@@ -447,18 +447,22 @@ PostGIS spatial domain + interactive maps.
   to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer
   rendering is the jsdom carve-out (the legend + toggle-checkbox rendering + toggle logic
   are RTL/unit-tested; tile loading is manual-smoke).
-- **Depth display units (per-municipality):** all depth is stored/computed in METERS server-side
-  (survey, too-shallow check, `depthRange`, `depthSafetyMarginM`); the **display unit is a
-  per-municipality HM setting**, **feet by default**, switchable to meters. `harbor_settings.depth_unit`
-  (migration 0043, NOT NULL DEFAULT `'ft'` CHECK `ft|m`) rides on `GET /map` as `settings.depthUnit`
-  and is set via `PUT /admin/harbor/settings {depthUnit}` (read-existing-first when omitted, like
+- **Measurement units (per-municipality):** all depth + spatial distances are stored/computed in
+  METERS server-side (survey, too-shallow check, `depthRange`, `depthSafetyMarginM`,
+  `mooringSwingAllowanceM`, `reserved_radius_m`); the **display unit is one per-municipality HM
+  setting**, **feet by default**, switchable to meters, applied EVERYWHERE depths/distances show.
+  `harbor_settings.depth_unit` (migration 0043, NOT NULL DEFAULT `'ft'` CHECK `ft|m`; the column name
+  is historical — it's the general measurement unit) rides on `GET /map` as `settings.depthUnit` and is
+  set via `PUT /admin/harbor/settings {depthUnit}` (read-existing-first when omitted, like
   `depthSafetyMarginM`; `spatial.GetDepthUnit`/`depthUnitOr`/`DefaultDepthUnit`; `platform.SetLocation`
   preserves it). The web reads it off the map settings (`web/src/lib/depthUnits.ts` — pure
   `depthUnitOf`/`metersToUnit`/`unitToMeters`/`formatDepth`, unit-tested; no per-browser state) and
-  renders the **depth legend**, the apply-flow "shallowest in your swing" readout (`ApplyPanel` —
-  threaded via a `depthUnit` prop from `Harbor`), and the HM's **Keel clearance** input
-  (`AdminHarbor`, converted m↔unit on load/save) in that unit. `AdminHarbor` also has the **Depth
-  units** Feet/Meters selector that saves it.
+  renders the **depth legend**, the apply-flow "shallowest in your swing" readout (`ApplyPanel` — via a
+  `depthUnit` prop from `Harbor`), and the HM's **Swing allowance**, **Keel clearance**, and per-mooring
+  **Reserved radius** inputs (`AdminHarbor`, converted m↔unit on load/save — a `unitRef` mirror feeds the
+  Terra Draw save callbacks) in that unit. `AdminHarbor`'s **Measurement units** Feet/Meters selector
+  saves it. (Vessel LOA/draft stay in feet — stored that way.) The Harbor admin nav item + page are
+  labeled **"Harbor Settings"** (`/admin/harbor`; `webui` routeTable + `usePageTitle` updated).
 - **Reusable map editor — one Terra Draw controller for every feature
   (`web/src/map/useMapEditor.ts`).** ALL draw/edit behavior lives in **one** hook so improving
   it improves every feature at once: the Terra Draw instance, the **per-geometry select-mode

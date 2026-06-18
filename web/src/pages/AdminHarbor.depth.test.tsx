@@ -245,3 +245,26 @@ describe("AdminHarbor — Survey data", () => {
     fetchSpy.mockRestore();
   });
 });
+
+describe("AdminHarbor — measurement units", () => {
+  beforeEach(() => {
+    baseHandlers();
+    server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
+  });
+
+  it("shows swing allowance + keel clearance in the municipality's unit (feet by default) and re-converts on switch", async () => {
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    // Default unit = feet (no settings.depthUnit). 5 m → 16.4 ft, 0.5 m → 1.64 ft.
+    const swing = (await screen.findByLabelText(/Swing allowance/)) as HTMLInputElement;
+    const keel = screen.getByLabelText(/Keel clearance/) as HTMLInputElement;
+    await waitFor(() => expect(swing.value).toBe("16.4"));
+    expect(keel.value).toBe("1.64");
+    expect((screen.getByLabelText(/Measurement units/) as HTMLSelectElement).value).toBe("ft");
+
+    // Switch to meters → the same stored values re-display in meters.
+    await user.selectOptions(screen.getByLabelText(/Measurement units/), "m");
+    await waitFor(() => expect((screen.getByLabelText(/Swing allowance/) as HTMLInputElement).value).toBe("5"));
+    expect((screen.getByLabelText(/Keel clearance/) as HTMLInputElement).value).toBe("0.5");
+  });
+});

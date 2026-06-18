@@ -22,7 +22,7 @@ type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
 export default function AdminHarbor() {
-  usePageTitle("Manage harbor");
+  usePageTitle("Harbor settings");
   const tenant = useTenant();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const flash = useFlash();
@@ -49,7 +49,10 @@ export default function AdminHarbor() {
   // Under-keel safety margin (m) added to a boat's draft for the too-shallow check.
   // Seeded from /map (default 0.5), sent on save like swingAllowance.
   const [keelClearance, setKeelClearance] = useState(""); // in the displayed depth unit
-  const [depthUnit, setDepthUnit] = useState<DepthUnit>("ft"); // per-municipality, HM-set
+  const [depthUnit, setDepthUnit] = useState<DepthUnit>("ft"); // per-municipality measurement unit, HM-set
+  // Ref mirror so the Terra Draw save callbacks (which capture state once) read the live unit.
+  const unitRef = useRef(depthUnit);
+  unitRef.current = depthUnit;
   // Current bathymetry survey (null = none), the upload form fields, and busy state.
   const [survey, setSurvey] = useState<DepthSurvey | null>(null);
   const [surveyFile, setSurveyFile] = useState<File | null>(null);
@@ -74,11 +77,12 @@ export default function AdminHarbor() {
     setHarbors((hs as Harbor[]) ?? []);
   }, [brand]);
 
-  // Seed the swing-allowance input from /map once it arrives (default 5 when absent).
+  // Seed the swing-allowance input from /map once it arrives (default 5 m when absent),
+  // shown in the municipality's measurement unit. Re-seeds if the unit flips.
   const loadedSwing = data?.settings.mooringSwingAllowanceM;
   useEffect(() => {
-    if (data) setSwingAllowance(String(loadedSwing ?? 5));
-  }, [loadedSwing, data]);
+    if (data) setSwingAllowance(String(Number(metersToUnit(loadedSwing ?? 5, depthUnit).toFixed(2))));
+  }, [loadedSwing, data, depthUnit]);
 
   // Seed the depth unit (per-municipality setting, feet by default) from /map.
   const loadedUnit = data?.settings.depthUnit;
@@ -149,7 +153,7 @@ export default function AdminHarbor() {
   // lat/lng "Add" button (DRY — replaces today's saveGeom-direct call).
   const createMooringAt = useCallback(async (geom: Geometry) => {
     const o = mooringOptsRef.current;
-    await api.POST("/admin/moorings", { body: { geom: geo(geom), status: o.status, ownerUserId: o.ownerUserId || undefined, reservedRadiusM: o.reservedRadiusM ? Number(o.reservedRadiusM) : undefined, label: effectiveDrawNameRef.current } as never });
+    await api.POST("/admin/moorings", { body: { geom: geo(geom), status: o.status, ownerUserId: o.ownerUserId || undefined, reservedRadiusM: o.reservedRadiusM ? unitToMeters(Number(o.reservedRadiusM), unitRef.current) : undefined, label: effectiveDrawNameRef.current } as never });
     setDrawNameOverride(null);
     flash.success("Saved mooring.");
     await refetch();
@@ -182,7 +186,7 @@ export default function AdminHarbor() {
       mooring: {
         kind: "mooring", geometry: "point",
         onCreate: createMooringAt,
-        onUpdate: async (id, geom) => { const m = mooringEditRef.current; await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { geom: geo(geom), status: m.status, ownerUserId: m.ownerUserId || undefined, reservedRadiusM: m.reservedRadiusM ? Number(m.reservedRadiusM) : undefined, label: m.label || undefined } as never }); flash.success("Saved mooring."); await refetch(); },
+        onUpdate: async (id, geom) => { const m = mooringEditRef.current; await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { geom: geo(geom), status: m.status, ownerUserId: m.ownerUserId || undefined, reservedRadiusM: m.reservedRadiusM ? unitToMeters(Number(m.reservedRadiusM), unitRef.current) : undefined, label: m.label || undefined } as never }); flash.success("Saved mooring."); await refetch(); },
       },
     },
   });
@@ -285,7 +289,7 @@ export default function AdminHarbor() {
     setMooringEdit({
       status: String(p.status ?? "available"),
       ownerUserId: String(p.ownerUserId ?? ""),
-      reservedRadiusM: p.reservedRadiusM != null ? String(p.reservedRadiusM) : "",
+      reservedRadiusM: p.reservedRadiusM != null ? String(Number(metersToUnit(Number(p.reservedRadiusM), unitRef.current).toFixed(2))) : "",
       label: String(p.label ?? ""),
     });
     editor.startEdit("mooring", id, f.geometry as Geometry);
@@ -433,7 +437,7 @@ export default function AdminHarbor() {
         defaultZoom: map?.getZoom() ?? data?.settings.defaultZoom ?? 14,
         centerLng: c?.lng ?? data?.settings.centerLng ?? null,
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
-        mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : Number(swingAllowance),
+        mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : unitToMeters(Number(swingAllowance), depthUnit),
         depthSafetyMarginM: keelClearance.trim() === "" ? (data?.settings.depthSafetyMarginM ?? 0.5) : unitToMeters(Number(keelClearance), depthUnit),
         depthUnit,
       },
@@ -513,7 +517,7 @@ export default function AdminHarbor() {
                   </select>
                   <span className="block text-[11px] text-slate-400 mt-0.5 font-normal">To remove an owner, contact support.</span>
                 </label>
-                <label className="block text-xs font-medium text-slate-600">Reserved radius (m, optional)
+                <label className="block text-xs font-medium text-slate-600">Reserved radius ({depthUnit}, optional)
                   <input className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
                     onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
                 </label>
@@ -595,7 +599,7 @@ export default function AdminHarbor() {
                     {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
                   </select>
                 </label>
-                <label className="block">Reserved radius (m, optional)
+                <label className="block">Reserved radius ({depthUnit}, optional)
                   <input className="w-full border rounded px-2 py-1" value={mooringOpts.reservedRadiusM}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
                 </label>
@@ -702,7 +706,7 @@ export default function AdminHarbor() {
         </div>
 
         <div className="border-t pt-3 space-y-2">
-          <label className="block text-xs text-slate-600">Swing allowance (m)
+          <label className="block text-xs text-slate-600">Swing allowance ({depthUnit})
             <input
               type="number"
               min={0}
@@ -713,7 +717,7 @@ export default function AdminHarbor() {
             />
             <span className="block text-[11px] text-slate-400 mt-0.5">Rode/chain reach added to each boat's LOA to size its swing circle.</span>
           </label>
-          <label className="block text-xs text-slate-600">Depth units
+          <label className="block text-xs text-slate-600">Measurement units
             <select
               className="w-full border rounded px-2 py-1 mt-0.5"
               value={depthUnit}
@@ -722,7 +726,7 @@ export default function AdminHarbor() {
               <option value="ft">Feet</option>
               <option value="m">Meters</option>
             </select>
-            <span className="block text-[11px] text-slate-400 mt-0.5">How depths show across the map for everyone in this municipality (feet by default).</span>
+            <span className="block text-[11px] text-slate-400 mt-0.5">Feet or meters for all depths & distances shown across this municipality (feet by default).</span>
           </label>
           <label className="block text-xs text-slate-600">Keel clearance ({depthUnit})
             <input
