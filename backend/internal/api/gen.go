@@ -151,6 +151,24 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for MapSettingsDepthUnit.
+const (
+	MapSettingsDepthUnitFt MapSettingsDepthUnit = "ft"
+	MapSettingsDepthUnitM  MapSettingsDepthUnit = "m"
+)
+
+// Valid indicates whether the value is a known member of the MapSettingsDepthUnit enum.
+func (e MapSettingsDepthUnit) Valid() bool {
+	switch e {
+	case MapSettingsDepthUnitFt:
+		return true
+	case MapSettingsDepthUnitM:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitFieldType.
 const (
 	PermitFieldTypeBoolean PermitFieldType = "boolean"
@@ -508,6 +526,24 @@ func (e ProfileFieldInputType) Valid() bool {
 	case ProfileFieldInputTypeSelect:
 		return true
 	case ProfileFieldInputTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsInputDepthUnit.
+const (
+	SettingsInputDepthUnitFt SettingsInputDepthUnit = "ft"
+	SettingsInputDepthUnitM  SettingsInputDepthUnit = "m"
+)
+
+// Valid indicates whether the value is a known member of the SettingsInputDepthUnit enum.
+func (e SettingsInputDepthUnit) Valid() bool {
+	switch e {
+	case SettingsInputDepthUnitFt:
+		return true
+	case SettingsInputDepthUnitM:
 		return true
 	default:
 		return false
@@ -1246,6 +1282,9 @@ type MapSettings struct {
 	// DepthSafetyMarginM Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5).
 	DepthSafetyMarginM float32 `json:"depthSafetyMarginM"`
 
+	// DepthUnit Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only.
+	DepthUnit MapSettingsDepthUnit `json:"depthUnit"`
+
 	// HasDepthSurvey Whether the tenant has an active bathymetry survey driving depth validation.
 	HasDepthSurvey bool `json:"hasDepthSurvey"`
 
@@ -1253,6 +1292,9 @@ type MapSettings struct {
 	MooringSwingAllowanceM float32 `json:"mooringSwingAllowanceM"`
 	OwnershipVisibility    string  `json:"ownershipVisibility"`
 }
+
+// MapSettingsDepthUnit Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only.
+type MapSettingsDepthUnit string
 
 // Me defines model for Me.
 type Me struct {
@@ -1689,10 +1731,16 @@ type SettingsInput struct {
 	DefaultZoom            float32  `json:"defaultZoom"`
 
 	// DepthSafetyMarginM Under-keel safety margin in meters (default 0.5); omit to keep the current value.
-	DepthSafetyMarginM     *float32 `json:"depthSafetyMarginM,omitempty"`
-	MooringSwingAllowanceM *float32 `json:"mooringSwingAllowanceM,omitempty"`
-	OwnershipVisibility    string   `json:"ownershipVisibility"`
+	DepthSafetyMarginM *float32 `json:"depthSafetyMarginM,omitempty"`
+
+	// DepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
+	DepthUnit              *SettingsInputDepthUnit `json:"depthUnit,omitempty"`
+	MooringSwingAllowanceM *float32                `json:"mooringSwingAllowanceM,omitempty"`
+	OwnershipVisibility    string                  `json:"ownershipVisibility"`
 }
+
+// SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
+type SettingsInputDepthUnit string
 
 // SurveyLayerInput A GeoJSON FeatureCollection of survey display features (may carry a native CRS).
 type SurveyLayerInput map[string]interface{}

@@ -87,6 +87,7 @@ type HarborSetting struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
 	DepthSafetyMarginM     float64            `json:"depth_safety_margin_m"`
+	DepthUnit              string             `json:"depth_unit"`
 }
 
 type InsurancePolicy struct {

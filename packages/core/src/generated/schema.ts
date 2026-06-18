@@ -1678,6 +1678,11 @@ export interface components {
             mooringSwingAllowanceM: number;
             /** @description Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5). */
             depthSafetyMarginM: number;
+            /**
+             * @description Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only.
+             * @enum {string}
+             */
+            depthUnit: "ft" | "m";
             /** @description Whether the tenant has an active bathymetry survey driving depth validation. */
             hasDepthSurvey: boolean;
             /** @description GeoJSON geometry of the active depth survey's extent, or null when none. */
@@ -1807,6 +1812,11 @@ export interface components {
             mooringSwingAllowanceM?: number;
             /** @description Under-keel safety margin in meters (default 0.5); omit to keep the current value. */
             depthSafetyMarginM?: number;
+            /**
+             * @description Per-municipality depth display unit (ft default); omit to keep the current value.
+             * @enum {string}
+             */
+            depthUnit?: "ft" | "m";
         };
         Area: {
             /** Format: uuid */

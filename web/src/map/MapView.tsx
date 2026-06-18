@@ -4,7 +4,7 @@ import { osmStyle, addSatelliteToggle } from "./basemap";
 import { FEATURE_STYLES, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
 import { addLayerToggles } from "./layerToggles";
 import { circlePolygon } from "../lib/circle";
-import { useDepthUnit, metersToUnit } from "../lib/depthUnits";
+import { depthUnitOf, metersToUnit, type DepthUnit } from "../lib/depthUnits";
 import type { MapData } from "./useMapData";
 
 function asFeature(geom: unknown) {
@@ -183,7 +183,7 @@ export function MapView({
   return (
     <div style={{ position: "absolute", inset: 0 }}>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
-      {hasDepth && depthOn && <DepthLegend range={data.settings.depthRange ?? null} />}
+      {hasDepth && depthOn && <DepthLegend range={data.settings.depthRange ?? null} unit={depthUnitOf(data.settings.depthUnit)} />}
     </div>
   );
 }
@@ -191,29 +191,13 @@ export function MapView({
 // DepthLegend shows the color-by-depth ramp (warm shallow → blue deep) with the survey's
 // min/max depth labels (m below low tide). Rendered only when a survey exists AND the
 // Depth layer is toggled on. Bottom-right so it doesn't collide with the harbor legend.
-function DepthLegend({ range }: { range: { minM: number; maxM: number } | null }) {
-  const [unit, setUnit] = useDepthUnit();
+function DepthLegend({ range, unit }: { range: { minM: number; maxM: number } | null; unit: DepthUnit }) {
   const min = range ? metersToUnit(range.minM, unit).toFixed(1) : "shallow";
   const max = range ? metersToUnit(range.maxM, unit).toFixed(1) : "deep";
   const u = range ? ` ${unit}` : "";
   return (
     <div className="absolute bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow px-4 py-3 text-xs text-slate-600">
-      <div className="flex items-center justify-between gap-3 mb-1">
-        <span className="font-medium text-slate-700">Depth at low tide</span>
-        <span className="inline-flex overflow-hidden rounded border border-slate-300 text-[10px] font-medium">
-          {(["ft", "m"] as const).map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setUnit(opt)}
-              aria-pressed={unit === opt}
-              className={unit === opt ? "px-1.5 py-0.5 bg-slate-700 text-white" : "px-1.5 py-0.5 text-slate-500 hover:bg-slate-100"}
-            >
-              {opt}
-            </button>
-          ))}
-        </span>
-      </div>
+      <div className="font-medium text-slate-700 mb-1">Depth at low tide</div>
       <div className="h-2 w-40 rounded" style={{ background: depthRampGradient() }} />
       <div className="flex justify-between mt-1">
         <span>{min}{u} shallow</span>

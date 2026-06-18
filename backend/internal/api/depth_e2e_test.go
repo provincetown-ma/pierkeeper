@@ -382,6 +382,7 @@ func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
 	var m struct {
 		Settings struct {
 			DepthSafetyMarginM float64        `json:"depthSafetyMarginM"`
+			DepthUnit          string         `json:"depthUnit"`
 			HasDepthSurvey     bool           `json:"hasDepthSurvey"`
 			DepthCoverage      map[string]any `json:"depthCoverage"`
 		} `json:"settings"`
@@ -390,10 +391,53 @@ func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
 	if m.Settings.DepthSafetyMarginM != spatial.DefaultDepthSafetyMarginM {
 		t.Fatalf("map settings depthSafetyMarginM: want %v, got %v", spatial.DefaultDepthSafetyMarginM, m.Settings.DepthSafetyMarginM)
 	}
+	if m.Settings.DepthUnit != "ft" {
+		t.Fatalf("map settings depthUnit: want feet by default, got %q", m.Settings.DepthUnit)
+	}
 	if !m.Settings.HasDepthSurvey {
 		t.Fatalf("map settings hasDepthSurvey: want true (survey ingested), got false")
 	}
 	if m.Settings.DepthCoverage == nil {
 		t.Fatalf("map settings depthCoverage: want a GeoJSON object, got nil")
+	}
+}
+
+// TestDepthUnitSettingE2E: the per-municipality depth display unit defaults to feet, the HM can
+// set it to meters via PUT /admin/harbor/settings, and omitting it keeps the existing value.
+func TestDepthUnitSettingE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	unit := func() string {
+		var m struct {
+			Settings struct {
+				DepthUnit string `json:"depthUnit"`
+			} `json:"settings"`
+		}
+		decode(t, admin.get("/api/v1/map"), &m)
+		return m.Settings.DepthUnit
+	}
+	if u := unit(); u != "ft" {
+		t.Fatalf("default depthUnit: want ft, got %q", u)
+	}
+	base := func(extra ...any) any {
+		return obj(append([]any{"defaultReservedRadiusM", 15, "ownershipVisibility", "occupancy_only", "defaultZoom", 14}, extra...)...)
+	}
+	if r := putJSON(admin, "/api/v1/admin/harbor/settings", base("depthUnit", "m")); r.StatusCode != 204 {
+		t.Fatalf("set depthUnit=m: %d", r.StatusCode)
+	}
+	if u := unit(); u != "m" {
+		t.Fatalf("after set: want m, got %q", u)
+	}
+	// Omitting depthUnit on a later save keeps the existing value (read-existing-first).
+	if r := putJSON(admin, "/api/v1/admin/harbor/settings", base()); r.StatusCode != 204 {
+		t.Fatalf("set without depthUnit: %d", r.StatusCode)
+	}
+	if u := unit(); u != "m" {
+		t.Fatalf("omitted depthUnit must keep m, got %q", u)
 	}
 }

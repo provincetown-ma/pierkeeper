@@ -116,11 +116,15 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		radius, visibility := 15.0, "occupancy_only"
 		// Defaults mirror the harbor_settings column defaults (swing allowance 5 m, depth
-		// safety margin 0.5 m) so a location-only update never zeroes a NOT NULL knob.
+		// safety margin 0.5 m, depth unit ft) so a location-only update never zeroes a NOT NULL knob.
 		allowance, margin := 5.0, 0.5
+		depthUnit := "ft"
 		if cur, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			radius, visibility = cur.DefaultReservedRadiusM, cur.OwnershipVisibility
 			allowance, margin = cur.MooringSwingAllowanceM, cur.DepthSafetyMarginM
+			if cur.DepthUnit == "m" {
+				depthUnit = "m"
+			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
@@ -128,7 +132,7 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 		if e := q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tenantID, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: &lngp, CenterLat: &latp, DefaultZoom: zoom,
-			MooringSwingAllowanceM: allowance, DepthSafetyMarginM: margin,
+			MooringSwingAllowanceM: allowance, DepthSafetyMarginM: margin, DepthUnit: depthUnit,
 		}); e != nil {
 			return e
 		}

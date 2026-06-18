@@ -1,18 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { loadDepthUnit, saveDepthUnit, metersToUnit, unitToMeters, formatDepth } from "./depthUnits";
+import { describe, it, expect } from "vitest";
+import { depthUnitOf, metersToUnit, unitToMeters, formatDepth } from "./depthUnits";
 
 describe("depthUnits", () => {
-  beforeEach(() => localStorage.clear());
-
-  it("defaults to feet when nothing is saved", () => {
-    expect(loadDepthUnit()).toBe("ft");
-  });
-
-  it("persists and round-trips the chosen unit", () => {
-    saveDepthUnit("m");
-    expect(loadDepthUnit()).toBe("m");
-    saveDepthUnit("ft");
-    expect(loadDepthUnit()).toBe("ft");
+  it("coerces a settings value to a unit, defaulting to feet", () => {
+    expect(depthUnitOf("m")).toBe("m");
+    expect(depthUnitOf("ft")).toBe("ft");
+    expect(depthUnitOf(null)).toBe("ft");
+    expect(depthUnitOf(undefined)).toBe("ft");
+    expect(depthUnitOf("bogus")).toBe("ft");
   });
 
   it("converts meters to feet (and identity for meters)", () => {
@@ -20,12 +15,9 @@ describe("depthUnits", () => {
     expect(metersToUnit(1.5, "m")).toBe(1.5);
   });
 
-  it("converts a unit value back to meters", () => {
+  it("converts a unit value back to meters and round-trips", () => {
     expect(unitToMeters(4.92126, "ft")).toBeCloseTo(1.5, 4);
     expect(unitToMeters(1.5, "m")).toBe(1.5);
-  });
-
-  it("round-trips meters → ft → meters", () => {
     expect(unitToMeters(metersToUnit(0.5, "ft"), "ft")).toBeCloseTo(0.5, 6);
   });
 

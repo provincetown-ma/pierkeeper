@@ -79,7 +79,15 @@ func (s *Server) PutHarborSettings(ctx context.Context, req PutHarborSettingsReq
 	if b.DepthSafetyMarginM != nil {
 		margin = float64(*b.DepthSafetyMarginM)
 	}
-	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin); err != nil {
+	// Depth unit (display only): omitted ⇒ keep the existing tuned value (read-first).
+	depthUnit, err := s.spatial.GetDepthUnit(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	if b.DepthUnit != nil {
+		depthUnit = string(*b.DepthUnit)
+	}
+	if err := s.spatial.UpsertSettings(ctx, tid, float64(b.DefaultReservedRadiusM), b.OwnershipVisibility, f64p(b.CenterLng), f64p(b.CenterLat), float64(b.DefaultZoom), allowance, margin, depthUnit); err != nil {
 		return nil, err
 	}
 	return PutHarborSettings204Response{}, nil

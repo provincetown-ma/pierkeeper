@@ -6,7 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { useFormErrors } from "../lib/formErrors";
 import { geo, type Point } from "../lib/geojson";
-import { useDepthUnit, formatDepth } from "../lib/depthUnits";
+import { depthUnitOf, formatDepth } from "../lib/depthUnits";
 import { useProfileCapture, ProfileCapture } from "../pages/ProfileCapture";
 import type { MapPick } from "./MapView";
 
@@ -21,6 +21,7 @@ export function ApplyPanel({
   brand,
   onClose,
   onVesselChange,
+  depthUnit: depthUnitSetting,
 }: {
   pick: MapPick & { valid?: boolean; reasons?: string[]; minDepthM?: number };
   brand: string;
@@ -29,10 +30,12 @@ export function ApplyPanel({
   // circle and re-validates with the vesselId. For anonymous applicants the id is null
   // and the LOA is read off the typed length.
   onVesselChange?: (vesselId: string | null, loaFt: number | null) => void;
+  // The municipality's depth display unit (from /map settings; feet by default).
+  depthUnit?: string;
 }) {
   const { me, loading } = useAuth();
   const flash = useFlash();
-  const [depthUnit] = useDepthUnit();
+  const depthUnit = depthUnitOf(depthUnitSetting);
   const fe = useFormErrors();
   // Wait until auth resolves so the schema is fetched from the right endpoint
   // (logged-in /me/profile vs anonymous /profile-fields), not the loading-window guess.

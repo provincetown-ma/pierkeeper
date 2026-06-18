@@ -129,6 +129,9 @@ type MapSettings struct {
 	// DepthSafetyMarginM is the under-keel safety margin (m) added to a vessel's draft for
 	// the too-shallow check (default DefaultDepthSafetyMarginM).
 	DepthSafetyMarginM float64 `json:"depthSafetyMarginM"`
+	// DepthUnit is the per-municipality depth DISPLAY unit ("ft" default | "m"); depth is
+	// always stored/computed in meters — this is presentation only.
+	DepthUnit string `json:"depthUnit"`
 	// HasDepthSurvey reports whether the tenant has an active bathymetry survey driving the
 	// depth term; DepthCoverage carries its extent as GeoJSON when present (else null).
 	HasDepthSurvey bool            `json:"hasDepthSurvey"`
@@ -164,12 +167,13 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
-		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM}
+		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM, DepthUnit: DefaultDepthUnit}
 		if st, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			out.Settings = MapSettings{
 				CenterLng: st.CenterLng, CenterLat: st.CenterLat, DefaultZoom: st.DefaultZoom,
 				DefaultReservedRadiusM: st.DefaultReservedRadiusM, OwnershipVisibility: st.OwnershipVisibility,
 				MooringSwingAllowanceM: st.MooringSwingAllowanceM, DepthSafetyMarginM: st.DepthSafetyMarginM,
+				DepthUnit: depthUnitOr(st.DepthUnit),
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -387,12 +391,30 @@ func (s *Service) GetDepthSafetyMargin(ctx context.Context, tid uuid.UUID) (floa
 	return margin, err
 }
 
-func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64) error {
+// GetDepthUnit returns the tenant's depth display unit ("ft"/"m"), defaulting to feet when no
+// settings row exists. Used by the settings PUT to keep the existing unit when omitted (the
+// upsert is a full overwrite — mirrors GetDepthSafetyMargin).
+func (s *Service) GetDepthUnit(ctx context.Context, tid uuid.UUID) (string, error) {
+	unit := DefaultDepthUnit
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		st, e := q.GetHarborSettings(ctx, tid)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		} else if e != nil {
+			return e
+		}
+		unit = depthUnitOr(st.DepthUnit)
+		return nil
+	})
+	return unit, err
+}
+
+func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64, depthUnit string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
-			MooringSwingAllowanceM: allowanceM, DepthSafetyMarginM: marginM,
+			MooringSwingAllowanceM: allowanceM, DepthSafetyMarginM: marginM, DepthUnit: depthUnitOr(depthUnit),
 		})
 	})
 }

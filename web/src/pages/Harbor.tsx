@@ -183,6 +183,7 @@ export default function Harbor() {
         <ApplyPanel
           pick={pick}
           brand={brand}
+          depthUnit={data?.settings.depthUnit}
           onClose={() => { setPick(null); setApplyMode(false); }}
           onVesselChange={(id, loa) => {
             setSelectedVesselId(id);

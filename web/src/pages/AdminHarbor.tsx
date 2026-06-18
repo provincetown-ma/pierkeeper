@@ -8,7 +8,7 @@ import type { MapData } from "../map/useMapData";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api, csrfToken_ } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { useDepthUnit, metersToUnit, unitToMeters } from "../lib/depthUnits";
+import { depthUnitOf, metersToUnit, unitToMeters, type DepthUnit } from "../lib/depthUnits";
 import type { components } from "@harbor/core";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
@@ -49,7 +49,7 @@ export default function AdminHarbor() {
   // Under-keel safety margin (m) added to a boat's draft for the too-shallow check.
   // Seeded from /map (default 0.5), sent on save like swingAllowance.
   const [keelClearance, setKeelClearance] = useState(""); // in the displayed depth unit
-  const [depthUnit] = useDepthUnit();
+  const [depthUnit, setDepthUnit] = useState<DepthUnit>("ft"); // per-municipality, HM-set
   // Current bathymetry survey (null = none), the upload form fields, and busy state.
   const [survey, setSurvey] = useState<DepthSurvey | null>(null);
   const [surveyFile, setSurveyFile] = useState<File | null>(null);
@@ -79,6 +79,12 @@ export default function AdminHarbor() {
   useEffect(() => {
     if (data) setSwingAllowance(String(loadedSwing ?? 5));
   }, [loadedSwing, data]);
+
+  // Seed the depth unit (per-municipality setting, feet by default) from /map.
+  const loadedUnit = data?.settings.depthUnit;
+  useEffect(() => {
+    if (data) setDepthUnit(depthUnitOf(loadedUnit));
+  }, [loadedUnit, data]);
 
   // Seed the keel-clearance input from /map once it arrives (default 0.5 m when absent),
   // shown in the chosen depth unit (feet by default). Re-seeds if the unit flips.
@@ -429,6 +435,7 @@ export default function AdminHarbor() {
         centerLat: c?.lat ?? data?.settings.centerLat ?? null,
         mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : Number(swingAllowance),
         depthSafetyMarginM: keelClearance.trim() === "" ? (data?.settings.depthSafetyMarginM ?? 0.5) : unitToMeters(Number(keelClearance), depthUnit),
+        depthUnit,
       },
     });
     flash.success("Saved harbor settings (map start view updated).");
@@ -705,6 +712,17 @@ export default function AdminHarbor() {
               onChange={(e) => setSwingAllowance(e.target.value)}
             />
             <span className="block text-[11px] text-slate-400 mt-0.5">Rode/chain reach added to each boat's LOA to size its swing circle.</span>
+          </label>
+          <label className="block text-xs text-slate-600">Depth units
+            <select
+              className="w-full border rounded px-2 py-1 mt-0.5"
+              value={depthUnit}
+              onChange={(e) => setDepthUnit(e.target.value === "m" ? "m" : "ft")}
+            >
+              <option value="ft">Feet</option>
+              <option value="m">Meters</option>
+            </select>
+            <span className="block text-[11px] text-slate-400 mt-0.5">How depths show across the map for everyone in this municipality (feet by default).</span>
           </label>
           <label className="block text-xs text-slate-600">Keel clearance ({depthUnit})
             <input

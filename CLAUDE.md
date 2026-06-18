@@ -447,14 +447,18 @@ PostGIS spatial domain + interactive maps.
   to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer
   rendering is the jsdom carve-out (the legend + toggle-checkbox rendering + toggle logic
   are RTL/unit-tested; tile loading is manual-smoke).
-- **Depth display units (`web/src/lib/depthUnits.ts`):** all depth is stored/computed in METERS
-  server-side (survey, too-shallow check, `depthRange`, `depthSafetyMarginM`); the UI shows it in
-  **feet by default**, user-toggleable to meters. A per-browser pref (`harbor.depthUnit`
-  localStorage; `useDepthUnit` hook syncs every component in the tab via a `harbor:depthunit` event
-  + cross-tab `storage`) drives the **ft/m toggle on the depth legend**, the apply-flow
-  "shallowest in your swing" readout (`ApplyPanel`), and the HM's **Keel clearance** input
-  (`AdminHarbor`, converted m↔unit on load/save). Pure `metersToUnit`/`unitToMeters`/`formatDepth`
-  (unit-tested). No backend change — display-only.
+- **Depth display units (per-municipality):** all depth is stored/computed in METERS server-side
+  (survey, too-shallow check, `depthRange`, `depthSafetyMarginM`); the **display unit is a
+  per-municipality HM setting**, **feet by default**, switchable to meters. `harbor_settings.depth_unit`
+  (migration 0043, NOT NULL DEFAULT `'ft'` CHECK `ft|m`) rides on `GET /map` as `settings.depthUnit`
+  and is set via `PUT /admin/harbor/settings {depthUnit}` (read-existing-first when omitted, like
+  `depthSafetyMarginM`; `spatial.GetDepthUnit`/`depthUnitOr`/`DefaultDepthUnit`; `platform.SetLocation`
+  preserves it). The web reads it off the map settings (`web/src/lib/depthUnits.ts` — pure
+  `depthUnitOf`/`metersToUnit`/`unitToMeters`/`formatDepth`, unit-tested; no per-browser state) and
+  renders the **depth legend**, the apply-flow "shallowest in your swing" readout (`ApplyPanel` —
+  threaded via a `depthUnit` prop from `Harbor`), and the HM's **Keel clearance** input
+  (`AdminHarbor`, converted m↔unit on load/save) in that unit. `AdminHarbor` also has the **Depth
+  units** Feet/Meters selector that saves it.
 - **Reusable map editor — one Terra Draw controller for every feature
   (`web/src/map/useMapEditor.ts`).** ALL draw/edit behavior lives in **one** hook so improving
   it improves every feature at once: the Terra Draw instance, the **per-geometry select-mode

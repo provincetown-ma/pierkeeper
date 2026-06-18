@@ -10,6 +10,8 @@ export type MapSettings = {
   mooringSwingAllowanceM?: number;
   // Under-keel safety margin (m) added to a vessel's draft for the too-shallow check.
   depthSafetyMarginM?: number;
+  // Per-municipality depth DISPLAY unit ("ft" default | "m"); depth is stored in meters.
+  depthUnit?: string;
   // Whether the tenant has an active bathymetry survey driving depth validation.
   hasDepthSurvey?: boolean;
   // GeoJSON geometry of the active depth survey's extent, or null when none.

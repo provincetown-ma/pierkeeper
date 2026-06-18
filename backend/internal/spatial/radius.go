@@ -78,6 +78,18 @@ const DefaultSwingAllowanceM = 5.0
 // placement is too shallow iff draft + this margin exceeds the conservative low-water depth.
 const DefaultDepthSafetyMarginM = 0.5
 
+// DefaultDepthUnit is the fallback depth DISPLAY unit (feet) when a tenant has no
+// harbor_settings row yet (mirrors the harbor_settings column default). Display-only.
+const DefaultDepthUnit = "ft"
+
+// depthUnitOr coerces a stored depth_unit to a valid value, defaulting to feet.
+func depthUnitOr(u string) string {
+	if u == "m" {
+		return "m"
+	}
+	return DefaultDepthUnit
+}
+
 // SwingRadiusM computes a vessel's mooring swing-circle radius in meters:
 // R = LOA(m) + swing_allowance(m). The block is the circle center, the boat's far
 // end the edge. allowanceM is the per-harbor rode/chain horizontal reach (a
