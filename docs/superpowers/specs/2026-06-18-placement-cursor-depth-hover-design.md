@@ -57,8 +57,12 @@ mode). Over uncovered water it shows a muted **"No depth data"**.
   no row / NULL when there's no survey or the point is off-coverage / NODATA.
 - **Service** `spatial.DepthAtPoint(ctx, tenantID, lng, lat) (*float64, error)` — `WithTenantTx`
   (RLS), `pgx.ErrNoRows` / NULL → `(nil, nil)`.
-- **Handler** in `internal/api` mapping `*float64` → `{ depthM }` (null when nil). Apex / no
-  tenant → 404 (tenancy middleware), consistent with the other map reads.
+- **Handler** in `internal/api`: a **normal strict generated handler** (wired like
+  `GET /map` → `si.GetMap` under the `RequireTenant` group in `router.go`), NOT hand-mounted.
+  The depth-tiles / sonar-tiles endpoints are hand-mounted *only* because they emit binary
+  `image/png` (the strict response model can't carry an arbitrary binary body); `/map/depth-at`
+  returns JSON, so it goes through the strict gen path. Maps `*float64` → `{ depthM }` (null
+  when nil). Apex / no tenant → 404 (tenancy middleware), consistent with the other map reads.
 - **Test** (`internal/api`, e2e): ingest the test survey, probe a point over coverage → a
   finite depth in a sane range; probe off-coverage → `depthM: null`; no-survey tenant →
   `null`; apex → 404.
@@ -74,9 +78,10 @@ mode). Over uncovered water it shows a muted **"No depth data"**.
   - Renders `formatDepth(depthM, unit)` (existing `lib/depthUnits.ts`) using
     `depthUnitOf(data.settings.depthUnit)`; `depthM == null` → muted "No depth data".
   - Rendered only when `data.settings.hasDepthSurvey === true` (no survey → no element).
-- **`Harbor`** passes `depthProbe` = an `api.GET("/map/depth-at", { params })` call returning
-  `data?.depthM ?? null`. Always passed (the visibility gate is the survey existing, per the
-  approved scope).
+- **`Harbor`** passes `depthProbe` = an
+  `api.GET("/map/depth-at", { params: { query: { lng, lat } } })` call (openapi-fetch shape,
+  matching the rest of the app) returning `data?.depthM ?? null`. Always passed (the visibility
+  gate is the survey existing, per the approved scope).
 - Reuses `depthUnitOf` / `formatDepth` — no new display/conversion logic.
 
 ## Part 3 — Drag-to-place (auto-drop pin + live updates)
@@ -84,21 +89,32 @@ mode). Over uncovered water it shows a muted **"No depth data"**.
 Replace pick-and-place with a draggable pin that updates the swing circle, validity color,
 and depth live as it moves.
 
-- **Auto-drop on entering apply mode:** when apply mode starts and there's no pick yet,
-  `Harbor` seeds a `point` pick at the **map center** (read from `data.settings.centerLng/Lat`,
-  falling back to the current values) so a draggable candidate pin appears immediately — no
-  discrete click step. Clicking elsewhere on the map still jumps the pin there (existing
-  `onPick` path).
-- **Live drag in `MapView`:** the candidate marker is already draggable. Add a `drag` handler
-  (fires continuously) that:
-  - **Locally** recomputes the swing circle (`circlePolygon` at the live marker position using
-    the last known `radiusM`) and updates the `candidate-circle` source every frame — smooth,
-    no server round-trip, so the circle tracks the pin in real time.
-  - Emits `onCandidateMove(lng, lat)` **throttled** (~120 ms trailing) so `Harbor` re-validates
+- **Auto-drop on entering apply mode (in `MapView`, where the live center is known):**
+  `Harbor` can't read the live map center (`data.settings.centerLng/Lat` are nullable and
+  `MapView` owns the map instance), so the auto-drop lives in `MapView`. A `useEffect` keyed on
+  `applyMode = !!onPick`: when apply mode becomes active and there's no candidate yet, call the
+  existing `onPick({ kind: "point", lng, lat })` with `map.getCenter()`. This flows through the
+  current `Harbor.onPick` → `validatePoint` → `candidate` path unchanged — a draggable pin
+  appears immediately, no discrete click step. Clicking elsewhere still jumps the pin there
+  (existing `onPick` path).
+- **Live drag in `MapView`:** the candidate marker is already draggable (`dragend`-only today).
+  Add a continuous `drag` handler and a **`draggingRef` guard** to resolve the
+  React-state-vs-marker conflict (the candidate effect calls `m.setLngLat(candidate)` on every
+  `candidate` change; a throttled `onCandidateMove` during a drag would otherwise feed a stale
+  position back and snap the marker under the pointer). Specifically:
+  - `dragstart` sets `draggingRef = true`; `dragend` clears it. While `draggingRef` is true, the
+    candidate effect **skips `m.setLngLat(...)`** (the marker is pointer-owned during the drag);
+    it still updates color.
+  - On each `drag`, **locally** recompute the swing circle (`circlePolygon` at the live marker
+    position using the last known `radiusM`) and update the `candidate-circle` source every
+    frame — smooth, no server round-trip, so the circle tracks the pin in real time.
+  - Emit `onCandidateMove(lng, lat)` **throttled** (~120 ms trailing) so `Harbor` re-validates
     (server `valid`/`radiusM`/`minDepthM`) and the depth readout updates without flooding the
-    server.
-  - On `dragend`, emits a final exact `onCandidateMove` so the committed position re-validates
-    precisely.
+    server. (The validate response updates `candidate.valid`/`radiusM`; the effect's `setLngLat`
+    stays suppressed mid-drag, so the marker doesn't fight the pointer — only the color/circle
+    radius catch up.)
+  - On `dragend`, clear `draggingRef` and emit a final exact `onCandidateMove` so the committed
+    position re-validates precisely.
   - Marker/circle **color** (green/red/brand) catches up on each throttled validate response —
     the local circle moves smoothly; validity recolors at the throttle cadence. The existing
     `candidateColor` logic is unchanged.
@@ -112,8 +128,9 @@ and depth live as it moves.
 | `GET /map/depth-at` + `DepthAtPoint` + `spatial.DepthAtPoint` | Authoritative depth-below-MLLW at one point | depth survey tables, RLS |
 | `MapView.DepthReadout` + mousemove probe | Render the live readout; throttle + latest-wins | `depthProbe` prop, `depthUnits` |
 | `MapView` cursor effect | Crosshair while placing | `onPick` presence |
-| `MapView` live-drag handler | Smooth local circle + throttled position emit | `circlePolygon`, `onCandidateMove` |
-| `Harbor` | Wire `depthProbe`, auto-drop the center pin, own validate | `api`, map settings |
+| `MapView` live-drag handler | Smooth local circle + throttled emit + draggingRef guard | `circlePolygon`, `onCandidateMove` |
+| `MapView` auto-drop effect | On apply-mode start, `onPick(map.getCenter())` if no candidate | `onPick`, map instance |
+| `Harbor` | Wire `depthProbe`, own validate (auto-drop flows via `onPick`) | `api`, map settings |
 
 ## Testing
 
