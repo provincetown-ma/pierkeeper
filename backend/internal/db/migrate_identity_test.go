@@ -101,6 +101,15 @@ func TestMigration0045Identities(t *testing.T) {
 		t.Fatalf("insert platform_admin: %v", err)
 	}
 
+	// platform_admins: an email with NO matching users row — exercises the platform-admin-only
+	// UNION leg (and its COALESCE('{}') profile path, since platform_admins carry no profile_values).
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO platform_admins (email, password_hash, display_name, status, created_at)
+		 VALUES ('super@x.io','HASH_SUPER','Super Only','active',$1)`,
+		t0); err != nil {
+		t.Fatalf("insert platform-admin-only: %v", err)
+	}
+
 	// Step up to 0045 — runs the backfill against the seeded rows.
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("step up 0045: %v", err)
@@ -152,6 +161,37 @@ func TestMigration0045Identities(t *testing.T) {
 		t.Fatalf("profile_values.full_name: want 'Sam' (only A had it -> preserved), got %q", fullName)
 	}
 
+	// Platform-admin-only email: no matching users row. Proves the platform-admin-only UNION leg
+	// + the COALESCE('{}') profile path (a platform_admin has no profile_values).
+	var (
+		paCount        int
+		paHash         string
+		paIsAdmin      bool
+		paProfileValue string
+	)
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM identities WHERE email='super@x.io'`).Scan(&paCount); err != nil {
+		t.Fatalf("count platform-admin-only identity: %v", err)
+	}
+	if paCount != 1 {
+		t.Fatalf("expected exactly 1 identity for super@x.io, got %d", paCount)
+	}
+	if err := superPool.QueryRow(ctx,
+		`SELECT password_hash, is_platform_admin, profile_values::text
+		   FROM identities WHERE email='super@x.io'`).Scan(
+		&paHash, &paIsAdmin, &paProfileValue); err != nil {
+		t.Fatalf("read platform-admin-only identity: %v", err)
+	}
+	if paHash != "HASH_SUPER" {
+		t.Fatalf("password_hash: want HASH_SUPER (the platform_admin's hash), got %q", paHash)
+	}
+	if !paIsAdmin {
+		t.Fatalf("is_platform_admin: want true for a platform-admin-only email, got false")
+	}
+	if paProfileValue != "{}" {
+		t.Fatalf("profile_values: want '{}' (COALESCE empty for a platform_admin), got %q", paProfileValue)
+	}
+
 	// Structural up -> down -> up reversibility for 0045.
 	if err := m.Steps(-1); err != nil {
 		t.Fatalf("step down 0045: %v", err)
@@ -164,5 +204,26 @@ func TestMigration0045Identities(t *testing.T) {
 	}
 	if !tableExists(ctx, t, superPool, "identities") {
 		t.Fatalf("after re-applying 0045, identities table does not exist")
+	}
+
+	// Idempotency: the backfill is deterministic across the round-trip — the shared email still
+	// collapses to exactly one row with the most-recent credential.
+	var (
+		reCount int
+		reHash  string
+	)
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM identities WHERE email='sam@x.io'`).Scan(&reCount); err != nil {
+		t.Fatalf("re-count identities after round-trip: %v", err)
+	}
+	if reCount != 1 {
+		t.Fatalf("after round-trip: expected exactly 1 identity for sam@x.io, got %d", reCount)
+	}
+	if err := superPool.QueryRow(ctx,
+		`SELECT password_hash FROM identities WHERE email='sam@x.io'`).Scan(&reHash); err != nil {
+		t.Fatalf("re-read identity after round-trip: %v", err)
+	}
+	if reHash != "HASH_NEW" {
+		t.Fatalf("after round-trip: password_hash want HASH_NEW (deterministic backfill), got %q", reHash)
 	}
 }
