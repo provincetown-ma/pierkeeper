@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { useFormErrors } from "../lib/formErrors";
 import { geo, type Point } from "../lib/geojson";
+import { useDepthUnit, formatDepth } from "../lib/depthUnits";
 import { useProfileCapture, ProfileCapture } from "../pages/ProfileCapture";
 import type { MapPick } from "./MapView";
 
@@ -31,6 +32,7 @@ export function ApplyPanel({
 }) {
   const { me, loading } = useAuth();
   const flash = useFlash();
+  const [depthUnit] = useDepthUnit();
   const fe = useFormErrors();
   // Wait until auth resolves so the schema is fetched from the right endpoint
   // (logged-in /me/profile vs anonymous /profile-fields), not the loading-window guess.
@@ -134,7 +136,7 @@ export function ApplyPanel({
           )}
           {pick.kind === "point" && pick.minDepthM != null && (
             <div className="text-xs text-slate-500">
-              Shallowest in your swing: {pick.minDepthM.toFixed(1)} m at low tide
+              Shallowest in your swing: {formatDepth(pick.minDepthM, depthUnit)} at low tide
             </div>
           )}
           {pick.kind === "mooring" && pick.status !== "available" && (

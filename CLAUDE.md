@@ -442,11 +442,19 @@ PostGIS spatial domain + interactive maps.
   refresh — MapView no longer separately seeds `depthOn`) and re-saves on every toggle. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
   (`DEPTH_RAMP`/`depthRampGradient` in `featureStyles.ts`, roughly matching the server
-  `ST_ColorMap`) + the `depthRange.minM/maxM` labels ("m shallow → m deep, depth at low
-  tide"); shown only when a survey exists AND Depth is on — the imperative control bridges
+  `ST_ColorMap`) + the `depthRange.minM/maxM` labels ("shallow → deep, depth at low tide");
+  shown only when a survey exists AND Depth is on — the imperative control bridges
   to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer
   rendering is the jsdom carve-out (the legend + toggle-checkbox rendering + toggle logic
   are RTL/unit-tested; tile loading is manual-smoke).
+- **Depth display units (`web/src/lib/depthUnits.ts`):** all depth is stored/computed in METERS
+  server-side (survey, too-shallow check, `depthRange`, `depthSafetyMarginM`); the UI shows it in
+  **feet by default**, user-toggleable to meters. A per-browser pref (`harbor.depthUnit`
+  localStorage; `useDepthUnit` hook syncs every component in the tab via a `harbor:depthunit` event
+  + cross-tab `storage`) drives the **ft/m toggle on the depth legend**, the apply-flow
+  "shallowest in your swing" readout (`ApplyPanel`), and the HM's **Keel clearance** input
+  (`AdminHarbor`, converted m↔unit on load/save). Pure `metersToUnit`/`unitToMeters`/`formatDepth`
+  (unit-tested). No backend change — display-only.
 - **Reusable map editor — one Terra Draw controller for every feature
   (`web/src/map/useMapEditor.ts`).** ALL draw/edit behavior lives in **one** hook so improving
   it improves every feature at once: the Terra Draw instance, the **per-geometry select-mode

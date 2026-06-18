@@ -149,6 +149,7 @@ describe("ApplyPanel", () => {
     );
 
     await screen.findByText(/Too shallow for your boat's draft/i);
-    expect(screen.getByText(/Shallowest in your swing: 1\.9 m at low tide/i)).toBeInTheDocument();
+    // Depth shows in feet by default (1.9 m → 6.2 ft).
+    expect(screen.getByText(/Shallowest in your swing: 6\.2 ft at low tide/i)).toBeInTheDocument();
   });
 });

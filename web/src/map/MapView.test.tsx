@@ -49,8 +49,9 @@ describe("MapView depth legend + layer toggles", () => {
   it("renders the depth legend (range labels) when a survey exists and Depth is on", async () => {
     render(<MapView data={withSurvey()} brand="#0f172a" />);
     await waitFor(() => expect(screen.getByText(/Depth at low tide/i)).toBeInTheDocument());
-    expect(screen.getByText(/0\.8 m shallow/)).toBeInTheDocument();
-    expect(screen.getByText(/12\.3 m deep/)).toBeInTheDocument();
+    // Feet by default (0.8 m → 2.6 ft, 12.3 m → 40.4 ft); a ft/m toggle switches to meters.
+    expect(screen.getByText(/2\.6 ft shallow/)).toBeInTheDocument();
+    expect(screen.getByText(/40\.4 ft deep/)).toBeInTheDocument();
   });
 
   it("renders no depth legend when there's no survey", () => {
