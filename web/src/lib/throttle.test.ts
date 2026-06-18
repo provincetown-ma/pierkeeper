@@ -34,4 +34,15 @@ describe("trailingThrottle", () => {
     expect(fn).toHaveBeenCalledTimes(2);
     expect(fn).toHaveBeenLastCalledWith(2);
   });
+
+  it("cancel() drops a pending trailing call", () => {
+    const fn = vi.fn();
+    const t = trailingThrottle(fn, 100);
+    t(1); // immediate
+    t(2); // queued trailing
+    expect(fn).toHaveBeenCalledTimes(1);
+    t.cancel();
+    vi.advanceTimersByTime(200);
+    expect(fn).toHaveBeenCalledTimes(1); // trailing never fired
+  });
 });

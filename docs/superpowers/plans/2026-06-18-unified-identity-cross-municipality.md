@@ -26,7 +26,13 @@
 
 ## File structure (what changes, and why)
 
-**Migrations (new):** `0045_identities.up/down.sql`, `0046_users_membership.up/down.sql`, `0047_vessels_global.up/down.sql`, `0048_insurance_global.up/down.sql`, `0049_handoff_tokens.up/down.sql`, `0050_drop_platform_admins.up/down.sql`. (Split per-concern so each down is shape-reversible.)
+**Migrations (new), series 0045–0051** (split per-concern so each down is shape-reversible):
+`0045_identities`, `0046_users_membership`, `0047_vessels_global`, `0048_insurance_global`,
+`0049_identity_tokens` (creates BOTH `auth_handoff_tokens` AND the non-RLS
+`identity_auth_tokens` claim/reset table), `0050_drop_user_credentials` (drops the dead
+`users` credential columns), `0051_drop_legacy_auth` (drops `platform_admins`,
+`platform_auth_tokens`, and the now-unused tenant-scoped `auth_tokens`). Each has `.up.sql`
++ `.down.sql`.
 
 **Backend Go:**
 - `internal/auth/identity.go` — `Identity` struct gains `IdentityID`, `MembershipID`, `IsPlatformAdmin`; `Role` may be empty (role-less member).
@@ -135,46 +141,40 @@ In `backend/sqlc.yaml`, add after the `0044_sonar_surveys.up.sql` line:
       - "migrations/0045_identities.up.sql"
 ```
 
-- [ ] **Step 4: Write the reversibility + backfill test**
+- [ ] **Step 4: Write the reversibility + backfill test (NO skip — this is the gate for the lossiest SQL in the plan)**
+
+The collapse backfill (lossy email-merge + the `DISTINCT ON` profile_values fold) is the most correctness-critical SQL here, so its test must be concrete. Because `db.RunMigrations` runs the 0045 backfill on an *empty* DB, drive the assertion by **applying migrations through 0044, seeding raw rows, then applying 0045 alone**. First read `internal/db/migrate_expiration_test.go` to copy the project's exact stepped-migrate + up→down→up reversibility helpers (do not invent new ones); the test below shows the required fixtures + assertions to fill into that pattern.
 
 ```go
 // backend/internal/db/migrate_identity_test.go
 package db_test
 
-import (
-	"context"
-	"testing"
-
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/arelenglish/harbor_master/backend/internal/db"
-	"github.com/arelenglish/harbor_master/backend/internal/testutil"
-)
-
-// Migrate to one BEFORE 0045, seed two users sharing an email across tenants + a
-// platform_admin, run 0045, assert one collapsed identity with the most-recent password.
-func TestMigration0045CollapsesIdentities(t *testing.T) {
-	ctx := context.Background()
-	dsn := testutil.RequirePostgis(t)
-	// Apply all migrations (RunMigrations applies through the latest).
-	if err := db.RunMigrations(dsn); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil { t.Fatalf("pool: %v", err) }
-	defer pool.Close()
-
-	// Because RunMigrations already ran the 0045 backfill against an empty DB, this test
-	// instead verifies the COLLAPSE LOGIC by inserting raw rows + re-running the backfill
-	// query as a unit. Simpler + deterministic: seed two tenants, two users same email
-	// (different created_at + password), then assert the identities row.
-	// (Implementation: insert via superPool; call a helper that runs the same INSERT...SELECT.)
-	// See migrate_expiration_test.go for the up/down structural-reversibility pattern to mirror.
-	t.Skip("fill in: structural up→down→up + collapse assertion; mirror migrate_expiration_test.go")
-}
+// TestMigration0045CollapsesIdentities seeds two same-email users across two tenants with
+// different created_at + password_hash, plus a platform_admin with the same email, then
+// applies 0045 and asserts ONE identity row with most-recent-password-wins, is_platform_admin
+// true, and a merged profile (most-recent wins per key). Structural up→down→up is a second
+// assertion (mirror migrate_expiration_test.go's reversibility helper).
+//
+// Fixtures to seed via superPool BEFORE applying 0045 (schema at 0044):
+//   tenants A (older) and B (newer)
+//   users:  (A, 'sam@x.io', pw='HASH_OLD', display='Sam Old',  profile='{"phone":"111","full_name":"Sam"}', created_at=T1)
+//           (B, 'sam@x.io', pw='HASH_NEW', display='Sam New',  profile='{"phone":"222"}',                 created_at=T2>T1)
+//   platform_admins: ('sam@x.io', pw='HASH_PA', created_at=T0<T1)   // not most-recent, but flips is_platform_admin
+//
+// After applying 0045, assert exactly one identities row WHERE email='sam@x.io' with:
+//   password_hash      == 'HASH_NEW'        (most-recent source by created_at = the B user)
+//   display_name       == 'Sam New'
+//   is_platform_admin  == true              (a platform_admin shares the email)
+//   status             == 'active'
+//   profile_values->>'phone'     == '222'   (B is newer → wins the conflicting key)
+//   profile_values->>'full_name' == 'Sam'   (only A had it → preserved)
+//
+// Then: down 0045 drops the table cleanly; up 0045 again is idempotent on the same fixtures
+// (re-run produces the same single row — guard the INSERT or assert no duplicate-email error,
+// noting RunMigrations never re-runs an applied migration; the up→down→up helper covers this).
 ```
 
-> Implementation note for the worker: model this test on `internal/db/migrate_expiration_test.go` (the established reversibility pattern). For the collapse assertion, since `RunMigrations` runs the backfill on an empty DB, drive it by applying migrations through 0044, seeding raw rows, then applying 0045 and asserting. If `RunMigrations` can't stop at a version, add a test-only stepped-migrate helper or assert the collapse by invoking the INSERT…SELECT against seeded fixtures. Do NOT skip in the final commit — replace with a real assertion.
+> If `migrate_expiration_test.go` applies *all* migrations rather than stepping, add a minimal test-only stepped-apply helper in the same file (apply files `0001..0044`, seed, then apply `0045`), reusing `db.RunMigrations`'s migrate source. The assertions above are mandatory; do not commit a skip.
 
 - [ ] **Step 5: Run + commit**
 
@@ -293,14 +293,20 @@ Mirror Task A3 for `insurance_policies` (add `identity_id`, backfill from `user_
 
 - [ ] up/down + sqlc list + reversibility test + commit `feat(vessels): migration 0048 — insurance_policies global`.
 
-### Task A5: Migration 0049 — `auth_handoff_tokens`
+### Task A5: Migration 0049 — `auth_handoff_tokens` + `identity_auth_tokens`
 
-**Files:** `backend/migrations/0049_handoff_tokens.up/down.sql`; `backend/sqlc.yaml`; test.
+**Files:** `backend/migrations/0049_identity_tokens.up/down.sql`; `backend/sqlc.yaml`; test.
+
+This migration creates BOTH token tables, and both are **non-RLS** by design. The legacy
+`auth_tokens` table (0009) is RLS-forced with `tenant_id NOT NULL`, so it CANNOT serve an
+**identity-wide** claim/reset link (one claim must cover all municipalities and be consumable
+at the apex, per spec §7). So we add a dedicated **non-RLS `identity_auth_tokens`** table
+keyed by `identity_id`; the legacy `auth_tokens`/`platform_auth_tokens` are dropped in 0051.
 
 - [ ] **Step 1: Up**
 
 ```sql
--- 0049_handoff_tokens.up.sql
+-- 0049_identity_tokens.up.sql
 -- One-time, short-TTL, hashed tokens that hand a logged-in identity from the apex to a
 -- tenant host (cookies are host-scoped, so a fresh host session is minted on arrival).
 -- NOT RLS (created at apex, consumed at a tenant host — cross-tenant by nature).
@@ -314,12 +320,26 @@ CREATE TABLE auth_handoff_tokens (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX auth_handoff_tokens_identity_idx ON auth_handoff_tokens (identity_id);
+
+-- Identity-wide claim/email-verification/password-reset tokens. NOT RLS: a claim link must
+-- work apex-wide (one claim covers every municipality), unlike the legacy tenant-scoped
+-- auth_tokens. kind ∈ {set_password, email_verification}. Hashed at rest (#16).
+CREATE TABLE identity_auth_tokens (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  identity_id uuid NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+  kind        text NOT NULL CHECK (kind IN ('set_password','email_verification')),
+  token_hash  text NOT NULL UNIQUE,
+  expires_at  timestamptz NOT NULL,
+  consumed_at timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX identity_auth_tokens_identity_idx ON identity_auth_tokens (identity_id);
 ```
 
-- [ ] **Step 2: Down** — `DROP TABLE IF EXISTS auth_handoff_tokens;`
-- [ ] **Step 3: sqlc list** — add `0049_handoff_tokens.up.sql`.
-- [ ] **Step 4: Test** — structural reversibility.
-- [ ] **Step 5: Commit** `feat(auth): migration 0049 — cross-host handoff tokens`
+- [ ] **Step 2: Down** — `DROP TABLE IF EXISTS identity_auth_tokens; DROP TABLE IF EXISTS auth_handoff_tokens;`
+- [ ] **Step 3: sqlc list** — add `0049_identity_tokens.up.sql`.
+- [ ] **Step 4: Test** — structural reversibility (both tables created/dropped).
+- [ ] **Step 5: Commit** `feat(auth): migration 0049 — handoff + identity-wide auth tokens`
 
 ### Task A6: Run all migrations + sqlc generate; fix compile
 
@@ -381,16 +401,15 @@ SELECT profile_values FROM identities WHERE id = $1;
 -- name: UpdateIdentityProfileValues :exec
 UPDATE identities SET profile_values = $2 WHERE id = $1;
 
--- name: ClearConditionalForIdentity :exec
--- (used by profile completion auto-clear; permits.holder_user_id will become identity-based — see B-membership note)
-UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional;
-
 -- name: ListMembershipsForIdentity :many
--- All tenant memberships for a global identity, with tenant name/slug + primary host, for
--- the apex chooser. Non-RLS (cross-tenant) — run via store.Queries().
-SELECT u.tenant_id, t.slug, t.name, u.role,
-       (SELECT d.hostname FROM tenant_domains d WHERE d.tenant_id = t.id AND d.is_primary LIMIT 1) AS host
-FROM users u JOIN tenants t ON t.id = u.tenant_id
+-- All NAVIGABLE tenant memberships for a global identity (tenant name/slug + primary host),
+-- for the apex chooser. Non-RLS (cross-tenant) — run via store.Queries(). A tenant with NO
+-- primary domain is EXCLUDED (the inner join on the primary domain drops it) — the chooser
+-- can't hand off to a hostless tenant, so it must not appear as a navigable card.
+SELECT u.tenant_id, t.slug, t.name, u.role, d.hostname AS host
+FROM users u
+JOIN tenants t ON t.id = u.tenant_id
+JOIN tenant_domains d ON d.tenant_id = t.id AND d.is_primary
 WHERE u.identity_id = $1 AND u.status = 'active'
 ORDER BY t.name;
 
@@ -401,7 +420,7 @@ SELECT id, tenant_id, identity_id, email, role, status
 FROM users WHERE identity_id = $1 AND tenant_id = $2;
 ```
 
-> `holder_user_id` on `permits` and `owner_user_id` on `moorings` currently reference `users.id` (a membership). They can STAY membership-referenced (a permit/mooring belongs to a person *at a tenant* = their membership). `ClearConditionalForIdentity` therefore needs the membership id, not identity id — **keep the existing `ClearConditionalForHolder(membershipID)`**; do not switch it to identity. Remove the `ClearConditionalForIdentity` query above unless a real identity-keyed need appears. (Decision: permits/moorings stay membership-keyed; only credential + vessels + insurance + profile go global.)
+> `holder_user_id` on `permits` and `owner_user_id` on `moorings` currently reference `users.id` (a membership). They STAY membership-referenced (a permit/mooring belongs to a person *at a tenant* = their membership). **Decision: permits/moorings stay membership-keyed; only credential + vessels + insurance + profile go global.** The existing `ClearConditionalForHolder(membershipID)` stays as-is. A separate identity-wide clear (`ClearConditionalForIdentity`, needed because profile completion is now global) is defined ONCE in Task C2 Step 4 — not here.
 
 - [ ] **Step 2:** `make generate`; `go build ./...`.
 - [ ] **Step 3: Commit** `feat(auth): identity queries`
@@ -560,7 +579,22 @@ func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID,
 
 > **Implementation note (important):** `users` is RLS-forced, so the membership insert MUST run inside `WithTenantTx(tenantID)`. But `identities` is non-RLS. Two clean options: (a) split into two txs — `WithTx` for the identity upsert, then `WithTenantTx` for the membership upsert; accept the tiny non-atomic window (an orphan identity with no membership is harmless). (b) Within `WithTenantTx`, the `set_config('app.current_tenant_id')` only gates RLS tables; the non-RLS `identities` queries still work in the same tx. **Prefer (b):** do everything in one `WithTenantTx(tenantID)` — the identity upsert + the membership upsert — since the gen queries for identities don't depend on the tenant GUC. Add a `CreateMembership` query (`INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1,$2,$3,'user','active') RETURNING id`) and `GetMembership`. This keeps it atomic.
 
-Rewrite `GetOrCreateMembership` using option (b). Update `Register`, `CreateTenantAdmin` similarly (they create a membership + issue a claim token against the identity). The claim/reset token table `auth_tokens` currently keys `user_id` → change the token flow to key the **identity** (issue against `identity_id`); add `identity_id` to `auth_tokens` (a small additive migration 0049b, or reuse: since tokens are short-lived, simplest is a new `identity_auth_tokens` table OR add `identity_id` nullable to `auth_tokens`). **Decision:** add `identity_id` to `auth_tokens` in migration 0049 (fold into the handoff migration or a sibling 0049b) and switch `issueToken`/`ConsumeAuthToken` to identity-keyed. Drop `platform_auth_tokens` usage (folded). Document this in the migration.
+Rewrite `GetOrCreateMembership` using option (b). Update `Register`, `CreateTenantAdmin` similarly (they create a membership + issue a claim token against the identity).
+
+**Token flow → identity-keyed (resolved):** the claim/reset/verify flow moves to the new non-RLS **`identity_auth_tokens`** table (created in migration 0049, Task A5) — NOT the legacy tenant-scoped `auth_tokens`, which can't serve an apex-wide claim. Add to `queries/identities.sql`:
+
+```sql
+-- name: InsertIdentityAuthToken :exec
+INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)
+VALUES ($1, $2, $3, $4);
+
+-- name: ConsumeIdentityAuthToken :one
+UPDATE identity_auth_tokens SET consumed_at = now()
+WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
+RETURNING identity_id;
+```
+
+Rework `issueToken` → `issueIdentityToken(ctx, q, identityID, kind)` (insert into `identity_auth_tokens`, return the raw token), all running via `store.Queries()`/`WithTx` (non-RLS). `SetPassword`/`VerifyEmail`/`RequestSetPassword`/`ResendVerification` consume identity tokens and act on `identities` (one set covers all municipalities). The legacy tenant-scoped `auth_tokens` + `platform_auth_tokens` are unused after this and dropped in migration 0051 (Task B-final). Email links keep the same `/set-password`/`/verify-email` paths; the host for branding is the request host (apex brand at the apex, tenant brand at a tenant host) via the existing `email()`/`brandForHost` helpers.
 
 - [ ] **Step 3: `SetPassword`/`VerifyEmail`** — consume an identity-keyed token, set `identities.password_hash`/`email_verified_at`, invalidate the identity's sessions. Remove the platform variants (folded). One claim covers all municipalities.
 
@@ -709,13 +743,13 @@ r.Post("/auth/handoff", si.CreateHandoff)
 r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
 r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect
 ```
-`/auth/memberships` + `/auth/handoff` need an authenticated identity — they self-check `IdentityFrom` (can't use `RequireAuth` group easily since they're in the open auth group; the self-check returns 401). CSRF: `/auth/handoff` POST requires the session CSRF (the apex session has one post-login).
+`/auth/memberships` + `/auth/handoff` need an authenticated identity — they self-check `IdentityFrom` (returning 401 when absent) rather than joining the `RequireAuth` group, since they live in the open `/auth/*` group. **This is safe because the whole `/api/v1` router already runs `auth.LoadIdentity` (router.go line 42) before any route** — so the principal is populated for these handlers' self-check. CSRF: `/auth/handoff` POST requires the session CSRF (the apex session has one post-login); `/auth/accept` is a safe GET (CSRF middleware passes it).
 
 - [ ] **Step 7:** `go build ./...`; commit `feat(auth): apex memberships + handoff + accept endpoints`.
 
 ### Task B-final: Migration 0050/0051 — destructive drops + drop platform_admins
 
-**Files:** `backend/migrations/0050_drop_user_credentials.up/down.sql`, `backend/migrations/0051_drop_platform_admins.up/down.sql`, `backend/sqlc.yaml`
+**Files:** `backend/migrations/0050_drop_user_credentials.up/down.sql`, `backend/migrations/0051_drop_legacy_auth.up/down.sql`, `backend/sqlc.yaml`
 
 - [ ] **Step 1: 0050 up** — now that the app reads identities, drop the dead columns:
 
@@ -728,7 +762,7 @@ ALTER TABLE users DROP COLUMN profile_values;
 ```
 Down: re-add the columns (nullable; data not restored — documented lossy).
 
-- [ ] **Step 2: 0051 up** — drop `platform_admins` + `platform_auth_tokens` (folded into identities + identity-keyed tokens). Down: recreate the tables (shape only).
+- [ ] **Step 2: 0051 up** — drop `platform_admins`, `platform_auth_tokens`, AND the legacy tenant-scoped `auth_tokens` (all folded into identities + the non-RLS `identity_auth_tokens`). Down: recreate the three tables (shape only, incl. re-enabling `auth_tokens` RLS as in 0009). Verify no remaining query/code references them (`grep -rn "platform_admins\|platform_auth_tokens\|auth_tokens\b" backend/` returns only the migration files) before dropping.
 
 - [ ] **Step 3: sqlc list** — add both up files; regen; `go build ./...`.
 - [ ] **Step 4: Reversibility tests** for 0050/0051; run the full `go test ./internal/db/`.
@@ -798,6 +832,7 @@ ORDER BY owner_name;
   - A-admin `GET /admin/vessels` includes the vessel; B-admin `GET /admin/vessels` does NOT.
   - A-admin `GET /admin/users/{personAtA}/vessels` includes it; B-admin `GET /admin/users/{personAtB}/vessels` does NOT.
   - The owner's `GET /vessels/mine` (at either host) includes it (their own global data).
+- [ ] **Step 1b: Add a query-layer negative assertion too** — call `ListVesselsUsedAtTenant` directly under `WithTenantTx(B)` and assert it returns zero rows for an A-only vessel. This catches a regression even if a handler accidentally bypasses the usage root (defense beyond the HTTP e2e).
 - [ ] **Step 2:** Implement until green (likely already correct from C2; this test is the gate that proves it).
 - [ ] **Step 3: Commit** `test(isolation): HM sees a global vessel only via usage at their tenant`.
 

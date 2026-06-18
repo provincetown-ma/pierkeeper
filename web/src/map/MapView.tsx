@@ -47,6 +47,11 @@ export function MapView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
+  // A render-visible mirror of readyRef, flipped true on the map's `load`. Effects that must run
+  // once the map exists (cursor, auto-drop) depend on it so they fire even when the page mounts
+  // already in apply mode (e.g. the /apply mooring deep-link lands here with apply: true before
+  // load) — a plain readyRef guard would early-return and never re-run.
+  const [ready, setReady] = useState(false);
   // Whether the Depth layer is toggled on — drives the depth legend. The imperative
   // toggle control updates this via its onDepthToggle callback. Seeded true (the control
   // defaults all layers visible) only when a survey exists.
@@ -66,6 +71,9 @@ export function MapView({
   const onCandidateMoveRef = useRef(onCandidateMove);
   onCandidateMoveRef.current = onCandidateMove;
   const candidateMarkerRef = useRef<maplibregl.Marker | null>(null);
+  // The candidate marker's drag re-validate throttle — held so we can cancel a pending trailing
+  // fire when the marker is removed / the map unmounts (else it'd call onCandidateMove after).
+  const dragThrottleRef = useRef<{ cancel: () => void } | null>(null);
   // True while the user is actively dragging the candidate pin — suppresses the effect's
   // setLngLat (the pointer owns the marker position) and lets the drag handler drive the circle.
   const draggingRef = useRef(false);
@@ -90,6 +98,7 @@ export function MapView({
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.on("load", () => {
       readyRef.current = true;
+      setReady(true);
       addSatelliteToggle(map);
       applyData(map, dataRef.current, brand);
       // "Map layers" panel — a row (checkbox + color swatch) per data-bearing layer group
