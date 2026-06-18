@@ -344,27 +344,36 @@ which lands with the Phase-C code rework. During Phase A they remain tenant-scop
 
 Goal: authenticate the global credential at any host; principal = identity + per-host membership; fold super-admin; land the destructive column drops. **TDD: write/adjust the auth e2e + unit tests first.**
 
-> **EXECUTION STATUS (Phase B mostly landed — read before continuing).**
-> - **DONE (committed, FULL `go test ./...` + web gates green):** B1 (identity queries), B2
->   (Identity struct + session keyed on `identity_id`), B3 (`resolvePrincipal` + guards
+> **EXECUTION STATUS (Phase B COMPLETE except the deliberately-deferred destructive drops — read before continuing).**
+> - **DONE (committed, FULL `go test ./...` + web build/test gates green):** B1 (identity queries),
+>   B2 (Identity struct + session keyed on `identity_id`), B3 (`resolvePrincipal` + guards
 >   `IsAdminHere`/`IsPlatformAdmin`), B4 (LoginIdentity, GetOrCreateMembership,
 >   Register/CreateTenantAdmin → identity+membership, identity-wide tokens, `handoff.go`
->   MintHandoff/ConsumeHandoff, `Resolve`, ListMemberships/ListKnownMunicipalities), and B5 Login/GetMe/
->   token-handler rework + `Me.isPlatformAdmin`. Handlers repointed (tenant acting → `MembershipID`,
->   platform actor → `IdentityID`). Seamless apply (`applications.Submit`) now mints a global identity
->   + membership. B6 e2e tests reworked to the unified model.
-> - **Migration numbering changed during execution:** **0050 = `audit_actor_identity`** (repoints
->   `platform_audit_log.actor_admin_id` FK from `platform_admins` → `identities`; needed because the
->   actor is now the identity id). So the plan's later destructive migrations RENUMBER: users-finalize
->   → **0051**, drop-legacy-auth → **0052**, vessels/insurance global (Phase C) → **0053**.
-> - **STILL TODO in Phase B:** (1) B5 steps 4–7 — the apex **chooser/handoff/accept endpoints**
->   (`GET /auth/memberships`, `POST /auth/handoff`, `GET /auth/known-municipalities`, hand-mounted
->   `GET /auth/accept`) + their OpenAPI schemas + router wiring (the SERVICE layer already exists).
->   (2) B6 step 2 — update `seed/seed.sql` + `seed/prod_ptown.sql` to seed `identities` + memberships
->   (dev-only; not a test gate, but `harbor seed` login breaks until done). (3) B-final 0051/0052 —
->   the destructive `users` NOT NULL/UNIQUE + drop dead credential cols + drop `platform_admins`/legacy
->   `auth_tokens` (deliberately DEFERRED to keep the checkpoint additive + green; the app already
->   reads identities, so these are safe to land next).
+>   MintHandoff/ConsumeHandoff, `Resolve`), B5 (Login/GetMe/token-handler rework + `Me.isPlatformAdmin`,
+>   AND the apex **chooser/handoff/accept endpoints**: `GET /auth/memberships`, `POST /auth/handoff`,
+>   `GET /auth/known-municipalities`, hand-mounted `GET /auth/accept` + OpenAPI schemas + router),
+>   B6 (auth unit + e2e reworked to the unified model + `TestAuthChooserAndHandoff`). Handlers
+>   repointed (tenant acting → `MembershipID`, platform actor → `IdentityID`). Seamless apply
+>   (`applications.Submit`) mints a global identity + membership.
+> - **Migration numbering changed during execution (TWO inserted migrations):** **0050 =
+>   `audit_actor_identity`** (repoints `platform_audit_log.actor_admin_id` FK → `identities`); **0051 =
+>   `identity_memberships_fn`** (a SECURITY DEFINER `identity_memberships(uuid)` function — the
+>   cross-tenant membership read can't run as the NOBYPASSRLS app role on `users` [FORCE RLS], and the
+>   policy even errors casting the empty `app.current_tenant_id` GUC; the definer fn bypasses RLS but
+>   returns only the passed identity's rows. `Service.ListMemberships` is hand-written pgx — sqlc can't
+>   infer a RETURNS TABLE fn's columns). So the plan's later destructive migrations RENUMBER:
+>   users-finalize → **0052**, drop-legacy-auth → **0053**, vessels/insurance global (Phase C) → **0054**.
+> - **B6 seed note:** `backend/seed/{seed,prod_ptown}.sql` seed NO auth accounts (no `users`/
+>   `platform_admins` with passwords — login is bootstrapped manually per CLAUDE.md), so there was
+>   nothing to convert. The CLAUDE.md bootstrap note (INSERT platform_admins → /reset) is now stale and
+>   is updated in Phase E (an `identities` row with `is_platform_admin=true` → /reset).
+> - **STILL TODO (deliberately deferred to keep each checkpoint additive + green):** B-final 0052/0053 —
+>   `users.identity_id` NOT NULL + UNIQUE(tenant_id, identity_id) + drop dead credential cols
+>   (password_hash/email_verified_at; KEEP display_name + profile_values until Phase C repoints profile
+>   to identities — see the profile/applications interplay), then drop `platform_admins` + legacy
+>   tenant-scoped `auth_tokens`/`platform_auth_tokens`. The app already reads identities, so these are
+>   safe to land next. Then Phase C (global vessels/insurance + usage-link visibility, migration 0054),
+>   Phase D (web chooser/login), Phase E (CLAUDE.md + final gate).
 
 ### Task B1: Identity queries (`queries/identities.sql`)
 
