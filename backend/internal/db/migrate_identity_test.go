@@ -390,3 +390,141 @@ func TestMigration0046UsersMembership(t *testing.T) {
 		t.Fatalf("after round-trip: expected 0 users with NULL identity_id, got %d", nullCount)
 	}
 }
+
+// TestMigration0047VesselsAdditive proves migration 0047: vessels gains a NULLABLE identity_id
+// (the global owner) plus denormalized vessel_type_name/vessel_type_slug, all backfilled. The
+// phase is STRICTLY ADDITIVE — tenant_id and user_id stay in place (RLS untouched); the
+// destructive drops are deferred to migration 0052 (Phase C). The down (drop the 3 added
+// columns) is shape-reversible with a clean up -> down -> up round-trip.
+func TestMigration0047VesselsAdditive(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0046 — identities + users.identity_id exist; vessels has no identity_id yet.
+	if err := m.Migrate(46); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 46: %v", err)
+	}
+	if columnExists(ctx, t, superPool, "vessels", "identity_id") {
+		t.Fatalf("before 0047, vessels.identity_id already exists")
+	}
+
+	t1 := time.Date(2021, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	// Seed a tenant, an identity, a user membership (set identity_id — 0046 made it nullable but
+	// the vessel backfill reads through it), a vessel_type (name + slug), and a vessel.
+	var tenant string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('ves-a','Alpha',$1) RETURNING id`,
+		t1).Scan(&tenant); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
+
+	var identityID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email, password_hash, display_name, is_platform_admin, status, profile_values, created_at)
+		 VALUES ('ada@x.io','HASH','Ada',false,'active','{}',$1) RETURNING id`,
+		t1).Scan(&identityID); err != nil {
+		t.Fatalf("insert identity: %v", err)
+	}
+
+	var userID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id, email, role, password_hash, display_name, status, profile_values, identity_id, created_at)
+		 VALUES ($1,'ada@x.io','user','HASH','Ada','active','{}',$2,$3) RETURNING id`,
+		tenant, identityID, t1).Scan(&userID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+
+	var vesselTypeID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO vessel_types (tenant_id, name, slug, position, built_in, active)
+		 VALUES ($1,'Kayak','kayak',0,true,true) RETURNING id`,
+		tenant).Scan(&vesselTypeID); err != nil {
+		t.Fatalf("insert vessel_type: %v", err)
+	}
+
+	var vesselID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft, commercial, field_values)
+		 VALUES ($1,$2,$3,'Sea Otter',12.5,false,'{}') RETURNING id`,
+		tenant, userID, vesselTypeID).Scan(&vesselID); err != nil {
+		t.Fatalf("insert vessel: %v", err)
+	}
+
+	// Step up to 0047 — adds + backfills the 3 columns.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0047: %v", err)
+	}
+	for _, col := range []string{"identity_id", "vessel_type_name", "vessel_type_slug"} {
+		if !columnExists(ctx, t, superPool, "vessels", col) {
+			t.Fatalf("after 0047 up, vessels.%s does not exist", col)
+		}
+	}
+
+	// identity_id backfilled to the owning membership's identity.
+	var gotIdentity, gotTypeName, gotTypeSlug string
+	if err := superPool.QueryRow(ctx,
+		`SELECT identity_id, vessel_type_name, vessel_type_slug FROM vessels WHERE id=$1`, vesselID).Scan(
+		&gotIdentity, &gotTypeName, &gotTypeSlug); err != nil {
+		t.Fatalf("read vessel after backfill: %v", err)
+	}
+	if gotIdentity != identityID {
+		t.Fatalf("vessel identity_id: want %q (owner's identity), got %q", identityID, gotIdentity)
+	}
+	if gotTypeName != "Kayak" {
+		t.Fatalf("vessel vessel_type_name: want 'Kayak', got %q", gotTypeName)
+	}
+	if gotTypeSlug != "kayak" {
+		t.Fatalf("vessel vessel_type_slug: want 'kayak', got %q", gotTypeSlug)
+	}
+
+	// ADDITIVE phase: tenant_id and user_id STILL EXIST (not dropped here — deferred to 0052).
+	if !columnExists(ctx, t, superPool, "vessels", "tenant_id") {
+		t.Fatalf("after 0047, vessels.tenant_id must still exist (drop deferred to 0052)")
+	}
+	if !columnExists(ctx, t, superPool, "vessels", "user_id") {
+		t.Fatalf("after 0047, vessels.user_id must still exist (drop deferred to 0052)")
+	}
+
+	// Structural up -> down -> up reversibility for 0047.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0047: %v", err)
+	}
+	for _, col := range []string{"identity_id", "vessel_type_name", "vessel_type_slug"} {
+		if columnExists(ctx, t, superPool, "vessels", col) {
+			t.Fatalf("after 0047 down, vessels.%s still exists", col)
+		}
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0047: %v", err)
+	}
+	for _, col := range []string{"identity_id", "vessel_type_name", "vessel_type_slug"} {
+		if !columnExists(ctx, t, superPool, "vessels", col) {
+			t.Fatalf("after re-applying 0047, vessels.%s does not exist", col)
+		}
+	}
+}
