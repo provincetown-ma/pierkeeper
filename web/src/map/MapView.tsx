@@ -65,6 +65,10 @@ export function MapView({
   const probeSeqRef = useRef(0);
   const depthProbeRef = useRef(depthProbe);
   depthProbeRef.current = depthProbe;
+  // The throttled hover-depth probe, held so the candidate drag handler can drive the readout
+  // too — a MapLibre marker drag doesn't re-emit map `mousemove`, so without this the top-center
+  // readout would freeze while dragging the pin (the primary placement interaction).
+  const probeDepthRef = useRef<((lng: number, lat: number) => void) | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   // Refs so the create-once map effect never depends on the candidate/callback.
@@ -157,6 +161,7 @@ export function MapView({
         }
       });
     }, 120);
+    probeDepthRef.current = probeDepth;
     map.on("mousemove", (ev) => probeDepth(ev.lngLat.lng, ev.lngLat.lat));
     mapRef.current = map;
     return () => {
@@ -225,6 +230,8 @@ export function MapView({
           const circle = r ? circlePolygon(ll.lng, ll.lat, r) : null;
           upsertSource(map, "candidate-circle", { type: "FeatureCollection", features: circle ? [circle] : [] });
           throttledMove(ll.lng, ll.lat);
+          // Keep the top-center hover readout live on the pin (marker drag suppresses map mousemove).
+          probeDepthRef.current?.(ll.lng, ll.lat);
         });
         m.on("dragend", () => {
           draggingRef.current = false;
@@ -281,7 +288,8 @@ export function MapView({
 
 // DepthReadout shows the surveyed depth under the pointer (top-center, clear of the left action
 // overlay + the two bottom legends). undefined depthM = not probed yet; null = off-coverage.
-function DepthReadout({ depthM, unit }: { depthM: number | null | undefined; unit: DepthUnit }) {
+// Exported for unit testing (pure presentational; the mousemove/drag wiring is the jsdom carve-out).
+export function DepthReadout({ depthM, unit }: { depthM: number | null | undefined; unit: DepthUnit }) {
   const body =
     depthM === undefined ? (
       <span className="text-slate-400">Move over the water to read depth</span>

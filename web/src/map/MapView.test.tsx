@@ -29,7 +29,7 @@ vi.mock("maplibre-gl", () => {
 });
 vi.mock("./basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
 
-import { MapView } from "./MapView";
+import { MapView, DepthReadout } from "./MapView";
 
 const baseSettings: MapData["settings"] = {
   defaultZoom: 12,
@@ -81,5 +81,28 @@ describe("MapView depth legend + layer toggles", () => {
     cb.checked = false;
     cb.dispatchEvent(new Event("change"));
     await waitFor(() => expect(screen.queryByText(/2\.6 ft shallow/)).not.toBeInTheDocument());
+  });
+});
+
+describe("DepthReadout", () => {
+  it("shows a placeholder before the first probe (undefined)", () => {
+    render(<DepthReadout depthM={undefined} unit="ft" />);
+    expect(screen.getByText(/Move over the water to read depth/i)).toBeInTheDocument();
+  });
+
+  it("shows 'No depth data' off-coverage (null)", () => {
+    render(<DepthReadout depthM={null} unit="ft" />);
+    expect(screen.getByText(/No depth data/i)).toBeInTheDocument();
+  });
+
+  it("formats the depth in the given unit (feet)", () => {
+    render(<DepthReadout depthM={1.5} unit="ft" />);
+    // 1.5 m → 4.9 ft
+    expect(screen.getByText(/4\.9 ft/)).toBeInTheDocument();
+  });
+
+  it("formats the depth in meters when unit is m", () => {
+    render(<DepthReadout depthM={1.5} unit="m" />);
+    expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
   });
 });
