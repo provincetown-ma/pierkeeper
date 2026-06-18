@@ -19,6 +19,16 @@ type ApplicationMessage struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type AuthHandoffToken struct {
+	ID         uuid.UUID          `json:"id"`
+	TokenHash  string             `json:"token_hash"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	TenantID   uuid.UUID          `json:"tenant_id"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	UsedAt     pgtype.Timestamptz `json:"used_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuthToken struct {
 	ID         uuid.UUID          `json:"id"`
 	TenantID   uuid.UUID          `json:"tenant_id"`
@@ -90,6 +100,28 @@ type HarborSetting struct {
 	DepthUnit              string             `json:"depth_unit"`
 }
 
+type Identity struct {
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	PasswordHash    *string            `json:"password_hash"`
+	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
+	DisplayName     *string            `json:"display_name"`
+	Status          string             `json:"status"`
+	IsPlatformAdmin bool               `json:"is_platform_admin"`
+	ProfileValues   []byte             `json:"profile_values"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityAuthToken struct {
+	ID         uuid.UUID          `json:"id"`
+	IdentityID uuid.UUID          `json:"identity_id"`
+	Kind       string             `json:"kind"`
+	TokenHash  string             `json:"token_hash"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type InsurancePolicy struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`
@@ -101,6 +133,7 @@ type InsurancePolicy struct {
 	ExpiryDate    pgtype.Date        `json:"expiry_date"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	IdentityID    pgtype.UUID        `json:"identity_id"`
 }
 
 type Mooring struct {
@@ -340,6 +373,7 @@ type User struct {
 	Status          string             `json:"status"`
 	DisplayName     *string            `json:"display_name"`
 	ProfileValues   []byte             `json:"profile_values"`
+	IdentityID      pgtype.UUID        `json:"identity_id"`
 }
 
 type Vessel struct {
@@ -354,6 +388,9 @@ type Vessel struct {
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
+	VesselTypeName    string             `json:"vessel_type_name"`
+	VesselTypeSlug    string             `json:"vessel_type_slug"`
 }
 
 type VesselType struct {
