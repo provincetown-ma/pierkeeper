@@ -189,6 +189,16 @@ func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error 
 	return err
 }
 
+const deleteSonarSurveysForTenant = `-- name: DeleteSonarSurveysForTenant :exec
+DELETE FROM sonar_surveys WHERE tenant_id = $1
+`
+
+// One active sonar survey per tenant: drop any existing one (cascades sonar_raster_tiles).
+func (q *Queries) DeleteSonarSurveysForTenant(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSonarSurveysForTenant, tenantID)
+	return err
+}
+
 const deleteSurveyFeaturesByKind = `-- name: DeleteSurveyFeaturesByKind :exec
 DELETE FROM survey_vector_features WHERE tenant_id = $1 AND kind = $2
 `
@@ -399,6 +409,34 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 	return i, err
 }
 
+const getSonarSurveyForTenant = `-- name: GetSonarSurveyForTenant :one
+SELECT id, name, source_srid,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+FROM sonar_surveys WHERE tenant_id = $1
+ORDER BY created_at DESC LIMIT 1
+`
+
+type GetSonarSurveyForTenantRow struct {
+	ID         uuid.UUID          `json:"id"`
+	Name       string             `json:"name"`
+	SourceSrid int32              `json:"source_srid"`
+	ExtentJson string             `json:"extent_json"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetSonarSurveyForTenant(ctx context.Context, tenantID uuid.UUID) (GetSonarSurveyForTenantRow, error) {
+	row := q.db.QueryRow(ctx, getSonarSurveyForTenant, tenantID)
+	var i GetSonarSurveyForTenantRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.SourceSrid,
+		&i.ExtentJson,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertDepthSurvey = `-- name: InsertDepthSurvey :one
 INSERT INTO depth_surveys (
   tenant_id, name, source_srid, vertical_datum, low_water_offset_m,
@@ -440,6 +478,36 @@ func (q *Queries) InsertDepthSurvey(ctx context.Context, arg InsertDepthSurveyPa
 		arg.Extent,
 	)
 	var i InsertDepthSurveyRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const insertSonarSurvey = `-- name: InsertSonarSurvey :one
+INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326))
+RETURNING id, created_at
+`
+
+type InsertSonarSurveyParams struct {
+	TenantID   uuid.UUID   `json:"tenant_id"`
+	Name       string      `json:"name"`
+	SourceSrid int32       `json:"source_srid"`
+	Extent     interface{} `json:"extent"`
+}
+
+type InsertSonarSurveyRow struct {
+	ID        uuid.UUID          `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertSonarSurvey(ctx context.Context, arg InsertSonarSurveyParams) (InsertSonarSurveyRow, error) {
+	row := q.db.QueryRow(ctx, insertSonarSurvey,
+		arg.TenantID,
+		arg.Name,
+		arg.SourceSrid,
+		arg.Extent,
+	)
+	var i InsertSonarSurveyRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
@@ -826,6 +894,76 @@ func (q *Queries) RenderDepthTile(ctx context.Context, arg RenderDepthTileParams
 	return png, err
 }
 
+const renderSonarTile = `-- name: RenderSonarTile :one
+WITH env AS (
+       SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857
+     ),
+     bounds AS (
+       SELECT ST_XMin(e3857) AS xmin, ST_YMin(e3857) AS ymin,
+              ST_XMax(e3857) AS xmax, ST_YMax(e3857) AS ymax, e3857
+       FROM env
+     ),
+     ref AS (
+       SELECT ST_AddBand(
+                ST_MakeEmptyRaster(256, 256, b.xmin, b.ymax,
+                                   (b.xmax - b.xmin) / 256.0, -((b.ymax - b.ymin) / 256.0),
+                                   0, 0, 3857),
+                ARRAY[ROW(1,'8BUI',0,0)::addbandarg, ROW(2,'8BUI',0,0)::addbandarg, ROW(3,'8BUI',0,0)::addbandarg]
+              ) AS rast
+       FROM bounds b
+     ),
+     env_native AS (
+       SELECT ST_Transform((SELECT e3857 FROM bounds), $4::int) AS en
+     ),
+     clipped AS (
+       SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
+       FROM sonar_raster_tiles t
+       WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
+     ),
+     aligned AS (
+       SELECT ST_Resample(ST_Transform((SELECT rast FROM clipped), 3857), (SELECT rast FROM ref)) AS rast
+     ),
+     rgb AS (
+       SELECT ST_AddBand(ST_AddBand(
+                ST_MapAlgebra((SELECT rast FROM ref),1,(SELECT rast FROM aligned),1,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8),
+                ST_MapAlgebra((SELECT rast FROM ref),2,(SELECT rast FROM aligned),2,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8)),
+                ST_MapAlgebra((SELECT rast FROM ref),3,(SELECT rast FROM aligned),3,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8)) AS rast
+     ),
+     alpha AS (
+       SELECT ST_MapAlgebra((SELECT rast FROM ref),1,(SELECT rast FROM aligned),1,'255'::text,'8BUI'::text,'FIRST'::text,'255'::text,'0'::text,0::float8) AS a
+     )
+SELECT ST_AsPNG(ST_AddBand((SELECT rast FROM rgb), (SELECT a FROM alpha)))::bytea AS png
+`
+
+type RenderSonarTileParams struct {
+	Z    int32 `json:"z"`
+	X    int32 `json:"x"`
+	Y    int32 `json:"y"`
+	Srid int32 `json:"srid"`
+}
+
+// Render one RGBA XYZ PNG tile (z/x/y, web-mercator) from the tenant's sonar raster tiles. Like
+// the depth render's clip→reproject→resample→FIRST-extent scaffolding, but emits raw RGB + a
+// coverage alpha instead of a colormap: clip+union all 3 bands of the native tiles intersecting the
+// tile envelope, reproject to 3857, resample onto a 256x256 grid aligned to the tile, expand each
+// band onto a full-tile all-nodata reference (extenttype 'FIRST', nodata1expr '[rast2]' so COVERED
+// cells pass through and UNCOVERED cells → 0/black, hidden by alpha), build a binary alpha band
+// (255 covered / 0 uncovered) straight from coverage, and ST_AsPNG the resulting RGBA. The clip is
+// NULL when no tiles intersect; ST_AsPNG would error on NULL, so the service guards that case BEFORE
+// calling this query (SonarTileHasContent) and the HAVING returns 0 rows → pgx.ErrNoRows otherwise.
+func (q *Queries) RenderSonarTile(ctx context.Context, arg RenderSonarTileParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, renderSonarTile,
+		arg.Z,
+		arg.X,
+		arg.Y,
+		arg.Srid,
+	)
+	var png []byte
+	err := row.Scan(&png)
+	return png, err
+}
+
 const setDepthIngestTimeout = `-- name: SetDepthIngestTimeout :exec
 
 SET LOCAL statement_timeout = '120s'
@@ -838,6 +976,55 @@ SET LOCAL statement_timeout = '120s'
 func (q *Queries) SetDepthIngestTimeout(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, setDepthIngestTimeout)
 	return err
+}
+
+const sonarNoData = `-- name: SonarNoData :one
+
+SELECT ST_BandNoDataValue(ST_FromGDALRaster($1::bytea), 1)::float8 AS nodata
+`
+
+// ---------- sonar imagery (display-only RGB backdrop) ----------
+// A per-tenant uploaded side-scan sonar mosaic (3-band RGB), rendered as a map backdrop. Parallel
+// to the depth survey but display-only (no colormap, no depth range, doesn't feed validation). The
+// shared GdalRasterMeta/GdalRasterExtentGeoJSON/SetDepthIngestTimeout queries are reused by ingest.
+// Band-1 NODATA of the uploaded raster (NULL when the source declares none). Diagnostic at ingest;
+// the render recomputes transparency from coverage, so this value is not persisted.
+func (q *Queries) SonarNoData(ctx context.Context, data []byte) (float64, error) {
+	row := q.db.QueryRow(ctx, sonarNoData, data)
+	var nodata float64
+	err := row.Scan(&nodata)
+	return nodata, err
+}
+
+const sonarTileHasContent = `-- name: SonarTileHasContent :one
+WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)
+SELECT EXISTS(
+         SELECT 1 FROM sonar_raster_tiles t
+         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       )::bool AS has_content
+`
+
+type SonarTileHasContentParams struct {
+	Z    int32 `json:"z"`
+	X    int32 `json:"x"`
+	Y    int32 `json:"y"`
+	Srid int32 `json:"srid"`
+}
+
+// Cheap guard: does ANY of the tenant's sonar tiles intersect this 3857 tile envelope (after
+// transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the clip
+// would be NULL ⇒ ST_AsPNG errors), returning a 204.
+func (q *Queries) SonarTileHasContent(ctx context.Context, arg SonarTileHasContentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sonarTileHasContent,
+		arg.Z,
+		arg.X,
+		arg.Y,
+		arg.Srid,
+	)
+	var has_content bool
+	err := row.Scan(&has_content)
+	return has_content, err
 }
 
 const tileDepthSurvey = `-- name: TileDepthSurvey :exec
@@ -854,6 +1041,23 @@ type TileDepthSurveyParams struct {
 // Tile the uploaded raster into 128x128 chunks under the survey (all in the DB).
 func (q *Queries) TileDepthSurvey(ctx context.Context, arg TileDepthSurveyParams) error {
 	_, err := q.db.Exec(ctx, tileDepthSurvey, arg.TenantID, arg.SurveyID, arg.Data)
+	return err
+}
+
+const tileSonarSurvey = `-- name: TileSonarSurvey :exec
+INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast)
+SELECT $1, $2, ST_Tile(ST_FromGDALRaster($3::bytea), 128, 128)
+`
+
+type TileSonarSurveyParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	SurveyID uuid.UUID `json:"survey_id"`
+	Data     []byte    `json:"data"`
+}
+
+// Tile the uploaded RGB raster into 128x128 chunks under the survey (native CRS, all in DB).
+func (q *Queries) TileSonarSurvey(ctx context.Context, arg TileSonarSurveyParams) error {
+	_, err := q.db.Exec(ctx, tileSonarSurvey, arg.TenantID, arg.SurveyID, arg.Data)
 	return err
 }
 

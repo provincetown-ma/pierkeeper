@@ -287,6 +287,22 @@ type Session struct {
 	Expiry pgtype.Timestamptz `json:"expiry"`
 }
 
+type SonarRasterTile struct {
+	ID       uuid.UUID   `json:"id"`
+	TenantID uuid.UUID   `json:"tenant_id"`
+	SurveyID uuid.UUID   `json:"survey_id"`
+	Rast     interface{} `json:"rast"`
+}
+
+type SonarSurvey struct {
+	ID         uuid.UUID          `json:"id"`
+	TenantID   uuid.UUID          `json:"tenant_id"`
+	Name       string             `json:"name"`
+	SourceSrid int32              `json:"source_srid"`
+	Extent     interface{}        `json:"extent"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type SurveyVectorFeature struct {
 	ID         uuid.UUID          `json:"id"`
 	TenantID   uuid.UUID          `json:"tenant_id"`

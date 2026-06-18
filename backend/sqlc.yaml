@@ -45,6 +45,7 @@ sql:
       - "migrations/0041_permit_type_expiration.up.sql"
       - "migrations/0042_expiration_statuses.up.sql"
       - "migrations/0043_depth_unit.up.sql"
+      - "migrations/0044_sonar_surveys.up.sql"
     queries: "queries"
     gen:
       go:

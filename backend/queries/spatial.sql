@@ -297,6 +297,97 @@ WITH env AS (
 SELECT ST_AsPNG(ST_ColorMap(merged.rast, 1, sqlc.arg(colormap)::text))::bytea AS png
 FROM merged;
 
+-- ---------- sonar imagery (display-only RGB backdrop) ----------
+-- A per-tenant uploaded side-scan sonar mosaic (3-band RGB), rendered as a map backdrop. Parallel
+-- to the depth survey but display-only (no colormap, no depth range, doesn't feed validation). The
+-- shared GdalRasterMeta/GdalRasterExtentGeoJSON/SetDepthIngestTimeout queries are reused by ingest.
+
+-- name: SonarNoData :one
+-- Band-1 NODATA of the uploaded raster (NULL when the source declares none). Diagnostic at ingest;
+-- the render recomputes transparency from coverage, so this value is not persisted.
+SELECT ST_BandNoDataValue(ST_FromGDALRaster(sqlc.arg(data)::bytea), 1)::float8 AS nodata;
+
+-- name: DeleteSonarSurveysForTenant :exec
+-- One active sonar survey per tenant: drop any existing one (cascades sonar_raster_tiles).
+DELETE FROM sonar_surveys WHERE tenant_id = $1;
+
+-- name: InsertSonarSurvey :one
+INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326))
+RETURNING id, created_at;
+
+-- name: TileSonarSurvey :exec
+-- Tile the uploaded RGB raster into 128x128 chunks under the survey (native CRS, all in DB).
+INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast)
+SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128);
+
+-- name: GetSonarSurveyForTenant :one
+SELECT id, name, source_srid,
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+FROM sonar_surveys WHERE tenant_id = $1
+ORDER BY created_at DESC LIMIT 1;
+
+-- name: SonarTileHasContent :one
+-- Cheap guard: does ANY of the tenant's sonar tiles intersect this 3857 tile envelope (after
+-- transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the clip
+-- would be NULL ⇒ ST_AsPNG errors), returning a 204.
+WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
+SELECT EXISTS(
+         SELECT 1 FROM sonar_raster_tiles t
+         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       )::bool AS has_content;
+
+-- name: RenderSonarTile :one
+-- Render one RGBA XYZ PNG tile (z/x/y, web-mercator) from the tenant's sonar raster tiles. Like
+-- the depth render's clip→reproject→resample→FIRST-extent scaffolding, but emits raw RGB + a
+-- coverage alpha instead of a colormap: clip+union all 3 bands of the native tiles intersecting the
+-- tile envelope, reproject to 3857, resample onto a 256x256 grid aligned to the tile, expand each
+-- band onto a full-tile all-nodata reference (extenttype 'FIRST', nodata1expr '[rast2]' so COVERED
+-- cells pass through and UNCOVERED cells → 0/black, hidden by alpha), build a binary alpha band
+-- (255 covered / 0 uncovered) straight from coverage, and ST_AsPNG the resulting RGBA. The clip is
+-- NULL when no tiles intersect; ST_AsPNG would error on NULL, so the service guards that case BEFORE
+-- calling this query (SonarTileHasContent) and the HAVING returns 0 rows → pgx.ErrNoRows otherwise.
+WITH env AS (
+       SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857
+     ),
+     bounds AS (
+       SELECT ST_XMin(e3857) AS xmin, ST_YMin(e3857) AS ymin,
+              ST_XMax(e3857) AS xmax, ST_YMax(e3857) AS ymax, e3857
+       FROM env
+     ),
+     ref AS (
+       SELECT ST_AddBand(
+                ST_MakeEmptyRaster(256, 256, b.xmin, b.ymax,
+                                   (b.xmax - b.xmin) / 256.0, -((b.ymax - b.ymin) / 256.0),
+                                   0, 0, 3857),
+                ARRAY[ROW(1,'8BUI',0,0)::addbandarg, ROW(2,'8BUI',0,0)::addbandarg, ROW(3,'8BUI',0,0)::addbandarg]
+              ) AS rast
+       FROM bounds b
+     ),
+     env_native AS (
+       SELECT ST_Transform((SELECT e3857 FROM bounds), sqlc.arg(srid)::int) AS en
+     ),
+     clipped AS (
+       SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
+       FROM sonar_raster_tiles t
+       WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
+     ),
+     aligned AS (
+       SELECT ST_Resample(ST_Transform((SELECT rast FROM clipped), 3857), (SELECT rast FROM ref)) AS rast
+     ),
+     rgb AS (
+       SELECT ST_AddBand(ST_AddBand(
+                ST_MapAlgebra((SELECT rast FROM ref),1,(SELECT rast FROM aligned),1,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8),
+                ST_MapAlgebra((SELECT rast FROM ref),2,(SELECT rast FROM aligned),2,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8)),
+                ST_MapAlgebra((SELECT rast FROM ref),3,(SELECT rast FROM aligned),3,'[rast2]'::text,'8BUI'::text,'FIRST'::text,'[rast2]'::text,'0'::text,0::float8)) AS rast
+     ),
+     alpha AS (
+       SELECT ST_MapAlgebra((SELECT rast FROM ref),1,(SELECT rast FROM aligned),1,'255'::text,'8BUI'::text,'FIRST'::text,'255'::text,'0'::text,0::float8) AS a
+     )
+SELECT ST_AsPNG(ST_AddBand((SELECT rast FROM rgb), (SELECT a FROM alpha)))::bytea AS png;
+
 -- ---------- survey vector display layers (eelgrass / mooring blocks) ----------
 -- Display-only GeoJSON imported from a GIS survey (NOT placement gates). A FeatureCollection
 -- from a GIS export may carry a native CRS (e.g. EPSG:6348 UTM metres); ST_GeomFromGeoJSON sets
