@@ -31,6 +31,7 @@ export const defaultMe: Me = {
   realm: "tenant",
   displayName: "Test Admin",
   emailVerified: true,
+  isPlatformAdmin: false,
 };
 
 // ── Default handlers ───────────────────────────────────────────────────────
