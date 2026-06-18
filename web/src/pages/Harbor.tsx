@@ -133,10 +133,16 @@ export default function Harbor() {
   );
 
   // Live depth-on-hover probe: server-authoritative depth-below-MLLW at a point (meters), or
-  // null off-coverage. Always passed; MapView only shows the readout when a survey exists.
+  // null off-coverage. Always passed; MapView only shows the readout when a survey exists. A
+  // network failure on this best-effort, per-mousemove probe collapses to null ("No depth data")
+  // rather than an unhandled rejection.
   const depthProbe = useCallback(async (lng: number, lat: number): Promise<number | null> => {
-    const { data: res } = await api.GET("/map/depth-at", { params: { query: { lng, lat } } });
-    return res?.depthM ?? null;
+    try {
+      const { data: res } = await api.GET("/map/depth-at", { params: { query: { lng, lat } } });
+      return res?.depthM ?? null;
+    } catch {
+      return null;
+    }
   }, []);
 
   async function onPick(p: MapPick) {

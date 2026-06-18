@@ -160,6 +160,7 @@ export function MapView({
     map.on("mousemove", (ev) => probeDepth(ev.lngLat.lng, ev.lngLat.lat));
     mapRef.current = map;
     return () => {
+      probeDepth.cancel(); // drop any queued trailing probe before teardown
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
@@ -184,7 +185,7 @@ export function MapView({
     return () => {
       if (mapRef.current) mapRef.current.getCanvas().style.cursor = "";
     };
-  }, [applyMode]);
+  }, [applyMode, ready]);
 
   // Auto-drop a draggable placement pin when apply mode starts with no candidate yet, so the
   // user can immediately drag it (no discrete click). Uses the live map center (which only
@@ -197,7 +198,7 @@ export function MapView({
       onPickRef.current({ kind: "point", lng: c.lng, lat: c.lat });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applyMode]);
+  }, [applyMode, ready]);
 
   // Maintain the draggable candidate dot + its swing circle. Keyed on `candidate` (not
   // the callbacks, which live in refs) so dragging never recreates the map.
@@ -216,6 +217,7 @@ export function MapView({
         const throttledMove = trailingThrottle((lng: number, lat: number) => {
           onCandidateMoveRef.current?.(lng, lat);
         }, 120);
+        dragThrottleRef.current = throttledMove;
         m.on("drag", () => {
           const ll = m!.getLngLat();
           // Smooth: redraw the swing circle locally every frame from the last known radius.
@@ -236,11 +238,15 @@ export function MapView({
         m.getElement().querySelectorAll("svg path[fill]").forEach((p) => p.setAttribute("fill", color));
       }
     } else if (candidateMarkerRef.current) {
+      dragThrottleRef.current?.cancel();
+      dragThrottleRef.current = null;
       candidateMarkerRef.current.remove();
       candidateMarkerRef.current = null;
     }
 
-    // The swing circle (only when a radius is known).
+    // The swing circle (only when a radius is known). This is the authoritative prop-driven
+    // upsert (create / recolor / reposition); the drag handler above also upserts this same
+    // source mid-drag as a transient local override for smoothness — don't "dedupe" them.
     const circle = candidate && candidate.radiusM ? circlePolygon(candidate.lng, candidate.lat, candidate.radiusM) : null;
     const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
     upsertSource(map, "candidate-circle", fc);
@@ -255,6 +261,8 @@ export function MapView({
   // Tidy the candidate marker on unmount (the map's own cleanup drops its sources/layers).
   useEffect(() => {
     return () => {
+      dragThrottleRef.current?.cancel();
+      dragThrottleRef.current = null;
       candidateMarkerRef.current?.remove();
       candidateMarkerRef.current = null;
     };
