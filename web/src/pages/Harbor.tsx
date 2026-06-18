@@ -132,6 +132,13 @@ export default function Harbor() {
     [selectedVesselId],
   );
 
+  // Live depth-on-hover probe: server-authoritative depth-below-MLLW at a point (meters), or
+  // null off-coverage. Always passed; MapView only shows the readout when a survey exists.
+  const depthProbe = useCallback(async (lng: number, lat: number): Promise<number | null> => {
+    const { data: res } = await api.GET("/map/depth-at", { params: { query: { lng, lat } } });
+    return res?.depthM ?? null;
+  }, []);
+
   async function onPick(p: MapPick) {
     if (p.kind === "mooring") {
       setPick(p);
@@ -176,6 +183,7 @@ export default function Harbor() {
             setPick((p) => (p ? { ...p, kind: "point", lng, lat } : { kind: "point", lng, lat }));
             void validatePoint(lng, lat);
           }}
+          depthProbe={depthProbe}
         />
       ) : null}
 

@@ -4,7 +4,8 @@ import { osmStyle, addSatelliteToggle } from "./basemap";
 import { FEATURE_STYLES, depthRampGradient, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
 import { addLayerToggles } from "./layerToggles";
 import { circlePolygon } from "../lib/circle";
-import { depthUnitOf, metersToUnit, type DepthUnit } from "../lib/depthUnits";
+import { depthUnitOf, metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
+import { trailingThrottle } from "../lib/throttle";
 import type { MapData } from "./useMapData";
 
 function asFeature(geom: unknown) {
@@ -34,12 +35,14 @@ export function MapView({
   onPick,
   candidate,
   onCandidateMove,
+  depthProbe,
 }: {
   data: MapData;
   brand: string;
   onPick?: (p: MapPick) => void;
   candidate?: MapCandidate;
   onCandidateMove?: (lng: number, lat: number) => void;
+  depthProbe?: (lng: number, lat: number) => Promise<number | null>;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -49,12 +52,26 @@ export function MapView({
   // defaults all layers visible) only when a survey exists.
   const [depthOn, setDepthOn] = useState(false);
   const hasDepth = data.settings.hasDepthSurvey === true;
+  // Live depth-on-hover: the meters value under the pointer (null = off-coverage), and "have we
+  // probed yet" so the readout shows a placeholder before the first move. Latest-wins guards
+  // against an out-of-order probe response overwriting a newer one.
+  const [hoverDepthM, setHoverDepthM] = useState<number | null>(null);
+  const [hoverProbed, setHoverProbed] = useState(false);
+  const probeSeqRef = useRef(0);
+  const depthProbeRef = useRef(depthProbe);
+  depthProbeRef.current = depthProbe;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   // Refs so the create-once map effect never depends on the candidate/callback.
   const onCandidateMoveRef = useRef(onCandidateMove);
   onCandidateMoveRef.current = onCandidateMove;
   const candidateMarkerRef = useRef<maplibregl.Marker | null>(null);
+  // True while the user is actively dragging the candidate pin — suppresses the effect's
+  // setLngLat (the pointer owns the marker position) and lets the drag handler drive the circle.
+  const draggingRef = useRef(false);
+  // Latest radius for live circle redraws during a drag (the throttled validate updates it).
+  const candidateRadiusRef = useRef<number | undefined>(undefined);
+  candidateRadiusRef.current = candidate?.radiusM;
   // Latest data for the create-once load handler (which can't depend on `data`).
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -119,6 +136,19 @@ export function MapView({
       }
       pick({ kind: "point", lng: ev.lngLat.lng, lat: ev.lngLat.lat });
     });
+    // Live depth-on-hover: throttle pointer moves, probe the server, store latest-wins.
+    const probeDepth = trailingThrottle((lng: number, lat: number) => {
+      const probe = depthProbeRef.current;
+      if (!probe) return;
+      const seq = ++probeSeqRef.current;
+      void probe(lng, lat).then((d) => {
+        if (seq === probeSeqRef.current) {
+          setHoverDepthM(d);
+          setHoverProbed(true);
+        }
+      });
+    }, 120);
+    map.on("mousemove", (ev) => probeDepth(ev.lngLat.lng, ev.lngLat.lat));
     mapRef.current = map;
     return () => {
       map.remove();
@@ -134,6 +164,32 @@ export function MapView({
     if (map && readyRef.current) applyData(map, data, brand);
   }, [data, brand]);
 
+  // Apply mode reads as "placing": show a crosshair on the map canvas instead of the pan hand.
+  // Keyed on whether onPick is set (apply mode). MapLibre may briefly show grabbing during an
+  // active pan-drag — that's correct; the idle cursor is the crosshair.
+  const applyMode = !!onPick;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    map.getCanvas().style.cursor = applyMode ? "crosshair" : "";
+    return () => {
+      if (mapRef.current) mapRef.current.getCanvas().style.cursor = "";
+    };
+  }, [applyMode]);
+
+  // Auto-drop a draggable placement pin when apply mode starts with no candidate yet, so the
+  // user can immediately drag it (no discrete click). Uses the live map center (which only
+  // MapView knows). Clicking elsewhere still moves the pin via the onPick click handler.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    if (applyMode && !candidate && onPickRef.current) {
+      const c = map.getCenter();
+      onPickRef.current({ kind: "point", lng: c.lng, lat: c.lat });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyMode]);
+
   // Maintain the draggable candidate dot + its swing circle. Keyed on `candidate` (not
   // the callbacks, which live in refs) so dragging never recreates the map.
   useEffect(() => {
@@ -146,13 +202,28 @@ export function MapView({
       let m = candidateMarkerRef.current;
       if (!m) {
         m = new maplibregl.Marker({ draggable: true, color }).setLngLat([candidate.lng, candidate.lat]).addTo(map);
-        m.on("dragend", () => {
+        m.on("dragstart", () => { draggingRef.current = true; });
+        // Live throttled re-validate as the pin moves (server validity/radius/depth catch up).
+        const throttledMove = trailingThrottle((lng: number, lat: number) => {
+          onCandidateMoveRef.current?.(lng, lat);
+        }, 120);
+        m.on("drag", () => {
           const ll = m!.getLngLat();
-          onCandidateMoveRef.current?.(ll.lng, ll.lat);
+          // Smooth: redraw the swing circle locally every frame from the last known radius.
+          const r = candidateRadiusRef.current;
+          const circle = r ? circlePolygon(ll.lng, ll.lat, r) : null;
+          upsertSource(map, "candidate-circle", { type: "FeatureCollection", features: circle ? [circle] : [] });
+          throttledMove(ll.lng, ll.lat);
+        });
+        m.on("dragend", () => {
+          draggingRef.current = false;
+          const ll = m!.getLngLat();
+          onCandidateMoveRef.current?.(ll.lng, ll.lat); // final exact position
         });
         candidateMarkerRef.current = m;
       } else {
-        m.setLngLat([candidate.lng, candidate.lat]);
+        // Don't fight the pointer mid-drag: only reposition from props when NOT dragging.
+        if (!draggingRef.current) m.setLngLat([candidate.lng, candidate.lat]);
         m.getElement().querySelectorAll("svg path[fill]").forEach((p) => p.setAttribute("fill", color));
       }
     } else if (candidateMarkerRef.current) {
@@ -183,7 +254,29 @@ export function MapView({
   return (
     <div style={{ position: "absolute", inset: 0 }}>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+      {hasDepth && (
+        <DepthReadout depthM={hoverProbed ? hoverDepthM : undefined} unit={depthUnitOf(data.settings.depthUnit)} />
+      )}
       {hasDepth && depthOn && <DepthLegend range={data.settings.depthRange ?? null} unit={depthUnitOf(data.settings.depthUnit)} />}
+    </div>
+  );
+}
+
+// DepthReadout shows the surveyed depth under the pointer (top-center, clear of the left action
+// overlay + the two bottom legends). undefined depthM = not probed yet; null = off-coverage.
+function DepthReadout({ depthM, unit }: { depthM: number | null | undefined; unit: DepthUnit }) {
+  const body =
+    depthM === undefined ? (
+      <span className="text-slate-400">Move over the water to read depth</span>
+    ) : depthM === null ? (
+      <span className="text-slate-400">No depth data</span>
+    ) : (
+      <span className="font-semibold text-slate-800">{formatDepth(depthM, unit)}</span>
+    );
+  return (
+    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 rounded-xl bg-white/90 shadow px-4 py-2 text-sm text-slate-600 pointer-events-none">
+      <span className="text-slate-500 mr-2">Depth at low tide:</span>
+      {body}
     </div>
   );
 }
