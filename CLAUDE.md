@@ -351,6 +351,15 @@ PostGIS spatial domain + interactive maps.
   ingest/delete** (`clearDepthTileCache` from the upload/delete handlers). The endpoint is
   hand-mounted (binary `image/png`); the generated strict `GetDepthTile` is NOT wired (a stub
   satisfies the interface).
+  **Point depth lookup (live hover readout):** public **`GET /map/depth-at?lng=&lat=`**
+  (tenant-required, no auth; a NORMAL strict-gen JSON handler — unlike depth-tiles, which is
+  hand-mounted only because it's binary PNG) → **`DepthAtResult {depthM}`** — the conservative
+  low-water depth (meters, `low_water_offset − ST_Value(elevation)` in the survey's native CRS over
+  the covering tile, same safety-critical convention as `ValidateMooringPoint`). `depthM` is
+  **null** when there's no survey OR the point is off-coverage/NODATA; apex (no tenant) → 404.
+  Backed by `spatial.DepthAtPoint` + the `DepthAtPoint` query (the `sv LEFT JOIN d` shape is
+  deliberate — see the SQL comment: a flat `FROM sv, p LEFT JOIN tiles` puts sv/p out of scope in
+  the ON clause AND makes sqlc infer the depth non-nullable). Drives the web depth-on-hover readout.
   **Mooring visibility (server-side):** for **assigned** moorings, the vessel
   (name/type/LOA), **permit-holder name, and permit number are public** to everyone
   (Slice 3 — clicking a mooring shows them; this overrides the `ownership_visibility`
@@ -1070,7 +1079,23 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   round-trips `mooringSwingAllowanceM` through `PUT /admin/harbor/settings`. Circle geometry is a
   pure `web/src/lib/circle.ts` `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested); the
   MapLibre drag itself is the jsdom carve-out (manual smoke), the vessel-picker + validate
-  round-trip are MSW-tested (`ApplyPanel.test.tsx`). `/applications`
+  round-trip are MSW-tested (`ApplyPanel.test.tsx`). **Deliberate-placement UX (built):** in apply
+  mode (`onPick` set) the map canvas shows a **crosshair cursor** (not the pan hand), and entering
+  apply mode **auto-drops the draggable pin at the map center** (`MapView` calls `onPick` with
+  `map.getCenter()` — no discrete click step; clicking elsewhere still moves it). **Dragging is
+  live:** the marker's `drag` handler redraws the swing circle locally every frame
+  (`circlePolygon` + the last `radiusM`) and emits a **throttled** (`web/src/lib/throttle.ts`
+  `trailingThrottle`, 120 ms) `onCandidateMove` so validity/radius/depth re-validate continuously;
+  a `draggingRef` guard stops the prop-driven `setLngLat` from fighting the pointer mid-drag, and
+  `dragend` emits the final exact position. The cursor + auto-drop effects depend on a
+  render-visible `ready` state (set on map `load`) so they fire even when the page mounts already
+  in apply mode (the `/apply` mooring deep-link). A **live depth-on-hover readout** (`DepthReadout`,
+  top-center) shows the surveyed depth under the pointer whenever `settings.hasDepthSurvey` —
+  `MapView` throttles `mousemove`, probes `GET /map/depth-at` via the `depthProbe` prop (latest-wins
+  via a sequence ref; `Harbor`'s probe catches failures → null), and renders `formatDepth` in the
+  per-municipality unit; "No depth data" off-coverage. The throttles are `cancel()`-ed on
+  teardown. (MapLibre cursor/drag/hover wiring is the jsdom carve-out; `trailingThrottle` is
+  unit-tested and the `DepthReadout`/`DepthLegend` rendering is RTL-tested.) `/applications`
   (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
   two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
   (type name, permit #, active/expired/revoked badge, period, spot label — each row is a
