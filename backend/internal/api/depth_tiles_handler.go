@@ -13,11 +13,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-// tileCache is a tiny bounded in-memory cache of rendered depth-tile PNGs, keyed by
-// "tenantID|z|x|y". It is CLEARED for a tenant whenever that tenant's depth survey is
-// ingested or deleted (so a new survey never serves stale tiles); within a survey's lifetime
-// the rendered bytes are immutable, so a simple key without a survey version is correct. When
-// the map exceeds maxEntries it is cleared wholesale (cheap, rare — tiles re-render lazily).
+// tileCache is a tiny bounded in-memory cache of rendered tile PNGs, keyed by
+// "tenantID|layer|z|x|y" (layer ∈ {"depth","sonar"} so the two raster layers coexist). It is
+// CLEARED for a tenant whenever that tenant's depth OR sonar survey is ingested or deleted (so a
+// new survey never serves stale tiles); within a survey's lifetime the rendered bytes are
+// immutable, so a simple key without a survey version is correct. When the map exceeds maxEntries
+// it is cleared wholesale (cheap, rare — tiles re-render lazily).
 type tileCache struct {
 	mu      sync.Mutex
 	max     int
@@ -28,8 +29,8 @@ func newTileCache(max int) *tileCache {
 	return &tileCache{max: max, entries: make(map[string][]byte)}
 }
 
-func tileKey(tenantID uuid.UUID, z, x, y int) string {
-	return tenantID.String() + "|" + strconv.Itoa(z) + "|" + strconv.Itoa(x) + "|" + strconv.Itoa(y)
+func tileKey(tenantID uuid.UUID, layer string, z, x, y int) string {
+	return tenantID.String() + "|" + layer + "|" + strconv.Itoa(z) + "|" + strconv.Itoa(x) + "|" + strconv.Itoa(y)
 }
 
 // get returns the cached bytes (and true) for a key. A cached empty (no-content) tile is
@@ -66,8 +67,16 @@ func (c *tileCache) clearTenant(tenantID uuid.UUID) {
 }
 
 // clearDepthTileCache drops a tenant's cached depth tiles; the upload/delete handlers call it
-// after a successful survey mutation so the next request re-renders.
+// after a successful survey mutation so the next request re-renders. (clearTenant drops ALL of the
+// tenant's tiles regardless of layer — harmless, both layers re-render lazily.)
 func (s *Server) clearDepthTileCache(tenantID uuid.UUID) {
+	if s.tileCache != nil {
+		s.tileCache.clearTenant(tenantID)
+	}
+}
+
+// clearSonarTileCache drops a tenant's cached sonar tiles after a sonar-survey upload/delete.
+func (s *Server) clearSonarTileCache(tenantID uuid.UUID) {
 	if s.tileCache != nil {
 		s.tileCache.clearTenant(tenantID)
 	}
@@ -94,7 +103,7 @@ func (s *Server) handleDepthTile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := tileKey(t.ID, z, x, y)
+	key := tileKey(t.ID, "depth", z, x, y)
 	if cached, hit := s.tileCache.get(key); hit {
 		writeTile(w, cached)
 		return

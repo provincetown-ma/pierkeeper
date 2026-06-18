@@ -135,6 +135,7 @@ type MapSettings struct {
 	// HasDepthSurvey reports whether the tenant has an active bathymetry survey driving the
 	// depth term; DepthCoverage carries its extent as GeoJSON when present (else null).
 	HasDepthSurvey bool            `json:"hasDepthSurvey"`
+	HasSonarSurvey bool            `json:"hasSonarSurvey"`
 	DepthCoverage  json.RawMessage `json:"depthCoverage,omitempty"`
 	// DepthRange is the active survey's MLLW-relative depth range (positive-down meters),
 	// driving the depth-tile legend; nil when no survey.
@@ -190,6 +191,13 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			if ds.MinDepthM != nil && ds.MaxDepthM != nil {
 				out.Settings.DepthRange = &DepthRange{MinM: *ds.MinDepthM, MaxM: *ds.MaxDepthM}
 			}
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+
+		// sonar survey presence (drives the display-only imagery toggle; no coverage layer)
+		if _, e := q.GetSonarSurveyForTenant(ctx, tenantID); e == nil {
+			out.Settings.HasSonarSurvey = true
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}

@@ -590,6 +590,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/map/sonar-tiles/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
+         * @description Server-rendered (PostGIS) 256×256 web-mercator RGBA PNG tile (raw RGB + a coverage alpha, no colormap) for a MapLibre raster layer. Display-only — it does NOT feed placement validation. Hand-mounted (binary image/png); not wired through the generated strict handler. Returns 204 for a tile outside the survey coverage, and 404 in platform context (no tenant) or when the tenant has no sonar survey.
+         */
+        get: operations["getSonarTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sonar-survey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's active sonar imagery survey metadata (admin) */
+        get: operations["getSonarSurvey"];
+        put?: never;
+        /** Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin) */
+        post: operations["uploadSonarSurvey"];
+        /** Remove the tenant's sonar survey (admin) */
+        delete: operations["deleteSonarSurvey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/survey-layer/{kind}": {
         parameters: {
             query?: never;
@@ -1685,6 +1724,8 @@ export interface components {
             depthUnit: "ft" | "m";
             /** @description Whether the tenant has an active bathymetry survey driving depth validation. */
             hasDepthSurvey: boolean;
+            /** @description Whether the tenant has an active side-scan sonar imagery survey (display-only map backdrop). */
+            hasSonarSurvey: boolean;
             /** @description GeoJSON geometry of the active depth survey's extent, or null when none. */
             depthCoverage?: {
                 [key: string]: unknown;
@@ -1749,6 +1790,20 @@ export interface components {
             maxDepthM: number;
             /** @description GeoJSON geometry of the survey extent. */
             extent?: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description A tenant's active side-scan sonar imagery survey (display-only RGB backdrop). */
+        SonarSurvey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Source CRS SRID of the uploaded raster (must be projected/metric). */
+            sourceSrid: number;
+            /** @description GeoJSON geometry of the survey extent. */
+            extentGeoJson?: {
                 [key: string]: unknown;
             } | null;
             /** Format: date-time */
@@ -4144,6 +4199,179 @@ export interface operations {
         };
     };
     deleteDepthSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSonarTile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Zoom level. */
+                z: number;
+                /** @description Tile column. */
+                x: number;
+                /** @description Tile row (an optional .png suffix is stripped). */
+                y: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description tile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description tile outside the survey coverage */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no tenant / no survey */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSonarSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description survey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SonarSurvey"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no survey */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadSonarSurvey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The sonar RGB GeoTIFF mosaic.
+                     */
+                    file: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description ingested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SonarSurvey"];
+                };
+            };
+            /** @description invalid raster */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSonarSurvey: {
         parameters: {
             query?: never;
             header?: never;

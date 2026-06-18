@@ -65,6 +65,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Color-by-depth raster tiles for the MapLibre depth layer. Hand-mounted (binary
 			// image/png); the generated strict GetDepthTile is intentionally NOT wired.
 			r.Get("/map/depth-tiles/{z}/{x}/{y}", server.handleDepthTile)
+			// Side-scan sonar imagery tiles for the MapLibre sonar layer (display-only). Hand-mounted
+			// (binary image/png); the generated strict GetSonarTile is intentionally NOT wired.
+			r.Get("/map/sonar-tiles/{z}/{x}/{y}", server.handleSonarTile)
 			r.Post("/moorings/validate", si.ValidateMooring)
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
@@ -176,6 +179,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/depth-survey", si.GetDepthSurvey)
 			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
 			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
+			// Sonar imagery survey: GET/DELETE via the strict handlers; the POST upload is
+			// hand-mounted (multipart) — the generated strict UploadSonarSurvey is NOT mounted.
+			r.Get("/admin/sonar-survey", si.GetSonarSurvey)
+			r.Post("/admin/sonar-survey", server.handleSonarSurveyUpload)
+			r.Delete("/admin/sonar-survey", si.DeleteSonarSurvey)
 			// Survey display layers (eelgrass / mooring blocks): import/read/remove a GeoJSON layer.
 			r.Post("/admin/survey-layer/{kind}", si.ImportSurveyLayer)
 			r.Get("/admin/survey-layer/{kind}", si.GetSurveyLayer)

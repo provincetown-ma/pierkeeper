@@ -522,6 +522,59 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "413": { description: file too large }
+  /map/sonar-tiles/{z}/{x}/{y}:
+    get:
+      operationId: getSonarTile
+      summary: A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
+      description: >
+        Server-rendered (PostGIS) 256×256 web-mercator RGBA PNG tile (raw RGB + a coverage alpha,
+        no colormap) for a MapLibre raster layer. Display-only — it does NOT feed placement
+        validation. Hand-mounted (binary image/png); not wired through the generated strict
+        handler. Returns 204 for a tile outside the survey coverage, and 404 in platform context
+        (no tenant) or when the tenant has no sonar survey.
+      parameters:
+        - { name: z, in: path, required: true, schema: { type: integer }, description: "Zoom level." }
+        - { name: x, in: path, required: true, schema: { type: integer }, description: "Tile column." }
+        - { name: y, in: path, required: true, schema: { type: string }, description: "Tile row (an optional .png suffix is stripped)." }
+      responses:
+        "200": { description: tile, content: { image/png: { schema: { type: string, format: binary } } } }
+        "204": { description: tile outside the survey coverage }
+        "404": { description: no tenant / no survey }
+  /admin/sonar-survey:
+    get:
+      operationId: getSonarSurvey
+      summary: The tenant's active sonar imagery survey metadata (admin)
+      responses:
+        "200": { description: survey, content: { application/json: { schema: { $ref: "#/components/schemas/SonarSurvey" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no survey }
+    delete:
+      operationId: deleteSonarSurvey
+      summary: Remove the tenant's sonar survey (admin)
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: uploadSonarSurvey
+      summary: Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "The sonar RGB GeoTIFF mosaic." }
+                name: { type: string }
+      responses:
+        "200": { description: ingested, content: { application/json: { schema: { $ref: "#/components/schemas/SonarSurvey" } } } }
+        "400": { description: invalid raster }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "413": { description: file too large }
   /admin/survey-layer/{kind}:
     post:
       operationId: importSurveyLayer
@@ -1304,7 +1357,7 @@ components:
         tenantSlug: { type: string, description: "required when called by a super-admin at the apex" }
     MapSettings:
       type: object
-      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM, depthSafetyMarginM, depthUnit, hasDepthSurvey]
+      required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM, depthSafetyMarginM, depthUnit, hasDepthSurvey, hasSonarSurvey]
       properties:
         centerLng: { type: number, nullable: true }
         centerLat: { type: number, nullable: true }
@@ -1315,6 +1368,7 @@ components:
         depthSafetyMarginM: { type: number, description: "Under-keel safety margin in meters added to a vessel's draft for the too-shallow check (default 0.5)." }
         depthUnit: { type: string, enum: [ft, m], description: "Per-municipality depth DISPLAY unit (feet by default). Depth is always stored/computed in meters; this is presentation only." }
         hasDepthSurvey: { type: boolean, description: "Whether the tenant has an active bathymetry survey driving depth validation." }
+        hasSonarSurvey: { type: boolean, description: "Whether the tenant has an active side-scan sonar imagery survey (display-only map backdrop)." }
         depthCoverage: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the active depth survey's extent, or null when none." }
         depthRange:
           type: object
@@ -1359,6 +1413,16 @@ components:
         minDepthM: { type: number, description: "Shallowest MLLW-relative depth (m) in the survey." }
         maxDepthM: { type: number, description: "Deepest MLLW-relative depth (m) in the survey." }
         extent: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
+        createdAt: { type: string, format: date-time }
+    SonarSurvey:
+      type: object
+      required: [id, name, sourceSrid, createdAt]
+      description: "A tenant's active side-scan sonar imagery survey (display-only RGB backdrop)."
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        sourceSrid: { type: integer, description: "Source CRS SRID of the uploaded raster (must be projected/metric)." }
+        extentGeoJson: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
         createdAt: { type: string, format: date-time }
     ValidateRequest:
       type: object

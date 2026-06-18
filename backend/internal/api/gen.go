@@ -1288,6 +1288,9 @@ type MapSettings struct {
 	// HasDepthSurvey Whether the tenant has an active bathymetry survey driving depth validation.
 	HasDepthSurvey bool `json:"hasDepthSurvey"`
 
+	// HasSonarSurvey Whether the tenant has an active side-scan sonar imagery survey (display-only map backdrop).
+	HasSonarSurvey bool `json:"hasSonarSurvey"`
+
 	// MooringSwingAllowanceM Per-harbor rode/chain swing allowance in meters (default 5); R = LOA_m + allowance.
 	MooringSwingAllowanceM float32 `json:"mooringSwingAllowanceM"`
 	OwnershipVisibility    string  `json:"ownershipVisibility"`
@@ -1742,6 +1745,19 @@ type SettingsInput struct {
 // SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
 type SettingsInputDepthUnit string
 
+// SonarSurvey A tenant's active side-scan sonar imagery survey (display-only RGB backdrop).
+type SonarSurvey struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// ExtentGeoJson GeoJSON geometry of the survey extent.
+	ExtentGeoJson *map[string]interface{} `json:"extentGeoJson,omitempty"`
+	Id            openapi_types.UUID      `json:"id"`
+	Name          string                  `json:"name"`
+
+	// SourceSrid Source CRS SRID of the uploaded raster (must be projected/metric).
+	SourceSrid int `json:"sourceSrid"`
+}
+
 // SurveyLayerInput A GeoJSON FeatureCollection of survey display features (may carry a native CRS).
 type SurveyLayerInput map[string]interface{}
 
@@ -1991,6 +2007,13 @@ type SaveProfileSchemaJSONBody struct {
 	Fields []ProfileFieldInput `json:"fields"`
 }
 
+// UploadSonarSurveyMultipartBody defines parameters for UploadSonarSurvey.
+type UploadSonarSurveyMultipartBody struct {
+	// File The sonar RGB GeoTIFF mosaic.
+	File openapi_types.File `json:"file"`
+	Name *string            `json:"name,omitempty"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -2085,6 +2108,9 @@ type CreateRestrictedAreaJSONRequestBody = AreaInput
 
 // UpdateRestrictedAreaJSONRequestBody defines body for UpdateRestrictedArea for application/json ContentType.
 type UpdateRestrictedAreaJSONRequestBody = AreaUpdate
+
+// UploadSonarSurveyMultipartRequestBody defines body for UploadSonarSurvey for multipart/form-data ContentType.
+type UploadSonarSurveyMultipartRequestBody UploadSonarSurveyMultipartBody
 
 // ImportSurveyLayerJSONRequestBody defines body for ImportSurveyLayer for application/json ContentType.
 type ImportSurveyLayerJSONRequestBody = SurveyLayerInput
@@ -2307,6 +2333,15 @@ type ServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Remove the tenant's sonar survey (admin)
+	// (DELETE /admin/sonar-survey)
+	DeleteSonarSurvey(w http.ResponseWriter, r *http.Request)
+	// The tenant's active sonar imagery survey metadata (admin)
+	// (GET /admin/sonar-survey)
+	GetSonarSurvey(w http.ResponseWriter, r *http.Request)
+	// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+	// (POST /admin/sonar-survey)
+	UploadSonarSurvey(w http.ResponseWriter, r *http.Request)
 	// Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
@@ -2475,6 +2510,9 @@ type ServerInterface interface {
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
+	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
+	// (GET /map/sonar-tiles/{z}/{x}/{y})
+	GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(w http.ResponseWriter, r *http.Request)
@@ -2795,6 +2833,24 @@ func (_ Unimplemented) DeleteRestrictedArea(w http.ResponseWriter, r *http.Reque
 
 // (PUT /admin/restricted-areas/{id})
 func (_ Unimplemented) UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove the tenant's sonar survey (admin)
+// (DELETE /admin/sonar-survey)
+func (_ Unimplemented) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's active sonar imagery survey metadata (admin)
+// (GET /admin/sonar-survey)
+func (_ Unimplemented) GetSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+// (POST /admin/sonar-survey)
+func (_ Unimplemented) UploadSonarSurvey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3123,6 +3179,12 @@ func (_ Unimplemented) GetMap(w http.ResponseWriter, r *http.Request) {
 // A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 // (GET /map/depth-tiles/{z}/{x}/{y})
 func (_ Unimplemented) GetDepthTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
+// (GET /map/sonar-tiles/{z}/{x}/{y})
+func (_ Unimplemented) GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4227,6 +4289,48 @@ func (siw *ServerInterfaceWrapper) UpdateRestrictedArea(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateRestrictedArea(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSonarSurvey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSonarSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSonarSurvey operation middleware
+func (siw *ServerInterfaceWrapper) GetSonarSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSonarSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadSonarSurvey operation middleware
+func (siw *ServerInterfaceWrapper) UploadSonarSurvey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadSonarSurvey(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5479,6 +5583,50 @@ func (siw *ServerInterfaceWrapper) GetDepthTile(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetSonarTile operation middleware
+func (siw *ServerInterfaceWrapper) GetSonarTile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "z" -------------
+	var z int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "z", chi.URLParam(r, "z"), &z, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "z", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "x" -------------
+	var x int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "x", chi.URLParam(r, "x"), &x, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "x", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "y" -------------
+	var y string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "y", chi.URLParam(r, "y"), &y, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "y", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSonarTile(w, r, z, x, y)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -5996,6 +6144,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/restricted-areas/{id}", wrapper.UpdateRestrictedArea)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/sonar-survey", wrapper.DeleteSonarSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/sonar-survey", wrapper.GetSonarSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/sonar-survey", wrapper.UploadSonarSurvey)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.DeleteSurveyLayer)
 	})
 	r.Group(func(r chi.Router) {
@@ -6162,6 +6319,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map/depth-tiles/{z}/{x}/{y}", wrapper.GetDepthTile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/map/sonar-tiles/{z}/{x}/{y}", wrapper.GetSonarTile)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
@@ -7956,6 +8116,136 @@ type UpdateRestrictedArea204Response struct {
 
 func (response UpdateRestrictedArea204Response) VisitUpdateRestrictedAreaResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSonarSurveyRequestObject struct {
+}
+
+type DeleteSonarSurveyResponseObject interface {
+	VisitDeleteSonarSurveyResponse(w http.ResponseWriter) error
+}
+
+type DeleteSonarSurvey204Response struct {
+}
+
+func (response DeleteSonarSurvey204Response) VisitDeleteSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSonarSurvey401Response struct {
+}
+
+func (response DeleteSonarSurvey401Response) VisitDeleteSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteSonarSurvey403Response struct {
+}
+
+func (response DeleteSonarSurvey403Response) VisitDeleteSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetSonarSurveyRequestObject struct {
+}
+
+type GetSonarSurveyResponseObject interface {
+	VisitGetSonarSurveyResponse(w http.ResponseWriter) error
+}
+
+type GetSonarSurvey200JSONResponse SonarSurvey
+
+func (response GetSonarSurvey200JSONResponse) VisitGetSonarSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSonarSurvey401Response struct {
+}
+
+func (response GetSonarSurvey401Response) VisitGetSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetSonarSurvey403Response struct {
+}
+
+func (response GetSonarSurvey403Response) VisitGetSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetSonarSurvey404Response struct {
+}
+
+func (response GetSonarSurvey404Response) VisitGetSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UploadSonarSurveyRequestObject struct {
+	Body *multipart.Reader
+}
+
+type UploadSonarSurveyResponseObject interface {
+	VisitUploadSonarSurveyResponse(w http.ResponseWriter) error
+}
+
+type UploadSonarSurvey200JSONResponse SonarSurvey
+
+func (response UploadSonarSurvey200JSONResponse) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadSonarSurvey400Response struct {
+}
+
+func (response UploadSonarSurvey400Response) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type UploadSonarSurvey401Response struct {
+}
+
+func (response UploadSonarSurvey401Response) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UploadSonarSurvey403Response struct {
+}
+
+func (response UploadSonarSurvey403Response) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UploadSonarSurvey413Response struct {
+}
+
+func (response UploadSonarSurvey413Response) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(413)
 	return nil
 }
 
@@ -10194,6 +10484,52 @@ func (response GetDepthTile404Response) VisitGetDepthTileResponse(w http.Respons
 	return nil
 }
 
+type GetSonarTileRequestObject struct {
+	Z int    `json:"z"`
+	X int    `json:"x"`
+	Y string `json:"y"`
+}
+
+type GetSonarTileResponseObject interface {
+	VisitGetSonarTileResponse(w http.ResponseWriter) error
+}
+
+type GetSonarTile200ImagepngResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetSonarTile200ImagepngResponse) VisitGetSonarTileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/png")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetSonarTile204Response struct {
+}
+
+func (response GetSonarTile204Response) VisitGetSonarTileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type GetSonarTile404Response struct {
+}
+
+func (response GetSonarTile404Response) VisitGetSonarTileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyProfileRequestObject struct {
 }
 
@@ -10836,6 +11172,15 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(ctx context.Context, request UpdateRestrictedAreaRequestObject) (UpdateRestrictedAreaResponseObject, error)
+	// Remove the tenant's sonar survey (admin)
+	// (DELETE /admin/sonar-survey)
+	DeleteSonarSurvey(ctx context.Context, request DeleteSonarSurveyRequestObject) (DeleteSonarSurveyResponseObject, error)
+	// The tenant's active sonar imagery survey metadata (admin)
+	// (GET /admin/sonar-survey)
+	GetSonarSurvey(ctx context.Context, request GetSonarSurveyRequestObject) (GetSonarSurveyResponseObject, error)
+	// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+	// (POST /admin/sonar-survey)
+	UploadSonarSurvey(ctx context.Context, request UploadSonarSurveyRequestObject) (UploadSonarSurveyResponseObject, error)
 	// Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(ctx context.Context, request DeleteSurveyLayerRequestObject) (DeleteSurveyLayerResponseObject, error)
@@ -11004,6 +11349,9 @@ type StrictServerInterface interface {
 	// A color-by-depth XYZ raster tile rendered from the tenant's bathymetry survey (public; tenant required)
 	// (GET /map/depth-tiles/{z}/{x}/{y})
 	GetDepthTile(ctx context.Context, request GetDepthTileRequestObject) (GetDepthTileResponseObject, error)
+	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
+	// (GET /map/sonar-tiles/{z}/{x}/{y})
+	GetSonarTile(ctx context.Context, request GetSonarTileRequestObject) (GetSonarTileResponseObject, error)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(ctx context.Context, request GetMyProfileRequestObject) (GetMyProfileResponseObject, error)
@@ -12476,6 +12824,85 @@ func (sh *strictHandler) UpdateRestrictedArea(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateRestrictedAreaResponseObject); ok {
 		if err := validResponse.VisitUpdateRestrictedAreaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSonarSurvey operation middleware
+func (sh *strictHandler) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	var request DeleteSonarSurveyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteSonarSurvey(ctx, request.(DeleteSonarSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSonarSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSonarSurveyResponseObject); ok {
+		if err := validResponse.VisitDeleteSonarSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSonarSurvey operation middleware
+func (sh *strictHandler) GetSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	var request GetSonarSurveyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSonarSurvey(ctx, request.(GetSonarSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSonarSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSonarSurveyResponseObject); ok {
+		if err := validResponse.VisitGetSonarSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadSonarSurvey operation middleware
+func (sh *strictHandler) UploadSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	var request UploadSonarSurveyRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadSonarSurvey(ctx, request.(UploadSonarSurveyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadSonarSurvey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadSonarSurveyResponseObject); ok {
+		if err := validResponse.VisitUploadSonarSurveyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -14030,6 +14457,34 @@ func (sh *strictHandler) GetDepthTile(w http.ResponseWriter, r *http.Request, z 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDepthTileResponseObject); ok {
 		if err := validResponse.VisitGetDepthTileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSonarTile operation middleware
+func (sh *strictHandler) GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
+	var request GetSonarTileRequestObject
+
+	request.Z = z
+	request.X = x
+	request.Y = y
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSonarTile(ctx, request.(GetSonarTileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSonarTile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSonarTileResponseObject); ok {
+		if err := validResponse.VisitGetSonarTileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
