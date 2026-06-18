@@ -47,6 +47,7 @@ sql:
       - "migrations/0043_depth_unit.up.sql"
       - "migrations/0044_sonar_surveys.up.sql"
       - "migrations/0045_identities.up.sql"
+      - "migrations/0046_users_membership.up.sql"
     queries: "queries"
     gen:
       go:

@@ -227,3 +227,166 @@ func TestMigration0045Identities(t *testing.T) {
 		t.Fatalf("after round-trip: password_hash want HASH_NEW (deterministic backfill), got %q", reHash)
 	}
 }
+
+// TestMigration0046UsersMembership proves migration 0046: users gains a NULLABLE identity_id
+// linking each membership to its global identity, the backfill matches on lowercased email
+// (so two memberships for the same person across tenants share one identity), and the down
+// (drop column) is shape-reversible with a clean up -> down -> up round-trip.
+//
+// identity_id is kept nullable in this additive phase (existing CreateUserAccount/GetOrCreateUser
+// INSERTs omit it, so NOT NULL would break user creation at runtime). The NOT NULL +
+// UNIQUE(tenant_id, identity_id) enforcement is deferred to a later migration (0050, the auth
+// rework), once CreateUser supplies identity_id — so this test no longer asserts them.
+func TestMigration0046UsersMembership(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0044, then seed raw rows, then step to 0045 so the identities backfill runs against
+	// the seeded users. (Like TestMigration0045, the backfill must see real rows, not an empty DB.)
+	if err := m.Migrate(44); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 44: %v", err)
+	}
+
+	// Controlled timestamps (deterministic fixtures; ordering is irrelevant here but kept faithful).
+	t1 := time.Date(2021, 6, 15, 12, 0, 0, 0, time.UTC)
+	t2 := time.Date(2022, 9, 30, 8, 0, 0, 0, time.UTC)
+
+	var tenantA, tenantB string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('mem-a','Alpha',$1) RETURNING id`,
+		t1).Scan(&tenantA); err != nil {
+		t.Fatalf("insert tenant A: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('mem-b','Bravo',$1) RETURNING id`,
+		t2).Scan(&tenantB); err != nil {
+		t.Fatalf("insert tenant B: %v", err)
+	}
+
+	// Two users sharing an email across the two tenants (one membership each).
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id, email, role, password_hash, display_name, status, profile_values, created_at)
+		 VALUES ($1,'sam@x.io','user','HASH_A','Sam A','active','{}',$2)`,
+		tenantA, t1); err != nil {
+		t.Fatalf("insert user A: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id, email, role, password_hash, display_name, status, profile_values, created_at)
+		 VALUES ($1,'sam@x.io','user','HASH_B','Sam B','active','{}',$2)`,
+		tenantB, t2); err != nil {
+		t.Fatalf("insert user B: %v", err)
+	}
+	// A third user with a distinct email (its own identity).
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id, email, role, password_hash, display_name, status, profile_values, created_at)
+		 VALUES ($1,'dana@x.io','user','HASH_D','Dana','active','{}',$2)`,
+		tenantA, t1); err != nil {
+		t.Fatalf("insert user C: %v", err)
+	}
+
+	// Step up to 0045 (identities exist) — before 0046, users has no identity_id column.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0045: %v", err)
+	}
+	if columnExists(ctx, t, superPool, "users", "identity_id") {
+		t.Fatalf("before 0046, users.identity_id already exists")
+	}
+
+	// Step up to 0046 — adds + backfills + constrains identity_id.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0046: %v", err)
+	}
+	if !columnExists(ctx, t, superPool, "users", "identity_id") {
+		t.Fatalf("after 0046 up, users.identity_id does not exist")
+	}
+
+	// The column is kept NULLABLE in this additive phase (NOT NULL is deferred to a later migration).
+	var isNullable string
+	if err := superPool.QueryRow(ctx,
+		`SELECT is_nullable FROM information_schema.columns
+		   WHERE table_name='users' AND column_name='identity_id'`).Scan(&isNullable); err != nil {
+		t.Fatalf("read identity_id is_nullable: %v", err)
+	}
+	if isNullable != "YES" {
+		t.Fatalf("expected users.identity_id to be nullable in 0046 (NOT NULL deferred), got is_nullable=%q", isNullable)
+	}
+
+	// Every existing users row was backfilled to its email's identity (no NULLs among the seeded rows).
+	var nullCount int
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM users WHERE identity_id IS NULL`).Scan(&nullCount); err != nil {
+		t.Fatalf("count null identity_id: %v", err)
+	}
+	if nullCount != 0 {
+		t.Fatalf("expected 0 users with NULL identity_id after backfill, got %d", nullCount)
+	}
+	var mismatch int
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM users u JOIN identities i ON i.email = lower(u.email)
+		   WHERE u.identity_id <> i.id`).Scan(&mismatch); err != nil {
+		t.Fatalf("count identity_id mismatches: %v", err)
+	}
+	if mismatch != 0 {
+		t.Fatalf("expected every users.identity_id to match its email's identity, got %d mismatches", mismatch)
+	}
+
+	// The two same-email users (different tenants) point at the SAME identity_id.
+	var identA, identB string
+	if err := superPool.QueryRow(ctx,
+		`SELECT identity_id FROM users WHERE tenant_id=$1 AND email='sam@x.io'`, tenantA).Scan(&identA); err != nil {
+		t.Fatalf("read user A identity_id: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`SELECT identity_id FROM users WHERE tenant_id=$1 AND email='sam@x.io'`, tenantB).Scan(&identB); err != nil {
+		t.Fatalf("read user B identity_id: %v", err)
+	}
+	if identA != identB {
+		t.Fatalf("same-email users across tenants must share one identity_id, got %q vs %q", identA, identB)
+	}
+
+	// Structural up -> down -> up reversibility for 0046.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0046: %v", err)
+	}
+	if columnExists(ctx, t, superPool, "users", "identity_id") {
+		t.Fatalf("after 0046 down, users.identity_id still exists")
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0046: %v", err)
+	}
+	if !columnExists(ctx, t, superPool, "users", "identity_id") {
+		t.Fatalf("after re-applying 0046, users.identity_id does not exist")
+	}
+	// Re-backfill is deterministic across the round-trip: still no NULLs.
+	if err := superPool.QueryRow(ctx,
+		`SELECT count(*) FROM users WHERE identity_id IS NULL`).Scan(&nullCount); err != nil {
+		t.Fatalf("re-count null identity_id: %v", err)
+	}
+	if nullCount != 0 {
+		t.Fatalf("after round-trip: expected 0 users with NULL identity_id, got %d", nullCount)
+	}
+}
