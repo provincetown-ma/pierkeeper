@@ -50,6 +50,7 @@ sql:
       - "migrations/0046_users_membership.up.sql"
       - "migrations/0047_vessels_global.up.sql"
       - "migrations/0048_insurance_global.up.sql"
+      - "migrations/0049_identity_tokens.up.sql"
     queries: "queries"
     gen:
       go:

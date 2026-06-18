@@ -655,3 +655,106 @@ func TestMigration0048InsuranceAdditive(t *testing.T) {
 		t.Fatalf("after round-trip: insurance_policy identity_id want %q, got %q", identityID, gotIdentity)
 	}
 }
+
+// TestMigration0049IdentityTokens proves migration 0049: the two non-RLS token tables
+// (auth_handoff_tokens, identity_auth_tokens) are created with their FKs to identities, and the
+// down (drop both) is shape-reversible with a clean up -> down -> up round-trip. Both tables are
+// cross-tenant by nature (a handoff crosses hosts; a claim link covers every municipality), so
+// neither carries RLS — this test only asserts structural creation/drop.
+func TestMigration0049IdentityTokens(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0048 — identities exists; the token tables do not yet.
+	if err := m.Migrate(48); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 48: %v", err)
+	}
+	for _, tbl := range []string{"auth_handoff_tokens", "identity_auth_tokens"} {
+		if tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("before 0049, %s already exists", tbl)
+		}
+	}
+
+	// Step up to 0049 — creates both tables.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0049: %v", err)
+	}
+	for _, tbl := range []string{"auth_handoff_tokens", "identity_auth_tokens"} {
+		if !tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after 0049 up, %s does not exist", tbl)
+		}
+	}
+
+	// Sanity: an identity-keyed token round-trips through both tables (FKs resolve, CHECK passes).
+	t1 := time.Date(2021, 6, 15, 12, 0, 0, 0, time.UTC)
+	var tenant, identityID string
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name,created_at) VALUES ('tok-a','Alpha',$1) RETURNING id`,
+		t1).Scan(&tenant); err != nil {
+		t.Fatalf("insert tenant: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email, password_hash, display_name, status, profile_values, created_at)
+		 VALUES ('ada@x.io','HASH','Ada','active','{}',$1) RETURNING id`,
+		t1).Scan(&identityID); err != nil {
+		t.Fatalf("insert identity: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO auth_handoff_tokens (token_hash, identity_id, tenant_id, expires_at)
+		 VALUES ('HH', $1, $2, now() + interval '1 minute')`, identityID, tenant); err != nil {
+		t.Fatalf("insert handoff token: %v", err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)
+		 VALUES ($1, 'set_password', 'IT', now() + interval '1 hour')`, identityID); err != nil {
+		t.Fatalf("insert identity auth token: %v", err)
+	}
+	// The CHECK rejects an unknown kind.
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)
+		 VALUES ($1, 'bogus', 'IT2', now() + interval '1 hour')`, identityID); err == nil {
+		t.Fatalf("expected the kind CHECK to reject 'bogus'")
+	}
+
+	// Structural up -> down -> up reversibility for 0049.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0049: %v", err)
+	}
+	for _, tbl := range []string{"auth_handoff_tokens", "identity_auth_tokens"} {
+		if tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after 0049 down, %s still exists", tbl)
+		}
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0049: %v", err)
+	}
+	for _, tbl := range []string{"auth_handoff_tokens", "identity_auth_tokens"} {
+		if !tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after re-applying 0049, %s does not exist", tbl)
+		}
+	}
+}
