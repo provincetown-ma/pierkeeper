@@ -577,7 +577,16 @@ func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID,
 }
 ```
 
-> **Implementation note (important):** `users` is RLS-forced, so the membership insert MUST run inside `WithTenantTx(tenantID)`. But `identities` is non-RLS. Two clean options: (a) split into two txs — `WithTx` for the identity upsert, then `WithTenantTx` for the membership upsert; accept the tiny non-atomic window (an orphan identity with no membership is harmless). (b) Within `WithTenantTx`, the `set_config('app.current_tenant_id')` only gates RLS tables; the non-RLS `identities` queries still work in the same tx. **Prefer (b):** do everything in one `WithTenantTx(tenantID)` — the identity upsert + the membership upsert — since the gen queries for identities don't depend on the tenant GUC. Add a `CreateMembership` query (`INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1,$2,$3,'user','active') RETURNING id`) and `GetMembership`. This keeps it atomic.
+> **Implementation note (important):** `users` is RLS-forced, so the membership insert MUST run inside `WithTenantTx(tenantID)`. But `identities` is non-RLS. Two clean options: (a) split into two txs — `WithTx` for the identity upsert, then `WithTenantTx` for the membership upsert; accept the tiny non-atomic window (an orphan identity with no membership is harmless). (b) Within `WithTenantTx`, the `set_config('app.current_tenant_id')` only gates RLS tables; the non-RLS `identities` queries still work in the same tx. **Prefer (b):** do everything in one `WithTenantTx(tenantID)` — the identity upsert + the membership upsert — since the gen queries for identities don't depend on the tenant GUC. Add to `queries/auth.sql`:
+
+```sql
+-- name: CreateMembership :one
+INSERT INTO users (tenant_id, identity_id, email, role, status)
+VALUES ($1, $2, $3, $4, 'active')
+RETURNING id, tenant_id, identity_id, email, role, status;
+```
+
+(plus the `GetMembership` query already defined in `queries/identities.sql`, Task B1). This keeps the upsert atomic — note the `email` column stays on `users`, denormalized from the identity. Role defaults to `'user'` for seamless apply; `CreateTenantAdmin` passes `'admin'`.
 
 Rewrite `GetOrCreateMembership` using option (b). Update `Register`, `CreateTenantAdmin` similarly (they create a membership + issue a claim token against the identity).
 
@@ -734,7 +743,17 @@ func (s *Server) handleAuthAccept(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-- [ ] **Step 5: `ListKnownMunicipalities`** — public (no tenancy required): `SELECT t.name, primary host FROM tenants` (add `ListKnownMunicipalities` query: tenants join their primary `tenant_domains`). Non-RLS via `Queries()`.
+- [ ] **Step 5: `ListKnownMunicipalities`** — public (no tenancy required), non-RLS via `Queries()`. Add to `queries/identities.sql`:
+
+```sql
+-- name: ListKnownMunicipalities :many
+-- Public directory for the apex chooser's empty state: every tenant with a primary host.
+-- Hostless tenants are excluded (can't be visited). Non-RLS.
+SELECT t.name, d.hostname AS host
+FROM tenants t
+JOIN tenant_domains d ON d.tenant_id = t.id AND d.is_primary
+ORDER BY t.name;
+```
 
 - [ ] **Step 6: Router** — in the open `/auth/*` group add:
 ```go
@@ -747,7 +766,7 @@ r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect
 
 - [ ] **Step 7:** `go build ./...`; commit `feat(auth): apex memberships + handoff + accept endpoints`.
 
-### Task B-final: Migration 0050/0051 — destructive drops + drop platform_admins
+### Task B-final: Migration 0050/0051 — drop dead user-credential columns + drop legacy auth
 
 **Files:** `backend/migrations/0050_drop_user_credentials.up/down.sql`, `backend/migrations/0051_drop_legacy_auth.up/down.sql`, `backend/sqlc.yaml`
 
