@@ -31,7 +31,7 @@ func (s *Server) OfferApplication(ctx context.Context, req OfferApplicationReque
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
-	err := s.apps.Offer(ctx, t.ID, req.Id, id.SubjectID)
+	err := s.apps.Offer(ctx, t.ID, req.Id, id.MembershipID)
 	if errors.Is(err, applications.ErrIllegalTransition) {
 		return OfferApplication409Response{}, nil
 	}
@@ -49,7 +49,7 @@ func (s *Server) OfferNextWaitlisted(ctx context.Context, req OfferNextWaitliste
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
-	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.SubjectID); err != nil {
+	if err := s.apps.OfferNext(ctx, t.ID, req.Id, id.MembershipID); err != nil {
 		return nil, err
 	}
 	return OfferNextWaitlisted204Response{}, nil
@@ -82,10 +82,10 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) (AcceptOfferResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return AcceptOffer401Response{}, nil
 	}
-	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx))
+	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -105,13 +105,13 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 func (s *Server) DeclineOffer(ctx context.Context, req DeclineOfferRequestObject) (DeclineOfferResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return DeclineOffer401Response{}, nil
 	}
 	if req.Body == nil {
 		return DeclineOffer400Response{}, nil
 	}
-	err := s.apps.DeclineOffer(ctx, t.ID, req.Id, id.SubjectID, req.Body.Stay)
+	err := s.apps.DeclineOffer(ctx, t.ID, req.Id, id.MembershipID, req.Body.Stay)
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return DeclineOffer403Response{}, nil

@@ -65,7 +65,7 @@ func (s *Server) RecordChargePayment(ctx context.Context, req RecordChargePaymen
 	if req.Body.Reference != nil {
 		reference = *req.Body.Reference
 	}
-	err := s.billing.RecordPayment(ctx, tid, req.Id, req.Body.Method, reference, id.SubjectID)
+	err := s.billing.RecordPayment(ctx, tid, req.Id, req.Body.Method, reference, id.MembershipID)
 	if errors.Is(err, billing.ErrInvalidMethod) {
 		return RecordChargePayment400Response{}, nil
 	}
@@ -92,10 +92,10 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 func (s *Server) GetMyCharges(ctx context.Context, _ GetMyChargesRequestObject) (GetMyChargesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return GetMyCharges401Response{}, nil
 	}
-	rows, err := s.billing.ListMine(ctx, t.ID, id.SubjectID)
+	rows, err := s.billing.ListMine(ctx, t.ID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,13 @@ INSERT INTO users (tenant_id, email, role, status, password_hash, display_name)
 VALUES ($1, $2, $3, 'active', $4, $5)
 RETURNING id, tenant_id, email, role, status, password_hash, email_verified_at, display_name;
 
+-- name: CreateMembership :one
+-- The unified-identity membership insert: links a global identity to a tenant. email is
+-- denormalized from the identity. Runs inside WithTenantTx (users is RLS-forced).
+INSERT INTO users (tenant_id, identity_id, email, role, status)
+VALUES ($1, $2, $3, $4, 'active')
+RETURNING id, tenant_id, identity_id, email, role, status;
+
 -- name: SetUserPassword :exec
 UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
 WHERE id = $1;

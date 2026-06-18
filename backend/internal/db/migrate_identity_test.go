@@ -758,3 +758,82 @@ func TestMigration0049IdentityTokens(t *testing.T) {
 		}
 	}
 }
+
+// auditActorFKReferences returns the table the platform_audit_log.actor_admin_id FK points at.
+func auditActorFKReferences(ctx context.Context, t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var ref string
+	err := pool.QueryRow(ctx, `
+		SELECT ccu.table_name
+		FROM information_schema.table_constraints tc
+		JOIN information_schema.constraint_column_usage ccu ON ccu.constraint_name = tc.constraint_name
+		WHERE tc.table_name = 'platform_audit_log'
+		  AND tc.constraint_type = 'FOREIGN KEY'
+		  AND tc.constraint_name = 'platform_audit_log_actor_admin_id_fkey'`).Scan(&ref)
+	if err != nil {
+		t.Fatalf("read audit actor FK target: %v", err)
+	}
+	return ref
+}
+
+// TestMigration0050AuditActorIdentity proves migration 0050: the platform_audit_log actor FK is
+// repointed from platform_admins to identities (the super-admin folded into identities), and the
+// down restores the platform_admins target — a clean up -> down -> up round-trip.
+func TestMigration0050AuditActorIdentity(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	// Up to 0049 — the audit FK still points at platform_admins.
+	if err := m.Migrate(49); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 49: %v", err)
+	}
+	if got := auditActorFKReferences(ctx, t, superPool); got != "platform_admins" {
+		t.Fatalf("before 0050, audit actor FK should reference platform_admins, got %q", got)
+	}
+
+	// Step up to 0050 — the FK now references identities.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0050: %v", err)
+	}
+	if got := auditActorFKReferences(ctx, t, superPool); got != "identities" {
+		t.Fatalf("after 0050 up, audit actor FK should reference identities, got %q", got)
+	}
+
+	// Structural up -> down -> up reversibility for 0050.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0050: %v", err)
+	}
+	if got := auditActorFKReferences(ctx, t, superPool); got != "platform_admins" {
+		t.Fatalf("after 0050 down, audit actor FK should reference platform_admins again, got %q", got)
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0050: %v", err)
+	}
+	if got := auditActorFKReferences(ctx, t, superPool); got != "identities" {
+		t.Fatalf("after re-applying 0050, audit actor FK should reference identities, got %q", got)
+	}
+}

@@ -1699,15 +1699,20 @@ export interface components {
             password: string;
         };
         Me: {
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description membership user-id at this host, else the global identity id
+             */
             id: string;
             email: string;
-            /** @description admin | user | super_admin */
+            /** @description admin | user | '' (role-less visitor at this host) */
             role: string;
-            /** @description tenant | platform */
+            /** @description tenant | platform (derived: tenant when a membership is resolved here) */
             realm: string;
             displayName?: string | null;
             emailVerified: boolean;
+            /** @description global super-admin capability */
+            isPlatformAdmin: boolean;
         };
         AdminUser: {
             /** Format: uuid */

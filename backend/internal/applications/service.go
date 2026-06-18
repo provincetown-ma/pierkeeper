@@ -117,8 +117,8 @@ type SubmitInput struct {
 	VesselName     string
 	VesselType     string
 	VesselLoaFt    *float64
-	VesselID       *uuid.UUID // optional: a holder-owned vessel to size the swing radius + snapshot
-	AuthedUserID   *uuid.UUID // set when the request is authenticated
+	VesselID       *uuid.UUID     // optional: a holder-owned vessel to size the swing radius + snapshot
+	AuthedUserID   *uuid.UUID     // set when the request is authenticated
 	Profile        map[string]any // applicant-profile field values captured at apply (keyed by field_key)
 	Host           string         // for the email link
 }
@@ -170,18 +170,35 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return ErrBadRequest
 			}
 			toEmail = in.ApplicantEmail
-			u, e := q.GetUserByEmail(ctx, in.ApplicantEmail)
-			if e == nil {
-				userID = u.ID
+			lowEmail := strings.ToLower(in.ApplicantEmail)
+			// Unified identity: ensure a global identity for the email (mint an unclaimed one
+			// if new), then ensure a membership at THIS tenant. A person who already applied at
+			// another municipality reuses their identity and simply gains a new membership.
+			var identityID uuid.UUID
+			if i, e := q.GetIdentityByEmail(ctx, lowEmail); e == nil {
+				identityID = i.ID
 			} else if errors.Is(e, pgx.ErrNoRows) {
-				cu, ce := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
-					TenantID: tenantID, Email: in.ApplicantEmail, Role: "user",
-					PasswordHash: nil, DisplayName: ptrOrNil(seamlessName),
+				ci, ce := q.CreateIdentity(ctx, gen.CreateIdentityParams{
+					Email: lowEmail, PasswordHash: nil, DisplayName: ptrOrNil(seamlessName),
 				})
 				if ce != nil {
 					return ce
 				}
-				userID, created = cu.ID, true
+				identityID = ci.ID
+			} else {
+				return e
+			}
+			idParam := pgtype.UUID{Bytes: identityID, Valid: true}
+			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: idParam, TenantID: tenantID}); e == nil {
+				userID = m.ID
+			} else if errors.Is(e, pgx.ErrNoRows) {
+				cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
+					TenantID: tenantID, IdentityID: idParam, Email: lowEmail, Role: "user",
+				})
+				if ce != nil {
+					return ce
+				}
+				userID, created = cm.ID, true
 			} else {
 				return e
 			}
@@ -354,9 +371,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		params := gen.CreateApplicationParams{
 			TenantID: tenantID, UserID: userID, PermitTypeID: permitTypeID, Note: in.Note,
 			ApplicantPhone: in.Phone, VesselName: in.VesselName, VesselType: in.VesselType, VesselLoaFt: in.VesselLoaFt,
-			VesselDraftFt:     draftFtPtr,
-			VesselID:          pgUUID(in.VesselID),
-			FieldValues:       fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
+			VesselDraftFt: draftFtPtr,
+			VesselID:      pgUUID(in.VesselID),
+			FieldValues:   fv, Status: initialStatus, WaitlistedAt: waitlistedAt,
 			ApplicationNumber: appNumber,
 		}
 

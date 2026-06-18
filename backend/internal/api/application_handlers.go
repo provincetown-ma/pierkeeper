@@ -69,8 +69,8 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		}
 	}
 	// authenticated tenant user → that user; else seamless via applicant email.
-	if id, ok := auth.IdentityFrom(ctx); ok && id.Realm == auth.RealmTenant {
-		uid := id.SubjectID
+	if id, ok := auth.IdentityFrom(ctx); ok && id.IsTenantMember() {
+		uid := id.MembershipID
 		in.AuthedUserID = &uid
 	} else if b.Applicant != nil {
 		if b.Applicant.Email != nil {
@@ -99,10 +99,10 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return ListMyApplications401Response{}, nil
 	}
-	rows, err := s.apps.ListMine(ctx, t.ID, id.SubjectID)
+	rows, err := s.apps.ListMine(ctx, t.ID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -116,10 +116,10 @@ func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsReq
 func (s *Server) WithdrawApplication(ctx context.Context, req WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return WithdrawApplication401Response{}, nil
 	}
-	err := s.apps.Withdraw(ctx, t.ID, req.Id, id.SubjectID)
+	err := s.apps.Withdraw(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return WithdrawApplication403Response{}, nil
@@ -169,7 +169,7 @@ func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *
 	if note != nil {
 		n = *note
 	}
-	return fn(ctx, t.ID, appID, id.SubjectID, hostFrom(ctx), n)
+	return fn(ctx, t.ID, appID, id.MembershipID, hostFrom(ctx), n)
 }
 
 func noteOf(b *TransitionRequest) *string {
@@ -263,10 +263,10 @@ func permitToAPI(p applications.Permit) Permit {
 func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return ListMyPermits401Response{}, nil
 	}
-	rows, err := s.apps.ListMyPermits(ctx, t.ID, id.SubjectID)
+	rows, err := s.apps.ListMyPermits(ctx, t.ID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -280,10 +280,10 @@ func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject
 func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) (GetMyPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return GetMyPermit401Response{}, nil
 	}
-	p, err := s.apps.GetMyPermit(ctx, t.ID, id.SubjectID, req.Id)
+	p, err := s.apps.GetMyPermit(ctx, t.ID, id.MembershipID, req.Id)
 	if errors.Is(err, applications.ErrNotFound) {
 		return GetMyPermit404Response{}, nil
 	}
@@ -320,10 +320,10 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) (RenewPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return RenewPermit401Response{}, nil
 	}
-	err := s.apps.RenewPermit(ctx, t.ID, id.SubjectID, req.Id)
+	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id)
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
 		return RenewPermit404Response{}, nil
@@ -359,7 +359,7 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
-	err := s.apps.RevokePermit(ctx, t.ID, req.Id, id.SubjectID)
+	err := s.apps.RevokePermit(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
 		return RevokePermit404Response{}, nil
@@ -396,7 +396,7 @@ func (s *Server) AssignPermitNumber(ctx context.Context, req AssignPermitNumberR
 	if req.Body == nil || strings.TrimSpace(req.Body.PermitNumber) == "" {
 		return AssignPermitNumber400Response{}, nil
 	}
-	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.SubjectID, req.Body.PermitNumber)
+	err := s.apps.AssignPermitNumber(ctx, t.ID, req.Id, id.MembershipID, req.Body.PermitNumber)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return AssignPermitNumber400Response{}, nil
@@ -583,7 +583,7 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
-	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostAdminMessage400Response{}, nil
@@ -605,7 +605,7 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
 	}
-	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return RequestApplicationInfo400Response{}, nil
@@ -623,10 +623,10 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicationMessagesRequestObject) (ListApplicationMessagesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return ListApplicationMessages401Response{}, nil
 	}
-	msgs, err := s.apps.ListMessagesForOwner(ctx, t.ID, req.Id, id.SubjectID)
+	msgs, err := s.apps.ListMessagesForOwner(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return ListApplicationMessages403Response{}, nil
@@ -647,13 +647,13 @@ func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicatio
 func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMessageRequestObject) (PostApplicantMessageResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return PostApplicantMessage401Response{}, nil
 	}
 	if req.Body == nil {
 		return PostApplicantMessage400Response{}, nil
 	}
-	m, err := s.apps.PostApplicantMessage(ctx, t.ID, req.Id, id.SubjectID, req.Body.Body)
+	m, err := s.apps.PostApplicantMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body)
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostApplicantMessage400Response{}, nil
@@ -685,7 +685,7 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 	if req.Body.Note != nil {
 		note = *req.Body.Note
 	}
-	err := s.apps.Propose(ctx, t.ID, req.Id, id.SubjectID, string(raw), permit, note)
+	err := s.apps.Propose(ctx, t.ID, req.Id, id.MembershipID, string(raw), permit, note)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -703,10 +703,10 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestObject) (AcceptProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return AcceptProposal401Response{}, nil
 	}
-	err := s.apps.Accept(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx))
+	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -724,10 +724,10 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequestObject) (DeclineProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || id.Realm != auth.RealmTenant {
+	if !okT || !okI || !id.IsTenantMember() {
 		return DeclineProposal401Response{}, nil
 	}
-	err := s.apps.Decline(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx))
+	err := s.apps.Decline(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return DeclineProposal403Response{}, nil
@@ -766,7 +766,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			opts.FieldValues = *req.Body.FieldValues
 		}
 	}
-	err := s.apps.Assign(ctx, t.ID, req.Id, id.SubjectID, hostFrom(ctx), note, opts)
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):

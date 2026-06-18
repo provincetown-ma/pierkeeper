@@ -42,12 +42,12 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		},
 	)
 	var created struct {
-		Id                string `json:"id"`
-		BillingPeriod     string `json:"billingPeriod"`
-		SpatialMode       string `json:"spatialMode"`
-		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
-		WaitlistMode      string `json:"waitlistMode"`
-		CapacityMode      string `json:"capacityMode"`
+		Id                       string `json:"id"`
+		BillingPeriod            string `json:"billingPeriod"`
+		SpatialMode              string `json:"spatialMode"`
+		WaitlistFeeCents         int    `json:"waitlistFeeCents"`
+		WaitlistMode             string `json:"waitlistMode"`
+		CapacityMode             string `json:"capacityMode"`
 		Capacity                 int    `json:"capacity"`
 		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
 		ExpirationMode           string `json:"expirationMode"`
@@ -100,12 +100,12 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		t.Fatalf("update permit type: %d", r.StatusCode)
 	}
 	var list []struct {
-		Id                string `json:"id"`
-		PriceCents        int    `json:"priceCents"`
-		BillingPeriod     string `json:"billingPeriod"`
-		SpatialMode       string `json:"spatialMode"`
-		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
-		WaitlistMode      string `json:"waitlistMode"`
+		Id                       string `json:"id"`
+		PriceCents               int    `json:"priceCents"`
+		BillingPeriod            string `json:"billingPeriod"`
+		SpatialMode              string `json:"spatialMode"`
+		WaitlistFeeCents         int    `json:"waitlistFeeCents"`
+		WaitlistMode             string `json:"waitlistMode"`
 		CapacityMode             string `json:"capacityMode"`
 		Capacity                 int    `json:"capacity"`
 		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
@@ -119,12 +119,12 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
 	// Besides the built-in Mooring type (spatial_mode='mooring'), only the Kayak rack we built.
 	var built []struct {
-		Id                string `json:"id"`
-		PriceCents        int    `json:"priceCents"`
-		BillingPeriod     string `json:"billingPeriod"`
-		SpatialMode       string `json:"spatialMode"`
-		WaitlistFeeCents  int    `json:"waitlistFeeCents"`
-		WaitlistMode      string `json:"waitlistMode"`
+		Id                       string `json:"id"`
+		PriceCents               int    `json:"priceCents"`
+		BillingPeriod            string `json:"billingPeriod"`
+		SpatialMode              string `json:"spatialMode"`
+		WaitlistFeeCents         int    `json:"waitlistFeeCents"`
+		WaitlistMode             string `json:"waitlistMode"`
 		CapacityMode             string `json:"capacityMode"`
 		Capacity                 int    `json:"capacity"`
 		WaitlistAutoOffer        bool   `json:"waitlistAutoOffer"`
@@ -312,9 +312,16 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
+	// Unified identity: credential on the global identity, admin user is a membership.
+	var glIdentity uuid.UUID
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,status)
+		 VALUES ('boss@gloucester.test',$1,now(),'GL Admin','active') RETURNING id`, ghash).Scan(&glIdentity); err != nil {
+		t.Fatalf("seed gloucester identity: %v", err)
+	}
 	if _, err := e.superPool.Exec(ctx,
-		`INSERT INTO users (tenant_id,email,role,status,password_hash,email_verified_at,display_name)
-		 VALUES ($1,'boss@gloucester.test','admin','active',$2,now(),'GL Admin')`, gtid, ghash); err != nil {
+		`INSERT INTO users (tenant_id,identity_id,email,role,status,password_hash,email_verified_at,display_name)
+		 VALUES ($1,$2,'boss@gloucester.test','admin','active',$3,now(),'GL Admin')`, gtid, glIdentity, ghash); err != nil {
 		t.Fatalf("seed gloucester admin: %v", err)
 	}
 	gl := e.client(t, "gloucester.localhost")

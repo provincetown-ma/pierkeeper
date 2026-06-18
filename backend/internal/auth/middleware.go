@@ -6,11 +6,16 @@ import (
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
+
+// pgUUID wraps a uuid.UUID as a (valid) pgtype.UUID for queries whose param maps to a
+// nullable column (e.g. users.identity_id).
+func pgUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 // LoadIdentity resolves the session principal, binds it to the resolved host, and
 // stores the Identity in context. MUST run after scs.LoadAndSave and
@@ -27,49 +32,44 @@ func LoadIdentity(store *db.Store, sessions *scs.SessionManager) func(http.Handl
 	}
 }
 
+// resolvePrincipal builds the request principal: the global identity from the session, plus
+// the membership resolved for the CURRENT host (zero if the apex or a role-less visitor).
+// Cookies are host-scoped, so a session minted at one host is never even presented at another;
+// the per-host membership lookup is what makes the same identity an admin at one tenant and a
+// role-less visitor at another. Any inconsistency fails closed to anonymous.
 func resolvePrincipal(ctx context.Context, store *db.Store, sessions *scs.SessionManager) *Identity {
-	realm := Realm(sessions.GetString(ctx, sessRealm))
-	subjectID, err := uuid.Parse(sessions.GetString(ctx, sessSubject))
+	identityID, err := uuid.Parse(sessions.GetString(ctx, sessIdentity))
 	if err != nil {
 		return nil
 	}
-	tenant, hasTenant := tenancy.FromContext(ctx)
+	return resolveIdentity(ctx, store, identityID)
+}
 
-	switch realm {
-	case RealmTenant:
-		// A tenant session is valid only on its own tenant's host.
-		if !hasTenant || sessions.GetString(ctx, sessTenant) != tenant.ID.String() {
-			return nil
-		}
-		var id *Identity
+// resolveIdentity builds the principal for identityID at the current host (identity + the
+// membership resolved for the resolved tenant, if any). Shared by the request middleware and
+// by Service.Resolve (used right after login to return a Me reflecting role-here).
+func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID) *Identity {
+	ident, err := store.Queries().GetIdentityByID(ctx, identityID)
+	if err != nil || ident.Status != "active" {
+		return nil
+	}
+	id := &Identity{
+		IdentityID: ident.ID, Email: ident.Email, DisplayName: deref(ident.DisplayName),
+		EmailVerified: ident.EmailVerifiedAt.Valid, IsPlatformAdmin: ident.IsPlatformAdmin,
+	}
+	if tenant, ok := tenancy.FromContext(ctx); ok {
+		// Resolve the membership for THIS host (RLS-scoped). Absent => role-less visitor.
 		_ = store.WithTenantTx(ctx, tenant.ID, func(q *gen.Queries) error {
-			u, e := q.GetUserByID(ctx, subjectID)
-			if e != nil || u.Status != "active" {
-				return e
-			}
-			id = &Identity{
-				Realm: RealmTenant, SubjectID: u.ID, TenantID: tenant.ID, Email: u.Email,
-				Role: u.Role, DisplayName: deref(u.DisplayName), EmailVerified: u.EmailVerifiedAt.Valid,
+			m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenant.ID})
+			if e == nil && m.Status == "active" {
+				id.TenantID = tenant.ID
+				id.MembershipID = m.ID
+				id.Role = m.Role
 			}
 			return nil
 		})
-		return id
-
-	case RealmPlatform:
-		// A platform session is valid only at the apex (no resolved tenant).
-		if hasTenant {
-			return nil
-		}
-		a, e := store.Queries().GetPlatformAdminByID(ctx, subjectID)
-		if e != nil || a.Status != "active" {
-			return nil
-		}
-		return &Identity{
-			Realm: RealmPlatform, SubjectID: a.ID, Email: a.Email, Role: RoleSuperAdmin,
-			DisplayName: deref(a.DisplayName), EmailVerified: a.EmailVerifiedAt.Valid,
-		}
 	}
-	return nil
+	return id
 }
 
 // RequireAuth rejects anonymous requests with 401.
@@ -91,7 +91,7 @@ func RequireAdmin(next http.Handler) http.Handler {
 			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
-		if id.Role != RoleAdmin && id.Role != RoleSuperAdmin {
+		if !id.IsAdminHere() {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -99,7 +99,7 @@ func RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-// RequireSuperAdmin allows only the platform realm.
+// RequireSuperAdmin allows only a platform super-admin (any host).
 func RequireSuperAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := IdentityFrom(r.Context())
@@ -107,7 +107,7 @@ func RequireSuperAdmin(next http.Handler) http.Handler {
 			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
 		}
-		if id.Realm != RealmPlatform {
+		if !id.IsPlatformAdmin {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

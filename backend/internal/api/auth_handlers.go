@@ -4,31 +4,44 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-// meFrom builds the API Me payload from an internal identity.
+// meFrom builds the API Me payload from an internal identity. Id is the membership user-id at
+// this host when present (the acting tenant user), else the global identity id (apex). Realm is
+// derived for backward-compat: "tenant" when a membership is resolved here, else "platform".
 func meFrom(id *auth.Identity) Me {
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
 		dn = &d
 	}
+	who := id.MembershipID
+	if who == uuid.Nil {
+		who = id.IdentityID
+	}
+	realm := "platform"
+	if id.IsTenantMember() {
+		realm = "tenant"
+	}
 	return Me{
-		Id:            id.SubjectID,
-		Email:         id.Email,
-		Role:          id.Role,
-		Realm:         string(id.Realm),
-		DisplayName:   dn,
-		EmailVerified: id.EmailVerified,
+		Id:              who,
+		Email:           id.Email,
+		Role:            id.Role,
+		Realm:           realm,
+		DisplayName:     dn,
+		EmailVerified:   id.EmailVerified,
+		IsPlatformAdmin: id.IsPlatformAdmin,
 	}
 }
 
-// startSession renews the session id (prevents fixation) and stores the principal.
-func (s *Server) startSession(ctx context.Context, id *auth.Identity) {
+// startSession renews the session id (prevents fixation) and stores the global identity.
+func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) {
 	s.sessions.RenewToken(ctx) //nolint:errcheck
-	auth.PutSession(ctx, s.sessions, *id)
+	auth.PutSession(ctx, s.sessions, identityID)
 	auth.EnsureCSRF(ctx, s.sessions)
 }
 
@@ -52,7 +65,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err != nil {
 		return nil, err
 	}
-	s.startSession(ctx, id)
+	s.startSession(ctx, id.IdentityID)
 	return Register200JSONResponse(meFrom(id)), nil
 }
 
@@ -60,20 +73,18 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 	if req.Body == nil {
 		return Login401Response{}, nil
 	}
-	var (
-		id  *auth.Identity
-		err error
-	)
-	if t, ok := tenancy.FromContext(ctx); ok {
-		id, err = s.auth.Login(ctx, t.ID, string(req.Body.Email), req.Body.Password)
-	} else {
-		id, err = s.auth.LoginPlatform(ctx, string(req.Body.Email), req.Body.Password)
-	}
+	// One global credential authenticates at any host.
+	identityID, err := s.auth.LoginIdentity(ctx, string(req.Body.Email), req.Body.Password)
 	if err != nil {
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}
-	s.startSession(ctx, id)
+	s.startSession(ctx, identityID)
+	// Re-resolve the principal for THIS host so the response reflects role-here.
+	id := s.auth.Resolve(ctx, identityID)
+	if id == nil {
+		return Login401Response{}, nil
+	}
 	return Login200JSONResponse(meFrom(id)), nil
 }
 
@@ -93,11 +104,11 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {
-	t, ok := tenancy.FromContext(ctx)
-	if !ok || req.Body == nil {
+	if req.Body == nil {
 		return VerifyEmail400Response{}, nil
 	}
-	if err := s.auth.VerifyEmail(ctx, t.ID, req.Body.Token); err != nil {
+	// Tokens are identity-wide — verifying works at any host (apex or tenant).
+	if err := s.auth.VerifyEmail(ctx, req.Body.Token); err != nil {
 		if errors.Is(err, auth.ErrInvalidToken) {
 			return VerifyEmail400Response{}, nil
 		}
@@ -107,8 +118,8 @@ func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) 
 }
 
 func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationRequestObject) (ResendVerificationResponseObject, error) {
-	if t, ok := tenancy.FromContext(ctx); ok && req.Body != nil {
-		if err := s.auth.ResendVerification(ctx, t.ID, hostFrom(ctx), string(req.Body.Email)); err != nil {
+	if req.Body != nil {
+		if err := s.auth.ResendVerification(ctx, hostFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}
@@ -117,13 +128,8 @@ func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationR
 
 func (s *Server) RequestPasswordReset(ctx context.Context, req RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error) {
 	if req.Body != nil {
-		var err error
-		if t, ok := tenancy.FromContext(ctx); ok {
-			err = s.auth.RequestSetPassword(ctx, t.ID, hostFrom(ctx), string(req.Body.Email))
-		} else {
-			err = s.auth.RequestSetPasswordPlatform(ctx, hostFrom(ctx), string(req.Body.Email))
-		}
-		if err != nil {
+		// Identity-wide reset: one link covers every municipality. Works at any host.
+		if err := s.auth.RequestSetPassword(ctx, hostFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}
@@ -134,13 +140,7 @@ func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) 
 	if req.Body == nil {
 		return SetPassword400Response{}, nil
 	}
-	var err error
-	if t, ok := tenancy.FromContext(ctx); ok {
-		err = s.auth.SetPassword(ctx, t.ID, req.Body.Token, req.Body.Password)
-	} else {
-		err = s.auth.SetPasswordPlatform(ctx, req.Body.Token, req.Body.Password)
-	}
-	if err != nil {
+	if err := s.auth.SetPassword(ctx, req.Body.Token, req.Body.Password); err != nil {
 		if errors.Is(err, auth.ErrInvalidToken) {
 			return SetPassword400Response{}, nil
 		}

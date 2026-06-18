@@ -149,7 +149,7 @@ func (s *Server) ListMyVessels(ctx context.Context, _ ListMyVesselsRequestObject
 	if !ok {
 		return ListMyVessels401Response{}, nil
 	}
-	vs, err := s.vessels.ListMine(ctx, id.TenantID, id.SubjectID)
+	vs, err := s.vessels.ListMine(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (s *Server) CreateVessel(ctx context.Context, req CreateVesselRequestObject
 	if req.Body == nil {
 		return CreateVessel400Response{}, nil
 	}
-	newID, err := s.vessels.Create(ctx, id.TenantID, id.SubjectID, buildVesselWrite(*req.Body))
+	newID, err := s.vessels.Create(ctx, id.TenantID, id.MembershipID, buildVesselWrite(*req.Body))
 	switch {
 	case errors.Is(err, vessels.ErrVesselTypeUnknown):
 		return CreateVessel400Response{}, nil // unknown type on create is a bad request body
@@ -177,7 +177,7 @@ func (s *Server) CreateVessel(ctx context.Context, req CreateVesselRequestObject
 	case err != nil:
 		return nil, err
 	}
-	v, err := s.echoVessel(ctx, id.TenantID, id.SubjectID, newID)
+	v, err := s.echoVessel(ctx, id.TenantID, id.MembershipID, newID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (s *Server) GetVessel(ctx context.Context, req GetVesselRequestObject) (Get
 	if !ok {
 		return GetVessel401Response{}, nil
 	}
-	v, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id)
+	v, err := s.vessels.Get(ctx, id.TenantID, id.MembershipID, req.Id)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return GetVessel404Response{}, nil
@@ -211,7 +211,7 @@ func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject
 	}
 	// Resolve ownership first so a cross-user edit returns a precise 404/403 rather than the
 	// service's silent WHERE id AND user_id no-op.
-	if _, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+	if _, err := s.vessels.Get(ctx, id.TenantID, id.MembershipID, req.Id); err != nil {
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return UpdateVessel404Response{}, nil
@@ -221,7 +221,7 @@ func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject
 			return nil, err
 		}
 	}
-	err := s.vessels.Update(ctx, id.TenantID, id.SubjectID, req.Id, buildVesselWrite(*req.Body))
+	err := s.vessels.Update(ctx, id.TenantID, id.MembershipID, req.Id, buildVesselWrite(*req.Body))
 	switch {
 	case errors.Is(err, vessels.ErrVesselTypeUnknown):
 		return UpdateVessel400Response{}, nil
@@ -230,7 +230,7 @@ func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject
 	case err != nil:
 		return nil, err
 	}
-	v, err := s.echoVessel(ctx, id.TenantID, id.SubjectID, req.Id)
+	v, err := s.echoVessel(ctx, id.TenantID, id.MembershipID, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 		return DeleteVessel401Response{}, nil
 	}
 	// Resolve ownership first (precise 404/403 instead of a silent no-op delete).
-	if _, err := s.vessels.Get(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+	if _, err := s.vessels.Get(ctx, id.TenantID, id.MembershipID, req.Id); err != nil {
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return DeleteVessel404Response{}, nil
@@ -253,7 +253,7 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 			return nil, err
 		}
 	}
-	if err := s.vessels.Delete(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+	if err := s.vessels.Delete(ctx, id.TenantID, id.MembershipID, req.Id); err != nil {
 		return nil, err
 	}
 	return DeleteVessel204Response{}, nil
@@ -266,7 +266,7 @@ func (s *Server) ListMyInsurance(ctx context.Context, _ ListMyInsuranceRequestOb
 	if !ok {
 		return ListMyInsurance401Response{}, nil
 	}
-	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,11 +285,11 @@ func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequest
 	if req.Body == nil || req.Body.InsuredName == "" {
 		return CreateInsurance400Response{}, nil
 	}
-	newID, err := s.vessels.CreatePolicy(ctx, id.TenantID, id.SubjectID, policyFromInput(*req.Body))
+	newID, err := s.vessels.CreatePolicy(ctx, id.TenantID, id.MembershipID, policyFromInput(*req.Body))
 	if err != nil {
 		return nil, err
 	}
-	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +310,7 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 		return UpdateInsurance400Response{}, nil
 	}
 	// Resolve ownership first for a precise 404/403.
-	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	ps, err := s.vessels.ListPolicies(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -324,10 +324,10 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 	if !owned {
 		return UpdateInsurance404Response{}, nil
 	}
-	if err := s.vessels.UpdatePolicy(ctx, id.TenantID, id.SubjectID, req.Id, policyFromInput(*req.Body)); err != nil {
+	if err := s.vessels.UpdatePolicy(ctx, id.TenantID, id.MembershipID, req.Id, policyFromInput(*req.Body)); err != nil {
 		return nil, err
 	}
-	ps, err = s.vessels.ListPolicies(ctx, id.TenantID, id.SubjectID)
+	ps, err = s.vessels.ListPolicies(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +344,7 @@ func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequest
 	if !ok {
 		return DeleteInsurance401Response{}, nil
 	}
-	if err := s.vessels.DeletePolicy(ctx, id.TenantID, id.SubjectID, req.Id); err != nil {
+	if err := s.vessels.DeletePolicy(ctx, id.TenantID, id.MembershipID, req.Id); err != nil {
 		return nil, err
 	}
 	return DeleteInsurance204Response{}, nil
@@ -356,7 +356,7 @@ func (s *Server) ListAdminVessels(ctx context.Context, _ ListAdminVesselsRequest
 	if !ok {
 		return ListAdminVessels401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return ListAdminVessels403Response{}, nil
 	}
 	vs, err := s.vessels.ListForTenant(ctx, id.TenantID)

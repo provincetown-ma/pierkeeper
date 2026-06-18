@@ -69,9 +69,17 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Unified identity: the credential lives on the global identity; the admin user is a
+	// membership linked to it (login authenticates the identity).
+	var adminIdentity uuid.UUID
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id,email,role,status,password_hash,email_verified_at,display_name)
-		 VALUES ($1,'boss@ptown.test','admin','active',$2,now(),'Boss Admin') RETURNING id`, tid, hash).Scan(&ownerID); err != nil {
+		`INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		 VALUES ('boss@ptown.test',$1,now(),'Boss Admin',false,'active') RETURNING id`, hash).Scan(&adminIdentity); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,identity_id,email,role,status,password_hash,email_verified_at,display_name)
+		 VALUES ($1,$2,'boss@ptown.test','admin','active',$3,now(),'Boss Admin') RETURNING id`, tid, adminIdentity, hash).Scan(&ownerID); err != nil {
 		t.Fatal(err)
 	}
 

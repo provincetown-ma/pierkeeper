@@ -6,6 +6,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// Realm is retained as a thin compatibility label. Under the unified-identity model there is
+// ONE global credential; "realm" no longer gates authentication. It survives only where a few
+// call sites still annotate intent (tenant-context vs apex/platform-context).
 type Realm string
 
 const (
@@ -20,16 +23,28 @@ const (
 	RoleSuperAdmin = "super_admin"
 )
 
-// Identity is the authenticated principal for a request (nil/absent if anonymous).
+// Identity is the authenticated principal for a request (nil/absent if anonymous). The
+// credential is global (the identities table); the membership fields carry the principal's
+// context AT THE CURRENT HOST (zero if the apex or a role-less visitor).
 type Identity struct {
-	Realm         Realm
-	SubjectID     uuid.UUID // users.id or platform_admins.id
-	TenantID      uuid.UUID // tenant realm only
-	Email         string
-	Role          string // "admin" | "user" (tenant) ; "super_admin" (platform)
-	DisplayName   string
-	EmailVerified bool
+	IdentityID      uuid.UUID // identities.id — always present for an authenticated principal
+	Email           string
+	DisplayName     string
+	EmailVerified   bool
+	IsPlatformAdmin bool // folds the former super-admin realm
+
+	// Per-host membership context (zero if apex or a role-less visitor):
+	TenantID     uuid.UUID // the resolved host's tenant
+	MembershipID uuid.UUID // users.id at this tenant (zero if no membership here)
+	Role         string    // "admin" | "user" | "" (role-less at this host)
 }
+
+// IsAdminHere reports a tenant admin at the current host OR a platform super-admin.
+func (i *Identity) IsAdminHere() bool { return i.Role == RoleAdmin || i.IsPlatformAdmin }
+
+// IsTenantMember reports whether the principal has an active membership at the current host
+// (i.e. acts as a tenant user here, as opposed to the apex or a role-less visitor).
+func (i *Identity) IsTenantMember() bool { return i.MembershipID != uuid.Nil }
 
 type idCtxKey struct{}
 

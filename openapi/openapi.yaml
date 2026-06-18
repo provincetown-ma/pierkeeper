@@ -1344,14 +1344,15 @@ components:
         password: { type: string, minLength: 10 }
     Me:
       type: object
-      required: [id, email, role, realm, emailVerified]
+      required: [id, email, role, realm, emailVerified, isPlatformAdmin]
       properties:
-        id: { type: string, format: uuid }
+        id: { type: string, format: uuid, description: "membership user-id at this host, else the global identity id" }
         email: { type: string }
-        role: { type: string, description: "admin | user | super_admin" }
-        realm: { type: string, description: "tenant | platform" }
+        role: { type: string, description: "admin | user | '' (role-less visitor at this host)" }
+        realm: { type: string, description: "tenant | platform (derived: tenant when a membership is resolved here)" }
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
+        isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
     AdminUser:
       type: object
       required: [id, email, role, status, emailVerified]

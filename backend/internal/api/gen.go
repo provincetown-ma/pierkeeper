@@ -1307,15 +1307,20 @@ type MapSettingsDepthUnit string
 
 // Me defines model for Me.
 type Me struct {
-	DisplayName   *string            `json:"displayName,omitempty"`
-	Email         string             `json:"email"`
-	EmailVerified bool               `json:"emailVerified"`
-	Id            openapi_types.UUID `json:"id"`
+	DisplayName   *string `json:"displayName,omitempty"`
+	Email         string  `json:"email"`
+	EmailVerified bool    `json:"emailVerified"`
 
-	// Realm tenant | platform
+	// Id membership user-id at this host, else the global identity id
+	Id openapi_types.UUID `json:"id"`
+
+	// IsPlatformAdmin global super-admin capability
+	IsPlatformAdmin bool `json:"isPlatformAdmin"`
+
+	// Realm tenant | platform (derived: tenant when a membership is resolved here)
 	Realm string `json:"realm"`
 
-	// Role admin | user | super_admin
+	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
 }
 

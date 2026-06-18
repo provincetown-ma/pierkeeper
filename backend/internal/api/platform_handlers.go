@@ -13,10 +13,10 @@ import (
 // group is already guarded by auth.RequireSuperAdmin; this is defense-in-depth.
 func platformActor(ctx context.Context) (platform.Actor, bool) {
 	id, ok := auth.IdentityFrom(ctx)
-	if !ok || id.Realm != auth.RealmPlatform {
+	if !ok || !id.IsPlatformAdmin {
 		return platform.Actor{}, false
 	}
-	return platform.Actor{ID: id.SubjectID, Email: id.Email}, true
+	return platform.Actor{ID: id.IdentityID, Email: id.Email}, true
 }
 
 // buildDetail assembles a MunicipalityDetail (tenant + domains + admins). Admins live in

@@ -16,7 +16,7 @@ import (
 //
 // Returns ok=false when a super-admin omitted/!resolved the slug.
 func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
-	if id.Realm == auth.RealmTenant {
+	if id.Role == auth.RoleAdmin {
 		return id.TenantID, hostFrom(ctx), true
 	}
 	if slug == nil || *slug == "" {
@@ -87,7 +87,7 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	}
 	return CreateAdmin200JSONResponse(AdminUser{
 		Id: created.ID, Email: created.Email, Role: created.Role, Status: created.Status,
-		DisplayName: created.DisplayName, EmailVerified: created.EmailVerifiedAt.Valid,
+		DisplayName: created.DisplayName, EmailVerified: created.EmailVerified,
 	}), nil
 }
 
@@ -96,7 +96,7 @@ func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject
 	if !ok {
 		return GetAdminUser401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return GetAdminUser403Response{}, nil
 	}
 	row, err := s.auth.GetAdminUser(ctx, id.TenantID, req.Id)
@@ -119,7 +119,7 @@ func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequest
 	}
 	// Deactivation is scoped to a tenant admin's own municipality in this deliverable
 	// (cross-tenant deactivation belongs to the later platform console).
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return DeactivateAdmin403Response{}, nil
 	}
 	if err := s.auth.DeactivateUser(ctx, id.TenantID, req.Id); err != nil {
@@ -133,7 +133,7 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	if !ok {
 		return ReactivateAdmin401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return ReactivateAdmin403Response{}, nil
 	}
 	if err := s.auth.ReactivateUser(ctx, id.TenantID, req.Id); err != nil {
@@ -148,7 +148,7 @@ func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVessel
 	if !ok {
 		return GetAdminUserVessels401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return GetAdminUserVessels403Response{}, nil
 	}
 	vs, err := s.vessels.ListForUser(ctx, id.TenantID, req.Id)
@@ -169,7 +169,7 @@ func (s *Server) GetAdminUserInsurance(ctx context.Context, req GetAdminUserInsu
 	if !ok {
 		return GetAdminUserInsurance401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return GetAdminUserInsurance403Response{}, nil
 	}
 	ps, err := s.vessels.ListPoliciesForUser(ctx, id.TenantID, req.Id)

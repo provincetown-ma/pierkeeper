@@ -103,7 +103,9 @@ func setupAPI(t *testing.T) *env {
 		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ('` + tenantA.String() + `','provincetown.localhost',true)`,
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester')`,
 		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) SELECT id,'gloucester.localhost',true FROM tenants WHERE slug='glou'`,
-		`INSERT INTO platform_admins (email,status) VALUES ('ops@harbor.app','active')`,
+		// The super-admin is now a global identity with is_platform_admin=true (folds the old
+		// platform_admins row). No password yet — claimed via the apex set-password flow.
+		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
 		// seeds it only for tenants present at migrate time; mirrors platform.Create).
 		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
@@ -246,7 +248,7 @@ func TestAuthMatrix(t *testing.T) {
 
 	t.Run("claim_unclaimed_then_login", func(t *testing.T) {
 		// An action mints an unclaimed account.
-		if _, err := e.authsvc.GetOrCreateUser(context.Background(), e.tenantA, "claim@ptown.test", "Claimy"); err != nil {
+		if _, err := e.authsvc.GetOrCreateMembership(context.Background(), e.tenantA, "claim@ptown.test", "Claimy"); err != nil {
 			t.Fatal(err)
 		}
 		c := e.client(t, ptown)
@@ -261,11 +263,14 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("cross_tenant_session_rejected", func(t *testing.T) {
+	t.Run("session_carries_no_role_at_a_host_without_membership", func(t *testing.T) {
+		// Unified identity: a session is just the global identity; cookies stay host-scoped, so
+		// in a browser a ptown cookie is never sent to glou. If one IS replayed, the principal is
+		// still only a ROLE-LESS visitor at glou (no membership there) — never an admin. That
+		// membership boundary (not a realm/host binding) is the security property now.
 		c := e.client(t, ptown)
 		c.ensureCSRF()
 		c.post("/api/v1/auth/register", obj("email", "x@ptown.test", "password", "supersecret12"))
-		// Steal the session cookie and replay it against Gloucester's host.
 		var sessionCookie *http.Cookie
 		ptownURL, _ := url.Parse("http://" + ptown)
 		for _, ck := range c.http.Jar.Cookies(ptownURL) {
@@ -276,25 +281,47 @@ func TestAuthMatrix(t *testing.T) {
 		if sessionCookie == nil {
 			t.Fatal("no session cookie issued")
 		}
+		// Replayed at glou: authenticated identity, but role-less (no glou membership).
 		req, _ := http.NewRequest(http.MethodGet, "http://"+glou+"/api/v1/auth/me", nil)
 		req.AddCookie(sessionCookie)
-		resp, err := c.http.Do(req) // same transport, different host
+		resp, err := c.http.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if resp.StatusCode != 401 {
-			t.Fatalf("cross-tenant replay should be 401, got %d", resp.StatusCode)
+		if resp.StatusCode != 200 {
+			t.Fatalf("identity is authenticated at glou (role-less), want 200, got %d", resp.StatusCode)
+		}
+		var me struct {
+			Role            string `json:"role"`
+			IsPlatformAdmin bool   `json:"isPlatformAdmin"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&me)
+		resp.Body.Close()
+		if me.Role != "" || me.IsPlatformAdmin {
+			t.Fatalf("ptown user must be role-less at glou, got role=%q platformAdmin=%v", me.Role, me.IsPlatformAdmin)
+		}
+		// And an admin route at glou is forbidden (no admin role there).
+		areq, _ := http.NewRequest(http.MethodGet, "http://"+glou+"/api/v1/admin/users", nil)
+		areq.AddCookie(sessionCookie)
+		aresp, err := c.http.Do(areq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		aresp.Body.Close()
+		if aresp.StatusCode != 403 {
+			t.Fatalf("role-less visitor hitting /admin/users at glou should 403, got %d", aresp.StatusCode)
 		}
 	})
 
-	t.Run("realm_separation_and_platform_claim", func(t *testing.T) {
-		// Tenant user cannot authenticate at the apex.
+	t.Run("global_login_at_any_host_plus_platform_claim", func(t *testing.T) {
+		// A tenant user's global credential authenticates at the apex too — they land role-less
+		// (the chooser would then offer their municipalities).
 		ca := e.client(t, apex)
 		ca.ensureCSRF()
-		if r := ca.post("/api/v1/auth/login", obj("email", "a@ptown.test", "password", "supersecret12")); r.StatusCode != 401 {
-			t.Fatalf("tenant user at apex should 401, got %d", r.StatusCode)
+		if r := ca.post("/api/v1/auth/login", obj("email", "a@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+			t.Fatalf("tenant user login at apex should 200 (global credential), got %d", r.StatusCode)
 		}
-		// Super-admin claims password at apex, then logs in only at apex.
+		// Super-admin claims a password at the apex, then logs in.
 		ca.post("/api/v1/auth/request-password-reset", obj("email", "ops@harbor.app"))
 		if r := ca.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "superadminpw12")); r.StatusCode != 204 {
 			t.Fatalf("platform set-password: %d", r.StatusCode)
@@ -302,14 +329,24 @@ func TestAuthMatrix(t *testing.T) {
 		if r := ca.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 			t.Fatalf("platform login: %d", r.StatusCode)
 		}
-		if r := ca.get("/api/v1/auth/me"); r.StatusCode != 200 {
-			t.Fatalf("platform me: %d", r.StatusCode)
+		mr := ca.get("/api/v1/auth/me")
+		if mr.StatusCode != 200 {
+			t.Fatalf("platform me: %d", mr.StatusCode)
 		}
-		// Super-admin credentials do NOT work at a tenant host.
+		var me struct {
+			IsPlatformAdmin bool `json:"isPlatformAdmin"`
+		}
+		_ = json.NewDecoder(mr.Body).Decode(&me)
+		mr.Body.Close()
+		if !me.IsPlatformAdmin {
+			t.Fatal("super-admin me should report isPlatformAdmin=true")
+		}
+		// The same global super-admin credential also authenticates at a tenant host (role-less
+		// there unless they hold a membership) — the credential is global, not realm-bound.
 		ct := e.client(t, ptown)
 		ct.ensureCSRF()
-		if r := ct.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 401 {
-			t.Fatalf("super-admin at tenant host should 401, got %d", r.StatusCode)
+		if r := ct.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+			t.Fatalf("super-admin login at tenant host should 200 (global credential), got %d", r.StatusCode)
 		}
 	})
 
@@ -331,16 +368,18 @@ func TestAuthMatrix(t *testing.T) {
 		}
 	})
 
-	t.Run("cross_realm_token_rejected", func(t *testing.T) {
-		// A platform set-password token must not be consumable at a tenant host.
+	t.Run("identity_token_consumable_at_any_host", func(t *testing.T) {
+		// A set-password token is identity-wide: requested at the apex, it is consumable at ANY
+		// host (one claim/reset covers every municipality). This is the inverse of the old
+		// realm-pinned token rule.
 		ca := e.client(t, apex)
 		ca.ensureCSRF()
 		ca.post("/api/v1/auth/request-password-reset", obj("email", "ops@harbor.app"))
-		platformToken := e.mailer.token()
+		token := e.mailer.token()
 		ct := e.client(t, ptown)
 		ct.ensureCSRF()
-		if r := ct.post("/api/v1/auth/set-password", obj("token", platformToken, "password", "whatever123456")); r.StatusCode != 400 {
-			t.Fatalf("platform token at tenant host should 400, got %d", r.StatusCode)
+		if r := ct.post("/api/v1/auth/set-password", obj("token", token, "password", "whatever123456")); r.StatusCode != 204 {
+			t.Fatalf("identity token at a tenant host should 204, got %d", r.StatusCode)
 		}
 	})
 }

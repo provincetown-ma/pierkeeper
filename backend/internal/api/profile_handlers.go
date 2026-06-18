@@ -59,7 +59,7 @@ func (s *Server) GetProfileSchema(ctx context.Context, _ GetProfileSchemaRequest
 	if !ok {
 		return GetProfileSchema401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return GetProfileSchema403Response{}, nil
 	}
 	flds, builtIns, err := s.profile.GetSchema(ctx, id.TenantID)
@@ -77,7 +77,7 @@ func (s *Server) SaveProfileSchema(ctx context.Context, req SaveProfileSchemaReq
 	if !ok {
 		return SaveProfileSchema401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return SaveProfileSchema403Response{}, nil
 	}
 	if req.Body == nil {
@@ -129,7 +129,7 @@ func (s *Server) GetMyProfile(ctx context.Context, _ GetMyProfileRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.profile.GetProfile(ctx, id.TenantID, id.SubjectID)
+	values, err := s.profile.GetProfile(ctx, id.TenantID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Server) SaveMyProfile(ctx context.Context, req SaveMyProfileRequestObje
 	if req.Body == nil {
 		return SaveMyProfile400Response{}, nil
 	}
-	merged, err := s.profile.SaveProfile(ctx, id.TenantID, id.SubjectID, req.Body.Values)
+	merged, err := s.profile.SaveProfile(ctx, id.TenantID, id.MembershipID, req.Body.Values)
 	switch {
 	case errors.Is(err, profile.ErrBadRequest):
 		return SaveMyProfile400Response{}, nil
@@ -171,7 +171,7 @@ func (s *Server) GetAdminUserProfile(ctx context.Context, req GetAdminUserProfil
 	if !ok {
 		return GetAdminUserProfile401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return GetAdminUserProfile403Response{}, nil
 	}
 	flds, values, err := s.profile.GetProfileForUser(ctx, id.TenantID, req.Id)
@@ -191,7 +191,7 @@ func (s *Server) SaveAdminUserProfile(ctx context.Context, req SaveAdminUserProf
 	if !ok {
 		return SaveAdminUserProfile401Response{}, nil
 	}
-	if id.Realm != auth.RealmTenant || id.Role != auth.RoleAdmin {
+	if id.Role != auth.RoleAdmin {
 		return SaveAdminUserProfile403Response{}, nil
 	}
 	if req.Body == nil {

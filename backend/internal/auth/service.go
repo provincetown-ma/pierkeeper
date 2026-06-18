@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,12 +35,14 @@ const (
 // https://provincetown.localhost/set-password?token=RAW
 type LinkBuilder func(host, path, rawToken string) string
 
-// Service holds the auth flows for both realms (tenant users + platform admins).
+// Service holds the unified-identity auth flows: one global credential (identities), claimed
+// per-host via memberships (users). The credential + claim/reset/verify tokens are global; a
+// membership simply links an identity to a tenant with a role.
 type Service struct {
 	store      *db.Store
 	mailer     Mailer
 	link       LinkBuilder
-	invalidate func(subjectID uuid.UUID) error
+	invalidate func(identityID uuid.UUID) error
 	now        func() time.Time
 }
 
@@ -53,15 +56,51 @@ func NewService(store *db.Store, mailer Mailer, link LinkBuilder) *Service {
 	}
 }
 
-// SetSessionInvalidator wires the function that kills a principal's other sessions
+// SetSessionInvalidator wires the function that kills an identity's other sessions
 // (called after a password is set/reset). Defaults to a no-op.
 func (s *Service) SetSessionInvalidator(fn func(uuid.UUID) error) { s.invalidate = fn }
 
-// ---------- tenant realm ----------
+// AdminMembership is the result of creating/finding a tenant admin: the membership identifiers
+// plus the identity-owned display name + verification (which no longer live on users).
+type AdminMembership struct {
+	ID            uuid.UUID
+	Email         string
+	Role          string
+	Status        string
+	DisplayName   *string // identity-owned (nil when unset)
+	EmailVerified bool
+}
 
-// Register creates a tenant `user` with a password, emails a verification link, and
-// returns the identity. Errors ErrEmailTaken on a same-tenant duplicate.
+// ---------- credential (global identity) ----------
+
+// LoginIdentity authenticates the global credential at ANY host. Returns the identity id.
+// Distinct errors (collapsed to 401 by handlers) keep it testable without enabling enumeration.
+func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uuid.UUID, error) {
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrInvalidCredentials
+	} else if err != nil {
+		return uuid.Nil, err
+	}
+	if i.Status != "active" {
+		return uuid.Nil, ErrDeactivated
+	}
+	ok, err := Verify(password, deref(i.PasswordHash))
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !ok {
+		return uuid.Nil, ErrInvalidCredentials
+	}
+	return i.ID, nil
+}
+
+// Register creates a tenant `user` membership with a password and emails a verification link.
+// The credential lives on the global identity: a brand-new email mints an identity (with the
+// password) + a verification token; an existing identity keeps its credential untouched and
+// just gains a membership. ErrEmailTaken if a membership already exists at this tenant.
 func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email, password, displayName string) (*Identity, error) {
+	email = strings.ToLower(email)
 	hash, err := Hash(password)
 	if err != nil {
 		return nil, err
@@ -69,209 +108,184 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email,
 	var ident *Identity
 	var rawToken string
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		if _, e := q.GetUserByEmail(ctx, email); e == nil {
+		identityID, created, e := ensureIdentityID(ctx, q, email, displayName, &hash)
+		if e != nil {
+			return e
+		}
+		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID}); e == nil {
 			return ErrEmailTaken
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		u, e := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
-			TenantID: tenantID, Email: email, Role: RoleUser,
-			PasswordHash: &hash, DisplayName: ptrOrNil(displayName),
+		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
+			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleUser,
 		})
 		if e != nil {
 			return e
 		}
-		raw, e := s.issueToken(ctx, q, tenantID, u.ID, kindVerify)
-		if e != nil {
-			return e
+		if created {
+			raw, e := s.issueIdentityToken(ctx, q, identityID, kindVerify)
+			if e != nil {
+				return e
+			}
+			rawToken = raw
 		}
-		rawToken = raw
 		ident = &Identity{
-			Realm: RealmTenant, SubjectID: u.ID, TenantID: tenantID,
-			Email: email, Role: RoleUser, DisplayName: displayName, EmailVerified: false,
+			IdentityID: identityID, Email: email, DisplayName: displayName,
+			TenantID: tenantID, MembershipID: m.ID, Role: RoleUser,
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.email(ctx, host, email, kindVerify, rawToken)
+	if rawToken != "" {
+		s.email(ctx, host, email, kindVerify, rawToken)
+	}
 	return ident, nil
 }
 
-// GetOrCreateUser returns an existing tenant user or mints an unclaimed one (no
-// password). Future features (e.g. mooring rental) call this.
-func (s *Service) GetOrCreateUser(ctx context.Context, tenantID uuid.UUID, email, displayName string) (uuid.UUID, error) {
-	var id uuid.UUID
+// GetOrCreateMembership returns the membership user-id for (email, tenant), minting an unclaimed
+// global identity and/or a membership as needed. Used by seamless apply. Idempotent.
+func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID, email, displayName string) (uuid.UUID, error) {
+	email = strings.ToLower(email)
+	var membershipID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		u, e := q.GetUserByEmail(ctx, email)
+		identityID, _, e := ensureIdentityID(ctx, q, email, displayName, nil)
+		if e != nil {
+			return e
+		}
+		m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID})
 		if e == nil {
-			id = u.ID
+			membershipID = m.ID
 			return nil
 		}
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		created, e := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
-			TenantID: tenantID, Email: email, Role: RoleUser,
-			PasswordHash: nil, DisplayName: ptrOrNil(displayName),
+		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
+			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleUser,
 		})
 		if e != nil {
 			return e
 		}
-		id = created.ID
+		membershipID = cm.ID
 		return nil
 	})
-	return id, err
+	return membershipID, err
 }
 
-// Login authenticates a tenant user. Distinct errors (collapsed to 401 by handlers).
-func (s *Service) Login(ctx context.Context, tenantID uuid.UUID, email, password string) (*Identity, error) {
-	var ident *Identity
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		u, e := q.GetUserByEmail(ctx, email)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return ErrInvalidCredentials
-		} else if e != nil {
-			return e
-		}
-		if u.Status != "active" {
-			return ErrDeactivated
-		}
-		ok, e := Verify(password, deref(u.PasswordHash))
-		if e != nil {
-			return e
-		}
-		if !ok {
-			return ErrInvalidCredentials
-		}
-		ident = &Identity{
-			Realm: RealmTenant, SubjectID: u.ID, TenantID: tenantID, Email: u.Email,
-			Role: u.Role, DisplayName: deref(u.DisplayName), EmailVerified: u.EmailVerifiedAt.Valid,
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
+// RequestSetPassword emails an identity-wide set-password link (claim or reset). The link
+// covers every municipality (one credential). Enumeration-safe: returns nil whether or not the
+// identity exists; no token for a deactivated identity.
+func (s *Service) RequestSetPassword(ctx context.Context, host, email string) error {
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no-op, no enumeration
+	} else if err != nil {
+		return err
 	}
-	return ident, nil
-}
-
-// RequestSetPassword emails a set-password link (claim or reset). Enumeration-safe:
-// returns nil whether or not the account exists; no token for deactivated accounts.
-func (s *Service) RequestSetPassword(ctx context.Context, tenantID uuid.UUID, host, email string) error {
-	var rawToken, to string
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		u, e := q.GetUserByEmail(ctx, email)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // no-op, no enumeration
-		} else if e != nil {
-			return e
-		}
-		if u.Status != "active" {
-			return nil // never issue a token for a deactivated account
-		}
-		raw, e := s.issueToken(ctx, q, tenantID, u.ID, kindSetPassword)
-		if e != nil {
-			return e
-		}
-		rawToken, to = raw, u.Email
-		return nil
-	})
+	if i.Status != "active" {
+		return nil // never issue a token for a deactivated identity
+	}
+	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindSetPassword)
 	if err != nil {
 		return err
 	}
-	if rawToken != "" {
-		s.email(ctx, host, to, kindSetPassword, rawToken)
-	}
+	s.email(ctx, host, i.Email, kindSetPassword, raw)
 	return nil
 }
 
-// ResendVerification re-issues a verification email (enumeration-safe).
-func (s *Service) ResendVerification(ctx context.Context, tenantID uuid.UUID, host, email string) error {
-	var rawToken, to string
-	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		u, e := q.GetUserByEmail(ctx, email)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil
-		} else if e != nil {
-			return e
-		}
-		if u.Status != "active" || u.EmailVerifiedAt.Valid {
-			return nil
-		}
-		raw, e := s.issueToken(ctx, q, tenantID, u.ID, kindVerify)
-		if e != nil {
-			return e
-		}
-		rawToken, to = raw, u.Email
+// ResendVerification re-issues an identity-wide verification email (enumeration-safe).
+func (s *Service) ResendVerification(ctx context.Context, host, email string) error {
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
-	})
+	} else if err != nil {
+		return err
+	}
+	if i.Status != "active" || i.EmailVerifiedAt.Valid {
+		return nil
+	}
+	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindVerify)
 	if err != nil {
 		return err
 	}
-	if rawToken != "" {
-		s.email(ctx, host, to, kindVerify, rawToken)
-	}
+	s.email(ctx, host, i.Email, kindVerify, raw)
 	return nil
 }
 
-// SetPassword consumes a set-password token, sets the new hash + verifies email, and
-// invalidates the user's other sessions. Serves both claim and reset.
-func (s *Service) SetPassword(ctx context.Context, tenantID uuid.UUID, rawToken, newPassword string) error {
+// SetPassword consumes an identity-wide set-password token, sets the credential + verifies the
+// email, and invalidates the identity's other sessions. Serves both claim and reset.
+func (s *Service) SetPassword(ctx context.Context, rawToken, newPassword string) error {
 	hash, err := Hash(newPassword)
 	if err != nil {
 		return err
 	}
-	var subject uuid.UUID
-	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		row, e := q.ConsumeAuthToken(ctx, gen.ConsumeAuthTokenParams{TokenHash: HashToken(rawToken), Kind: kindSetPassword})
-		if errors.Is(e, pgx.ErrNoRows) {
-			return ErrInvalidToken
-		} else if e != nil {
-			return e
-		}
-		u, e := q.GetUserByID(ctx, row.UserID)
-		if e != nil {
-			return e
-		}
-		if u.Status != "active" {
-			return ErrInvalidToken // reject reactivation via token
-		}
-		if e := q.SetUserPassword(ctx, gen.SetUserPasswordParams{ID: u.ID, PasswordHash: &hash}); e != nil {
-			return e
-		}
-		subject = u.ID
-		return nil
+	identityID, err := s.store.Queries().ConsumeIdentityAuthToken(ctx, gen.ConsumeIdentityAuthTokenParams{
+		TokenHash: HashToken(rawToken), Kind: kindSetPassword,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidToken
+	} else if err != nil {
+		return err
+	}
+	i, err := s.store.Queries().GetIdentityByID(ctx, identityID)
 	if err != nil {
 		return err
 	}
-	return s.invalidate(subject)
+	if i.Status != "active" {
+		return ErrInvalidToken // reject reactivation via token
+	}
+	if err := s.store.Queries().SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
+		return err
+	}
+	return s.invalidate(identityID)
 }
 
-// VerifyEmail consumes an email_verification token and marks the user verified.
-func (s *Service) VerifyEmail(ctx context.Context, tenantID uuid.UUID, rawToken string) error {
-	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		row, e := q.ConsumeAuthToken(ctx, gen.ConsumeAuthTokenParams{TokenHash: HashToken(rawToken), Kind: kindVerify})
-		if errors.Is(e, pgx.ErrNoRows) {
-			return ErrInvalidToken
-		} else if e != nil {
-			return e
-		}
-		return q.SetUserVerified(ctx, row.UserID)
+// VerifyEmail consumes an identity-wide email_verification token and marks the identity verified.
+func (s *Service) VerifyEmail(ctx context.Context, rawToken string) error {
+	identityID, err := s.store.Queries().ConsumeIdentityAuthToken(ctx, gen.ConsumeIdentityAuthTokenParams{
+		TokenHash: HashToken(rawToken), Kind: kindVerify,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidToken
+	} else if err != nil {
+		return err
+	}
+	return s.store.Queries().SetIdentityVerified(ctx, identityID)
 }
 
-// issueToken stores HashToken(raw) and returns the raw token for the email link.
-func (s *Service) issueToken(ctx context.Context, q *gen.Queries, tenantID, userID uuid.UUID, kind string) (string, error) {
+// ListMemberships lists an identity's navigable tenant memberships (for the apex chooser).
+func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]gen.ListMembershipsForIdentityRow, error) {
+	return s.store.Queries().ListMembershipsForIdentity(ctx, pgUUID(identityID))
+}
+
+// Resolve builds the request principal for identityID at the current host (identity + the
+// membership for the resolved tenant, if any). Mirrors the request middleware; used right
+// after login to return a Me that reflects the principal's role at this host.
+func (s *Service) Resolve(ctx context.Context, identityID uuid.UUID) *Identity {
+	return resolveIdentity(ctx, s.store, identityID)
+}
+
+// ListKnownMunicipalities lists every tenant with a primary host (apex chooser empty state).
+func (s *Service) ListKnownMunicipalities(ctx context.Context) ([]gen.ListKnownMunicipalitiesRow, error) {
+	return s.store.Queries().ListKnownMunicipalities(ctx)
+}
+
+// idTokenInserter is satisfied by *gen.Queries whether obtained from a tx or the plain pool.
+type idTokenInserter interface {
+	InsertIdentityAuthToken(ctx context.Context, arg gen.InsertIdentityAuthTokenParams) error
+}
+
+// issueIdentityToken stores HashToken(raw) in identity_auth_tokens and returns the raw token.
+func (s *Service) issueIdentityToken(ctx context.Context, q idTokenInserter, identityID uuid.UUID, kind string) (string, error) {
 	raw, err := NewToken()
 	if err != nil {
 		return "", err
 	}
-	err = q.InsertAuthToken(ctx, gen.InsertAuthTokenParams{
-		TenantID: tenantID, UserID: userID, Kind: kind,
-		TokenHash: HashToken(raw), ExpiresAt: s.expiry(),
+	err = q.InsertIdentityAuthToken(ctx, gen.InsertIdentityAuthTokenParams{
+		IdentityID: identityID, Kind: kind, TokenHash: HashToken(raw), ExpiresAt: s.expiry(),
 	})
 	if err != nil {
 		return "", err
@@ -279,37 +293,75 @@ func (s *Service) issueToken(ctx context.Context, q *gen.Queries, tenantID, user
 	return raw, nil
 }
 
-// ---------- admin management (tenant realm) ----------
+// ensureIdentityID finds (or creates, when absent) the global identity for email, returning its
+// id + whether it was just created. passwordHash is applied ONLY on create (an existing
+// identity's credential is never overwritten here — claiming is the token flow). Non-RLS, so it
+// works inside any tx (including a WithTenantTx).
+func ensureIdentityID(ctx context.Context, q *gen.Queries, email, displayName string, passwordHash *string) (uuid.UUID, bool, error) {
+	i, e := q.GetIdentityByEmail(ctx, email)
+	if e == nil {
+		return i.ID, false, nil
+	}
+	if !errors.Is(e, pgx.ErrNoRows) {
+		return uuid.Nil, false, e
+	}
+	c, e := q.CreateIdentity(ctx, gen.CreateIdentityParams{
+		Email: email, PasswordHash: passwordHash, DisplayName: ptrOrNil(displayName),
+	})
+	if e != nil {
+		return uuid.Nil, false, e
+	}
+	return c.ID, true, nil
+}
 
-// CreateTenantAdmin creates an unclaimed `admin` user in the given tenant and emails
-// a set-password (claim) link. ErrEmailTaken on a same-tenant duplicate.
-func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, host, email, displayName string) (gen.CreateUserAccountRow, error) {
-	var out gen.CreateUserAccountRow
+// ---------- admin management (tenant memberships) ----------
+
+// CreateTenantAdmin creates an `admin` membership in the given tenant for the email's global
+// identity (minting an unclaimed identity if new) and emails a set-password (claim) link when
+// the identity has no credential yet. ErrEmailTaken on a same-tenant duplicate membership.
+func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, host, email, displayName string) (AdminMembership, error) {
+	email = strings.ToLower(email)
+	var out AdminMembership
 	var rawToken string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		if _, e := q.GetUserByEmail(ctx, email); e == nil {
+		identityID, _, e := ensureIdentityID(ctx, q, email, displayName, nil)
+		if e != nil {
+			return e
+		}
+		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID}); e == nil {
 			return ErrEmailTaken
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		u, e := q.CreateUserAccount(ctx, gen.CreateUserAccountParams{
-			TenantID: tenantID, Email: email, Role: RoleAdmin,
-			PasswordHash: nil, DisplayName: ptrOrNil(displayName),
+		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
+			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleAdmin,
 		})
 		if e != nil {
 			return e
 		}
-		raw, e := s.issueToken(ctx, q, tenantID, u.ID, kindSetPassword)
+		i, e := q.GetIdentityByID(ctx, identityID)
 		if e != nil {
 			return e
 		}
-		out, rawToken = u, raw
+		out = AdminMembership{
+			ID: m.ID, Email: m.Email, Role: m.Role, Status: m.Status,
+			DisplayName: i.DisplayName, EmailVerified: i.EmailVerifiedAt.Valid,
+		}
+		if i.PasswordHash == nil { // unclaimed identity -> send a claim link
+			raw, e := s.issueIdentityToken(ctx, q, identityID, kindSetPassword)
+			if e != nil {
+				return e
+			}
+			rawToken = raw
+		}
 		return nil
 	})
 	if err != nil {
-		return gen.CreateUserAccountRow{}, err
+		return AdminMembership{}, err
 	}
-	s.email(ctx, host, email, kindSetPassword, rawToken)
+	if rawToken != "" {
+		s.email(ctx, host, email, kindSetPassword, rawToken)
+	}
 	return out, nil
 }
 
@@ -371,84 +423,11 @@ func (s *Service) TenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, e
 	return t.ID, nil
 }
 
-// TenantHost returns a tenant's primary hostname (for building claim links that must
-// land at the tenant's host, e.g. when a super-admin creates an admin from the apex).
+// TenantHost returns a tenant's primary hostname (for building claim links that must land at
+// the tenant's host, e.g. when a super-admin creates an admin from the apex; also the handoff
+// redirect target).
 func (s *Service) TenantHost(ctx context.Context, tenantID uuid.UUID) (string, error) {
 	return s.store.Queries().GetTenantPrimaryHost(ctx, tenantID)
-}
-
-// ---------- platform realm (super-admins; no tenant, no RLS) ----------
-
-func (s *Service) LoginPlatform(ctx context.Context, email, password string) (*Identity, error) {
-	a, err := s.store.Queries().GetPlatformAdminByEmail(ctx, email)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrInvalidCredentials
-	} else if err != nil {
-		return nil, err
-	}
-	if a.Status != "active" {
-		return nil, ErrDeactivated
-	}
-	ok, err := Verify(password, deref(a.PasswordHash))
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, ErrInvalidCredentials
-	}
-	return &Identity{
-		Realm: RealmPlatform, SubjectID: a.ID, Email: a.Email, Role: RoleSuperAdmin,
-		DisplayName: deref(a.DisplayName), EmailVerified: a.EmailVerifiedAt.Valid,
-	}, nil
-}
-
-func (s *Service) RequestSetPasswordPlatform(ctx context.Context, host, email string) error {
-	a, err := s.store.Queries().GetPlatformAdminByEmail(ctx, email)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if a.Status != "active" {
-		return nil
-	}
-	raw, err := NewToken()
-	if err != nil {
-		return err
-	}
-	if err := s.store.Queries().InsertPlatformAuthToken(ctx, gen.InsertPlatformAuthTokenParams{
-		PlatformAdminID: a.ID, Kind: kindSetPassword, TokenHash: HashToken(raw), ExpiresAt: s.expiry(),
-	}); err != nil {
-		return err
-	}
-	s.email(ctx, host, a.Email, kindSetPassword, raw)
-	return nil
-}
-
-func (s *Service) SetPasswordPlatform(ctx context.Context, rawToken, newPassword string) error {
-	hash, err := Hash(newPassword)
-	if err != nil {
-		return err
-	}
-	adminID, err := s.store.Queries().ConsumePlatformAuthToken(ctx, gen.ConsumePlatformAuthTokenParams{
-		TokenHash: HashToken(rawToken), Kind: kindSetPassword,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInvalidToken
-	} else if err != nil {
-		return err
-	}
-	a, err := s.store.Queries().GetPlatformAdminByID(ctx, adminID)
-	if err != nil {
-		return err
-	}
-	if a.Status != "active" {
-		return ErrInvalidToken
-	}
-	if err := s.store.Queries().SetPlatformAdminPassword(ctx, gen.SetPlatformAdminPasswordParams{ID: adminID, PasswordHash: &hash}); err != nil {
-		return err
-	}
-	return s.invalidate(adminID)
 }
 
 // ---------- helpers ----------

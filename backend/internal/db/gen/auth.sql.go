@@ -53,6 +53,49 @@ func (q *Queries) ConsumePlatformAuthToken(ctx context.Context, arg ConsumePlatf
 	return platform_admin_id, err
 }
 
+const createMembership = `-- name: CreateMembership :one
+INSERT INTO users (tenant_id, identity_id, email, role, status)
+VALUES ($1, $2, $3, $4, 'active')
+RETURNING id, tenant_id, identity_id, email, role, status
+`
+
+type CreateMembershipParams struct {
+	TenantID   uuid.UUID   `json:"tenant_id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
+	Email      string      `json:"email"`
+	Role       string      `json:"role"`
+}
+
+type CreateMembershipRow struct {
+	ID         uuid.UUID   `json:"id"`
+	TenantID   uuid.UUID   `json:"tenant_id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
+	Email      string      `json:"email"`
+	Role       string      `json:"role"`
+	Status     string      `json:"status"`
+}
+
+// The unified-identity membership insert: links a global identity to a tenant. email is
+// denormalized from the identity. Runs inside WithTenantTx (users is RLS-forced).
+func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipParams) (CreateMembershipRow, error) {
+	row := q.db.QueryRow(ctx, createMembership,
+		arg.TenantID,
+		arg.IdentityID,
+		arg.Email,
+		arg.Role,
+	)
+	var i CreateMembershipRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.IdentityID,
+		&i.Email,
+		&i.Role,
+		&i.Status,
+	)
+	return i, err
+}
+
 const createUserAccount = `-- name: CreateUserAccount :one
 INSERT INTO users (tenant_id, email, role, status, password_hash, display_name)
 VALUES ($1, $2, $3, 'active', $4, $5)

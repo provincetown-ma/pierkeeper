@@ -42,7 +42,7 @@ func f64p(p *float32) *float64 {
 // callerIsAdmin reports whether the request's identity may see owner details.
 func callerIsAdmin(ctx context.Context) bool {
 	id, ok := auth.IdentityFrom(ctx)
-	return ok && (id.Role == auth.RoleAdmin || id.Role == auth.RoleSuperAdmin)
+	return ok && (id.IsAdminHere())
 }
 
 func (s *Server) GetMap(ctx context.Context, _ GetMapRequestObject) (GetMapResponseObject, error) {
@@ -77,8 +77,8 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 		v := uuid.UUID(*req.Body.VesselId)
 		vesselID = &v
 	}
-	if id, ok := auth.IdentityFrom(ctx); ok && id.Realm == auth.RealmTenant {
-		u := id.SubjectID
+	if id, ok := auth.IdentityFrom(ctx); ok && id.IsTenantMember() {
+		u := id.MembershipID
 		actingUser = &u
 	}
 	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingUser)

@@ -8,14 +8,14 @@ import (
 
 	"github.com/alexedwards/scs/postgresstore"
 	"github.com/alexedwards/scs/v2"
+	"github.com/google/uuid"
 )
 
-// Session keys.
+// Session keys. The session carries only the global identity id (+ csrf); the per-host
+// membership is re-resolved each request against the resolved tenant (see resolvePrincipal).
 const (
-	sessRealm   = "realm"
-	sessSubject = "subject_id"
-	sessTenant  = "tenant_id"
-	sessCSRF    = "csrf"
+	sessIdentity = "identity_id"
+	sessCSRF     = "csrf"
 )
 
 // NewSessionManager builds an scs manager backed by Postgres. It uses a database/sql
@@ -34,11 +34,9 @@ func NewSessionManager(sqlDB *sql.DB, production bool) *scs.SessionManager {
 	return m
 }
 
-// PutSession records the authenticated principal in the session.
-func PutSession(ctx context.Context, m *scs.SessionManager, id Identity) {
-	m.Put(ctx, sessRealm, string(id.Realm))
-	m.Put(ctx, sessSubject, id.SubjectID.String())
-	m.Put(ctx, sessTenant, id.TenantID.String())
+// PutSession records the authenticated global identity in the session.
+func PutSession(ctx context.Context, m *scs.SessionManager, identityID uuid.UUID) {
+	m.Put(ctx, sessIdentity, identityID.String())
 }
 
 // EnsureCSRF returns the session's CSRF token, generating one if absent.
@@ -56,11 +54,11 @@ func SessionCSRF(ctx context.Context, m *scs.SessionManager) string {
 	return m.GetString(ctx, sessCSRF)
 }
 
-// InvalidateSessions destroys every stored session belonging to subjectID (called
+// InvalidateSessions destroys every stored session belonging to identityID (called
 // after a password is set/reset). Uses scs Iterate, the supported mechanism.
-func InvalidateSessions(ctx context.Context, m *scs.SessionManager, subjectID string) error {
+func InvalidateSessions(ctx context.Context, m *scs.SessionManager, identityID string) error {
 	return m.Iterate(ctx, func(ctx context.Context) error {
-		if m.GetString(ctx, sessSubject) == subjectID {
+		if m.GetString(ctx, sessIdentity) == identityID {
 			return m.Destroy(ctx)
 		}
 		return nil
