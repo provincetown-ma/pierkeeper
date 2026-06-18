@@ -330,9 +330,10 @@ PostGIS spatial domain + interactive maps.
   restricted + moorings + mooring fields [`mooringFields`] + the survey display layers
   [**`eelgrass`**, **`mooringBlocks`**]) as GeoJSON. The `settings` block
   also carries **`depthSafetyMarginM`** (under-keel margin, default 0.5), **`hasDepthSurvey`**
-  (bool), **`depthCoverage`** (the active survey's extent GeoJSON, null when none), and
-  **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null when no
-  survey).
+  (bool), **`hasSonarSurvey`** (bool — drives the display-only sonar imagery toggle; see the
+  sonar-imagery section below), **`depthCoverage`** (the active survey's extent GeoJSON, null when
+  none), and **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null
+  when no survey).
   **Depth tiles (server-rendered bathymetry):** public **`GET /map/depth-tiles/{z}/{x}/{y}`**
   (tenant-required, no auth; `.png` suffix on `y` allowed) serves a 256×256 web-mercator
   color-by-depth PNG for a MapLibre raster layer — rendered entirely in PostGIS
@@ -410,6 +411,38 @@ PostGIS spatial domain + interactive maps.
   `busy` boolean → disables the file input + shows "Importing…" while parsing + POSTing, resetting
   on success/error (the existing flashes stay).
   *(Future: eelgrass as a placement restriction; promoting a surveyed block into a managed mooring.)*
+- **Sonar imagery (side-scan backdrop; `auth.RequireAdmin` upload, public read):** a per-tenant
+  uploaded **side-scan sonar RGB mosaic** rendered as a **display-only** map backdrop —
+  **parallel to the depth survey but NOT a placement input** (no colormap, no datum/offset/depth-range;
+  it never feeds `ValidateMooringPoint`). **Migration 0044**: `sonar_surveys` (one active per tenant:
+  `name, source_srid, extent`) + `sonar_raster_tiles` (`rast raster`, tiled native-CRS, GiST on
+  `ST_ConvexHull`), both tenant-scoped + RLS forced. The GTiff/PNG GDAL drivers are already enabled
+  (0035/0036) so 0044 has **no GUC**. **In-DB GDAL ingest** mirrors depth (`ST_FromGDALRaster` +
+  `ST_Tile`; metric-CRS gate → `ErrBadSurvey`/400). Backed by `spatial.IngestSonarSurvey`/
+  `GetSonarSurvey`/`DeleteSonarSurvey`/`RenderSonarTile` (`internal/spatial/sonar.go`). Endpoints:
+  `POST /admin/sonar-survey` (hand-mounted multipart `file`+`name`, **512 MB cap** → 413 — the HF
+  Provincetown mosaic is ~351 MB at full-res; the body is read into memory then shuttled to PG, so
+  the server needs matching memory headroom), `GET /admin/sonar-survey` (summary or 404),
+  `DELETE /admin/sonar-survey` (204, cascades tiles), and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
+  (tenant-required, no auth; `.png` suffix ok) → a 256×256 web-mercator **RGBA** PNG. **The render
+  (`RenderSonarTile`) emits raw RGB + a coverage alpha (no colormap):** the depth clip→reproject→
+  resample→FIRST-extent scaffolding, but `ST_MapAlgebra` onto an all-nodata reference uses
+  **`nodata1expr='[rast2]'`** so COVERED cells pass through and a binary alpha band (255 covered /
+  0 uncovered) makes no-data/black borders transparent; `ST_AsPNG` the RGBA. Outside coverage → 204
+  (a `SonarTileHasContent` EXISTS guard); apex/no-survey → 404/204. Tiles are memoized in the shared
+  **`tileCache`** (key generalized to **`tenantID|layer|z|x|y`** so depth + sonar coexist), cleared
+  per-tenant on sonar ingest/delete. `GET /map` `settings` carries **`hasSonarSurvey`** (bool; drives
+  the toggle). **Web:** `MapView.addSonarRaster` adds a MapLibre raster source `sonar-tiles` + layer
+  `sonar-raster` at the **very bottom** (below `depth-raster` + all vectors, `raster-opacity 0.85`);
+  a **"Sonar"** layer-toggle group (`layerToggles.ts`, present when `hasSonarSurvey`, persisted
+  per-browser like the others, slate `fill` swatch — **off-able**, all-visible by default); the
+  `AdminHarbor` "Survey data" panel gains a **Sonar** uploader (file + name + "Uploading…" state) +
+  **Remove sonar** (no datum/offset — it's imagery). Tests: migration 0044 up/down
+  (`migrate_sonar_test.go`), the ingest/RGBA-render/delete service test (`spatial/sonar_test.go`,
+  PNG-alpha-decoded: covered opaque + uncovered transparent), the upload/tiles/`hasSonarSurvey`/
+  404/403/400/delete-cascade e2e (`api/sonar_e2e_test.go`), and the `layerToggles` Sonar-group unit
+  test. The MapLibre raster layer itself is the jsdom carve-out. *(Future: LF mosaic; per-contact
+  overlays; configurable opacity.)*
 - **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
   prefills the next sequential default — "Restricted area N" / "Mooring field N" / "Mooring N" —
