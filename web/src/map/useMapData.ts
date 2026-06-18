@@ -14,6 +14,8 @@ export type MapSettings = {
   depthUnit?: string;
   // Whether the tenant has an active bathymetry survey driving depth validation.
   hasDepthSurvey?: boolean;
+  // Whether the tenant has an active side-scan sonar imagery survey (display-only backdrop).
+  hasSonarSurvey?: boolean;
   // GeoJSON geometry of the active depth survey's extent, or null when none.
   depthCoverage?: unknown;
   // The active survey's MLLW-relative depth range (m, positive-down) for the depth

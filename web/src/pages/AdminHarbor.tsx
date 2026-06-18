@@ -18,6 +18,7 @@ import { Card } from "../ui/Card";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
+type SonarSurvey = components["schemas"]["SonarSurvey"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -60,6 +61,11 @@ export default function AdminHarbor() {
   const [lowWaterOffsetM, setLowWaterOffsetM] = useState("");
   const [verticalDatum, setVerticalDatum] = useState("NAVD88");
   const [uploading, setUploading] = useState(false);
+  // Current sonar imagery survey (null = none), its upload file, and busy state.
+  const [sonar, setSonar] = useState<SonarSurvey | null>(null);
+  const [sonarFile, setSonarFile] = useState<File | null>(null);
+  const [sonarName, setSonarName] = useState("");
+  const [sonarUploading, setSonarUploading] = useState(false);
   // Current feature counts for the two GeoJSON survey display layers (null = none / not loaded).
   const [eelgrassCount, setEelgrassCount] = useState<number | null>(null);
   const [blockCount, setBlockCount] = useState<number | null>(null);
@@ -105,6 +111,15 @@ export default function AdminHarbor() {
   useEffect(() => {
     void loadSurvey();
   }, [loadSurvey]);
+
+  // Load the current sonar imagery survey on mount (404 = none).
+  const loadSonar = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/sonar-survey");
+    setSonar(response.status === 200 ? ((data as SonarSurvey) ?? null) : null);
+  }, []);
+  useEffect(() => {
+    void loadSonar();
+  }, [loadSonar]);
 
   useEffect(() => {
     mooringOptsRef.current = mooringOpts;
@@ -373,6 +388,50 @@ export default function AdminHarbor() {
     await api.DELETE("/admin/depth-survey");
     setSurvey(null);
     flash.success("Depth survey removed.");
+    await refetch();
+  }
+
+  // Upload a side-scan sonar RGB GeoTIFF (display-only backdrop) as multipart/form-data, same
+  // plain-fetch + CSRF pattern as uploadSurvey. No datum/offset — it's imagery, not bathymetry.
+  async function uploadSonar() {
+    if (!sonarFile) {
+      flash.error("Choose a sonar GeoTIFF file first.");
+      return;
+    }
+    setSonarUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", sonarFile);
+      if (sonarName.trim()) fd.append("name", sonarName.trim());
+      const res = await fetch(`${window.location.origin}/api/v1/admin/sonar-survey`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-CSRF-Token": await csrfToken_() },
+        body: fd,
+      });
+      if (res.status === 200) {
+        setSonar((await res.json()) as SonarSurvey);
+        setSonarFile(null);
+        flash.success("Sonar imagery uploaded.");
+        await refetch();
+      } else if (res.status === 400) {
+        flash.error("Couldn't read that mosaic — the GeoTIFF must use a projected (metric) CRS.");
+      } else if (res.status === 413) {
+        flash.error("That file is too large to upload.");
+      } else {
+        flash.error("Couldn't upload the sonar imagery.");
+      }
+    } catch {
+      flash.error("Couldn't upload the sonar imagery.");
+    } finally {
+      setSonarUploading(false);
+    }
+  }
+
+  async function removeSonar() {
+    await api.DELETE("/admin/sonar-survey");
+    setSonar(null);
+    flash.success("Sonar imagery removed.");
     await refetch();
   }
 
@@ -687,6 +746,37 @@ export default function AdminHarbor() {
               </Button>
             </div>
           )}
+
+          {/* ── Sonar imagery: a display-only side-scan RGB backdrop (no datum/offset). ── */}
+          <div className="border-t pt-2">
+            <div className="text-xs font-medium text-slate-700 mb-1">Sonar imagery</div>
+            {sonar ? (
+              <Card className="p-3 space-y-1 text-xs text-slate-600">
+                <div className="font-medium text-slate-800">{sonar.name || "Sonar mosaic"}</div>
+                <div>SRID: {sonar.sourceSrid}</div>
+                <Button size="sm" variant="secondary" onClick={() => void removeSonar()} className="text-xs mt-1">
+                  Remove sonar
+                </Button>
+              </Card>
+            ) : (
+              <div className="space-y-2">
+                <label className="block text-xs text-slate-600">Sonar GeoTIFF (RGB)
+                  <input
+                    type="file"
+                    accept=".tif,.tiff,image/tiff"
+                    className="w-full text-xs mt-0.5"
+                    onChange={(e) => setSonarFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+                <label className="block text-xs text-slate-600">Name
+                  <input className="w-full border rounded px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
+                </label>
+                <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading} className="text-xs">
+                  {sonarUploading ? "Uploading…" : "Upload sonar"}
+                </Button>
+              </div>
+            )}
+          </div>
 
           {/* GeoJSON display layers (display-only — not placement gates). */}
           <SurveyLayerControl

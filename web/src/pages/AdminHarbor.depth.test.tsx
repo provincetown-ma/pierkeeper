@@ -70,6 +70,7 @@ function baseHandlers() {
     http.get("*/api/v1/admin/harbors", () => HttpResponse.json([])),
     // Survey display layers default to "none" (404); individual tests override.
     http.get("*/api/v1/admin/survey-layer/:kind", () => new HttpResponse(null, { status: 404 })),
+    // (The sonar-survey "none" default lives in the global MSW handlers — see test/server.ts.)
   );
 }
 

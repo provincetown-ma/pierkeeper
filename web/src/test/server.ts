@@ -40,6 +40,10 @@ export const handlers = [
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
   http.get(`${API}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
+  // AdminHarbor loads the sonar survey on mount (fire-and-forget). A benign "none" default
+  // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
+  // into an onUnhandledRequest error; tests that exercise sonar override per-test.
+  http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

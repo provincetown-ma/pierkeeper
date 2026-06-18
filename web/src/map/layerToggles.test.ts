@@ -32,12 +32,12 @@ describe("presentToggleGroups", () => {
 
   it("includes every layer group, in catalog order, when all have data", () => {
     const data: MapData = {
-      settings: { ...baseSettings, hasDepthSurvey: true },
+      settings: { ...baseSettings, hasDepthSurvey: true, hasSonarSurvey: true },
       harbors: fc(1), restrictedAreas: fc(1), mooringFields: fc(1), moorings: fc(1),
       eelgrass: fc(1), mooringBlocks: fc(1),
     };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual([
-      "harbor", "restricted", "mooring-fields", "moorings", "depth", "eelgrass", "mooring-blocks",
+      "harbor", "restricted", "mooring-fields", "moorings", "depth", "sonar", "eelgrass", "mooring-blocks",
     ]);
   });
 
@@ -45,6 +45,12 @@ describe("presentToggleGroups", () => {
     const data: MapData = { settings: { ...baseSettings, hasDepthSurvey: true }, restrictedAreas: {}, moorings: {}, mooringFields: {} };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual(["depth"]);
     expect(presentToggleGroups(data)[0].layers).toContain("depth-raster");
+  });
+
+  it("includes Sonar only when hasSonarSurvey", () => {
+    const data: MapData = { settings: { ...baseSettings, hasSonarSurvey: true }, restrictedAreas: {}, moorings: {}, mooringFields: {} };
+    expect(presentToggleGroups(data).map((g) => g.key)).toEqual(["sonar"]);
+    expect(presentToggleGroups(data)[0].layers).toContain("sonar-raster");
   });
 
   it("includes Eelgrass / Mooring blocks only when those feature collections are non-empty", () => {

@@ -40,7 +40,7 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // `layers` lists every layer id in the group; `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "depth" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: string[];
   present: (data: MapData) => boolean;
@@ -61,6 +61,7 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
   { key: "depth", label: "Depth", layers: ["depth-raster"], present: (d) => d.settings.hasDepthSurvey === true, swatch: { kind: "gradient" } },
+  { key: "sonar", label: "Sonar", layers: ["sonar-raster"], present: (d) => d.settings.hasSonarSurvey === true, swatch: { kind: "fill", color: "#64748b" } },
   { key: "eelgrass", label: "Eelgrass", layers: ["eelgrass-line"], present: (d) => fcCount(d.eelgrass) > 0, swatch: { kind: "outline", color: FEATURE_STYLES.eelgrass.color } },
   { key: "mooring-blocks", label: "Mooring blocks", layers: ["mooring-blocks-pt"], present: (d) => fcCount(d.mooringBlocks) > 0, swatch: { kind: "dot", color: FEATURE_STYLES["mooring-block"].color } },
 ];

@@ -286,6 +286,25 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
   }
 }
 
+// addSonarRaster adds the server-rendered side-scan sonar imagery tile layer (display-only) when
+// the tenant has a sonar survey. Inserted at the VERY BOTTOM — below depth-raster (so depth's
+// translucent colors read over the imagery when both are on) and below every vector overlay.
+// Added once (guarded). No survey → no layer.
+function addSonarRaster(map: maplibregl.Map, data: MapData) {
+  if (!data.settings.hasSonarSurvey) return;
+  if (!map.getSource("sonar-tiles"))
+    map.addSource("sonar-tiles", {
+      type: "raster",
+      tiles: [`${window.location.origin}/api/v1/map/sonar-tiles/{z}/{x}/{y}.png`],
+      tileSize: 256,
+    });
+  if (!map.getLayer("sonar-raster")) {
+    // Below depth-raster if present, else below the lowest vector overlay.
+    const below = ["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"].find((id) => map.getLayer(id));
+    map.addLayer({ id: "sonar-raster", type: "raster", source: "sonar-tiles", paint: { "raster-opacity": 0.85 } }, below);
+  }
+}
+
 function applyData(map: maplibregl.Map, data: MapData, brand: string) {
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
@@ -410,7 +429,9 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       source: "mooring-blocks",
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
-  // Color-by-depth raster (below the vector overlays). Added last so its beforeId target
-  // (the lowest overlay) already exists; guarded so it's added once.
+  // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
+  // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
+  // (which sits below depth-raster) so depth's translucent colors read over the sonar imagery.
   addDepthRaster(map, data);
+  addSonarRaster(map, data);
 }
