@@ -142,6 +142,10 @@ describe("AdminHarbor — Survey data", () => {
 
     await screen.findByText(/Provincetown 2024/);
     await waitFor(() => expect(screen.getByRole("button", { name: /remove survey/i })).toBeInTheDocument());
+    // Replace-in-place: the upload form stays available without removing first, and the upload
+    // button reads "Replace survey".
+    expect(screen.getByLabelText(/bathymetry geotiff/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /replace survey/i })).toBeInTheDocument();
   });
 
   it("imports an eelgrass GeoJSON layer via the JSON api client", async () => {

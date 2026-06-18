@@ -703,9 +703,9 @@ export default function AdminHarbor() {
         {/* ── Survey data: the bathymetry GeoTIFF that drives depth validation ── */}
         <div className="border-t pt-3 space-y-2">
           <div className="font-medium text-slate-700">Survey data</div>
-          {survey ? (
+          {survey && (
             <Card className="p-3 space-y-1 text-xs text-slate-600">
-              <div className="font-medium text-slate-800">{survey.name}</div>
+              <div className="font-medium text-slate-800">{survey.name || "Bathymetry survey"}</div>
               <div>SRID: {survey.srid}</div>
               <div>Depth range: {survey.minDepthM.toFixed(1)}–{survey.maxDepthM.toFixed(1)} m (MLLW)</div>
               <div>Pixel size: {survey.pixelSizeM} m</div>
@@ -715,67 +715,67 @@ export default function AdminHarbor() {
                 Remove survey
               </Button>
             </Card>
-          ) : (
-            <div className="space-y-2">
-              <label className="block text-xs text-slate-600">Bathymetry GeoTIFF
-                <input
-                  type="file"
-                  accept=".tif,.tiff,image/tiff"
-                  className="w-full text-xs mt-0.5"
-                  onChange={(e) => setSurveyFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              <label className="block text-xs text-slate-600">Survey name
-                <input className="w-full border rounded px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
-              </label>
-              <label className="block text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
-                <input
-                  type="number"
-                  step="any"
-                  className="w-full border rounded px-2 py-1 mt-0.5"
-                  value={lowWaterOffsetM}
-                  onChange={(e) => setLowWaterOffsetM(e.target.value)}
-                />
-                <span className="block text-[11px] text-slate-400 mt-0.5">From NOAA VDatum for your harbor — e.g. Provincetown ≈ −1.45</span>
-              </label>
-              <label className="block text-xs text-slate-600">Vertical datum
-                <input className="w-full border rounded px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
-              </label>
-              <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs">
-                {uploading ? "Uploading…" : "Upload"}
-              </Button>
-            </div>
           )}
+          <div className="space-y-2">
+            <label className="block text-xs text-slate-600">Bathymetry GeoTIFF
+              <input
+                type="file"
+                accept=".tif,.tiff,image/tiff"
+                className="w-full text-xs mt-0.5"
+                onChange={(e) => setSurveyFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <label className="block text-xs text-slate-600">Survey name
+              <input className="w-full border rounded px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
+            </label>
+            <label className="block text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
+              <input
+                type="number"
+                step="any"
+                className="w-full border rounded px-2 py-1 mt-0.5"
+                value={lowWaterOffsetM}
+                onChange={(e) => setLowWaterOffsetM(e.target.value)}
+              />
+              <span className="block text-[11px] text-slate-400 mt-0.5">From NOAA VDatum for your harbor — e.g. Provincetown ≈ −1.45</span>
+            </label>
+            <label className="block text-xs text-slate-600">Vertical datum
+              <input className="w-full border rounded px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
+            </label>
+            <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs">
+              {uploading ? "Uploading…" : survey ? "Replace survey" : "Upload"}
+            </Button>
+            {survey && <span className="block text-[11px] text-slate-400">Uploading a new file replaces the current survey.</span>}
+          </div>
 
           {/* ── Sonar imagery: a display-only side-scan RGB backdrop (no datum/offset). ── */}
           <div className="border-t pt-2">
             <div className="text-xs font-medium text-slate-700 mb-1">Sonar imagery</div>
-            {sonar ? (
-              <Card className="p-3 space-y-1 text-xs text-slate-600">
+            {sonar && (
+              <Card className="p-3 space-y-1 text-xs text-slate-600 mb-2">
                 <div className="font-medium text-slate-800">{sonar.name || "Sonar mosaic"}</div>
                 <div>SRID: {sonar.sourceSrid}</div>
                 <Button size="sm" variant="secondary" onClick={() => void removeSonar()} className="text-xs mt-1">
                   Remove sonar
                 </Button>
               </Card>
-            ) : (
-              <div className="space-y-2">
-                <label className="block text-xs text-slate-600">Sonar GeoTIFF (RGB)
-                  <input
-                    type="file"
-                    accept=".tif,.tiff,image/tiff"
-                    className="w-full text-xs mt-0.5"
-                    onChange={(e) => setSonarFile(e.target.files?.[0] ?? null)}
-                  />
-                </label>
-                <label className="block text-xs text-slate-600">Name
-                  <input className="w-full border rounded px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
-                </label>
-                <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading} className="text-xs">
-                  {sonarUploading ? "Uploading…" : "Upload sonar"}
-                </Button>
-              </div>
             )}
+            <div className="space-y-2">
+              <label className="block text-xs text-slate-600">Sonar GeoTIFF (RGB)
+                <input
+                  type="file"
+                  accept=".tif,.tiff,image/tiff"
+                  className="w-full text-xs mt-0.5"
+                  onChange={(e) => setSonarFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
+              <label className="block text-xs text-slate-600">Name
+                <input className="w-full border rounded px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
+              </label>
+              <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading} className="text-xs">
+                {sonarUploading ? "Uploading…" : sonar ? "Replace sonar" : "Upload sonar"}
+              </Button>
+              {sonar && <span className="block text-[11px] text-slate-400">Uploading a new file replaces the current sonar imagery.</span>}
+            </div>
           </div>
 
           {/* GeoJSON display layers (display-only — not placement gates). */}
