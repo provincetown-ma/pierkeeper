@@ -60,7 +60,7 @@
 
 Goal: land the identity/membership/global-data schema with full backfill, regenerate sqlc, and keep the **FULL** test suite (`go test ./...`) green at every step. Per the PHASING PRINCIPLE below, Phase A is **strictly additive** — it adds nullable columns + backfill + new tables only. No NOT NULL, no UNIQUE, no column drops, no RLS changes here: every enforcement/destructive change is deferred to the migration that lands together with its code rework (`users` → migration 0050 in Phase B; vessels/insurance → migration 0052 in Phase C). This keeps existing INSERTs working and the generated sqlc structs stable, so nothing breaks at runtime or compile-time during Phase A.
 
-### Task A1: Migration 0045 — create `identities` (additive)
+### Task A1: Migration 0045 — create `identities` (additive) ✅ DONE
 
 **Files:**
 - Create: `backend/migrations/0045_identities.up.sql`, `backend/migrations/0045_identities.down.sql`
@@ -220,7 +220,7 @@ FROM identities i WHERE i.email = lower(u.email);
 - [x] **Step 4: Test** — `TestMigration0046UsersMembership`: identity_id added + backfilled (every row matches its email's identity; same-email cross-tenant users share one identity_id; column nullable); up→down→up clean. FULL `go test ./...` green.
 - [x] **Step 5: Commit** `feat(auth): migration 0046 — users.identity_id membership link + backfill (nullable; NOT NULL/UNIQUE deferred to Phase B)` (commit 2f4e289).
 
-### Task A3: Migration 0047 — `vessels` ADDITIVE prep (add `identity_id` + denorm type; NO drops)
+### Task A3: Migration 0047 — `vessels` ADDITIVE prep (add `identity_id` + denorm type; NO drops) ✅ DONE
 
 **Files:** `backend/migrations/0047_vessels_global.up/down.sql`; `backend/sqlc.yaml`; test.
 
@@ -270,13 +270,13 @@ ALTER TABLE vessels DROP COLUMN IF EXISTS identity_id;
 - [ ] **Step 4: Test** — structural up→down→up; after up, a seeded vessel has `identity_id` backfilled (matching its old `user_id`'s identity) + `vessel_type_name`/`vessel_type_slug` matching its catalog row; `tenant_id`/`user_id` STILL present (not dropped here). Run the FULL `go test ./...` after — must stay green (vessels code unchanged).
 - [ ] **Step 5: Commit** `feat(vessels): migration 0047 — additive prep for global vessels (identity_id + denorm type)`
 
-### Task A4: Migration 0048 — `insurance_policies` ADDITIVE prep (add `identity_id`; NO drops)
+### Task A4: Migration 0048 — `insurance_policies` ADDITIVE prep (add `identity_id`; NO drops) ✅ DONE
 
 Mirror Task A3, additive only: `ALTER TABLE insurance_policies ADD COLUMN identity_id uuid REFERENCES identities(id);` then backfill `UPDATE insurance_policies ip SET identity_id = u.identity_id FROM users u WHERE u.id = ip.user_id;`. `tenant_id`/`user_id`/RLS stay (dropped in 0052, Phase C). No denormalized columns needed. Down: `ALTER TABLE insurance_policies DROP COLUMN IF EXISTS identity_id;`.
 
 - [ ] up/down + sqlc list (`0048_insurance_global.up.sql`) + reversibility test (identity_id backfilled from user_id; tenant_id still present) + FULL `go test ./...` green + commit `feat(vessels): migration 0048 — additive prep for global insurance (identity_id)`.
 
-### Task A5: Migration 0049 — `auth_handoff_tokens` + `identity_auth_tokens`
+### Task A5: Migration 0049 — `auth_handoff_tokens` + `identity_auth_tokens` ✅ DONE
 
 **Files:** `backend/migrations/0049_identity_tokens.up/down.sql`; `backend/sqlc.yaml`; test.
 
@@ -324,7 +324,7 @@ CREATE INDEX identity_auth_tokens_identity_idx ON identity_auth_tokens (identity
 - [ ] **Step 4: Test** — structural reversibility (both tables created/dropped).
 - [ ] **Step 5: Commit** `feat(auth): migration 0049 — handoff + identity-wide auth tokens`
 
-### Task A6: Run all migrations + sqlc generate; verify build + FULL suite green
+### Task A6: Run all migrations + sqlc generate; verify build + FULL suite green ✅ DONE — Phase A complete
 
 - [ ] **Step 1:** `cd backend && make generate` (regenerates `internal/db/gen/*` + `internal/api/gen.go` + TS). Phase A is ADDITIVE only: `gen` now has the nullable `identity_id` on users/vessels/insurance + the new identities/handoff/identity-token models, and ALL the old columns (`tenant_id`/`user_id`/credential cols) are STILL present. So existing Go + gen structs are unaffected — the app compiles unchanged.
 - [ ] **Step 2:** `go build ./...` — expect success (additive only; no columns dropped, no NOT NULL added).
