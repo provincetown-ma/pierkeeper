@@ -78,6 +78,9 @@ func TestDepthAtE2E(t *testing.T) {
 	if got.DepthM == nil {
 		t.Fatalf("in-coverage depthM: want ~4.55, got nil")
 	}
+	// ±0.2 m absorbs the UTM↔4326 round-trip landing in an adjacent raster cell; the fill is a
+	// flat -6.0, so that reprojection slop is the only error source (don't tighten without
+	// accounting for it). The band still catches a sign/unit/offset error (those shift by ≥1 m).
 	if d := *got.DepthM - 4.55; d > 0.2 || d < -0.2 {
 		t.Fatalf("in-coverage depthM: want ~4.55 (±0.2), got %v", *got.DepthM)
 	}

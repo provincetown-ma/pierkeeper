@@ -192,6 +192,12 @@ ORDER BY created_at LIMIT 1;
 -- into the survey's native CRS and sampled with ST_Value over the covering tile
 -- (exclude_nodata_value defaults true → NODATA returns NULL). Returns no row when there's no
 -- survey, and depth_m NULL when the point is off-coverage / NODATA. RLS scopes both tables.
+-- STRUCTURE (do not "simplify" to `FROM sv, p LEFT JOIN tiles t ON … sv … p …`): the comma
+-- (implicit CROSS JOIN) puts sv/p out of scope in the explicit LEFT JOIN's ON clause (Postgres
+-- "invalid reference to FROM-clause entry"), and folding the sample into a single non-LEFT-JOIN
+-- select makes sqlc infer depth_m as NON-nullable (breaking the off-coverage NULL scan). The `d`
+-- CTE (explicit CROSS JOIN, then LEFT JOIN to tiles) keeps sv/p in scope AND yields a nullable
+-- depth_m; the outer `sv LEFT JOIN d` reduces to ErrNoRows when sv is empty (no survey).
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom),
      sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
      d AS (
