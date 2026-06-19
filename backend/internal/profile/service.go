@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -183,17 +185,17 @@ func (s *Service) SeedDefaults(ctx context.Context, tid uuid.UUID) error {
 	})
 }
 
-// GetProfileForUser returns the tenant's profile-field schema plus one user's stored
-// profile_values — the admin view of any user in the tenant (RLS scopes to the tenant, like
-// vessels.ListPoliciesForUser). Computes both inside one WithTenantTx.
-func (s *Service) GetProfileForUser(ctx context.Context, tid, userID uuid.UUID) (flds []ProfileField, values map[string]any, err error) {
+// GetProfileForUser returns the tenant's profile-field schema plus one person's GLOBAL stored
+// profile_values (identity-owned) — the admin view. The schema is tenant-scoped (RLS); the
+// values are read by identity (non-RLS, works inside the same tx).
+func (s *Service) GetProfileForUser(ctx context.Context, tid, identityID uuid.UUID) (flds []ProfileField, values map[string]any, err error) {
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		rows, e := q.ListProfileFields(ctx)
 		if e != nil {
 			return e
 		}
 		flds = rowsToSchema(rows)
-		raw, e := q.GetUserProfileValues(ctx, userID)
+		raw, e := q.GetIdentityProfileValues(ctx, identityID)
 		if e != nil {
 			return e
 		}
@@ -203,26 +205,23 @@ func (s *Service) GetProfileForUser(ctx context.Context, tid, userID uuid.UUID) 
 	return flds, values, err
 }
 
-// GetProfile returns the user's stored profile_values (jsonb → map).
-func (s *Service) GetProfile(ctx context.Context, tid, userID uuid.UUID) (map[string]any, error) {
-	var out map[string]any
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		raw, e := q.GetUserProfileValues(ctx, userID)
-		if e != nil {
-			return e
-		}
-		out = decodeValues(raw)
-		return nil
-	})
-	return out, err
+// GetProfile returns a person's GLOBAL profile_values (jsonb → map), keyed by identity — the
+// same answers everywhere they go.
+func (s *Service) GetProfile(ctx context.Context, identityID uuid.UUID) (map[string]any, error) {
+	raw, err := s.store.Queries().GetIdentityProfileValues(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	return decodeValues(raw), nil
 }
 
-// SaveProfile validates the incoming values against the schema (required enforced),
-// merge-not-blanks them into the user's existing profile_values (a key is only overwritten
-// when the incoming value is non-empty), stores the merge, syncs full_name → display_name,
-// and — if the merged profile is complete — clears the conditional flag on the holder's
-// permits. All in one WithTenantTx (RLS-scoped to the tenant).
-func (s *Service) SaveProfile(ctx context.Context, tid, userID uuid.UUID, incoming map[string]any) (map[string]any, error) {
+// SaveProfile validates the incoming values against THIS tenant's schema (required enforced),
+// merge-not-blanks them into the person's GLOBAL profile_values (identity-owned; a key is only
+// overwritten when the incoming value is non-empty), stores the merge on the identity, syncs
+// full_name → the identity's display_name, and — if the merged profile is complete for this
+// tenant's schema — clears the conditional flag on the person's permits AT THIS tenant. One
+// WithTenantTx (schema is RLS-scoped; identity values are non-RLS).
+func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, incoming map[string]any) (map[string]any, error) {
 	var merged map[string]any
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		rows, e := q.ListProfileFields(ctx)
@@ -231,7 +230,7 @@ func (s *Service) SaveProfile(ctx context.Context, tid, userID uuid.UUID, incomi
 		}
 		schema := rowsToSchema(rows)
 
-		cur, e := q.GetUserProfileValues(ctx, userID)
+		cur, e := q.GetIdentityProfileValues(ctx, identityID)
 		if e != nil {
 			return e
 		}
@@ -241,11 +240,6 @@ func (s *Service) SaveProfile(ctx context.Context, tid, userID uuid.UUID, incomi
 			return ErrBadRequest
 		}
 
-		var displayName *string
-		if v, ok := merged[nameFieldKey].(string); ok && strings.TrimSpace(v) != "" {
-			name := strings.TrimSpace(v)
-			displayName = &name
-		}
 		raw, e := json.Marshal(merged)
 		if e != nil {
 			return e
@@ -253,13 +247,26 @@ func (s *Service) SaveProfile(ctx context.Context, tid, userID uuid.UUID, incomi
 		if len(merged) == 0 {
 			raw = []byte("{}")
 		}
-		if e := q.UpdateUserProfile(ctx, gen.UpdateUserProfileParams{
-			ProfileValues: raw, DisplayName: displayName, ID: userID,
+		if e := q.UpdateIdentityProfileValues(ctx, gen.UpdateIdentityProfileValuesParams{
+			ID: identityID, ProfileValues: raw,
 		}); e != nil {
 			return e
 		}
+		if v, ok := merged[nameFieldKey].(string); ok && strings.TrimSpace(v) != "" {
+			name := strings.TrimSpace(v)
+			if e := q.SetIdentityDisplayName(ctx, gen.SetIdentityDisplayNameParams{ID: identityID, DisplayName: &name}); e != nil {
+				return e
+			}
+		}
 		if ProfileComplete(schema, merged) {
-			if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
+			// Clear the person's conditional permits at THIS tenant (their membership here).
+			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{
+				IdentityID: pgtype.UUID{Bytes: identityID, Valid: true}, TenantID: tid,
+			}); e == nil {
+				if e := q.ClearConditionalForHolder(ctx, m.ID); e != nil {
+					return e
+				}
+			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
 		}

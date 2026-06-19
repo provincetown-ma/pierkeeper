@@ -28,13 +28,18 @@ func TestProfileSeedAndSchema(t *testing.T) {
 	}
 	defer superPool.Close()
 
-	var tid, userID uuid.UUID
+	var tid, userID, identityID uuid.UUID
 	if err := superPool.QueryRow(ctx,
 		`INSERT INTO tenants (slug,name) VALUES ('profile-seed','Profile Seed') RETURNING id`).Scan(&tid); err != nil {
 		t.Fatalf("seed tenant: %v", err)
 	}
+	// Profile is GLOBAL (identity-owned): an identity + a membership linking it to the tenant.
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id,email,role,status,display_name) VALUES ($1,'u@p.test','user','active','') RETURNING id`, tid).Scan(&userID); err != nil {
+		`INSERT INTO identities (email,status) VALUES ('u@p.test','active') RETURNING id`).Scan(&identityID); err != nil {
+		t.Fatalf("seed identity: %v", err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'u@p.test','user','active') RETURNING id`, tid, identityID).Scan(&userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	// A permit type + a conditional active permit for this user, to assert ProfileComplete clears it.
@@ -81,17 +86,17 @@ func TestProfileSeedAndSchema(t *testing.T) {
 		t.Fatalf("after dropping all, want 4 built-ins re-added, got %d", len(saved))
 	}
 
-	// SaveProfile: incomplete (no mailing_address) → ErrBadRequest.
-	if _, err := svc.SaveProfile(ctx, tid, userID, map[string]any{"full_name": "Cap"}); err == nil {
+	// SaveProfile: incomplete (no mailing_address) → ErrBadRequest. Keyed by IDENTITY.
+	if _, err := svc.SaveProfile(ctx, tid, identityID, map[string]any{"full_name": "Cap"}); err == nil {
 		t.Fatalf("expected validation error for incomplete profile")
 	}
 	if conditionalCount(ctx, t, superPool, userID) != 1 {
 		t.Fatalf("conditional permit should remain after failed save")
 	}
 
-	// SaveProfile: complete → display_name synced + conditional cleared.
+	// SaveProfile: complete → identity display_name synced + conditional cleared (at this tenant).
 	full := map[string]any{"street": "1 Main St", "city": "Provincetown", "state": "MA", "zip": "02657"}
-	merged, err := svc.SaveProfile(ctx, tid, userID, map[string]any{"full_name": "Cap Ahab", "mailing_address": full})
+	merged, err := svc.SaveProfile(ctx, tid, identityID, map[string]any{"full_name": "Cap Ahab", "mailing_address": full})
 	if err != nil {
 		t.Fatalf("save complete: %v", err)
 	}
@@ -99,11 +104,19 @@ func TestProfileSeedAndSchema(t *testing.T) {
 		t.Fatalf("merged: %+v", merged)
 	}
 	var dn string
-	if err := superPool.QueryRow(ctx, `SELECT display_name FROM users WHERE id=$1`, userID).Scan(&dn); err != nil {
-		t.Fatalf("read display_name: %v", err)
+	if err := superPool.QueryRow(ctx, `SELECT display_name FROM identities WHERE id=$1`, identityID).Scan(&dn); err != nil {
+		t.Fatalf("read identity display_name: %v", err)
 	}
 	if dn != "Cap Ahab" {
-		t.Fatalf("display_name not synced: %q", dn)
+		t.Fatalf("identity display_name not synced: %q", dn)
+	}
+	// And the global profile values live on the identity.
+	var pv string
+	if err := superPool.QueryRow(ctx, `SELECT profile_values->>'full_name' FROM identities WHERE id=$1`, identityID).Scan(&pv); err != nil {
+		t.Fatalf("read identity profile_values: %v", err)
+	}
+	if pv != "Cap Ahab" {
+		t.Fatalf("global profile_values not stored on identity: %q", pv)
 	}
 	if conditionalCount(ctx, t, superPool, userID) != 0 {
 		t.Fatalf("conditional permit should be cleared once profile is complete")

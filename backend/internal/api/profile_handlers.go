@@ -129,7 +129,7 @@ func (s *Server) GetMyProfile(ctx context.Context, _ GetMyProfileRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	values, err := s.profile.GetProfile(ctx, id.TenantID, id.MembershipID)
+	values, err := s.profile.GetProfile(ctx, id.IdentityID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Server) SaveMyProfile(ctx context.Context, req SaveMyProfileRequestObje
 	if req.Body == nil {
 		return SaveMyProfile400Response{}, nil
 	}
-	merged, err := s.profile.SaveProfile(ctx, id.TenantID, id.MembershipID, req.Body.Values)
+	merged, err := s.profile.SaveProfile(ctx, id.TenantID, id.IdentityID, req.Body.Values)
 	switch {
 	case errors.Is(err, profile.ErrBadRequest):
 		return SaveMyProfile400Response{}, nil
@@ -174,7 +174,11 @@ func (s *Server) GetAdminUserProfile(ctx context.Context, req GetAdminUserProfil
 	if id.Role != auth.RoleAdmin {
 		return GetAdminUserProfile403Response{}, nil
 	}
-	flds, values, err := s.profile.GetProfileForUser(ctx, id.TenantID, req.Id)
+	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
+	if !ok {
+		return GetAdminUserProfile200JSONResponse(MyProfile{Fields: []ProfileField{}, Values: map[string]any{}}), nil
+	}
+	flds, values, err := s.profile.GetProfileForUser(ctx, id.TenantID, identityID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +201,11 @@ func (s *Server) SaveAdminUserProfile(ctx context.Context, req SaveAdminUserProf
 	if req.Body == nil {
 		return SaveAdminUserProfile400Response{}, nil
 	}
-	_, err := s.profile.SaveProfile(ctx, id.TenantID, req.Id, req.Body.Values)
+	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
+	if !ok {
+		return SaveAdminUserProfile400Response{}, nil // unknown target user
+	}
+	_, err := s.profile.SaveProfile(ctx, id.TenantID, identityID, req.Body.Values)
 	switch {
 	case errors.Is(err, profile.ErrBadRequest):
 		return SaveAdminUserProfile400Response{}, nil

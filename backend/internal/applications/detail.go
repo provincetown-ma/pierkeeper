@@ -131,7 +131,11 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 		if e != nil {
 			return e
 		}
-		pvalues, e := loadProfileValues(ctx, q, r.UserID)
+		holderIdentity, e := holderIdentityID(ctx, q, r.UserID)
+		if e != nil {
+			return e
+		}
+		pvalues, e := loadProfileValues(ctx, q, holderIdentity)
 		if e != nil {
 			return e
 		}

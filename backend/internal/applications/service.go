@@ -145,7 +145,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	// the tenant-wide required-profile gate, which subsumes the old hardcoded name gate.
 	// Mooring-specific intake (vessel) is enforced below, gated on the resolved permit type's
 	// spatial mode (generic types don't require vessel info).
-	if in.AuthedUserID == nil && in.ApplicantEmail == "" {
+	// Need an applicant: an existing membership, an authenticated identity (auto-joins this
+	// municipality), or an anonymous email (seamless).
+	if in.AuthedUserID == nil && in.AuthedIdentityID == nil && in.ApplicantEmail == "" {
 		return uuid.Nil, false, ErrBadRequest
 	}
 
@@ -163,19 +165,44 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if seamlessName == "" {
 			seamlessName = in.ApplicantName
 		}
-		var userID uuid.UUID
-		if in.AuthedUserID != nil {
+		// Resolve the applicant: their global identity + a membership at THIS tenant. Three cases:
+		//   (a) authed member here       → reuse both;
+		//   (b) authed, NOT a member here → AUTO-JOIN: reuse the identity, create a membership
+		//       (a logged-in person applying at a new municipality joins it — never a new account);
+		//   (c) anonymous (email)         → seamless: find/mint the identity, then the membership.
+		var userID, identityID uuid.UUID
+		switch {
+		case in.AuthedUserID != nil:
 			userID = *in.AuthedUserID
-		} else {
+			if in.AuthedIdentityID != nil {
+				identityID = *in.AuthedIdentityID
+			} else {
+				var e error
+				if identityID, e = holderIdentityID(ctx, q, userID); e != nil {
+					return e
+				}
+			}
+		case in.AuthedIdentityID != nil:
+			identityID = *in.AuthedIdentityID
+			i, e := q.GetIdentityByID(ctx, identityID)
+			if e != nil {
+				return e
+			}
+			toEmail = i.Email
+			cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
+				TenantID: tenantID, IdentityID: pgtype.UUID{Bytes: identityID, Valid: true},
+				Email: i.Email, Role: "user",
+			})
+			if ce != nil {
+				return ce
+			}
+			userID = cm.ID // joined an existing person to this municipality; NOT a new account
+		default:
 			if in.ApplicantEmail == "" {
 				return ErrBadRequest
 			}
 			toEmail = in.ApplicantEmail
 			lowEmail := strings.ToLower(in.ApplicantEmail)
-			// Unified identity: ensure a global identity for the email (mint an unclaimed one
-			// if new), then ensure a membership at THIS tenant. A person who already applied at
-			// another municipality reuses their identity and simply gains a new membership.
-			var identityID uuid.UUID
 			if i, e := q.GetIdentityByEmail(ctx, lowEmail); e == nil {
 				identityID = i.ID
 			} else if errors.Is(e, pgx.ErrNoRows) {
@@ -205,24 +232,20 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
-		// Progressive capture: merge the incoming profile values onto the user's existing
-		// profile_values (never blanking a present value), persist them, sync full_name →
-		// display_name, then enforce the tenant's REQUIRED profile fields tenant-wide (for
-		// EVERY permit type). This subsumes the old anonymous-name gate (full_name is required
-		// by default). Reads/writes use the shared tx-scoped queries — no nested transaction.
+		// Progressive capture: merge the incoming profile values onto the person's GLOBAL
+		// profile_values (identity-owned, shared across municipalities — never blanking a present
+		// value), persist them, sync full_name → the identity's display_name, then enforce THIS
+		// tenant's REQUIRED profile fields. A returning boater's profile is already filled, so a
+		// new municipality asks only for any field IT requires that isn't present yet.
 		schema, e := loadProfileSchema(ctx, q)
 		if e != nil {
 			return e
 		}
-		curProfile, e := loadProfileValues(ctx, q, userID)
+		curProfile, e := loadProfileValues(ctx, q, identityID)
 		if e != nil {
 			return e
 		}
 		mergedProfile := mergeProfileNotBlank(curProfile, in.Profile)
-		var profileDisplay *string
-		if nm := profileNameValue(mergedProfile); nm != "" {
-			profileDisplay = &nm
-		}
 		rawProfile, e := json.Marshal(mergedProfile)
 		if e != nil {
 			return e
@@ -230,17 +253,22 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if len(mergedProfile) == 0 {
 			rawProfile = []byte("{}")
 		}
-		if e := q.UpdateUserProfile(ctx, gen.UpdateUserProfileParams{
-			ProfileValues: rawProfile, DisplayName: profileDisplay, ID: userID,
+		if e := q.UpdateIdentityProfileValues(ctx, gen.UpdateIdentityProfileValuesParams{
+			ID: identityID, ProfileValues: rawProfile,
 		}); e != nil {
 			return e
+		}
+		if nm := profileNameValue(mergedProfile); nm != "" {
+			if e := q.SetIdentityDisplayName(ctx, gen.SetIdentityDisplayNameParams{ID: identityID, DisplayName: &nm}); e != nil {
+				return e
+			}
 		}
 		if missing := missingRequiredProfile(schema, mergedProfile); len(missing) > 0 {
 			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
 		}
-		// Past the required gate ⇒ the required profile is complete; clear any conditional permit
-		// the applicant already holds (auto-clear on any profile save — spec §5; mirrors
-		// profile.SaveProfile). No-op when they hold none.
+		// Past the required gate ⇒ the required profile is complete for THIS tenant; clear any
+		// conditional permit the applicant holds here. Tenant-scoped (each municipality has its
+		// own required fields). No-op when they hold none.
 		if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
 			return e
 		}
@@ -1016,7 +1044,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			if e != nil {
 				return e
 			}
-			pvalues, e := loadProfileValues(ctx, q, app.UserID)
+			holderIdentity, e := holderIdentityID(ctx, q, app.UserID)
+			if e != nil {
+				return e
+			}
+			pvalues, e := loadProfileValues(ctx, q, holderIdentity)
 			if e != nil {
 				return e
 			}

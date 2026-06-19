@@ -29,13 +29,25 @@ func loadProfileSchema(ctx context.Context, q *gen.Queries) ([]profile.ProfileFi
 	return out, nil
 }
 
-// loadProfileValues reads a user's stored profile_values (jsonb → map) inside the caller's tx.
-func loadProfileValues(ctx context.Context, q *gen.Queries, userID uuid.UUID) (map[string]any, error) {
-	raw, err := q.GetUserProfileValues(ctx, userID)
+// loadProfileValues reads the GLOBAL profile_values (jsonb → map) for an identity inside the
+// caller's tx. Profile values belong to the person (identity), shared across municipalities;
+// each tenant's schema (profile_fields, tenant-scoped) is applied against them.
+func loadProfileValues(ctx context.Context, q *gen.Queries, identityID uuid.UUID) (map[string]any, error) {
+	raw, err := q.GetIdentityProfileValues(ctx, identityID)
 	if err != nil {
 		return nil, err
 	}
 	return decodeProfileValues(raw), nil
+}
+
+// holderIdentityID resolves a membership (users.id) to its global identity id, for loading the
+// holder's global profile from an application that is keyed by membership.
+func holderIdentityID(ctx context.Context, q *gen.Queries, membershipID uuid.UUID) (uuid.UUID, error) {
+	u, err := q.GetUserByID(ctx, membershipID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return uuid.UUID(u.IdentityID.Bytes), nil
 }
 
 func decodeProfileValues(raw []byte) map[string]any {

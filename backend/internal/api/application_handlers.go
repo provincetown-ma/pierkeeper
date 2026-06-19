@@ -68,13 +68,16 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 			in.VesselLoaFt = &v
 		}
 	}
-	// authenticated tenant user → that user; else seamless via applicant email.
-	if id, ok := auth.IdentityFrom(ctx); ok && id.IsTenantMember() {
-		uid := id.MembershipID
-		in.AuthedUserID = &uid
-		// The acting global identity owns the (now global) vessel chosen at apply.
+	// Authenticated → reuse the GLOBAL identity (owns vessels/insurance/profile). The membership
+	// at this host may not exist yet — Submit auto-joins (creates one) so a logged-in person
+	// applying at a NEW municipality never re-enters anything. Anonymous → seamless via email.
+	if id, ok := auth.IdentityFrom(ctx); ok {
 		idv := id.IdentityID
 		in.AuthedIdentityID = &idv
+		if id.IsTenantMember() {
+			uid := id.MembershipID
+			in.AuthedUserID = &uid
+		}
 	} else if b.Applicant != nil {
 		if b.Applicant.Email != nil {
 			in.ApplicantEmail = string(*b.Applicant.Email)

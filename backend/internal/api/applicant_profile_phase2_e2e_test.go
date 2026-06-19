@@ -62,11 +62,15 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 	if res.Status != "submitted" || res.Id == "" {
 		t.Fatalf("apply with complete profile: %+v", res)
 	}
+	// display_name + profile are GLOBAL (identity-owned); read them off the identity linked to
+	// the minted membership.
 	var displayName, profileJSON string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT display_name, profile_values::text FROM users WHERE tenant_id=$1 AND email='queequeg@x.test'`,
+		`SELECT i.display_name, i.profile_values::text FROM identities i
+		   JOIN users u ON u.identity_id = i.id
+		  WHERE u.tenant_id=$1 AND u.email='queequeg@x.test'`,
 		e.tenantID).Scan(&displayName, &profileJSON); err != nil {
-		t.Fatalf("read minted user: %v", err)
+		t.Fatalf("read minted identity: %v", err)
 	}
 	if displayName != "Queequeg Harpooner" {
 		t.Fatalf("anonymous display_name should come from full_name, got %q", displayName)
@@ -112,9 +116,10 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 	}
 	var loggedProfile string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT profile_values::text FROM users WHERE tenant_id=$1 AND email='loggedin@x.test'`,
+		`SELECT i.profile_values::text FROM identities i JOIN users u ON u.identity_id = i.id
+		  WHERE u.tenant_id=$1 AND u.email='loggedin@x.test'`,
 		e.tenantID).Scan(&loggedProfile); err != nil {
-		t.Fatalf("read logged-in profile: %v", err)
+		t.Fatalf("read logged-in global profile: %v", err)
 	}
 	for _, want := range []string{"Test Applicant", "555-2222", "Main St"} {
 		if !strings.Contains(loggedProfile, want) {

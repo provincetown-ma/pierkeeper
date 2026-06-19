@@ -145,11 +145,12 @@ func TestApplicantProfileE2E(t *testing.T) {
 		t.Fatalf("full_name not stored: %+v", mp.Values)
 	}
 
-	// display_name synced.
+	// display_name synced to the GLOBAL identity (not the per-municipality membership).
 	var displayName string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT display_name FROM users WHERE tenant_id=$1 AND email='boater@ptown.test'`, e.tenantID).Scan(&displayName); err != nil {
-		t.Fatalf("read display_name: %v", err)
+		`SELECT i.display_name FROM identities i JOIN users u ON u.identity_id = i.id
+		  WHERE u.tenant_id=$1 AND u.email='boater@ptown.test'`, e.tenantID).Scan(&displayName); err != nil {
+		t.Fatalf("read identity display_name: %v", err)
 	}
 	if displayName != "Cap Ahab" {
 		t.Fatalf("display_name not synced: got %q", displayName)

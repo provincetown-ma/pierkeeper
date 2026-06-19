@@ -315,7 +315,11 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 		if e != nil {
 			return e
 		}
-		pvalues, e := loadProfileValues(ctx, q, app.UserID)
+		holderIdentity, e := holderIdentityID(ctx, q, app.UserID)
+		if e != nil {
+			return e
+		}
+		pvalues, e := loadProfileValues(ctx, q, holderIdentity)
 		if e != nil {
 			return e
 		}
