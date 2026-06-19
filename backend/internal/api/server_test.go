@@ -14,15 +14,29 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
+
+// testIngestService builds an ingest service backed by a throwaway filesystem staging dir, for
+// the e2e harnesses that construct a full api.Server.
+func testIngestService(t *testing.T, store *db.Store) *ingest.Service {
+	t.Helper()
+	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	return ingest.NewService(store, blob)
+}
 
 func TestTenantEndpointResolvesByHost(t *testing.T) {
 	ctx := context.Background()
@@ -59,7 +73,7 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store)), resolver, sessions, store, nil)
+	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store)), resolver, sessions, store, nil)
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)

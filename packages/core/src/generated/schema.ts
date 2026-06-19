@@ -691,10 +691,30 @@ export interface paths {
         /** The tenant's active sonar imagery survey metadata (admin) */
         get: operations["getSonarSurvey"];
         put?: never;
-        /** Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin) */
+        /**
+         * Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
+         * @description Streams the (potentially multi-hundred-MB) sonar mosaic to durable staging and enqueues a background ingest job, returning the job immediately (202). A worker ingests it in constant-memory GDAL windows and flips the new survey visible only on full success; poll GET /admin/sonar-survey/job for progress.
+         */
         post: operations["uploadSonarSurvey"];
         /** Remove the tenant's sonar survey (admin) */
         delete: operations["deleteSonarSurvey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sonar-survey/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's most recent sonar ingest job (admin; drives the upload progress poll) */
+        get: operations["getSonarJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1916,6 +1936,30 @@ export interface components {
             } | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress. */
+        IngestJob: {
+            /** Format: uuid */
+            id: string;
+            /** @description Ingest kind (currently 'sonar'). */
+            kind: string;
+            /** @enum {string} */
+            status: "pending" | "running" | "succeeded" | "failed";
+            /** @description Total ingest windows (0 until the worker computes the grid). */
+            windowsTotal: number;
+            /** @description Windows ingested so far (drives the progress bar). */
+            windowsDone: number;
+            /** @description Failure message when status is failed (empty otherwise). */
+            error: string;
+            /**
+             * Format: uuid
+             * @description The survey created on success.
+             */
+            surveyId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         ValidateRequest: {
             /** @description GeoJSON Point */
@@ -4561,16 +4605,16 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ingested */
-            200: {
+            /** @description enqueued */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SonarSurvey"];
+                    "application/json": components["schemas"]["IngestJob"];
                 };
             };
-            /** @description invalid raster */
+            /** @description invalid request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4625,6 +4669,47 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getSonarJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestJob"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no job */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

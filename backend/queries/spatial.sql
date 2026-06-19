@@ -348,25 +348,49 @@ INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent)
 VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326))
 RETURNING id, created_at;
 
+-- name: DeleteInactiveSonarSurveys :exec
+-- Clear any leftover inactive survey (from a prior failed/interrupted async ingest) before
+-- starting a new one. The current ACTIVE survey stays visible during the new windowed ingest.
+DELETE FROM sonar_surveys WHERE active = false;
+
+-- name: InsertSonarSurveyInactive :one
+-- Create a survey hidden from the map; the windowed ingest tiles into it, then flips it active.
+INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent, active)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(extent)), 4326), false)
+RETURNING id, created_at;
+
+-- name: DeleteSonarSurveysExcept :exec
+-- On successful windowed ingest: drop every survey except the freshly-built one (the prior active).
+DELETE FROM sonar_surveys WHERE id <> $1;
+
+-- name: ActivateSonarSurvey :exec
+UPDATE sonar_surveys SET active = true WHERE id = $1;
+
+-- name: DeleteSonarSurveyByID :exec
+DELETE FROM sonar_surveys WHERE id = $1;
+
 -- name: TileSonarSurvey :exec
 -- Tile the uploaded RGB raster into 128x128 chunks under the survey (native CRS, all in DB).
 INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast)
 SELECT $1, $2, ST_Tile(ST_FromGDALRaster(sqlc.arg(data)::bytea), 128, 128);
 
 -- name: GetSonarSurveyForTenant :one
+-- The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
-FROM sonar_surveys WHERE tenant_id = $1
+FROM sonar_surveys WHERE tenant_id = $1 AND active
 ORDER BY created_at DESC LIMIT 1;
 
 -- name: SonarTileHasContent :one
--- Cheap guard: does ANY of the tenant's sonar tiles intersect this 3857 tile envelope (after
--- transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the clip
--- would be NULL ⇒ ST_AsPNG errors), returning a 204.
+-- Cheap guard: does ANY of the tenant's ACTIVE sonar tiles intersect this 3857 tile envelope
+-- (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
+-- (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins sonar_surveys so a survey
+-- still being built (inactive) never renders.
 WITH env AS (SELECT ST_TileEnvelope(sqlc.arg(z)::int, sqlc.arg(x)::int, sqlc.arg(y)::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), sqlc.arg(srid)::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
+         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
          WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content;
 
@@ -403,6 +427,7 @@ WITH env AS (
      clipped AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
+       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
        WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
      ),

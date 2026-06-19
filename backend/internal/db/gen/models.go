@@ -111,6 +111,21 @@ type IdentityAuthToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type IngestJob struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	Kind         string             `json:"kind"`
+	Status       string             `json:"status"`
+	StagingKey   string             `json:"staging_key"`
+	OriginalName string             `json:"original_name"`
+	WindowsTotal int32              `json:"windows_total"`
+	WindowsDone  int32              `json:"windows_done"`
+	ErrorMessage string             `json:"error_message"`
+	SurveyID     pgtype.UUID        `json:"survey_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type InsurancePolicy struct {
 	ID            uuid.UUID          `json:"id"`
 	InsuredName   string             `json:"insured_name"`
@@ -301,6 +316,7 @@ type SonarSurvey struct {
 	SourceSrid int32              `json:"source_srid"`
 	Extent     interface{}        `json:"extent"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	Active     bool               `json:"active"`
 }
 
 type SurveyVectorFeature struct {

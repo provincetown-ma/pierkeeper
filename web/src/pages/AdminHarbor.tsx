@@ -19,6 +19,7 @@ import { Card } from "../ui/Card";
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
 type SonarSurvey = components["schemas"]["SonarSurvey"];
+type IngestJob = components["schemas"]["IngestJob"];
 type PickerUser = { id: string; email: string; displayName?: string | null };
 type Harbor = { id: string; name: string; geom?: { type: string; coordinates: unknown } };
 
@@ -66,6 +67,10 @@ export default function AdminHarbor() {
   const [sonarFile, setSonarFile] = useState<File | null>(null);
   const [sonarName, setSonarName] = useState("");
   const [sonarUploading, setSonarUploading] = useState(false);
+  // The async sonar-ingest job in flight (null = none). Its windowed ingest runs in the
+  // background; we poll its status for the progress display below.
+  const [sonarJob, setSonarJob] = useState<IngestJob | null>(null);
+  const sonarPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Current feature counts for the two GeoJSON survey display layers (null = none / not loaded).
   const [eelgrassCount, setEelgrassCount] = useState<number | null>(null);
   const [blockCount, setBlockCount] = useState<number | null>(null);
@@ -117,9 +122,44 @@ export default function AdminHarbor() {
     const { data, response } = await api.GET("/admin/sonar-survey");
     setSonar(response.status === 200 ? ((data as SonarSurvey) ?? null) : null);
   }, []);
+
+  // Poll the async sonar-ingest job: while pending/running, refresh progress every 2s; on a
+  // terminal status, stop and reload the (now-swapped-in) survey + map. Self-scheduling via
+  // sonarPollRef so it survives re-renders and is cancellable on unmount. `announce` flashes the
+  // terminal outcome; it is false on the FIRST look (the mount resume, where the latest job may
+  // be an old, already-finished one) and true for every subsequent scheduled poll — so a job we
+  // actually watch run to completion is announced, but a stale finished one on load is not.
+  const pollSonarJob = useCallback(async (announce: boolean) => {
+    const { data, response } = await api.GET("/admin/sonar-survey/job");
+    if (response.status !== 200 || !data) {
+      setSonarJob(null);
+      return;
+    }
+    const job = data as IngestJob;
+    const active = job.status === "pending" || job.status === "running";
+    setSonarJob(active ? job : null);
+    if (active) {
+      sonarPollRef.current = setTimeout(() => void pollSonarJob(true), 2000);
+      return;
+    }
+    if (!announce) return;
+    if (job.status === "succeeded") {
+      flash.success("Sonar imagery ingested.");
+      await loadSonar();
+      await refetch();
+    } else {
+      flash.error(job.error ? `Sonar ingest failed: ${job.error}` : "Sonar ingest failed.");
+    }
+  }, [flash, loadSonar, refetch]);
+
   useEffect(() => {
     void loadSonar();
-  }, [loadSonar]);
+    // Resume the progress display if an ingest is mid-flight at load (don't announce a stale one).
+    void pollSonarJob(false);
+    return () => {
+      if (sonarPollRef.current) clearTimeout(sonarPollRef.current);
+    };
+  }, [loadSonar, pollSonarJob]);
 
   useEffect(() => {
     mooringOptsRef.current = mooringOpts;
@@ -393,6 +433,8 @@ export default function AdminHarbor() {
 
   // Upload a side-scan sonar RGB GeoTIFF (display-only backdrop) as multipart/form-data, same
   // plain-fetch + CSRF pattern as uploadSurvey. No datum/offset — it's imagery, not bathymetry.
+  // The server STREAMS the (large) file to staging and returns a job (202); a background worker
+  // ingests it in windows. We then poll the job for progress + completion (pollSonarJob).
   async function uploadSonar() {
     if (!sonarFile) {
       flash.error("Choose a sonar GeoTIFF file first.");
@@ -409,13 +451,12 @@ export default function AdminHarbor() {
         headers: { "X-CSRF-Token": await csrfToken_() },
         body: fd,
       });
-      if (res.status === 200) {
-        setSonar((await res.json()) as SonarSurvey);
+      if (res.status === 202) {
+        setSonarJob((await res.json()) as IngestJob);
         setSonarFile(null);
-        flash.success("Sonar imagery uploaded.");
-        await refetch();
-      } else if (res.status === 400) {
-        flash.error("Couldn't read that mosaic — the GeoTIFF must use a projected (metric) CRS.");
+        flash.info("Sonar upload received — ingesting in the background…");
+        if (sonarPollRef.current) clearTimeout(sonarPollRef.current);
+        sonarPollRef.current = setTimeout(() => void pollSonarJob(true), 1500);
       } else if (res.status === 413) {
         flash.error("That file is too large to upload.");
       } else {
@@ -771,10 +812,26 @@ export default function AdminHarbor() {
               <label className="block text-xs text-slate-600">Name
                 <input className="w-full border rounded px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
               </label>
-              <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading} className="text-xs">
-                {sonarUploading ? "Uploading…" : sonar ? "Replace sonar" : "Upload sonar"}
+              <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading || sonarJob !== null} className="text-xs">
+                {sonarUploading ? "Uploading…" : sonarJob ? "Ingesting…" : sonar ? "Replace sonar" : "Upload sonar"}
               </Button>
-              {sonar && <span className="block text-[11px] text-slate-400">Uploading a new file replaces the current sonar imagery.</span>}
+              {sonarJob && (
+                <div className="text-[11px] text-slate-500" role="status" aria-live="polite">
+                  {sonarJob.status === "pending"
+                    ? "Queued for ingest…"
+                    : sonarJob.windowsTotal > 0
+                      ? `Ingesting tiles — ${sonarJob.windowsDone} of ${sonarJob.windowsTotal} windows`
+                      : "Ingesting tiles…"}
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-200">
+                    <div
+                      className="h-full bg-sky-500 transition-[width]"
+                      style={{ width: `${sonarJob.windowsTotal > 0 ? Math.round((sonarJob.windowsDone / sonarJob.windowsTotal) * 100) : 5}%` }}
+                    />
+                  </div>
+                  <span className="mt-0.5 block text-slate-400">You can leave this page — ingest continues in the background.</span>
+                </div>
+              )}
+              {sonar && !sonarJob && <span className="block text-[11px] text-slate-400">Uploading a new file replaces the current sonar imagery.</span>}
             </div>
           </div>
 

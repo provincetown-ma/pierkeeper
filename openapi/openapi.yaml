@@ -599,7 +599,12 @@ paths:
         "403": { description: forbidden }
     post:
       operationId: uploadSonarSurvey
-      summary: Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+      summary: Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
+      description: >
+        Streams the (potentially multi-hundred-MB) sonar mosaic to durable staging and enqueues a
+        background ingest job, returning the job immediately (202). A worker ingests it in
+        constant-memory GDAL windows and flips the new survey visible only on full success; poll
+        GET /admin/sonar-survey/job for progress.
       requestBody:
         required: true
         content:
@@ -611,11 +616,20 @@ paths:
                 file: { type: string, format: binary, description: "The sonar RGB GeoTIFF mosaic." }
                 name: { type: string }
       responses:
-        "200": { description: ingested, content: { application/json: { schema: { $ref: "#/components/schemas/SonarSurvey" } } } }
-        "400": { description: invalid raster }
+        "202": { description: enqueued, content: { application/json: { schema: { $ref: "#/components/schemas/IngestJob" } } } }
+        "400": { description: invalid request }
         "401": { description: unauth }
         "403": { description: forbidden }
         "413": { description: file too large }
+  /admin/sonar-survey/job:
+    get:
+      operationId: getSonarJob
+      summary: The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
+      responses:
+        "200": { description: job, content: { application/json: { schema: { $ref: "#/components/schemas/IngestJob" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no job }
   /admin/survey-layer/{kind}:
     post:
       operationId: importSurveyLayer
@@ -1504,6 +1518,20 @@ components:
         sourceSrid: { type: integer, description: "Source CRS SRID of the uploaded raster (must be projected/metric)." }
         extentGeoJson: { type: object, nullable: true, additionalProperties: true, description: "GeoJSON geometry of the survey extent." }
         createdAt: { type: string, format: date-time }
+    IngestJob:
+      type: object
+      required: [id, kind, status, windowsTotal, windowsDone, error, createdAt, updatedAt]
+      description: "An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress."
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, description: "Ingest kind (currently 'sonar')." }
+        status: { type: string, enum: [pending, running, succeeded, failed] }
+        windowsTotal: { type: integer, description: "Total ingest windows (0 until the worker computes the grid)." }
+        windowsDone: { type: integer, description: "Windows ingested so far (drives the progress bar)." }
+        error: { type: string, description: "Failure message when status is failed (empty otherwise)." }
+        surveyId: { type: string, format: uuid, nullable: true, description: "The survey created on success." }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ValidateRequest:
       type: object
       required: [point]

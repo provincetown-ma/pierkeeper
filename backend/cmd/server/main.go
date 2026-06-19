@@ -17,10 +17,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
@@ -76,7 +78,17 @@ func main() {
 	billingsvc := billing.NewService(store)
 	profilesvc := profile.NewService(store)
 	platformsvc := platform.NewService(store, permitsvc, vesselsvc, profilesvc)
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc)
+
+	// Async raster ingest: large uploads (the sonar mosaic) stream to durable staging (S3 when
+	// configured, else a local dir) and are ingested in constant-memory GDAL windows by a
+	// background worker. The API service stages + enqueues; the worker drains.
+	blob, err := storage.New(cfg)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+	ingestsvc := ingest.NewService(store, blob)
+
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 
@@ -102,6 +114,14 @@ func main() {
 			runSweep()
 		}
 	}()
+
+	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
+	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
+	// the notifier so it picks up immediately rather than waiting for the poll tick.
+	worker := ingest.NewWorker(store, blob)
+	worker.OnComplete(server.ClearSonarTileCache)
+	ingestsvc.SetNotifier(worker.Notify)
+	go worker.Run(context.Background())
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())

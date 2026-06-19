@@ -27,8 +27,16 @@ COPY --from=web /app/web/dist/ ./internal/webui/public/
 RUN CGO_ENABLED=0 go build -o /out/server  ./cmd/server
 RUN CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
 
-# 3. Minimal runtime with both binaries
-FROM gcr.io/distroless/static-debian12
+# 3. Runtime with both binaries + the GDAL CLI.
+# NOTE: this is debian:12-slim, NOT distroless-static. The async sonar-ingest worker shells out
+# to the GDAL CLI (gdalinfo / gdal_translate) to read the large mosaic in constant-memory windows,
+# so the runtime image needs the GDAL binaries on PATH. ca-certificates replaces the CA bundle
+# distroless used to provide (for the Postmark / S3 HTTPS calls). The Go binaries are static
+# (CGO_ENABLED=0), so nothing else is required.
+FROM debian:12-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gdal-bin ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/server  /server
 COPY --from=build /out/migrate /migrate
 EXPOSE 8080

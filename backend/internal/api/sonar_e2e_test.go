@@ -4,9 +4,36 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ingestJob mirrors the IngestJob response shape for the async sonar upload.
+type ingestJob struct {
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Status       string `json:"status"`
+	WindowsTotal int    `json:"windowsTotal"`
+	WindowsDone  int    `json:"windowsDone"`
+	Error        string `json:"error"`
+}
+
+// waitSonarJob polls GET /admin/sonar-survey/job until the latest job reaches a terminal status
+// (succeeded/failed), returning it. The shared worker (started by setupMapAPI) drains the queue.
+func waitSonarJob(t *testing.T, admin *client) ingestJob {
+	t.Helper()
+	for i := 0; i < 120; i++ {
+		var j ingestJob
+		decode(t, admin.get("/api/v1/admin/sonar-survey/job"), &j)
+		if j.Status == "succeeded" || j.Status == "failed" {
+			return j
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatal("sonar ingest job did not finish within 30s")
+	return ingestJob{}
+}
 
 // buildSonarGeoTIFF renders a small 3-band 8BUI RGB GeoTIFF in the DB (superuser, GDAL drivers
 // available) and returns its bytes — the sonar analog of buildDepthGeoTIFF. w×h cells of `pixel`
@@ -52,26 +79,31 @@ func TestSonarSurveyAndTilesE2E(t *testing.T) {
 		Extent     map[string]any `json:"extentGeoJson"`
 	}
 
-	// --- upload (admin) → 200 + summary ---
-	var ss sonarSurvey
+	// --- upload (admin) → 202 + a pending ingest job (async, windowed) ---
+	var job ingestJob
 	r := postMultipart(admin, "/api/v1/admin/sonar-survey", tif, map[string]string{"name": "Sonar A"})
-	if r.StatusCode != 200 {
+	if r.StatusCode != 202 {
 		body, _ := io.ReadAll(r.Body)
-		t.Fatalf("upload: want 200, got %d (%s)", r.StatusCode, body)
+		t.Fatalf("upload: want 202, got %d (%s)", r.StatusCode, body)
 	}
-	decode(t, r, &ss)
-	if ss.ID == "" || ss.SourceSrid != 6348 || ss.Name != "Sonar A" {
-		t.Fatalf("upload summary: %+v", ss)
-	}
-	if ss.Extent == nil {
-		t.Fatalf("extentGeoJson should be a GeoJSON object, got nil")
+	decode(t, r, &job)
+	if job.ID == "" || job.Kind != "sonar" {
+		t.Fatalf("upload job: %+v", job)
 	}
 
-	// --- GET (admin) returns it ---
+	// --- the background worker ingests it; poll the job to succeeded ---
+	if done := waitSonarJob(t, admin); done.Status != "succeeded" {
+		t.Fatalf("ingest job: want succeeded, got %q (%s)", done.Status, done.Error)
+	}
+
+	// --- GET (admin) returns the now-active survey ---
 	var got sonarSurvey
 	decode(t, admin.get("/api/v1/admin/sonar-survey"), &got)
-	if got.ID != ss.ID {
-		t.Fatalf("GET id = %q, want %q", got.ID, ss.ID)
+	if got.ID == "" || got.SourceSrid != 6348 || got.Name != "Sonar A" {
+		t.Fatalf("GET survey: %+v", got)
+	}
+	if got.Extent == nil {
+		t.Fatalf("extentGeoJson should be a GeoJSON object, got nil")
 	}
 
 	// --- GET /map reports hasSonarSurvey ---
@@ -144,10 +176,18 @@ func TestSonarSurveyAndTilesE2E(t *testing.T) {
 		t.Fatalf("non-admin upload: want 403, got %d", r.StatusCode)
 	}
 
-	// --- geographic-CRS raster → 400 ---
+	// --- geographic-CRS raster: upload is accepted (202, async) but the worker fails the job ---
+	// (validation moved off the HTTP request into the windowed worker); the prior active survey
+	// is untouched, so the good survey below still deletes cleanly.
 	geoTif := buildSonarGeoTIFF(t, e.superPool, 10, 10, -70.18, 41.05, 0.0001, 4326, 200, 120, 60)
-	if r := postMultipart(admin, "/api/v1/admin/sonar-survey", geoTif, map[string]string{"name": "bad"}); r.StatusCode != 400 {
-		t.Fatalf("geographic-CRS upload: want 400, got %d", r.StatusCode)
+	if r := postMultipart(admin, "/api/v1/admin/sonar-survey", geoTif, map[string]string{"name": "bad"}); r.StatusCode != 202 {
+		t.Fatalf("geographic-CRS upload: want 202, got %d", r.StatusCode)
+	}
+	if done := waitSonarJob(t, admin); done.Status != "failed" || done.Error == "" {
+		t.Fatalf("geographic-CRS ingest job: want failed+error, got %q (%s)", done.Status, done.Error)
+	}
+	if r := admin.get("/api/v1/admin/sonar-survey"); r.StatusCode != 200 {
+		t.Fatalf("after failed ingest, prior survey should remain: got %d", r.StatusCode)
 	}
 
 	// --- DELETE (admin) → 204, cascades + clears cache: GET → 404, hasSonarSurvey false, tile → 204 ---
