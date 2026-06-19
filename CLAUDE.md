@@ -525,6 +525,22 @@ PostGIS spatial domain + interactive maps.
     so the DB never `ST_FromGDALRaster`s the whole file either. Metric/projected-CRS gate →
     `ErrBadRaster` (fails the job). **This needs the GDAL CLI on the server image** — see Deployment
     (the runtime is now `debian:12-slim` + `gdal-bin`, NOT distroless).
+  - **Overview pyramid (migration 0056) — the render-scaling fix.** A full-res mosaic tiles into
+    *tens of thousands* of 128px native tiles, so a single web-mercator tile render `ST_Union`'d
+    hundreds-to-thousands of them live → minutes / OOM → **500s at every zoom** (measured: 93 s @ z14,
+    1.6 s @ z18, all erroring). So ingest now also builds **downsampled overview levels**: for each
+    factor in **{1, 4, 16, 64}** (1 = full res), `raster.Downsample` (`gdal_translate -outsize -r
+    average`) writes a reduced copy, which is windowed + tiled into `sonar_raster_tiles` tagged with
+    its **`overview`** factor (migration 0056 adds the column + a `(survey_id, overview)` index, and
+    `sonar_surveys.base_pixel_size_m` = the full-res source pixel size). Progress (`windows_total`)
+    spans all levels. **At render, `spatial.chooseSonarOverview(z, y, basePixel, availableLevels)`
+    picks the coarsest available level whose effective resolution (`basePixel × factor`) still matches
+    the tile's ground resolution at that zoom+latitude**, and `SonarTileHasContent`/`RenderSonarTile`
+    filter `WHERE overview = $chosen` — so a low-zoom render unions a *handful* of coarse tiles, not
+    thousands of full-res ones (sub-second at every zoom). Selection clamps to `ListSonarOverviews`
+    (the levels actually ingested), so the legacy sync `IngestSonarSurvey` (full-res only, overview 1)
+    and pre-0056 surveys still render (just without the speedup until re-ingested). **NB:
+    `ST_Union` cannot combine different-resolution levels — only ever union within one `overview`.**
   - **`ingest.Worker`** is the background side: a single in-process goroutine (started in
     `cmd/server/main.go`, like the expiration sweep) that **claims per tenant** (`ClaimNextIngestJob`
     `FOR UPDATE SKIP LOCKED`, enumerate-tenants → `WithTenantTx` — the `SweepAllTenants` pattern),

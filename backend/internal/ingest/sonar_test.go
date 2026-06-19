@@ -75,8 +75,10 @@ func TestIngestSonarWindowed(t *testing.T) {
 	if surveyID == uuid.Nil {
 		t.Fatal("nil survey id")
 	}
-	if lastTotal != 4 {
-		t.Errorf("windows total = %d, want 4 (2×2 grid)", lastTotal)
+	// 4 full-res windows (2×2 grid) + 1 window each for the 3 downsampled overview levels
+	// (factors 4/16/64 each shrink 3000×2400 below one 2048-px window) = 7.
+	if lastTotal != 7 {
+		t.Errorf("windows total = %d, want 7 (2×2 full-res + 3 overview levels)", lastTotal)
 	}
 	if lastDone != lastTotal {
 		t.Errorf("progress ended at %d/%d, want done == total", lastDone, lastTotal)
@@ -102,6 +104,14 @@ func TestIngestSonarWindowed(t *testing.T) {
 	}
 	if tileCount < 1 {
 		t.Errorf("tile count = %d, want >= 1", tileCount)
+	}
+	// The overview pyramid was built: tiles exist at the full-res level AND coarser levels.
+	var overviewLevels int
+	if err := superPool.QueryRow(ctx, `SELECT count(DISTINCT overview) FROM sonar_raster_tiles WHERE survey_id=$1`, surveyID).Scan(&overviewLevels); err != nil {
+		t.Fatal(err)
+	}
+	if overviewLevels < 2 {
+		t.Errorf("distinct overview levels = %d, want >= 2 (full res + downsampled)", overviewLevels)
 	}
 
 	// A re-ingest replaces the prior survey atomically (still exactly one active survey).

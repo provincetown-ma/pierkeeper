@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os/exec"
 	"strconv"
 )
@@ -16,9 +17,10 @@ import (
 type Info struct {
 	Width, Height   int
 	Bands           int
-	EPSG            int    // source CRS authority code (stac.proj:epsg)
-	Projected       bool   // a projected/metric CRS (vs geographic degrees)
-	WGS84ExtentJSON string // the 4326 extent as a GeoJSON polygon
+	EPSG            int     // source CRS authority code (stac.proj:epsg)
+	Projected       bool    // a projected/metric CRS (vs geographic degrees)
+	WGS84ExtentJSON string  // the 4326 extent as a GeoJSON polygon
+	PixelSizeM      float64 // |geoTransform[1]| — source pixel width (CRS units; metres for a projected CRS)
 }
 
 // Available reports whether the GDAL CLI is on PATH (so callers can fail a job with a clear
@@ -36,10 +38,11 @@ func GDALInfo(ctx context.Context, path string) (Info, error) {
 		return Info{}, fmt.Errorf("gdalinfo: %w", err)
 	}
 	var raw struct {
-		Size        []int             `json:"size"`
-		Bands       []json.RawMessage `json:"bands"`
-		WGS84Extent json.RawMessage   `json:"wgs84Extent"`
-		STAC        struct {
+		Size         []int             `json:"size"`
+		Bands        []json.RawMessage `json:"bands"`
+		WGS84Extent  json.RawMessage   `json:"wgs84Extent"`
+		GeoTransform []float64         `json:"geoTransform"`
+		STAC         struct {
 			EPSG     int `json:"proj:epsg"`
 			ProjJSON struct {
 				Type string `json:"type"`
@@ -52,6 +55,11 @@ func GDALInfo(ctx context.Context, path string) (Info, error) {
 	if len(raw.Size) != 2 {
 		return Info{}, fmt.Errorf("gdalinfo: unexpected size %v", raw.Size)
 	}
+	// geoTransform = [originX, pixelWidth, 0, originY, 0, -pixelHeight]; index 1 is the pixel width.
+	pixelM := 0.0
+	if len(raw.GeoTransform) >= 2 {
+		pixelM = math.Abs(raw.GeoTransform[1])
+	}
 	return Info{
 		Width:           raw.Size[0],
 		Height:          raw.Size[1],
@@ -59,7 +67,30 @@ func GDALInfo(ctx context.Context, path string) (Info, error) {
 		EPSG:            raw.STAC.EPSG,
 		Projected:       raw.STAC.ProjJSON.Type == "ProjectedCRS",
 		WGS84ExtentJSON: string(raw.WGS84Extent),
+		PixelSizeM:      pixelM,
 	}, nil
+}
+
+// Downsample writes a copy of src reduced by `factor` in each dimension (1/factor² the pixels) to
+// dst, via `gdal_translate -outsize`. Used to build the sonar overview pyramid: each coarse level
+// has far fewer native tiles, so a low-zoom render unions a handful instead of thousands. average
+// resampling keeps the imagery smooth.
+func Downsample(ctx context.Context, src, dst string, factor int) error {
+	outPct := fmtPct(factor)
+	cmd := exec.CommandContext(ctx, "gdal_translate", "-q", "-of", "GTiff",
+		"-r", "average", "-outsize", outPct, outPct, src, dst)
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gdal_translate -outsize %s (factor %d): %w (%s)", outPct, factor, err, errBuf.String())
+	}
+	return nil
+}
+
+// fmtPct renders 100/factor as a percentage string with enough precision for gdal_translate
+// (e.g. factor 64 → "1.5625%").
+func fmtPct(factor int) string {
+	return strconv.FormatFloat(100.0/float64(factor), 'f', -1, 64) + "%"
 }
 
 // Window extracts a w×h pixel window at (x,y) from path as a self-contained, georeferenced

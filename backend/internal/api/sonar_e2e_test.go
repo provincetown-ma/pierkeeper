@@ -122,10 +122,11 @@ func TestSonarSurveyAndTilesE2E(t *testing.T) {
 
 	// --- covering public tile → 200 image/png ---
 	var clng, clat float64
+	// Union ONE overview level (ST_Union can't combine the pyramid's different-resolution levels).
 	if err := e.superPool.QueryRow(ctx,
 		`SELECT ST_X(c), ST_Y(c) FROM (
 		   SELECT ST_Transform(ST_Centroid(ST_Envelope(ST_Union(rast))),4326) c
-		   FROM sonar_raster_tiles WHERE tenant_id=$1) t`, e.tenantID).Scan(&clng, &clat); err != nil {
+		   FROM sonar_raster_tiles WHERE tenant_id=$1 AND overview=1) t`, e.tenantID).Scan(&clng, &clat); err != nil {
 		t.Fatalf("centroid: %v", err)
 	}
 	const z = 16

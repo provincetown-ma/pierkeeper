@@ -484,17 +484,18 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 
 const getSonarSurveyForTenant = `-- name: GetSonarSurveyForTenant :one
 SELECT id, name, source_srid,
-       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
+       COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, base_pixel_size_m, created_at
 FROM sonar_surveys WHERE tenant_id = $1 AND active
 ORDER BY created_at DESC LIMIT 1
 `
 
 type GetSonarSurveyForTenantRow struct {
-	ID         uuid.UUID          `json:"id"`
-	Name       string             `json:"name"`
-	SourceSrid int32              `json:"source_srid"`
-	ExtentJson string             `json:"extent_json"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ID             uuid.UUID          `json:"id"`
+	Name           string             `json:"name"`
+	SourceSrid     int32              `json:"source_srid"`
+	ExtentJson     string             `json:"extent_json"`
+	BasePixelSizeM float64            `json:"base_pixel_size_m"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 // The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
@@ -506,6 +507,7 @@ func (q *Queries) GetSonarSurveyForTenant(ctx context.Context, tenantID uuid.UUI
 		&i.Name,
 		&i.SourceSrid,
 		&i.ExtentJson,
+		&i.BasePixelSizeM,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -587,16 +589,17 @@ func (q *Queries) InsertSonarSurvey(ctx context.Context, arg InsertSonarSurveyPa
 }
 
 const insertSonarSurveyInactive = `-- name: InsertSonarSurveyInactive :one
-INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent, active)
-VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326), false)
+INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent, base_pixel_size_m, active)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326), $5, false)
 RETURNING id, created_at
 `
 
 type InsertSonarSurveyInactiveParams struct {
-	TenantID   uuid.UUID   `json:"tenant_id"`
-	Name       string      `json:"name"`
-	SourceSrid int32       `json:"source_srid"`
-	Extent     interface{} `json:"extent"`
+	TenantID       uuid.UUID   `json:"tenant_id"`
+	Name           string      `json:"name"`
+	SourceSrid     int32       `json:"source_srid"`
+	Extent         interface{} `json:"extent"`
+	BasePixelSizeM float64     `json:"base_pixel_size_m"`
 }
 
 type InsertSonarSurveyInactiveRow struct {
@@ -605,12 +608,14 @@ type InsertSonarSurveyInactiveRow struct {
 }
 
 // Create a survey hidden from the map; the windowed ingest tiles into it, then flips it active.
+// base_pixel_size_m is the full-res source pixel size (drives overview selection at render).
 func (q *Queries) InsertSonarSurveyInactive(ctx context.Context, arg InsertSonarSurveyInactiveParams) (InsertSonarSurveyInactiveRow, error) {
 	row := q.db.QueryRow(ctx, insertSonarSurveyInactive,
 		arg.TenantID,
 		arg.Name,
 		arg.SourceSrid,
 		arg.Extent,
+		arg.BasePixelSizeM,
 	)
 	var i InsertSonarSurveyInactiveRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
@@ -872,6 +877,34 @@ func (q *Queries) ListRestrictedAreas(ctx context.Context) ([]ListRestrictedArea
 	return items, nil
 }
 
+const listSonarOverviews = `-- name: ListSonarOverviews :many
+SELECT DISTINCT t.overview FROM sonar_raster_tiles t
+  JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
+ORDER BY t.overview
+`
+
+// The overview factors actually present for the tenant's ACTIVE survey (so render selection
+// clamps to what was ingested — e.g. a sync/test ingest has only level 1). Ascending.
+func (q *Queries) ListSonarOverviews(ctx context.Context) ([]int32, error) {
+	rows, err := q.db.Query(ctx, listSonarOverviews)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var overview int32
+		if err := rows.Scan(&overview); err != nil {
+			return nil, err
+		}
+		items = append(items, overview)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSurveyFeaturesByKind = `-- name: ListSurveyFeaturesByKind :many
 SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
 FROM survey_vector_features
@@ -1030,7 +1063,8 @@ WITH env AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
        JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
-       WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+       WHERE t.overview = $5
+         AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
      ),
      aligned AS (
@@ -1049,10 +1083,11 @@ SELECT ST_AsPNG(ST_AddBand((SELECT rast FROM rgb), (SELECT a FROM alpha)))::byte
 `
 
 type RenderSonarTileParams struct {
-	Z    int32 `json:"z"`
-	X    int32 `json:"x"`
-	Y    int32 `json:"y"`
-	Srid int32 `json:"srid"`
+	Z        int32 `json:"z"`
+	X        int32 `json:"x"`
+	Y        int32 `json:"y"`
+	Srid     int32 `json:"srid"`
+	Overview int32 `json:"overview"`
 }
 
 // Render one RGBA XYZ PNG tile (z/x/y, web-mercator) from the tenant's sonar raster tiles. Like
@@ -1070,6 +1105,7 @@ func (q *Queries) RenderSonarTile(ctx context.Context, arg RenderSonarTileParams
 		arg.X,
 		arg.Y,
 		arg.Srid,
+		arg.Overview,
 	)
 	var png []byte
 	err := row.Scan(&png)
@@ -1109,28 +1145,31 @@ func (q *Queries) SonarNoData(ctx context.Context, data []byte) (float64, error)
 }
 
 const sonarTileHasContent = `-- name: SonarTileHasContent :one
-WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
-     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)
+WITH env AS (SELECT ST_TileEnvelope($2::int, $3::int, $4::int) AS e3857),
+     env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $5::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
          JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
-         WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+         WHERE t.overview = $1
+           AND ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content
 `
 
 type SonarTileHasContentParams struct {
-	Z    int32 `json:"z"`
-	X    int32 `json:"x"`
-	Y    int32 `json:"y"`
-	Srid int32 `json:"srid"`
+	Overview int32 `json:"overview"`
+	Z        int32 `json:"z"`
+	X        int32 `json:"x"`
+	Y        int32 `json:"y"`
+	Srid     int32 `json:"srid"`
 }
 
-// Cheap guard: does ANY of the tenant's ACTIVE sonar tiles intersect this 3857 tile envelope
-// (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
-// (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins sonar_surveys so a survey
-// still being built (inactive) never renders.
+// Cheap guard: does ANY of the tenant's ACTIVE sonar tiles AT THE CHOSEN OVERVIEW intersect this
+// 3857 tile envelope (after transforming it into the survey's native CRS)? The renderer skips
+// ST_AsPNG when false (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins
+// sonar_surveys so a survey still being built (inactive) never renders.
 func (q *Queries) SonarTileHasContent(ctx context.Context, arg SonarTileHasContentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, sonarTileHasContent,
+		arg.Overview,
 		arg.Z,
 		arg.X,
 		arg.Y,
@@ -1159,19 +1198,26 @@ func (q *Queries) TileDepthSurvey(ctx context.Context, arg TileDepthSurveyParams
 }
 
 const tileSonarSurvey = `-- name: TileSonarSurvey :exec
-INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast)
-SELECT $1, $2, ST_Tile(ST_FromGDALRaster($3::bytea), 128, 128)
+INSERT INTO sonar_raster_tiles (tenant_id, survey_id, rast, overview)
+SELECT $1, $2, ST_Tile(ST_FromGDALRaster($3::bytea), 128, 128), $4
 `
 
 type TileSonarSurveyParams struct {
 	TenantID uuid.UUID `json:"tenant_id"`
 	SurveyID uuid.UUID `json:"survey_id"`
 	Data     []byte    `json:"data"`
+	Overview int32     `json:"overview"`
 }
 
-// Tile the uploaded RGB raster into 128x128 chunks under the survey (native CRS, all in DB).
+// Tile a (possibly downsampled) RGB raster into 128x128 chunks under the survey at the given
+// overview factor (1 = full res; 4/16/64 = coarser pyramid levels), native CRS, all in DB.
 func (q *Queries) TileSonarSurvey(ctx context.Context, arg TileSonarSurveyParams) error {
-	_, err := q.db.Exec(ctx, tileSonarSurvey, arg.TenantID, arg.SurveyID, arg.Data)
+	_, err := q.db.Exec(ctx, tileSonarSurvey,
+		arg.TenantID,
+		arg.SurveyID,
+		arg.Data,
+		arg.Overview,
+	)
 	return err
 }
 

@@ -62,7 +62,7 @@ func TestWorkerLifecycleE2E(t *testing.T) {
 
 	go worker.Run(ctx)
 
-	// Enqueue a 3000×2400 raster (2×2 windows).
+	// Enqueue a 3000×2400 raster: 2×2 full-res windows + 3 overview levels = 7 windows.
 	data, err := os.ReadFile(makeFilledGeoTIFF(t, 3000, 2400))
 	if err != nil {
 		t.Fatal(err)
@@ -92,8 +92,8 @@ func TestWorkerLifecycleE2E(t *testing.T) {
 	if final.SurveyID == nil {
 		t.Fatal("succeeded job has nil surveyId")
 	}
-	if final.WindowsTotal != 4 || final.WindowsDone != 4 {
-		t.Errorf("progress = %d/%d, want 4/4", final.WindowsDone, final.WindowsTotal)
+	if final.WindowsTotal != 7 || final.WindowsDone != 7 {
+		t.Errorf("progress = %d/%d, want 7/7", final.WindowsDone, final.WindowsTotal)
 	}
 	if completed.Load() != 1 {
 		t.Errorf("onComplete called %d times, want 1", completed.Load())

@@ -307,16 +307,18 @@ type SonarRasterTile struct {
 	TenantID uuid.UUID   `json:"tenant_id"`
 	SurveyID uuid.UUID   `json:"survey_id"`
 	Rast     interface{} `json:"rast"`
+	Overview int32       `json:"overview"`
 }
 
 type SonarSurvey struct {
-	ID         uuid.UUID          `json:"id"`
-	TenantID   uuid.UUID          `json:"tenant_id"`
-	Name       string             `json:"name"`
-	SourceSrid int32              `json:"source_srid"`
-	Extent     interface{}        `json:"extent"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Active     bool               `json:"active"`
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	Name           string             `json:"name"`
+	SourceSrid     int32              `json:"source_srid"`
+	Extent         interface{}        `json:"extent"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	Active         bool               `json:"active"`
+	BasePixelSizeM float64            `json:"base_pixel_size_m"`
 }
 
 type SurveyVectorFeature struct {
