@@ -391,17 +391,23 @@ Goal: authenticate the global credential at any host; principal = identity + per
 >   `internal/api/admin_vessels_e2e_test.go` (seed a usage link → visible). `GetVessel` unknown→403
 >   (no existence leak across municipalities).
 > - **Phase E — partly done:** CLAUDE.md Auth + Multi-tenancy + Vessels + bootstrap sections updated.
-> - **STILL TODO (deferred, well-bounded — NOT required for the delivered feature):**
->   1. **profile-global**: `profile.Service` GetProfile/SaveProfile still key by the membership
->      (`users.profile_values`/`display_name`), not `identities`. Repoint to identities +
->      `ClearConditionalForIdentity`, then the admin user reads (ListTenantAdmins/GetUserByID/
->      ListTenantUsers) join `identities` for display_name/email_verified.
->      2. **users-finalize migration**: only AFTER #1, enforce `users.identity_id` NOT NULL +
->      UNIQUE(tenant_id, identity_id) and drop the dead `users` credential/profile columns
->      (password_hash/email_verified_at/display_name/profile_values). This is the churny part
->      (~14 test fixtures insert `users` without identity_id) — do it as a focused pass.
->   3. **Phase E finish**: the CLAUDE.md Applicant-profile section (after #1) + README + a final
->      full-gate sweep + manual smoke (`harbor start`).
+> - **profile-global — DONE.** Profile values are global on `identities.profile_values` (keyed by
+>   field_key); the per-tenant `profile_fields` schema renders against them. `profile.Service` +
+>   `applications.Submit` + conditional-grant/waitlist/detail reads key by identity; admin paths
+>   resolve membership→identity; full_name → `identities.display_name`. Conditional-clear stays
+>   tenant-scoped. **Apply AUTO-JOINS** a logged-in identity at a new municipality (creates the
+>   membership, reuses identity/vessel/profile — no duplicate account, no re-entry). Proven by
+>   `cross_municipality_apply_e2e_test.go`.
+> - **users-finalize — DONE (migration 0054).** `users.identity_id` NOT NULL + UNIQUE(tenant_id,
+>   identity_id); dropped `password_hash/email_verified_at/display_name/profile_values`. The admin
+>   user reads + holder/owner/applicant/actor name reads join `identities`; dead user queries removed;
+>   test fixtures seed an identity + membership (pre-0045 stepped migration tests keep the plain
+>   insert). Reversibility test added.
+> - **Phase E — DONE.** CLAUDE.md (Auth + Multi-tenancy + Vessels + Applicant-profile + bootstrap)
+>   and README updated. Full backend `go test ./...` + `pnpm --filter web test`/`build` green.
+>
+> **THE UNIFIED CROSS-MUNICIPALITY IDENTITY IS COMPLETE: one user, joins many municipalities, never
+> duplicates data.** Migration series 0045–0054. Remaining is operational (deploy + branch cleanup).
 
 ### Task B1: Identity queries (`queries/identities.sql`)
 

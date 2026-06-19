@@ -1562,10 +1562,25 @@ the Phase 1b HM reads; the Phase 2 configurator).
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field
-schema), per-user profile values, the completeness helper, **progressive capture at apply**, and
-**conditional grant**. Phase 1 is the schema + seed + reads + `ProfileComplete`; **Phase 2 (built)**
-wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" below). Web (Phases
-3/4) is deferred.
+schema), **GLOBAL identity-owned profile values**, the completeness helper, **progressive capture
+at apply**, and **conditional grant**. Phase 1 is the schema + seed + reads + `ProfileComplete`;
+**Phase 2 (built)** wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2"
+below). Web (Phases 3/4) built.
+
+> **Profile VALUES are GLOBAL (identity-owned) since the unified-identity work (migrations 0045 +
+> 0054).** A person fills their profile ONCE; it lives on `identities.profile_values` (keyed by
+> `field_key`) and follows them to every municipality. The profile-field SCHEMA stays per-tenant
+> (`profile_fields`, RLS) — each municipality renders ITS schema against the person's global
+> answers, so a new municipality asks only for any field IT requires that isn't already filled. The
+> `profile.Service` (GetProfile/SaveProfile/GetProfileForUser) + `applications.Submit` + the
+> conditional-grant/waitlist/detail reads all key by **identity**; admin paths resolve
+> membership→identity (`resolveMemberIdentity`). full_name syncs to `identities.display_name`. The
+> conditional-permit clear stays **tenant-scoped** (per-tenant schema), evaluated against the
+> current tenant's membership. (Migration 0054 dropped the old `users.profile_values`/`display_name`.)
+> **Apply auto-joins:** a logged-in identity applying at a municipality where it has no membership
+> yet is auto-joined (a `users` membership is created, role `user`) and reuses its global identity
+> (vessel + profile) — never a duplicate account, never re-entering data. Proven by
+> `internal/api/cross_municipality_apply_e2e_test.go`.
 
 - **New `address` field type** (`internal/fields`): `ValidateFieldValues` gained a
   `case "address"` — the value must be a JSON object; a **required** address requires non-empty
@@ -1576,7 +1591,8 @@ wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" bel
 - **Tables** (migration **0038**): `profile_fields` (tenant-scoped, RLS `ENABLE`+`FORCE`,
   `tenant_isolation` policy, `UNIQUE(tenant_id,field_key)`): `field_key, label, field_type
   (text|number|date|select|boolean|**address**), requirement (optional|required), options jsonb,
-  position, built_in`. Plus `users.profile_values jsonb NOT NULL DEFAULT '{}'` and
+  position, built_in`. Plus `users.profile_values jsonb` (0038; **moved to `identities.profile_values`
+  and dropped from `users` in migration 0054 — profile is global now**) and
   `permits.conditional boolean NOT NULL DEFAULT false`. 0038 **backfills the 4 default built-in
   profile fields** for every existing tenant (idempotent per-tenant `DO` block, mirrors 0033):
   `full_name` (text, required), `mailing_address` (address, required), `phone` (text, optional),
