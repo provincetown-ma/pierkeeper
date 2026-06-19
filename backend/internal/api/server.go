@@ -39,7 +39,9 @@ type Server struct {
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service) *Server {
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, tileCache: newTileCache(512)}
+	// 128 MB byte-budgeted LRU of rendered raster tiles (depth + sonar). Sized to keep a panning
+	// session's neighborhood hot across zooms (heavy sonar RGBA tiles are ~tens of KB each).
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, tileCache: newTileCache(128 << 20)}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

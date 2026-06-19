@@ -378,9 +378,13 @@ PostGIS spatial domain + interactive maps.
   (`postgis.gdal_enabled_drivers='GTiff PNG'`, extending 0035's GTiff-only ingest setting — a
   GUC-only migration, EXCLUDED from `sqlc.yaml` like 0005/0033). A tile outside the survey
   coverage → **204** (a cheap `DepthTileHasContent` intersect-EXISTS guards the NULL-clip case
-  before `ST_AsPNG`); apex/no-survey → 404/204. Rendered PNGs are memoized in a bounded
-  in-process **`tileCache`** keyed `tenantID|z|x|y`, **cleared per-tenant on depth-survey
-  ingest/delete** (`clearDepthTileCache` from the upload/delete handlers). The endpoint is
+  before `ST_AsPNG`); apex/no-survey → 404/204. Rendered PNGs are memoized in a shared
+  **`tileCache`** keyed `tenantID|layer|z|x|y` (depth + sonar) — a **byte-budgeted LRU** (128 MB,
+  evicts least-recently-used, NOT flush-all, so panning a heavy layer keeps the recent neighborhood
+  hot instead of cold-re-rendering every tile), **cleared per-tenant on survey ingest/delete**
+  (`clearDepthTileCache`/`clearSonarTileCache`). The HTTP response also sets
+  `Cache-Control: public, max-age=3600` on **both** the 200 PNG **and** the 204 (off-coverage)
+  so the browser doesn't re-fetch tiles — including empties — while panning. The endpoint is
   hand-mounted (binary `image/png`); the generated strict `GetDepthTile` is NOT wired (a stub
   satisfies the interface).
   **Point depth lookup (live hover readout):** public **`GET /map/depth-at?lng=&lat=`**
