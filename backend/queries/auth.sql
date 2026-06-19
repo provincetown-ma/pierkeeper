@@ -50,32 +50,7 @@ LEFT JOIN (SELECT user_id, count(*) AS cnt FROM vessels GROUP BY user_id) vc ON 
 WHERE (sqlc.arg(role)::text = 'all' OR u.role = sqlc.arg(role)::text)
 ORDER BY u.created_at;
 
--- name: GetPlatformAdminByEmail :one
-SELECT id, email, status, password_hash, email_verified_at, display_name
-FROM platform_admins WHERE email = $1;
-
--- name: GetPlatformAdminByID :one
-SELECT id, email, status, password_hash, email_verified_at, display_name
-FROM platform_admins WHERE id = $1;
-
--- name: SetPlatformAdminPassword :exec
-UPDATE platform_admins SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
-WHERE id = $1;
-
--- name: InsertAuthToken :exec
-INSERT INTO auth_tokens (tenant_id, user_id, kind, token_hash, expires_at)
-VALUES ($1, $2, $3, $4, $5);
-
--- name: ConsumeAuthToken :one
-UPDATE auth_tokens SET consumed_at = now()
-WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id, tenant_id;
-
--- name: InsertPlatformAuthToken :exec
-INSERT INTO platform_auth_tokens (platform_admin_id, kind, token_hash, expires_at)
-VALUES ($1, $2, $3, $4);
-
--- name: ConsumePlatformAuthToken :one
-UPDATE platform_auth_tokens SET consumed_at = now()
-WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
-RETURNING platform_admin_id;
+-- The legacy platform_admins / auth_tokens / platform_auth_tokens queries were removed in the
+-- unified-identity rework (migration 0052 dropped those tables). The credential, super-admin
+-- capability, and claim/reset/verify tokens now live on identities + identity_auth_tokens
+-- (queries/identities.sql).

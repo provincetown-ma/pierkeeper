@@ -12,47 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const consumeAuthToken = `-- name: ConsumeAuthToken :one
-UPDATE auth_tokens SET consumed_at = now()
-WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
-RETURNING user_id, tenant_id
-`
-
-type ConsumeAuthTokenParams struct {
-	TokenHash string `json:"token_hash"`
-	Kind      string `json:"kind"`
-}
-
-type ConsumeAuthTokenRow struct {
-	UserID   uuid.UUID `json:"user_id"`
-	TenantID uuid.UUID `json:"tenant_id"`
-}
-
-func (q *Queries) ConsumeAuthToken(ctx context.Context, arg ConsumeAuthTokenParams) (ConsumeAuthTokenRow, error) {
-	row := q.db.QueryRow(ctx, consumeAuthToken, arg.TokenHash, arg.Kind)
-	var i ConsumeAuthTokenRow
-	err := row.Scan(&i.UserID, &i.TenantID)
-	return i, err
-}
-
-const consumePlatformAuthToken = `-- name: ConsumePlatformAuthToken :one
-UPDATE platform_auth_tokens SET consumed_at = now()
-WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
-RETURNING platform_admin_id
-`
-
-type ConsumePlatformAuthTokenParams struct {
-	TokenHash string `json:"token_hash"`
-	Kind      string `json:"kind"`
-}
-
-func (q *Queries) ConsumePlatformAuthToken(ctx context.Context, arg ConsumePlatformAuthTokenParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, consumePlatformAuthToken, arg.TokenHash, arg.Kind)
-	var platform_admin_id uuid.UUID
-	err := row.Scan(&platform_admin_id)
-	return platform_admin_id, err
-}
-
 const createMembership = `-- name: CreateMembership :one
 INSERT INTO users (tenant_id, identity_id, email, role, status)
 VALUES ($1, $2, $3, $4, 'active')
@@ -152,62 +111,6 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const getPlatformAdminByEmail = `-- name: GetPlatformAdminByEmail :one
-SELECT id, email, status, password_hash, email_verified_at, display_name
-FROM platform_admins WHERE email = $1
-`
-
-type GetPlatformAdminByEmailRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	Status          string             `json:"status"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName     *string            `json:"display_name"`
-}
-
-func (q *Queries) GetPlatformAdminByEmail(ctx context.Context, email string) (GetPlatformAdminByEmailRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformAdminByEmail, email)
-	var i GetPlatformAdminByEmailRow
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Status,
-		&i.PasswordHash,
-		&i.EmailVerifiedAt,
-		&i.DisplayName,
-	)
-	return i, err
-}
-
-const getPlatformAdminByID = `-- name: GetPlatformAdminByID :one
-SELECT id, email, status, password_hash, email_verified_at, display_name
-FROM platform_admins WHERE id = $1
-`
-
-type GetPlatformAdminByIDRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	Status          string             `json:"status"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName     *string            `json:"display_name"`
-}
-
-func (q *Queries) GetPlatformAdminByID(ctx context.Context, id uuid.UUID) (GetPlatformAdminByIDRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformAdminByID, id)
-	var i GetPlatformAdminByIDRow
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Status,
-		&i.PasswordHash,
-		&i.EmailVerifiedAt,
-		&i.DisplayName,
-	)
-	return i, err
-}
-
 const getUserByEmail = `-- name: GetUserByEmail :one
 
 SELECT id, tenant_id, email, role, status, password_hash, email_verified_at, display_name
@@ -274,52 +177,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.DisplayName,
 	)
 	return i, err
-}
-
-const insertAuthToken = `-- name: InsertAuthToken :exec
-INSERT INTO auth_tokens (tenant_id, user_id, kind, token_hash, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-`
-
-type InsertAuthTokenParams struct {
-	TenantID  uuid.UUID          `json:"tenant_id"`
-	UserID    uuid.UUID          `json:"user_id"`
-	Kind      string             `json:"kind"`
-	TokenHash string             `json:"token_hash"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
-}
-
-func (q *Queries) InsertAuthToken(ctx context.Context, arg InsertAuthTokenParams) error {
-	_, err := q.db.Exec(ctx, insertAuthToken,
-		arg.TenantID,
-		arg.UserID,
-		arg.Kind,
-		arg.TokenHash,
-		arg.ExpiresAt,
-	)
-	return err
-}
-
-const insertPlatformAuthToken = `-- name: InsertPlatformAuthToken :exec
-INSERT INTO platform_auth_tokens (platform_admin_id, kind, token_hash, expires_at)
-VALUES ($1, $2, $3, $4)
-`
-
-type InsertPlatformAuthTokenParams struct {
-	PlatformAdminID uuid.UUID          `json:"platform_admin_id"`
-	Kind            string             `json:"kind"`
-	TokenHash       string             `json:"token_hash"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-}
-
-func (q *Queries) InsertPlatformAuthToken(ctx context.Context, arg InsertPlatformAuthTokenParams) error {
-	_, err := q.db.Exec(ctx, insertPlatformAuthToken,
-		arg.PlatformAdminID,
-		arg.Kind,
-		arg.TokenHash,
-		arg.ExpiresAt,
-	)
-	return err
 }
 
 const listTenantAdmins = `-- name: ListTenantAdmins :many
@@ -423,21 +280,6 @@ UPDATE users SET status = 'active' WHERE id = $1
 
 func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, reactivateUser, id)
-	return err
-}
-
-const setPlatformAdminPassword = `-- name: SetPlatformAdminPassword :exec
-UPDATE platform_admins SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
-WHERE id = $1
-`
-
-type SetPlatformAdminPasswordParams struct {
-	ID           uuid.UUID `json:"id"`
-	PasswordHash *string   `json:"password_hash"`
-}
-
-func (q *Queries) SetPlatformAdminPassword(ctx context.Context, arg SetPlatformAdminPasswordParams) error {
-	_, err := q.db.Exec(ctx, setPlatformAdminPassword, arg.ID, arg.PasswordHash)
 	return err
 }
 

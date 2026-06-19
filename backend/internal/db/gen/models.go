@@ -29,17 +29,6 @@ type AuthHandoffToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
-type AuthToken struct {
-	ID         uuid.UUID          `json:"id"`
-	TenantID   uuid.UUID          `json:"tenant_id"`
-	UserID     uuid.UUID          `json:"user_id"`
-	Kind       string             `json:"kind"`
-	TokenHash  string             `json:"token_hash"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-}
-
 type Charge struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`
@@ -263,16 +252,6 @@ type PermitTypeField struct {
 	HmAssigned   bool               `json:"hm_assigned"`
 }
 
-type PlatformAdmin struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	PasswordHash    *string            `json:"password_hash"`
-	DisplayName     *string            `json:"display_name"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-}
-
 type PlatformAuditLog struct {
 	ID           uuid.UUID          `json:"id"`
 	ActorAdminID pgtype.UUID        `json:"actor_admin_id"`
@@ -281,16 +260,6 @@ type PlatformAuditLog struct {
 	TenantID     pgtype.UUID        `json:"tenant_id"`
 	Detail       []byte             `json:"detail"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-}
-
-type PlatformAuthToken struct {
-	ID              uuid.UUID          `json:"id"`
-	PlatformAdminID uuid.UUID          `json:"platform_admin_id"`
-	Kind            string             `json:"kind"`
-	TokenHash       string             `json:"token_hash"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	ConsumedAt      pgtype.Timestamptz `json:"consumed_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type ProfileField struct {

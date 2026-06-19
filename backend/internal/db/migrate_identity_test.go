@@ -956,3 +956,79 @@ func TestMigration0051IdentityMembershipsFn(t *testing.T) {
 		t.Fatalf("after re-applying 0051, identity_memberships does not exist")
 	}
 }
+
+// TestMigration0052DropLegacyAuth proves migration 0052: the dead pre-unified-identity auth
+// tables (platform_admins, auth_tokens, platform_auth_tokens) are dropped, and the down recreates
+// them (shape only) — a clean up -> down -> up round-trip.
+func TestMigration0052DropLegacyAuth(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	legacy := []string{"platform_admins", "auth_tokens", "platform_auth_tokens"}
+
+	// Up to 0051 — the legacy tables still exist.
+	if err := m.Migrate(51); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 51: %v", err)
+	}
+	for _, tbl := range legacy {
+		if !tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("before 0052, %s should still exist", tbl)
+		}
+	}
+
+	// Step up to 0052 — drops all three.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0052: %v", err)
+	}
+	for _, tbl := range legacy {
+		if tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after 0052 up, %s should be dropped", tbl)
+		}
+	}
+
+	// Structural up -> down -> up reversibility for 0052.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0052: %v", err)
+	}
+	for _, tbl := range legacy {
+		if !tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after 0052 down, %s should be recreated", tbl)
+		}
+	}
+	// The audit FK still points at identities after the round-trip (0050 unaffected by 0052).
+	if got := auditActorFKReferences(ctx, t, superPool); got != "identities" {
+		t.Fatalf("after 0052 down, audit actor FK should still reference identities, got %q", got)
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0052: %v", err)
+	}
+	for _, tbl := range legacy {
+		if tableExists(ctx, t, superPool, tbl) {
+			t.Fatalf("after re-applying 0052, %s should be dropped", tbl)
+		}
+	}
+}
