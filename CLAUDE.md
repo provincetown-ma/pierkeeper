@@ -503,9 +503,16 @@ PostGIS spatial domain + interactive maps.
     never show a half-rendered backdrop. (Down: drop column + table.)
   - **`storage.Store`** abstracts durable staging: a **filesystem** store (dev/tests/single-instance
     via `INGEST_STAGING_DIR`, default `$TMPDIR/harbor-ingest`) or an **S3-compatible** store
-    (`minio-go`, the Railway bucket — used when `S3_BUCKET` is set; `S3_ENDPOINT`/`S3_ACCESS_KEY_ID`/
-    `S3_SECRET_ACCESS_KEY`/`S3_REGION`/`S3_USE_SSL`). `storage.New(cfg)` picks one. The upload handler
-    **streams** the multipart file part to the Store (spills past 32 MB to a temp file — memory flat);
+    (`minio-go`, the Railway bucket — used when a bucket is configured). Config reads **either** our
+    `S3_*` names **or** Railway's native bucket vars (`BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/
+    `SECRET_ACCESS_KEY`/`REGION`), so connecting a Railway Storage Bucket needs no renaming;
+    `internal/storage/s3.go` parses the full-URL `ENDPOINT` (scheme→`Secure`, host→endpoint) and forces
+    **virtual-hosted (`BucketLookupDNS`)** lookup (Railway buckets are virtual-hosted; minio's "auto"
+    would wrongly pick path-style), and `region` `auto`/empty → `us-east-1`. `storage.New(cfg)` picks
+    one. The upload handler reads the body with **`MultipartReader`** (NOT `ParseMultipartForm`) and
+    **streams the file part straight into the Store** (→ S3 streaming multipart), so a
+    multi-hundred-MB upload never touches the container's small ephemeral disk OR server memory; the
+    web sends the `name` field **before** the file so it's known when the stream starts.
     `ingest.Service.EnqueueSonar` stages + inserts a `pending` job (RLS) and returns the id (202).
   - **`raster`** wraps the **GDAL CLI** (`gdalinfo -json` + `gdal_translate -srcwin … /vsistdout/`):
     `IngestSonarWindowed` (`internal/ingest/sonar.go`) reads the staged GeoTIFF in **2048²-pixel
@@ -1825,12 +1832,15 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
-  **Async-ingest staging (sonar):** unset → the local filesystem store under
-  `INGEST_STAGING_DIR` (default `$TMPDIR/harbor-ingest`), which is fine for the single `web`
-  instance; for durability/multi-instance set **`S3_BUCKET`** (+ `S3_ENDPOINT`,
-  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_USE_SSL`) to use a Railway
-  object-storage bucket (a staged upload only needs to outlive the seconds-to-minutes between
-  the HTTP upload and the worker draining it). See "Async raster ingest" under Geospatial.
+  **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
+  service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the
+  app reads them directly, no renaming, or our own `S3_*` aliases), the upload **streams to the
+  bucket** — required in prod since the large mosaic would otherwise exhaust the container's
+  ephemeral disk. With **no** bucket configured it falls back to the local filesystem store under
+  `INGEST_STAGING_DIR` (default `$TMPDIR/harbor-ingest`), fine for dev/small files on the single
+  `web` instance. A staged upload only needs to outlive the seconds-to-minutes between the HTTP
+  upload and the worker draining it. See "Async raster ingest" under Geospatial. (Verified against
+  the live bucket via a Put/Get/Delete round-trip with `railway run`.)
 - **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
   is either the apex or one tenant — not both. **`PLATFORM_HOST` is the apex
   `harbormaster.boats`** (super-admin console / marketing). A municipality's map needs its *own*

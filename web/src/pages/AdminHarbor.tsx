@@ -443,8 +443,10 @@ export default function AdminHarbor() {
     setSonarUploading(true);
     try {
       const fd = new FormData();
-      fd.append("file", sonarFile);
+      // name BEFORE file: the server streams the file part directly to object storage and reads
+      // the name from the part it sees first (see handleSonarSurveyUpload).
       if (sonarName.trim()) fd.append("name", sonarName.trim());
+      fd.append("file", sonarFile);
       const res = await fetch(`${window.location.origin}/api/v1/admin/sonar-survey`, {
         method: "POST",
         credentials: "include",

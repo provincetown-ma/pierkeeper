@@ -36,14 +36,37 @@ func Load() Config {
 		PostmarkToken:  env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:      env("EMAIL_FROM", "no-reply@harbor.app"),
 
-		S3Endpoint:  env("S3_ENDPOINT", ""),
-		S3Bucket:    env("S3_BUCKET", ""),
-		S3AccessKey: env("S3_ACCESS_KEY_ID", ""),
-		S3SecretKey: env("S3_SECRET_ACCESS_KEY", ""),
-		S3Region:    env("S3_REGION", "us-east-1"),
+		// Accept either our own S3_* names or Railway's native bucket variables (BUCKET /
+		// ENDPOINT / ACCESS_KEY_ID / SECRET_ACCESS_KEY / REGION — see the bucket's Credentials
+		// tab), so connecting a Railway Storage Bucket needs no renaming. ENDPOINT is a full
+		// https:// URL (parsed in internal/storage/s3.go).
+		S3Endpoint:  firstEnv("S3_ENDPOINT", "ENDPOINT", "BUCKET_ENDPOINT", "AWS_ENDPOINT_URL_S3"),
+		S3Bucket:    firstEnv("S3_BUCKET", "BUCKET", "BUCKET_NAME"),
+		S3AccessKey: firstEnv("S3_ACCESS_KEY_ID", "ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID", "BUCKET_ACCESS_KEY_ID"),
+		S3SecretKey: firstEnv("S3_SECRET_ACCESS_KEY", "SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "BUCKET_SECRET_ACCESS_KEY"),
+		S3Region:    s3Region(firstEnv("S3_REGION", "REGION", "AWS_REGION", "BUCKET_REGION")),
 		S3UseSSL:    env("S3_USE_SSL", "true") != "false",
 		StagingDir:  env("INGEST_STAGING_DIR", os.TempDir()+"/harbor-ingest"),
 	}
+}
+
+// s3Region normalizes the configured region: an empty or "auto" value (Railway/R2 use "auto",
+// which trips SigV4 signing on some clients) falls back to the widely-accepted "us-east-1".
+func s3Region(r string) string {
+	if r == "" || r == "auto" {
+		return "us-east-1"
+	}
+	return r
+}
+
+// firstEnv returns the first non-empty value among the given env var names.
+func firstEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // IsProduction reports whether the cookie Secure flag and Postmark should be on.

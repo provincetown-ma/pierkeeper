@@ -86,6 +86,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("storage: %v", err)
 	}
+	if cfg.S3Bucket != "" {
+		log.Printf("ingest staging: S3 bucket %q via %s", cfg.S3Bucket, cfg.S3Endpoint)
+	} else {
+		log.Printf("ingest staging: filesystem dir %s (set S3_BUCKET/BUCKET for object storage)", cfg.StagingDir)
+	}
 	ingestsvc := ingest.NewService(store, blob)
 
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc)

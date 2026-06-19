@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -20,10 +22,6 @@ import (
 // STREAMED to durable staging (memory flat, disk-backed) and ingested asynchronously in windows,
 // so the server no longer holds the whole raster in memory.
 const maxSonarUploadBytes = 512 << 20
-
-// sonarUploadMemoryBytes is the multipart in-memory buffer; anything larger spills to a temp file
-// on disk, so a multi-hundred-MB upload never balloons server memory before it reaches staging.
-const sonarUploadMemoryBytes = 32 << 20
 
 // sonarSurveyToAPI maps the spatial DTO to the generated SonarSurvey response shape (extent
 // string → GeoJSON object).
@@ -62,12 +60,16 @@ func ingestJobToAPI(j ingest.Job) IngestJob {
 	return out
 }
 
-// handleSonarSurveyUpload STREAMS a side-scan sonar RGB GeoTIFF to durable staging and enqueues a
-// background windowed-ingest job, returning the job (202) immediately. A PLAIN chi handler
-// (hand-mounted, NOT the generated strict handler) — same multipart pattern as
-// handleDepthSurveyUpload. Mounted under RequireAdmin, so auth/CSRF are already enforced. The
-// file part spills to a temp file past sonarUploadMemoryBytes, so memory stays flat; the worker
-// (worker.go) reads it back and ingests it window-by-window.
+// handleSonarSurveyUpload STREAMS a side-scan sonar RGB GeoTIFF straight to durable staging and
+// enqueues a background windowed-ingest job, returning the job (202) immediately. A PLAIN chi
+// handler (hand-mounted, NOT the generated strict handler). Mounted under RequireAdmin, so
+// auth/CSRF are already enforced.
+//
+// It reads the multipart body with MultipartReader (NOT ParseMultipartForm): the file part is
+// piped directly into the Store (→ S3 multipart upload), so a multi-hundred-MB upload never
+// buffers to the container's small ephemeral disk OR to server memory. The web sends the `name`
+// field BEFORE the file so it's known by the time we stream (a file-first body still uploads, just
+// with an empty name).
 func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request) {
 	tid, ok := adminTenant(r.Context())
 	if !ok {
@@ -79,37 +81,63 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxSonarUploadBytes)
-	if err := r.ParseMultipartForm(sonarUploadMemoryBytes); err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
-			return
-		}
+
+	mr, err := r.MultipartReader()
+	if err != nil {
 		http.Error(w, "invalid multipart form", http.StatusBadRequest)
 		return
 	}
 
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "missing file", http.StatusBadRequest)
-		return
-	}
-	defer file.Close()
+	name := ""
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			var mbe *http.MaxBytesError
+			if errors.As(err, &mbe) {
+				http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "invalid multipart form", http.StatusBadRequest)
+			return
+		}
 
-	jobID, err := s.ingest.EnqueueSonar(r.Context(), tid, r.FormValue("name"), file, header.Size)
-	if err != nil {
-		http.Error(w, "could not stage upload", http.StatusInternalServerError)
-		return
-	}
-	job, _, err := s.ingest.GetJob(r.Context(), tid, jobID)
-	if err != nil {
-		http.Error(w, "could not read job", http.StatusInternalServerError)
-		return
+		switch part.FormName() {
+		case "name":
+			buf, _ := io.ReadAll(io.LimitReader(part, 1<<20))
+			name = strings.TrimSpace(string(buf))
+			part.Close()
+		case "file":
+			// Stream the part straight into staging (size unknown → S3 streaming multipart).
+			jobID, err := s.ingest.EnqueueSonar(r.Context(), tid, name, part, -1)
+			part.Close()
+			if err != nil {
+				var mbe *http.MaxBytesError
+				if errors.As(err, &mbe) {
+					http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+					return
+				}
+				log.Printf("sonar upload: stage failed (tenant %s): %v", tid, err)
+				http.Error(w, "could not stage upload", http.StatusInternalServerError)
+				return
+			}
+			job, _, err := s.ingest.GetJob(r.Context(), tid, jobID)
+			if err != nil {
+				http.Error(w, "could not read job", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(ingestJobToAPI(job))
+			return
+		default:
+			part.Close()
+		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(ingestJobToAPI(job))
+	http.Error(w, "missing file", http.StatusBadRequest)
 }
 
 // GetSonarJob (strict) returns the tenant's most recent sonar ingest job, or 404 when none — the

@@ -77,17 +77,20 @@ func utm6348ToGeoJSON(t *testing.T, pool *pgxpool.Pool, x, y float64) map[string
 func postMultipart(c *client, path string, fileBytes []byte, fields map[string]string) *http.Response {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
+	// Fields BEFORE the file part — mirrors the web client and lets the streaming sonar handler
+	// (MultipartReader) read `name` before it reaches the file part. Order-independent for the
+	// depth handler (ParseMultipartForm).
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			c.t.Fatalf("write field %s: %v", k, err)
+		}
+	}
 	fw, err := mw.CreateFormFile("file", "survey.tif")
 	if err != nil {
 		c.t.Fatalf("create form file: %v", err)
 	}
 	if _, err := fw.Write(fileBytes); err != nil {
 		c.t.Fatalf("write file part: %v", err)
-	}
-	for k, v := range fields {
-		if err := mw.WriteField(k, v); err != nil {
-			c.t.Fatalf("write field %s: %v", k, err)
-		}
 	}
 	if err := mw.Close(); err != nil {
 		c.t.Fatalf("close multipart: %v", err)
