@@ -367,13 +367,22 @@ Goal: authenticate the global credential at any host; principal = identity + per
 >   `platform_admins` with passwords — login is bootstrapped manually per CLAUDE.md), so there was
 >   nothing to convert. The CLAUDE.md bootstrap note (INSERT platform_admins → /reset) is now stale and
 >   is updated in Phase E (an `identities` row with `is_platform_admin=true` → /reset).
-> - **STILL TODO (deliberately deferred to keep each checkpoint additive + green):** B-final 0052/0053 —
->   `users.identity_id` NOT NULL + UNIQUE(tenant_id, identity_id) + drop dead credential cols
->   (password_hash/email_verified_at; KEEP display_name + profile_values until Phase C repoints profile
->   to identities — see the profile/applications interplay), then drop `platform_admins` + legacy
->   tenant-scoped `auth_tokens`/`platform_auth_tokens`. The app already reads identities, so these are
->   safe to land next. Then Phase C (global vessels/insurance + usage-link visibility, migration 0054),
->   Phase D (web chooser/login), Phase E (CLAUDE.md + final gate).
+> - **B-final — PARTLY DONE:** **migration 0052 = `drop_legacy_auth`** (DONE) dropped the fully-dead
+>   `platform_admins` + `auth_tokens` + `platform_auth_tokens` and removed their sqlc queries.
+>   **STILL TODO:** the `users` finalize (identity_id NOT NULL + UNIQUE(tenant_id, identity_id) + drop
+>   dead credential cols) — DEFERRED because (a) NOT NULL would churn ~14 test fixtures that insert
+>   `users` without identity_id, and (b) `email_verified_at` is still read by admin/detail handlers that
+>   only repoint to identities in Phase C. Bundle it with Phase C (migration **0053**).
+> - **Phase D — DONE (out of plan order, ahead of C; D is independent of C):** web AuthProvider gains
+>   `Me.isPlatformAdmin` + `fetchMemberships`/`handoff`; new **ChooseMunicipality** page at the apex `/`
+>   (cards + seamless single-destination handoff + zero-destination directory); Login handles
+>   `?handoff=invalid`. Note: the handoff redirect targets **`/api/v1/auth/accept`** (the endpoint is
+>   mounted under the `/api/v1` group), with the current port preserved so dev `*.localhost:5173` works.
+>   MSW+RTL test green; web build + 177 tests green.
+> - **STILL TODO:** **Phase C** (global vessels/insurance + usage-link HM visibility, migration **0053**
+>   — the destructive vessels/insurance `tenant_id`/`user_id`/RLS drop landed TOGETHER with the
+>   vessels/profile/applications query+service rework + the usage-link isolation gate; ALSO fold in the
+>   deferred `users`-finalize here). Then **Phase E** (CLAUDE.md + README + final gate).
 
 ### Task B1: Identity queries (`queries/identities.sql`)
 
