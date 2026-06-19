@@ -14,6 +14,9 @@ export const osmStyle: StyleSpecification = {
       type: "raster",
       tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
+      // OSM serves tiles to z19; cap the source there so MapLibre overzooms (scales the
+      // z19 tile) past it instead of requesting 404 tiles, keeping deep zoom usable.
+      maxzoom: 19,
       attribution: "© OpenStreetMap contributors",
     },
   },
@@ -30,6 +33,12 @@ export function addSatelliteToggle(map: maplibregl.Map) {
     type: "raster",
     tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
     tileSize: 256,
+    // Esri World Imagery declares LODs to z23 globally, but actual coverage bottoms out
+    // around z19 in most places (incl. Provincetown harbor) — deeper requests return Esri's
+    // "Map data not yet available" placeholder tile. Cap the source at z19 so MapLibre
+    // overzooms (scales the z19 tile) past it instead, eliminating the placeholder while
+    // keeping deep zoom usable. (Prod should swap a keyed provider with higher-res coverage.)
+    maxzoom: 19,
     attribution: "Imagery © Esri",
   });
   map.addLayer({ id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } });
