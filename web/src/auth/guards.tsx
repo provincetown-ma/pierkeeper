@@ -17,7 +17,8 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   if (loading) return <Loading />;
   if (!me) return <Navigate to="/login" replace />;
-  if (me.role !== "admin" && me.role !== "super_admin") return <Navigate to="/" replace />;
+  // Unified identity: a tenant admin at this host, OR a platform super-admin (any host).
+  if (me.role !== "admin" && !me.isPlatformAdmin) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -25,6 +26,7 @@ export function RequireSuperAdmin({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   if (loading) return <Loading />;
   if (!me) return <Navigate to="/login" replace />;
-  if (me.role !== "super_admin") return <Navigate to="/" replace />;
+  // The super-admin capability is the global is_platform_admin flag (role is "" at the apex).
+  if (!me.isPlatformAdmin) return <Navigate to="/" replace />;
   return <>{children}</>;
 }

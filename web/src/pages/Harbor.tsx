@@ -85,7 +85,8 @@ export default function Harbor() {
   const { data } = useMapData();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
-  const isAdmin = me?.role === "admin" || me?.role === "super_admin";
+  // A tenant admin here, or a platform super-admin (any host) — mirrors the backend's IsAdminHere.
+  const isAdmin = me?.role === "admin" || !!me?.isPlatformAdmin;
 
   const location = useLocation();
   // The Apply page hands the built-in Mooring type off here via navigation state.
