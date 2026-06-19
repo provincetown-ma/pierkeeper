@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell } from "../auth/ui";
 import { TextField } from "../ui/TextField";
@@ -12,9 +12,18 @@ export default function Login() {
   const { login } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
+  const [params] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // A failed cross-host handoff (/auth/accept) redirects here with ?handoff=invalid.
+  useEffect(() => {
+    if (params.get("handoff") === "invalid") {
+      flash.error("That sign-in link expired — please sign in again.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

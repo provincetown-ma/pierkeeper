@@ -1,10 +1,11 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route } from "react-router-dom";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
 import { RequireAdmin, RequireAuth, RequireSuperAdmin } from "./auth/guards";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
+import ChooseMunicipality from "./pages/ChooseMunicipality";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
 import Login from "./pages/Login";
@@ -31,14 +32,15 @@ import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
 // The root path depends on host context:
 //   - a municipality host always shows its harbor map;
-//   - the platform apex shows the marketing Landing when logged out, and sends a
-//     signed-in super-admin straight to the municipalities console.
+//   - the platform apex shows the marketing Landing when logged out, and the unified-identity
+//     municipality chooser when signed in (which seamlessly hands off a sole destination and
+//     sends a super-admin to the console when that's their only one).
 function Root() {
   const tenant = useTenant();
   const { me, loading } = useAuth();
   if (tenant) return <Harbor />;
   if (loading) return null; // avoid flashing Landing before auth resolves
-  if (me?.role === "super_admin") return <Navigate to="/admin/municipalities" replace />;
+  if (me) return <ChooseMunicipality />;
   return <Landing />;
 }
 
