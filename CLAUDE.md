@@ -143,7 +143,13 @@ need; do not share the UI layer.
 
 ## Multi-tenancy mechanics (the spine)
 
-- Non-tenant-scoped tables (read before a tenant exists): `tenants`, `tenant_domains`.
+- Non-tenant-scoped (non-RLS) tables: `tenants`, `tenant_domains` (read before a tenant exists),
+  **`identities`** (the global account), **`auth_handoff_tokens`** + **`identity_auth_tokens`**,
+  `platform_audit_log`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
+  cross-tenant `users` read (the apex chooser) goes through the SECURITY DEFINER
+  `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
+- `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
+  (`identity_id` → `identities`) rather than a standalone account.
 - Tenant-scoped tables: `tenant_id uuid NOT NULL REFERENCES tenants(id)`, plus
   `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy using
   `current_setting('app.current_tenant_id', true)::uuid` (missing → NULL → 0 rows,
@@ -207,29 +213,50 @@ The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gat
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
 cross-tenant writes. Keep it green.
 
-## Auth (built)
+## Auth (built — unified cross-municipality identity)
 
 Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
-+ argon2id passwords. Two realms that never cross:
++ argon2id passwords. **One global identity per email across the whole platform** owns
+the credential, the super-admin capability, and globally-shared profile values; a person
+logs in once and is *visible* to each municipality they belong to.
 
-- **Tenant users** (`users`, RLS): roles `admin` and `user`. Authenticate only at
-  their tenant host. Email is unique **per municipality** (`UNIQUE(tenant_id,email)`).
-- **Platform super-admins** (`platform_admins`, no RLS): the only cross-tenant role.
-  Authenticate only at the apex (`PLATFORM_HOST`).
+- **`identities`** (non-RLS, migration 0045): the global account — `email` (lowercased,
+  UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
+  `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
+  global `profile_values jsonb`.
+- **`users` is now a per-municipality MEMBERSHIP** (`identity_id` FK + denormalized `email`,
+  migration 0046): roles `admin` and `user`. A person can be a member of many municipalities
+  (one `users` row each), all sharing one identity. (The dead credential columns on `users`
+  — `password_hash`/`email_verified_at` etc. — are slated for removal once the admin/detail
+  reads repoint to `identities`.)
+- **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
+  — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`) +
+  `auth_handoff_tokens` (one-time, tenant-bound, short-TTL cross-host login handoff).
+- The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
+  were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
 
 Key mechanics (`backend/internal/auth`):
-- Session carries `realm/subject_id/tenant_id`; `LoadIdentity` middleware **binds the
-  session to the resolved host** (a Provincetown cookie is rejected on Gloucester;
-  cookie scoping enforces this too, the check is defense-in-depth).
-- Guards: `RequireAuth`, `RequireAdmin` (admin or super-admin), `RequireSuperAdmin`.
-  Authorization is server-side on every route — never inferred from the client.
+- **One global credential authenticates at ANY host** (`Service.LoginIdentity`). The session
+  carries only `identity_id`; on each request `resolvePrincipal` loads the identity **plus the
+  membership resolved for the current host** (`Identity{IdentityID, IsPlatformAdmin, + per-host
+  TenantID/MembershipID/Role}`). Absent membership ⇒ a role-less but authenticated visitor.
+  Cookies stay host-scoped (no `Domain`), so a session minted at one host is never presented at
+  another in a browser; cross-host entry uses the handoff token below.
+- **Apex municipality chooser + cross-host handoff:** `GET /auth/memberships` (the identity's
+  navigable municipalities), `POST /auth/handoff {tenantId}` → a one-time token, hand-mounted
+  `GET /auth/accept?token=…` consumes it at the **target tenant host** and mints a fresh
+  host-scoped session, `GET /auth/known-municipalities` (public chooser empty-state directory).
+  The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
+  function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
+- Guards: `RequireAuth`, `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
+  `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
 - **CSRF:** session-bound token from `GET /auth/csrf`, required in `X-CSRF-Token` on
   unsafe methods. The SPA client (`web/src/auth/csrf.ts`) attaches it automatically.
-- **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateUser` mints an
-  unclaimed tenant `user` (future features like mooring rental call it); the person
-  **claims** it later by setting a password via an emailed link. The same
-  `set_password` token flow serves both claim and forgot-password; tokens are
-  single-use, expiring, realm-pinned, and never issued for deactivated accounts.
+- **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateMembership` mints an
+  unclaimed global identity + a membership (seamless apply calls it); the person **claims** it
+  later by setting a password via an emailed link. The same `set_password` token flow serves both
+  claim and forgot-password; tokens are single-use, expiring, **identity-wide** (consumable at any
+  host), and never issued for deactivated identities.
 - **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
   `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. All transactional mail is
   rendered by **`internal/email`** (`email.Render(Message)` → branded, inline-styled,
@@ -242,17 +269,19 @@ Key mechanics (`backend/internal/auth`):
 ### Bootstrapping the first super-admin (terminal SQL, no CLI)
 
 ```sql
--- 1. Insert the super-admin (no password yet):
-INSERT INTO platform_admins (email, status) VALUES ('you@example.com', 'active');
+-- 1. Insert the super-admin as a global identity (no password yet):
+INSERT INTO identities (email, is_platform_admin, status)
+VALUES ('you@example.com', true, 'active');
 ```
 2. Visit `https://<apex>/reset`, request a link for that email, and set a password.
    In dev (no Postmark) the link is printed to the server log (`harbor logs`).
 
 Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
-with `tenantSlug`); that admin then manages other admins in their municipality via
+with `tenantSlug` — this mints/links a global identity and an admin membership); that admin then
+manages other admins in their municipality via
 the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
 (`/admin/users/:id`, `pages/AdminUserDetail.tsx`). Admin-user endpoints (all tenant-admin only —
-`RealmTenant`+`RoleAdmin`, RLS-scoped): `GET/POST /admin/users` (list/create),
+`RoleAdmin` at the host, RLS-scoped): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
 toggle — reactivate re-enables a deactivated admin). (Tenant CRUD/branding + richer user admin =
 later platform-console deliverable.)
@@ -1732,7 +1761,7 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   cleanly with no manual step. The **`use-railway`** agent skill (installed) can query real
   deploy status/logs/domains directly (needs `railway login`).
 - **First super-admin + first municipality are created via SQL** (no tenant-CRUD console
-  yet): `INSERT INTO platform_admins (email,status) VALUES (...,'active')`, then
+  yet): `INSERT INTO identities (email,is_platform_admin,status) VALUES (...,true,'active')`, then
   `INSERT INTO tenants(...)` + a `tenant_domains` row for the tenant's host; the super-admin
   sets a password via `<apex>/reset` (link logged to Railway logs when Postmark is unset).
 - **Single service:** only `web` + `harbor-db` exist. Railway's monorepo auto-detection
