@@ -379,10 +379,29 @@ Goal: authenticate the global credential at any host; principal = identity + per
 >   `?handoff=invalid`. Note: the handoff redirect targets **`/api/v1/auth/accept`** (the endpoint is
 >   mounted under the `/api/v1` group), with the current port preserved so dev `*.localhost:5173` works.
 >   MSW+RTL test green; web build + 177 tests green.
-> - **STILL TODO:** **Phase C** (global vessels/insurance + usage-link HM visibility, migration **0053**
->   — the destructive vessels/insurance `tenant_id`/`user_id`/RLS drop landed TOGETHER with the
->   vessels/profile/applications query+service rework + the usage-link isolation gate; ALSO fold in the
->   deferred `users`-finalize here). Then **Phase E** (CLAUDE.md + README + final gate).
+> - **Phase C — DONE (vessels + insurance global; committed, full backend + web gates green).**
+>   **Migration 0053** drops `tenant_id`/`user_id`/RLS on `vessels` + `insurance_policies`, sets
+>   `identity_id` NOT NULL, and renames `vessels.tenant_id`→**`origin_tenant_id`** (the catalog whose
+>   schema validates an owner edit — NOT an isolation column; lets a boater edit from any host).
+>   Self-service is identity-keyed (reads use the denorm `vessel_type_name/slug`, no RLS join); HM
+>   reads are **usage-link rooted** (`ListVesselsUsedAtTenant`/`…ForIdentity` + the insurance variant,
+>   rooted in the RLS-scoped `permit_applications`/`permits`) — no `tenant_id` backstop. Apply +
+>   `/moorings/validate` resolve the chosen vessel by the acting identity (`AuthedIdentityID`). The
+>   usage-link gate is proven in `internal/vessels/service_test.go` (no-usage→invisible) +
+>   `internal/api/admin_vessels_e2e_test.go` (seed a usage link → visible). `GetVessel` unknown→403
+>   (no existence leak across municipalities).
+> - **Phase E — partly done:** CLAUDE.md Auth + Multi-tenancy + Vessels + bootstrap sections updated.
+> - **STILL TODO (deferred, well-bounded — NOT required for the delivered feature):**
+>   1. **profile-global**: `profile.Service` GetProfile/SaveProfile still key by the membership
+>      (`users.profile_values`/`display_name`), not `identities`. Repoint to identities +
+>      `ClearConditionalForIdentity`, then the admin user reads (ListTenantAdmins/GetUserByID/
+>      ListTenantUsers) join `identities` for display_name/email_verified.
+>      2. **users-finalize migration**: only AFTER #1, enforce `users.identity_id` NOT NULL +
+>      UNIQUE(tenant_id, identity_id) and drop the dead `users` credential/profile columns
+>      (password_hash/email_verified_at/display_name/profile_values). This is the churny part
+>      (~14 test fixtures insert `users` without identity_id) — do it as a focused pass.
+>   3. **Phase E finish**: the CLAUDE.md Applicant-profile section (after #1) + README + a final
+>      full-gate sweep + manual smoke (`harbor start`).
 
 ### Task B1: Identity queries (`queries/identities.sql`)
 
