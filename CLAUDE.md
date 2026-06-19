@@ -1394,27 +1394,38 @@ the same way). A user owns many; each has a **type** (kayak, powerboat, …) tha
 the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD +
 the Phase 1b HM reads; the Phase 2 configurator).
 
-- **Tables** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` policy — migration
-  **0032**):
-  - `vessel_types` — the per-municipality catalog: `name, slug UNIQUE(tenant_id,slug),
-    position, built_in, active, insurance_show (never|always|commercial),
-    insurance_required (optional|required|required_if_commercial)`. The two `insurance_*`
-    columns are the **type-level** insurance-picker policy (NOT a schema field — keeps
-    `field_values` uniformly jsonb).
-  - `vessel_type_fields` — the per-type field schema: `vessel_type_id, field_key, label,
-    field_type (text|number|date|select|boolean), show (always|commercial), requirement
+> **GLOBAL (identity-owned) since migration 0053 (unified identity, Phase C):** `vessels` and
+> `insurance_policies` are **NOT tenant-scoped** — no `tenant_id`, no `user_id`, no RLS. They are
+> owned by the global **`identity_id`** and shared across every municipality the person uses. An HM
+> sees them ONLY through a **usage link** — a vessel/policy referenced by an application/permit at
+> the HM's tenant (`ListVesselsUsedAtTenant` / `…ForIdentity` + the insurance variant, rooted in the
+> RLS-scoped `permit_applications`/`permits`). There is NO `tenant_id` backstop: every HM read MUST
+> go through the usage join. `vessel_types`/`vessel_type_fields` STAY tenant-scoped (RLS) — the
+> per-municipality catalog. Self-service is keyed by identity; vessel reads use the **denormalized
+> `vessel_type_name`/`vessel_type_slug`** (no RLS join), and the vessel keeps **`origin_tenant_id`**
+> (the catalog whose schema validates an owner edit — NOT an isolation column).
+
+- **Tables:**
+  - `vessel_types` / `vessel_type_fields` — the per-municipality catalog (tenant-scoped, RLS
+    `ENABLE`+`FORCE`, `tenant_isolation` policy — migration **0032**). `vessel_types`: `name,
+    slug UNIQUE(tenant_id,slug), position, built_in, active, insurance_show
+    (never|always|commercial), insurance_required (optional|required|required_if_commercial)` (the
+    `insurance_*` columns are the **type-level** insurance-picker policy, not a schema field).
+    `vessel_type_fields`: `vessel_type_id, field_key, label, field_type
+    (text|number|date|select|boolean), show (always|commercial), requirement
     (optional|required|required_if_commercial), options jsonb, position, built_in`,
-    `UNIQUE(tenant_id, vessel_type_id, field_key)`. The `show`/`requirement` knobs are how the
-    "intelligent expand" works (effective-visible/required are pure functions of
-    `(field, commercial)`).
-  - `insurance_policies` — **reusable**, user-scoped (a fleet's business policy entered once,
-    linked by many vessels): `user_id, insured_name, provider, policy_number, effective_date,
-    expiry_date`.
-  - `vessels` — `user_id, vessel_type_id, name, length_ft (CHECK > 0 — the future
-    mooring-radius seam), commercial, insurance_policy_id (FK, ON DELETE SET NULL),
-    field_values jsonb`. Core columns = name/length/commercial/insurance + the type FK;
-    **everything else lives in `field_values` keyed by `field_key`** (NOT a row UUID — unlike
-    applications, which key by the field UUID), driven by the type's schema.
+    `UNIQUE(tenant_id, vessel_type_id, field_key)` — the `show`/`requirement` knobs drive the
+    "intelligent expand" (effective-visible/required are pure functions of `(field, commercial)`).
+  - `insurance_policies` — **GLOBAL, reusable**, identity-scoped (a fleet's business policy entered
+    once, linked by many vessels): `identity_id, insured_name, provider, policy_number,
+    effective_date, expiry_date` (migration 0053 dropped `tenant_id`/`user_id`/RLS).
+  - `vessels` — **GLOBAL**, identity-owned: `identity_id, origin_tenant_id, vessel_type_id,
+    vessel_type_name, vessel_type_slug, name, length_ft (CHECK > 0), commercial,
+    insurance_policy_id (FK, ON DELETE SET NULL), field_values jsonb` (migration 0053 dropped
+    `tenant_id`/`user_id`/RLS; `tenant_id`→`origin_tenant_id`; 0047 added the denorm type +
+    `identity_id`). Core columns = name/length/commercial/insurance + the type FK; **everything else
+    lives in `field_values` keyed by `field_key`** (NOT a row UUID — unlike applications, which key
+    by the field UUID), driven by the type's schema.
 - **Seeded smart defaults:** `vessels.SeedDefaults` (`seed.go`, idempotent per-tenant — no-op
   if any vessel type exists, RLS-scoped via `WithTenantTx`) inserts **7 built-in types**
   (Kayak/Canoe/Paddleboard, Dinghy/Tender, Powerboat, Sailboat, Personal watercraft,
@@ -1466,23 +1477,25 @@ the Phase 1b HM reads; the Phase 2 configurator).
   `DELETE /insurance-policies/{id}`). Both `MyVessels` (inline "Add a policy") and
   `MyInsurance` consume `PolicyForm`. Linked from the boater overlay on `Harbor.tsx`
   ("My insurance") and from the vessel form's picker ("Manage policies").
-- **HM read surfaces (Phase 1b — read-only over Phase 1a's tables, NO migration):** the
-  harbormaster gets visibility into vessels + a real users directory.
-  - **`GET /admin/vessels`** (`vessels.Service.ListForTenant` over the pre-staged
-    `ListVesselsForTenant` query, `backend/queries/vessels.sql`) — every vessel in the tenant
-    with its owner (email/name) as `AdminVessel` rows; tenant-admin only.
+- **HM read surfaces (usage-link scoped over the GLOBAL vessels — migration 0053):** the
+  harbormaster sees a person's global vessels/insurance ONLY where they are USED at the HM's tenant.
+  - **`GET /admin/vessels`** (`vessels.Service.ListForTenant` → **`ListVesselsUsedAtTenant`**) —
+    vessels referenced by an application/permit at this tenant, with the owner (email/name from
+    `identities`) as `AdminVessel` rows (`userId` = the owner identity); tenant-admin only. A vessel
+    with no usage link here is invisible.
   - **Broadened `GET /admin/users`** — a new **`ListTenantUsers`** query
     (`backend/queries/auth.sql`: role filter via `sqlc.arg(role)` ∈ {all,admin,user} + a
-    `LEFT JOIN` vessel count) → `auth.Service.ListTenantUsers` → the rewired `ListAdmins`
-    handler (keeps `operationId: listAdmins`; additive **`?role`** param [default `all`] +
-    maps **`vesselCount`** onto `AdminUser`). **`ListTenantAdmins`/`auth.ListAdmins` is
-    UNTOUCHED** — the platform console (`platform_handlers.go` municipality detail) still
-    uses the admins-only read.
-  - **`GET /admin/users/{id}/vessels`** (`vessels.Service.ListForUser` — same query as
-    `ListMine`, admin caller) — any tenant user's vessels.
-  - **`GET /admin/users/{id}/insurance`** (`vessels.Service.ListPoliciesForUser` — thin
-    delegate to the holder-scoped `ListPolicies`, admin caller) — any tenant user's insurance
-    policies, read-only.
+    `LEFT JOIN` vessel count **by identity_id**, a global count) → `auth.Service.ListTenantUsers` →
+    the rewired `ListAdmins` handler (keeps `operationId: listAdmins`; additive **`?role`** param
+    [default `all`] + maps **`vesselCount`** onto `AdminUser`). **`ListTenantAdmins`/`auth.ListAdmins`
+    is UNTOUCHED** — the platform console (`platform_handlers.go` municipality detail) still uses the
+    admins-only read.
+  - **`GET /admin/users/{id}/vessels`** (`vessels.Service.ListForUser` → **`ListVesselsUsedAtTenantForIdentity`**)
+    — the member's vessels USED at this tenant. The handler resolves the membership id → its
+    `identity_id` first (`resolveMemberIdentity`).
+  - **`GET /admin/users/{id}/insurance`** (`vessels.Service.ListPoliciesForUser` →
+    **`ListInsuranceUsedAtTenantForIdentity`**) — the member's policies linked to a vessel used at
+    this tenant, read-only.
   - **`GET /admin/users/{id}/profile`** (operationId `getAdminUserProfile`, handler
     `GetAdminUserProfile` in `profile_handlers.go`) — any tenant user's applicant profile
     (schema + values) as `MyProfile` (`{fields, values}`), read-only. Backed by
@@ -1490,7 +1503,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
     `GetUserProfileValues` in one `WithTenantTx`; RLS scopes to the tenant — mirrors
     `vessels.ListPoliciesForUser`). Gate: extends `profile_e2e_test.go` (admin 200 with the
     fields + the user's values incl. the address; non-admin → 403).
-  - All five are realm-restricted (`RealmTenant`+`RoleAdmin`, else 403), RLS-scoped.
+  - All five are realm-restricted (tenant admin only — `RoleAdmin` at the host, else 403; vessels/insurance reads are usage-link-scoped, profile is RLS-scoped).
     Handlers in `internal/api/{admin_handlers,vessel_handlers,profile_handlers}.go`; routes wired
     under the `RequireAdmin` group (`router.go`). Gate: `admin_vessels_e2e_test.go` (directory +
     counts + all-vessels + role filter + per-user insurance + 403/401).
@@ -1515,7 +1528,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   insurance policy + per-field Show/Required knobs). Code: `internal/vessels/types_admin.go`
   (`ListAllTypes`/`GetTypeBySlug`/`BuiltInFields`/`CreateType`/`UpdateType`/`DeleteType`) +
   `internal/api/vessel_type_handlers.go` + `router.go`. **Endpoints** (`auth.RequireAdmin`,
-  `RealmTenant`+`RoleAdmin`, RLS-scoped): `GET /admin/vessel-types` → an `AdminVesselTypeCatalog`
+  `RoleAdmin` at the host, RLS-scoped): `GET /admin/vessel-types` → an `AdminVesselTypeCatalog`
   (`{types, builtInFields}` — ALL types incl. inactive as `AdminVesselType` rows [each with its
   full field schema + `vesselCount`], plus the built-in field menu `builtInFields` as
   `BuiltInVesselField`s); `GET /admin/vessel-types/by-slug/{slug}` (→ one `AdminVesselType`,
@@ -1540,9 +1553,11 @@ the Phase 1b HM reads; the Phase 2 configurator).
     (slug read-only, no delete, built-in field label/type read-only), one atomic Save. The Harbor
     admin overlay (`Harbor.tsx`) gains a **"Vessel types"** link. **Phase 1a's boater form picks up
     schema edits automatically** (it renders from `GET /vessel-types`).
-- **Future seam / out of scope:** `length_ft` is captured for a future **mooring-application
-  integration** (vessel picker + auto reserved-radius from LOA — a single `radiusForLength`
-  plug-in point; not built here) — the only remaining vessel-adjacent work.
+- **Mooring-application integration (built):** the apply flow + `/moorings/validate` resolve the
+  chosen vessel **by the acting global identity** (`AuthedIdentityID` / `GetVesselForIdentity`) to
+  size the reserved radius from `length_ft` and snapshot the vessel onto the application — see the
+  swing-circle section. Vessels being global means a boater's vessel is reusable across every
+  municipality they apply at.
 
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
@@ -1590,7 +1605,7 @@ wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2" bel
   - Queries `queries/profile.sql`: `ListProfileFields`, `InsertProfileField`, `DeleteProfileFields`,
     `CountProfileFields`, `GetUserProfileValues`, `UpdateUserProfile` (profile_values + display_name),
     `ClearConditionalForHolder`.
-- **Endpoints** (handlers `internal/api/profile_handlers.go`): admin (`RealmTenant`+`RoleAdmin`,
+- **Endpoints** (handlers `internal/api/profile_handlers.go`): admin (`RoleAdmin` at the host,
   else 403) `GET/PUT /admin/profile-fields` (→ `ProfileSchema {fields, builtInFields}`); **public**
   `GET /profile-fields` (`tenancy.RequireTenant`, auth optional → 404 at apex; the apply form
   renders required fields); self-service (`RequireAuth`) `GET/PUT /me/profile` (→ `MyProfile
@@ -1790,16 +1805,16 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   carries a per-municipality URL **slug** with admin + boater **deep links**
   (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: show permit spots on the public map;
   online payment/purchase.)
-- **Vessels** — first-class vessels owned by tenant users, municipality-scoped seeded
-  **vessel types** (each a `show`/`requirement` field schema) + reusable `insurance_policies`,
-  driven by a type + `commercial`-flag smart form. **Fully delivered** (Phase 1a + 1b + 2):
-  data model + seed + self-service `/account/vessels` + the shared `internal/fields` validator +
-  `DynamicField`; HM read surfaces (`/admin/vessels` all-vessels table, broadened `/admin/users`
-  directory with `?role` + vessel counts, per-user vessels); **and the Phase 2 vessel-type
-  configurator** (`/admin/vessel-types` — the HM edits the catalog: per-type field schema +
-  custom fields/types + Show/Required knobs + insurance policy, with server-enforced built-in
-  integrity) — see "Vessels (built — Phase 1a + 1b + 2)" above. **Remaining (future):** the
-  mooring-application vessel-picker + auto reserved-radius from LOA.
+- **Vessels** — first-class vessels, **GLOBAL (identity-owned) since the unified-identity work
+  (migration 0053)**: a person's vessels + reusable `insurance_policies` are shared across every
+  municipality they use, visible to an HM only via usage-links. Municipality-scoped seeded **vessel
+  types** (each a `show`/`requirement` field schema) drive a `commercial`-flag smart form. **Fully
+  delivered** (Phase 1a + 1b + 2 + global): data model + seed + self-service `/account/vessels` +
+  the shared `internal/fields` validator + `DynamicField`; HM usage-link read surfaces
+  (`/admin/vessels`, broadened `/admin/users` directory with `?role` + vessel counts, per-user
+  vessels/insurance); the Phase 2 vessel-type configurator (`/admin/vessel-types`); and the
+  mooring-application vessel-picker (apply sizes the swing radius from the chosen global vessel's
+  LOA) — see "Vessels (built …)" above.
 - Billing (Stripe Connect, decomposed into slices):
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
