@@ -36,13 +36,15 @@ func seedVesselHarbor(t *testing.T, superDSN string) (uuid.UUID, uuid.UUID, uuid
 	if err := pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('swingv','Swing V Harbor') RETURNING id`).Scan(&tid); err != nil {
 		t.Fatal(err)
 	}
+	// Vessels are global (identity-owned); Validate resolves the chosen vessel by the acting
+	// IDENTITY, so userID/otherUserID here are identity ids.
 	var userID, otherUserID, vesselTypeID, vesselID uuid.UUID
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id, email, role) VALUES ($1, 'owner@example.com', 'user') RETURNING id`, tid).Scan(&userID); err != nil {
+		`INSERT INTO identities (email, status) VALUES ('owner@example.com', 'active') RETURNING id`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id, email, role) VALUES ($1, 'other@example.com', 'user') RETURNING id`, tid).Scan(&otherUserID); err != nil {
+		`INSERT INTO identities (email, status) VALUES ('other@example.com', 'active') RETURNING id`).Scan(&otherUserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
@@ -50,8 +52,8 @@ func seedVesselHarbor(t *testing.T, superDSN string) (uuid.UUID, uuid.UUID, uuid
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx,
-		`INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft) VALUES ($1, $2, $3, 'Boaty', 40) RETURNING id`,
-		tid, userID, vesselTypeID).Scan(&vesselID); err != nil {
+		`INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, name, length_ft) VALUES ($1, $2, $3, 'Boaty', 40) RETURNING id`,
+		userID, tid, vesselTypeID).Scan(&vesselID); err != nil {
 		t.Fatal(err)
 	}
 

@@ -148,13 +148,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEm
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, tenant_id, email, role, status, password_hash, email_verified_at, display_name
+SELECT id, tenant_id, identity_id, email, role, status, password_hash, email_verified_at, display_name
 FROM users WHERE id = $1
 `
 
 type GetUserByIDRow struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
+	IdentityID      pgtype.UUID        `json:"identity_id"`
 	Email           string             `json:"email"`
 	Role            string             `json:"role"`
 	Status          string             `json:"status"`
@@ -169,6 +170,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.TenantID,
+		&i.IdentityID,
 		&i.Email,
 		&i.Role,
 		&i.Status,
@@ -226,7 +228,7 @@ const listTenantUsers = `-- name: ListTenantUsers :many
 SELECT u.id, u.email, u.role, u.status, u.email_verified_at, u.display_name, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
-LEFT JOIN (SELECT user_id, count(*) AS cnt FROM vessels GROUP BY user_id) vc ON vc.user_id = u.id
+LEFT JOIN (SELECT identity_id, count(*) AS cnt FROM vessels GROUP BY identity_id) vc ON vc.identity_id = u.identity_id
 WHERE ($1::text = 'all' OR u.role = $1::text)
 ORDER BY u.created_at
 `
@@ -245,6 +247,8 @@ type ListTenantUsersRow struct {
 // All tenant users (RLS-scoped), optionally filtered by role, with a vessel count.
 // role: 'all' (no filter), 'admin', or 'user'. The platform console keeps using the
 // admins-only ListTenantAdmins; this powers the broadened /admin/users directory.
+// Vessels are global (identity-owned), so the per-user vessel count is the count of that
+// person's identity's vessels (joined by identity_id, not the dropped vessels.user_id).
 func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenantUsersRow, error) {
 	rows, err := q.db.Query(ctx, listTenantUsers, role)
 	if err != nil {

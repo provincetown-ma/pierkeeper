@@ -77,6 +77,11 @@ func toPgUUID(p *uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: *p, Valid: true}
 }
 
+// pgUUID wraps a (valid) uuid for queries whose param maps to a nullable column (identity_id on
+// users etc.). The vessels/insurance identity_id columns are NOT NULL but the gen params model
+// them as pgtype.UUID where they ride alongside other nullable identity references.
+func pgUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
+
 func fromPgUUID(u pgtype.UUID) *uuid.UUID {
 	if !u.Valid {
 		return nil
@@ -180,14 +185,72 @@ func (s *Service) typeSchemaForVessel(ctx context.Context, q *gen.Queries, vesse
 	return schema, vt, nil
 }
 
-// --- vessel CRUD (holder-scoped) ---
+// --- vessel CRUD (global, identity-owned) ---
 
-// ListMine returns the current user's vessels. RLS-scoped to the tenant and
-// holder-scoped to userID (the query's WHERE user_id = $1).
-func (s *Service) ListMine(ctx context.Context, tid, userID uuid.UUID) ([]Vessel, error) {
+// ListMine returns the identity's vessels (global; the denormalized type name needs no tenant
+// context). Reads on the plain pool — vessels carry no RLS.
+func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel, error) {
+	rows, err := s.store.Queries().ListVesselsByIdentity(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Vessel, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Vessel{
+			ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.TypeName,
+			Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
+			InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
+			FieldValues:       decodeFieldValues(r.FieldValues),
+		})
+	}
+	return out, nil
+}
+
+// TenantVessel is a vessel with its owner, for the HM all-vessels table.
+type TenantVessel struct {
+	ID                uuid.UUID
+	IdentityID        uuid.UUID
+	OwnerEmail        string
+	OwnerName         *string
+	VesselTypeID      uuid.UUID
+	TypeName          string
+	Name              string
+	LengthFt          float64
+	Commercial        bool
+	InsurancePolicyID *uuid.UUID
+	FieldValues       map[string]any
+}
+
+// ListForTenant lists the vessels USED at this tenant (referenced by an application/permit
+// here) — the usage-link HM view. Runs inside WithTenantTx so RLS on permit_applications/permits
+// roots the visibility; a vessel from another municipality's catalog is invisible unless used here.
+func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVessel, error) {
+	var out []TenantVessel
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListVesselsUsedAtTenant(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range rows {
+			out = append(out, TenantVessel{
+				ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
+				LengthFt: r.LengthFt, Commercial: r.Commercial,
+				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
+				FieldValues:       decodeFieldValues(r.FieldValues),
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ListForUser lists one person's vessels for the HM — scoped to vessels USED at this tenant
+// (the usage root) AND owned by identityID. The route guards admin.
+func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([]Vessel, error) {
 	var out []Vessel
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListVesselsForUser(ctx, userID)
+		rows, e := q.ListVesselsUsedAtTenantForIdentity(ctx, identityID)
 		if e != nil {
 			return e
 		}
@@ -204,78 +267,32 @@ func (s *Service) ListMine(ctx context.Context, tid, userID uuid.UUID) ([]Vessel
 	return out, err
 }
 
-// TenantVessel is a vessel with its owner, for the HM all-vessels table.
-type TenantVessel struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	OwnerEmail        string
-	OwnerName         *string
-	VesselTypeID      uuid.UUID
-	TypeName          string
-	Name              string
-	LengthFt          float64
-	Commercial        bool
-	InsurancePolicyID *uuid.UUID
-	FieldValues       map[string]any
-}
-
-// ListForTenant lists EVERY vessel in the tenant (HM view), with owner info. RLS-scoped.
-func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVessel, error) {
-	var out []TenantVessel
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListVesselsForTenant(ctx)
-		if e != nil {
-			return e
-		}
-		for _, r := range rows {
-			out = append(out, TenantVessel{
-				ID: r.ID, UserID: r.UserID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
-				VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
-				LengthFt: r.LengthFt, Commercial: r.Commercial,
-				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
-				FieldValues:       decodeFieldValues(r.FieldValues),
-			})
-		}
-		return nil
+// Get returns one of the identity's vessels (ErrNotOwner if it belongs to another identity).
+func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, error) {
+	r, err := s.store.Queries().GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{
+		ID: id, IdentityID: identityID,
 	})
-	return out, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Vessel{}, ErrNotOwner
+	}
+	if err != nil {
+		return Vessel{}, err
+	}
+	return Vessel{
+		ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.TypeName,
+		Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
+		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
+		FieldValues:       decodeFieldValues(r.FieldValues),
+	}, nil
 }
 
-// ListForUser lists one user's vessels for the HM (any user in the tenant; RLS-scoped).
-// Same query as ListMine but named for the admin-view caller (the route guards admin).
-func (s *Service) ListForUser(ctx context.Context, tid, userID uuid.UUID) ([]Vessel, error) {
-	return s.ListMine(ctx, tid, userID)
-}
-
-// Get returns one vessel, asserting ownership (ErrNotOwner if it belongs to
-// another user). RLS already scopes to the tenant.
-func (s *Service) Get(ctx context.Context, tid, userID, id uuid.UUID) (Vessel, error) {
-	var out Vessel
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		r, e := q.GetVessel(ctx, id)
-		if e != nil {
-			return e
-		}
-		if r.UserID != userID {
-			return ErrNotOwner
-		}
-		out = Vessel{
-			ID: r.ID, VesselTypeID: r.VesselTypeID,
-			Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
-			InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
-			FieldValues:       decodeFieldValues(r.FieldValues),
-		}
-		return nil
-	})
-	return out, err
-}
-
-// validateWrite loads the type schema fresh, runs ValidateVessel, and (when a
-// policy is linked) asserts the policy belongs to the user. Shared by Create/Update.
-func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, userID uuid.UUID, in VesselWrite) ([]byte, error) {
+// validateWrite loads the (RLS-scoped) type schema fresh under the origin tenant, runs
+// ValidateVessel, and (when a policy is linked) asserts the policy belongs to the identity.
+// Returns the marshaled field values + the resolved type name/slug to denormalize onto the vessel.
+func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID uuid.UUID, in VesselWrite) ([]byte, VesselType, error) {
 	schema, vt, err := svc.typeSchemaForVessel(ctx, q, in.VesselTypeID)
 	if err != nil {
-		return nil, err
+		return nil, VesselType{}, err
 	}
 	var polStr *string
 	if in.InsurancePolicyID != nil {
@@ -286,33 +303,36 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, userID uui
 		LengthFt: in.LengthFt, Commercial: in.Commercial, InsurancePolicyID: polStr,
 		FieldValues: in.FieldValues, InsuranceShow: vt.InsuranceShow, InsuranceRequired: vt.InsuranceRequired,
 	}); err != nil {
-		return nil, err
+		return nil, VesselType{}, err
 	}
 	if in.InsurancePolicyID != nil {
 		pol, e := q.GetInsurancePolicy(ctx, *in.InsurancePolicyID)
 		if e != nil {
 			if errors.Is(e, pgx.ErrNoRows) {
-				return nil, ErrInvalidInsurance
+				return nil, VesselType{}, ErrInvalidInsurance
 			}
-			return nil, e
+			return nil, VesselType{}, e
 		}
-		if pol.UserID != userID {
-			return nil, ErrInvalidInsurance
+		if pol.IdentityID != identityID {
+			return nil, VesselType{}, ErrInvalidInsurance
 		}
 	}
-	return fields.MarshalFieldValues(in.FieldValues)
+	fv, err := fields.MarshalFieldValues(in.FieldValues)
+	return fv, vt, err
 }
 
-// Create validates + inserts a vessel for the user (one WithTenantTx). Returns the new id.
-func (s *Service) Create(ctx context.Context, tid, userID uuid.UUID, in VesselWrite) (uuid.UUID, error) {
+// Create validates against the CURRENT tenant's catalog (the origin for a new vessel) and inserts
+// the global, identity-owned vessel — snapshotting the type name/slug for cross-municipality display.
+func (s *Service) Create(ctx context.Context, identityID, originTenant uuid.UUID, in VesselWrite) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		fv, e := validateWrite(ctx, q, s, userID, in)
+	err := s.store.WithTenantTx(ctx, originTenant, func(q *gen.Queries) error {
+		fv, vt, e := validateWrite(ctx, q, s, identityID, in)
 		if e != nil {
 			return e
 		}
 		newID, e := q.CreateVessel(ctx, gen.CreateVesselParams{
-			TenantID: tid, UserID: userID, VesselTypeID: in.VesselTypeID,
+			IdentityID: identityID, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
+			VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
 			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
 			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
 		})
@@ -325,48 +345,54 @@ func (s *Service) Create(ctx context.Context, tid, userID uuid.UUID, in VesselWr
 	return id, err
 }
 
-// Update validates + updates the user's vessel (WHERE id AND user_id).
-func (s *Service) Update(ctx context.Context, tid, userID, id uuid.UUID, in VesselWrite) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		fv, e := validateWrite(ctx, q, s, userID, in)
+// Update validates the identity's vessel against its ORIGIN tenant's catalog (resolved from the
+// vessel's origin_tenant_id, so a boater can edit it while visiting a different municipality).
+func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in VesselWrite) error {
+	// Resolve the vessel + its origin tenant (global read, ownership-checked).
+	v, err := s.store.Queries().GetVessel(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotOwner
+		}
+		return err
+	}
+	if v.IdentityID != identityID {
+		return ErrNotOwner
+	}
+	return s.store.WithTenantTx(ctx, v.OriginTenantID, func(q *gen.Queries) error {
+		fv, vt, e := validateWrite(ctx, q, s, identityID, in)
 		if e != nil {
 			return e
 		}
 		return q.UpdateVessel(ctx, gen.UpdateVesselParams{
-			VesselTypeID: in.VesselTypeID, Name: in.Name, LengthFt: in.LengthFt,
-			Commercial: in.Commercial, InsurancePolicyID: toPgUUID(in.InsurancePolicyID),
-			FieldValues: fv, ID: id, UserID: userID,
+			VesselTypeID: in.VesselTypeID, VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
+			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
+			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
+			ID: id, IdentityID: identityID,
 		})
 	})
 }
 
-// Delete removes the user's vessel (WHERE id AND user_id).
-func (s *Service) Delete(ctx context.Context, tid, userID, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.DeleteVessel(ctx, gen.DeleteVesselParams{ID: id, UserID: userID})
-	})
+// Delete removes the identity's vessel (WHERE id AND identity_id).
+func (s *Service) Delete(ctx context.Context, identityID, id uuid.UUID) error {
+	return s.store.Queries().DeleteVessel(ctx, gen.DeleteVesselParams{ID: id, IdentityID: identityID})
 }
 
-// --- insurance policy CRUD (holder-scoped) ---
+// --- insurance policy CRUD (global, identity-owned) ---
 
-// ListPoliciesForUser lists one user's insurance policies for the HM (any user in the
-// tenant; RLS-scoped). Same query as ListPolicies, named for the admin-view caller (the
-// route guards admin).
-func (s *Service) ListPoliciesForUser(ctx context.Context, tid, userID uuid.UUID) ([]Policy, error) {
-	return s.ListPolicies(ctx, tid, userID)
-}
-
-func (s *Service) ListPolicies(ctx context.Context, tid, userID uuid.UUID) ([]Policy, error) {
+// ListPoliciesForUser lists one person's insurance policies for the HM — scoped to policies
+// linked to a vessel USED at this tenant (the usage root). The route guards admin.
+func (s *Service) ListPoliciesForUser(ctx context.Context, tid, identityID uuid.UUID) ([]Policy, error) {
 	var out []Policy
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListInsuranceForUser(ctx, userID)
+		rows, e := q.ListInsuranceUsedAtTenantForIdentity(ctx, identityID)
 		if e != nil {
 			return e
 		}
 		for _, r := range rows {
 			out = append(out, Policy{
 				ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
-				PolicyNumber: r.PolicyNumber,
+				PolicyNumber:  r.PolicyNumber,
 				EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
 			})
 		}
@@ -375,35 +401,39 @@ func (s *Service) ListPolicies(ctx context.Context, tid, userID uuid.UUID) ([]Po
 	return out, err
 }
 
-func (s *Service) CreatePolicy(ctx context.Context, tid, userID uuid.UUID, in Policy) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		newID, e := q.CreateInsurancePolicy(ctx, gen.CreateInsurancePolicyParams{
-			TenantID: tid, UserID: userID, InsuredName: in.InsuredName,
-			Provider: in.Provider, PolicyNumber: in.PolicyNumber,
-			EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+// ListPolicies returns the identity's insurance policies (global, self-service).
+func (s *Service) ListPolicies(ctx context.Context, identityID uuid.UUID) ([]Policy, error) {
+	rows, err := s.store.Queries().ListInsuranceByIdentity(ctx, identityID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Policy, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Policy{
+			ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
+			PolicyNumber:  r.PolicyNumber,
+			EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
 		})
-		if e != nil {
-			return e
-		}
-		id = newID
-		return nil
-	})
-	return id, err
+	}
+	return out, nil
 }
 
-func (s *Service) UpdatePolicy(ctx context.Context, tid, userID, id uuid.UUID, in Policy) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateInsurancePolicy(ctx, gen.UpdateInsurancePolicyParams{
-			InsuredName: in.InsuredName, Provider: in.Provider, PolicyNumber: in.PolicyNumber,
-			EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
-			ID: id, UserID: userID,
-		})
+func (s *Service) CreatePolicy(ctx context.Context, identityID uuid.UUID, in Policy) (uuid.UUID, error) {
+	return s.store.Queries().CreateInsurancePolicy(ctx, gen.CreateInsurancePolicyParams{
+		IdentityID: identityID, InsuredName: in.InsuredName,
+		Provider: in.Provider, PolicyNumber: in.PolicyNumber,
+		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
 	})
 }
 
-func (s *Service) DeletePolicy(ctx context.Context, tid, userID, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.DeleteInsurancePolicy(ctx, gen.DeleteInsurancePolicyParams{ID: id, UserID: userID})
+func (s *Service) UpdatePolicy(ctx context.Context, identityID, id uuid.UUID, in Policy) error {
+	return s.store.Queries().UpdateInsurancePolicy(ctx, gen.UpdateInsurancePolicyParams{
+		InsuredName: in.InsuredName, Provider: in.Provider, PolicyNumber: in.PolicyNumber,
+		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+		ID: id, IdentityID: identityID,
 	})
+}
+
+func (s *Service) DeletePolicy(ctx context.Context, identityID, id uuid.UUID) error {
+	return s.store.Queries().DeleteInsurancePolicy(ctx, gen.DeleteInsurancePolicyParams{ID: id, IdentityID: identityID})
 }

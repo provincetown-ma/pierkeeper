@@ -20,9 +20,10 @@ import (
 // (-70.180, 41.050)), a caller user with a 40-ft vessel, and a foreign user with an 80-ft
 // vessel. Returns the ids needed to drive the Service.
 type swingScene struct {
-	tid                                                  uuid.UUID
-	store                                                *db.Store
-	callerID, foreignID, callerVessel, foreignVessel     uuid.UUID
+	tid                                              uuid.UUID
+	store                                            *db.Store
+	callerID, foreignID, callerVessel, foreignVessel uuid.UUID
+	callerIdentity, foreignIdentity                  uuid.UUID
 }
 
 func seedSwingScene(t *testing.T, superDSN string) swingScene {
@@ -54,23 +55,28 @@ func seedSwingScene(t *testing.T, superDSN string) swingScene {
 	exec(`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
 		VALUES ($1,'Mooring permit','mooring-permit','',0,'4000-MOORING',true,'seasonal','mooring')`, sc.tid)
 
-	// users + vessels (vessel_type for the FK)
-	if err := pool.QueryRow(ctx, `INSERT INTO users (tenant_id,email,role) VALUES ($1,'caller@swing.test','user') RETURNING id`, sc.tid).Scan(&sc.callerID); err != nil {
-		t.Fatal(err)
+	// global identities + memberships; vessels are identity-owned (global).
+	mkMember := func(email string) (identityID, memberID uuid.UUID) {
+		if e := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ($1,'active') RETURNING id`, email).Scan(&identityID); e != nil {
+			t.Fatal(e)
+		}
+		if e := pool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role) VALUES ($1,$2,$3,'user') RETURNING id`, sc.tid, identityID, email).Scan(&memberID); e != nil {
+			t.Fatal(e)
+		}
+		return
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO users (tenant_id,email,role) VALUES ($1,'foreign@swing.test','user') RETURNING id`, sc.tid).Scan(&sc.foreignID); err != nil {
-		t.Fatal(err)
-	}
+	sc.callerIdentity, sc.callerID = mkMember("caller@swing.test")
+	sc.foreignIdentity, sc.foreignID = mkMember("foreign@swing.test")
 	var vtID uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO vessel_types (tenant_id,name,slug) VALUES ($1,'Powerboat','powerboat') RETURNING id`, sc.tid).Scan(&vtID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO vessels (tenant_id,user_id,vessel_type_id,name,length_ft) VALUES ($1,$2,$3,'Caller Boat',40) RETURNING id`,
-		sc.tid, sc.callerID, vtID).Scan(&sc.callerVessel); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO vessels (identity_id,origin_tenant_id,vessel_type_id,vessel_type_name,vessel_type_slug,name,length_ft) VALUES ($1,$2,$3,'Powerboat','powerboat','Caller Boat',40) RETURNING id`,
+		sc.callerIdentity, sc.tid, vtID).Scan(&sc.callerVessel); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO vessels (tenant_id,user_id,vessel_type_id,name,length_ft) VALUES ($1,$2,$3,'Foreign Boat',80) RETURNING id`,
-		sc.tid, sc.foreignID, vtID).Scan(&sc.foreignVessel); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO vessels (identity_id,origin_tenant_id,vessel_type_id,vessel_type_name,vessel_type_slug,name,length_ft) VALUES ($1,$2,$3,'Powerboat','powerboat','Foreign Boat',80) RETURNING id`,
+		sc.foreignIdentity, sc.tid, vtID).Scan(&sc.foreignVessel); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,11 +118,12 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	validPoint := swingPt(-70.182, 41.045)
 	subPoint := validPoint
 	appID, _, err := svc.Submit(ctx, sc.tid, applications.SubmitInput{
-		Kind:         applications.KindPoint,
-		Point:        &subPoint,
-		Phone:        "555-0100",
-		VesselID:     &sc.callerVessel,
-		AuthedUserID: &sc.callerID,
+		Kind:             applications.KindPoint,
+		Point:            &subPoint,
+		Phone:            "555-0100",
+		VesselID:         &sc.callerVessel,
+		AuthedUserID:     &sc.callerID,
+		AuthedIdentityID: &sc.callerIdentity,
 	})
 	if err != nil {
 		t.Fatalf("Submit with VesselID (no free-text vessel): %v", err)
@@ -174,12 +181,13 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	farValid := swingPt(-70.188, 41.058)
 	sub2 := farValid
 	app2, _, err := svc.Submit(ctx, sc.tid, applications.SubmitInput{
-		Kind:         applications.KindPoint,
-		Point:        &sub2,
-		Phone:        "555-0101",
-		VesselType:   "powerboat",
-		VesselID:     &sc.callerVessel,
-		AuthedUserID: &sc.callerID,
+		Kind:             applications.KindPoint,
+		Point:            &sub2,
+		Phone:            "555-0101",
+		VesselType:       "powerboat",
+		VesselID:         &sc.callerVessel,
+		AuthedUserID:     &sc.callerID,
+		AuthedIdentityID: &sc.callerIdentity,
 	})
 	if err != nil {
 		t.Fatalf("Submit second app: %v", err)
@@ -207,14 +215,15 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 	foreignLOA := 40.0
 	sub3 := swingPt(-70.172, 41.042) // a fresh valid spot, clear of the part-2 granted mooring
 	app3, _, err := svc.Submit(ctx, sc.tid, applications.SubmitInput{
-		Kind:         applications.KindPoint,
-		Point:        &sub3,
-		Phone:        "555-0102",
-		VesselName:   "My Own Boat",
-		VesselType:   "powerboat",
-		VesselLoaFt:  &foreignLOA,
-		VesselID:     &sc.foreignVessel, // owned by foreignID, NOT callerID
-		AuthedUserID: &sc.callerID,
+		Kind:             applications.KindPoint,
+		Point:            &sub3,
+		Phone:            "555-0102",
+		VesselName:       "My Own Boat",
+		VesselType:       "powerboat",
+		VesselLoaFt:      &foreignLOA,
+		VesselID:         &sc.foreignVessel, // owned by foreignID, NOT callerID
+		AuthedUserID:     &sc.callerID,
+		AuthedIdentityID: &sc.callerIdentity,
 	})
 	if err != nil {
 		t.Fatalf("Submit with foreign vessel id: %v", err)
@@ -268,11 +277,12 @@ func TestGrantMooringFromUnderReviewE2E(t *testing.T) {
 	validPoint := swingPt(-70.182, 41.045)
 	subPoint := validPoint
 	appID, _, err := svc.Submit(ctx, sc.tid, applications.SubmitInput{
-		Kind:         applications.KindPoint,
-		Point:        &subPoint,
-		Phone:        "555-0200",
-		VesselID:     &sc.callerVessel,
-		AuthedUserID: &sc.callerID,
+		Kind:             applications.KindPoint,
+		Point:            &subPoint,
+		Phone:            "555-0200",
+		VesselID:         &sc.callerVessel,
+		AuthedUserID:     &sc.callerID,
+		AuthedIdentityID: &sc.callerIdentity,
 	})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)

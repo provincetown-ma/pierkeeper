@@ -70,18 +70,19 @@ func (s *Server) ValidateMooring(ctx context.Context, req ValidateMooringRequest
 		return ValidateMooring200JSONResponse{Valid: false, Reasons: []string{"outside_mooring_field"}}, nil
 	}
 	pointJSON, _ := json.Marshal(req.Body.Point)
-	// The chosen vessel (holder-scoped) drives the swing radius; the acting tenant user
-	// authorizes reading it. An anonymous/foreign request resolves no radius.
-	var vesselID, actingUser *uuid.UUID
+	// The chosen vessel (holder-scoped to the owning identity) drives the swing radius. Vessels
+	// are global, so any authenticated identity authorizes reading its OWN vessel. An anonymous
+	// or foreign request resolves no radius.
+	var vesselID, actingIdentity *uuid.UUID
 	if req.Body.VesselId != nil {
 		v := uuid.UUID(*req.Body.VesselId)
 		vesselID = &v
 	}
-	if id, ok := auth.IdentityFrom(ctx); ok && id.IsTenantMember() {
-		u := id.MembershipID
-		actingUser = &u
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		idv := id.IdentityID
+		actingIdentity = &idv
 	}
-	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingUser)
+	res, err := s.spatial.Validate(ctx, t.ID, string(pointJSON), vesselID, actingIdentity)
 	if err != nil {
 		return nil, err
 	}

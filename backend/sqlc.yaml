@@ -54,6 +54,7 @@ sql:
       - "migrations/0050_audit_actor_identity.up.sql"
       - "migrations/0051_identity_memberships_fn.up.sql"
       - "migrations/0052_drop_legacy_auth.up.sql"
+      - "migrations/0053_vessels_insurance_global.up.sql"
     queries: "queries"
     gen:
       go:

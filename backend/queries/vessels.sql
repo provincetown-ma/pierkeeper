@@ -53,70 +53,113 @@ DELETE FROM vessel_type_fields WHERE vessel_type_id = $1;
 -- name: CountVesselsForType :one
 SELECT count(*) FROM vessels WHERE vessel_type_id = $1;
 
--- name: ListVesselsForUser :many
-SELECT v.id, v.vessel_type_id, t.name AS type_name, v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
-WHERE v.user_id = $1 ORDER BY v.created_at DESC;
+-- Vessels + insurance are GLOBAL (identity-owned, non-RLS) — see migration 0053. Self-service
+-- reads scope by identity_id and use the denormalized vessel_type_name/slug (so they never join
+-- the RLS-scoped vessel_types). An HM sees them ONLY through the usage-link reads below, rooted
+-- in the tenant-scoped permit_applications/permits — never a tenant_id on vessels.
 
--- name: ListVesselsForTenant :many
-SELECT v.id, v.user_id, u.email AS owner_email, u.display_name AS owner_name, v.vessel_type_id, t.name AS type_name,
-       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id JOIN users u ON u.id = v.user_id
+-- name: ListVesselsByIdentity :many
+SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v WHERE v.identity_id = $1 ORDER BY v.created_at DESC;
+
+-- name: ListVesselsUsedAtTenant :many
+-- HM all-vessels view = vessels referenced by an application/permit at THIS tenant. Run inside
+-- WithTenantTx: RLS on permit_applications/permits roots the visibility; vessels/identities are
+-- global but only reachable through those tenant-scoped ids. THE load-bearing usage invariant —
+-- no HM read may select a global vessel without going through this usage root.
+SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
+       i.email AS owner_email, i.display_name AS owner_name
+FROM vessels v
+JOIN identities i ON i.id = v.identity_id
+WHERE v.id IN (
+  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
+  UNION
+  SELECT pm_pa.vessel_id FROM permits pm
+    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
+    WHERE pm_pa.vessel_id IS NOT NULL
+)
+ORDER BY owner_name;
+
+-- name: ListVesselsUsedAtTenantForIdentity :many
+-- The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
+SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+FROM vessels v
+WHERE v.identity_id = sqlc.arg(identity_id) AND v.id IN (
+  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
+  UNION
+  SELECT pm_pa.vessel_id FROM permits pm
+    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
+    WHERE pm_pa.vessel_id IS NOT NULL
+)
 ORDER BY v.created_at DESC;
 
 -- name: GetVessel :one
-SELECT id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values, created_at
+SELECT id, identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, name, length_ft, commercial, insurance_policy_id, field_values, created_at
 FROM vessels WHERE id = $1;
 
--- name: GetVesselForUser :one
--- Holder-scoped read: a vessel is readable only by its owner. Used by the apply flow
--- to resolve the chosen vessel's LOA + type name (so one tenant user can't read another's
--- vessel). Joins vessel_types for the type name so the application can snapshot it the
--- same way the free-text apply path does.
-SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+-- name: GetVesselForIdentity :one
+-- Holder-scoped read: a vessel is readable only by its owning identity. Used by the apply flow
+-- to resolve the chosen vessel's LOA + type name (so one identity can't apply with another's).
+SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
-WHERE v.id = $1 AND v.user_id = $2;
+FROM vessels v WHERE v.id = sqlc.arg(id) AND v.identity_id = sqlc.arg(identity_id);
 
 -- name: GetVesselForAdmin :one
--- Tenant-scoped read (RLS via WithTenantTx) of ANY user's vessel — the HM reads the
--- applicant's vessel on the application detail. Mirrors GetVesselForUser but WITHOUT the
--- user_id guard (the tenant scoping is the boundary). Joins vessel_types for the type name.
-SELECT v.id, v.user_id, v.vessel_type_id, t.name AS type_name,
+-- Global read by id — the HM reaches it through the application's vessel_id (tenant-rooted), so
+-- the usage root is the caller's tenant-scoped application, not a tenant_id on vessels.
+SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v JOIN vessel_types t ON t.id = v.vessel_type_id
-WHERE v.id = $1;
+FROM vessels v WHERE v.id = $1;
 
 -- name: CreateVessel :one
-INSERT INTO vessels (tenant_id, user_id, vessel_type_id, name, length_ft, commercial, insurance_policy_id, field_values)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(vessel_type_id), sqlc.arg(name), sqlc.arg(length_ft), sqlc.arg(commercial), sqlc.narg(insurance_policy_id), sqlc.arg(field_values))
+INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, vessel_type_slug, name, length_ft, commercial, insurance_policy_id, field_values)
+VALUES (sqlc.arg(identity_id), sqlc.arg(origin_tenant_id), sqlc.arg(vessel_type_id), sqlc.arg(vessel_type_name), sqlc.arg(vessel_type_slug), sqlc.arg(name), sqlc.arg(length_ft), sqlc.arg(commercial), sqlc.narg(insurance_policy_id), sqlc.arg(field_values))
 RETURNING id;
 
 -- name: UpdateVessel :exec
-UPDATE vessels SET vessel_type_id = sqlc.arg(vessel_type_id), name = sqlc.arg(name), length_ft = sqlc.arg(length_ft),
+UPDATE vessels SET vessel_type_id = sqlc.arg(vessel_type_id), vessel_type_name = sqlc.arg(vessel_type_name),
+  vessel_type_slug = sqlc.arg(vessel_type_slug), name = sqlc.arg(name), length_ft = sqlc.arg(length_ft),
   commercial = sqlc.arg(commercial), insurance_policy_id = sqlc.narg(insurance_policy_id),
   field_values = sqlc.arg(field_values), updated_at = now()
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: DeleteVessel :exec
-DELETE FROM vessels WHERE id = $1 AND user_id = $2;
+DELETE FROM vessels WHERE id = $1 AND identity_id = $2;
 
--- name: ListInsuranceForUser :many
+-- name: ListInsuranceByIdentity :many
 SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at
-FROM insurance_policies WHERE user_id = $1 ORDER BY created_at DESC;
+FROM insurance_policies WHERE identity_id = $1 ORDER BY created_at DESC;
+
+-- name: ListInsuranceUsedAtTenantForIdentity :many
+-- HM view of one user's insurance = the identity's policies LINKED to a vessel used at this
+-- tenant (same usage root). Run inside WithTenantTx.
+SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at
+FROM insurance_policies ip
+JOIN vessels v ON v.insurance_policy_id = ip.id
+WHERE ip.identity_id = sqlc.arg(identity_id) AND v.id IN (
+  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
+  UNION
+  SELECT pm_pa.vessel_id FROM permits pm
+    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
+    WHERE pm_pa.vessel_id IS NOT NULL
+)
+ORDER BY ip.created_at DESC;
 
 -- name: GetInsurancePolicy :one
-SELECT id, user_id, insured_name, provider, policy_number, effective_date, expiry_date FROM insurance_policies WHERE id = $1;
+SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date FROM insurance_policies WHERE id = $1;
 
 -- name: CreateInsurancePolicy :one
-INSERT INTO insurance_policies (tenant_id, user_id, insured_name, provider, policy_number, effective_date, expiry_date)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(insured_name), sqlc.arg(provider), sqlc.arg(policy_number), sqlc.narg(effective_date), sqlc.narg(expiry_date))
+INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, effective_date, expiry_date)
+VALUES (sqlc.arg(identity_id), sqlc.arg(insured_name), sqlc.arg(provider), sqlc.arg(policy_number), sqlc.narg(effective_date), sqlc.narg(expiry_date))
 RETURNING id;
 
 -- name: UpdateInsurancePolicy :exec
 UPDATE insurance_policies SET insured_name = sqlc.arg(insured_name), provider = sqlc.arg(provider),
   policy_number = sqlc.arg(policy_number), effective_date = sqlc.narg(effective_date), expiry_date = sqlc.narg(expiry_date), updated_at = now()
-WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id);
+WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: DeleteInsurancePolicy :exec
-DELETE FROM insurance_policies WHERE id = $1 AND user_id = $2;
+DELETE FROM insurance_policies WHERE id = $1 AND identity_id = $2;

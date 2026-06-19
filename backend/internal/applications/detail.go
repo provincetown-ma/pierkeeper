@@ -159,7 +159,7 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 					if e == nil {
 						vd.Insurance = &InsuranceDetail{
 							ID: p.ID, InsuredName: p.InsuredName, Provider: p.Provider,
-							PolicyNumber: p.PolicyNumber,
+							PolicyNumber:  p.PolicyNumber,
 							EffectiveDate: dateStrPtr(p.EffectiveDate), ExpiryDate: dateStrPtr(p.ExpiryDate),
 						}
 					}

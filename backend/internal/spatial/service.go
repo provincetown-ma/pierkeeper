@@ -48,15 +48,16 @@ type ValidationResult struct {
 // is valid iff inside some mooring field, outside every restricted area, and not within
 // any existing mooring's reserved radius (meters). The mooring field is the placement
 // gate (it replaced the harbor boundary). Runs under RLS.
-func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingUserID *uuid.UUID) (ValidationResult, error) {
+func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON string, vesselID *uuid.UUID, actingIdentityID *uuid.UUID) (ValidationResult, error) {
 	res := ValidationResult{Reasons: []string{}}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		// Resolve the candidate swing radius from the chosen vessel's LOA (holder-scoped:
-		// only the owner may read the vessel). A foreign/unknown vessel yields no radius.
+		// Resolve the candidate swing radius from the chosen vessel's LOA (holder-scoped to the
+		// owning identity: vessels are global, so the guard is the identity, not a membership).
+		// A foreign/unknown vessel yields no radius.
 		rc := 0.0
 		draftM := 0.0
-		if vesselID != nil && actingUserID != nil {
-			v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *vesselID, UserID: *actingUserID})
+		if vesselID != nil && actingIdentityID != nil {
+			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: *actingIdentityID})
 			if e == nil {
 				allowance := DefaultSwingAllowanceM
 				if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {

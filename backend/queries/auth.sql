@@ -7,7 +7,7 @@ SELECT id, tenant_id, email, role, status, password_hash, email_verified_at, dis
 FROM users WHERE email = $1;
 
 -- name: GetUserByID :one
-SELECT id, tenant_id, email, role, status, password_hash, email_verified_at, display_name
+SELECT id, tenant_id, identity_id, email, role, status, password_hash, email_verified_at, display_name
 FROM users WHERE id = $1;
 
 -- name: CreateUserAccount :one
@@ -43,10 +43,12 @@ FROM users WHERE role = 'admin' ORDER BY created_at;
 -- All tenant users (RLS-scoped), optionally filtered by role, with a vessel count.
 -- role: 'all' (no filter), 'admin', or 'user'. The platform console keeps using the
 -- admins-only ListTenantAdmins; this powers the broadened /admin/users directory.
+-- Vessels are global (identity-owned), so the per-user vessel count is the count of that
+-- person's identity's vessels (joined by identity_id, not the dropped vessels.user_id).
 SELECT u.id, u.email, u.role, u.status, u.email_verified_at, u.display_name, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
-LEFT JOIN (SELECT user_id, count(*) AS cnt FROM vessels GROUP BY user_id) vc ON vc.user_id = u.id
+LEFT JOIN (SELECT identity_id, count(*) AS cnt FROM vessels GROUP BY identity_id) vc ON vc.identity_id = u.identity_id
 WHERE (sqlc.arg(role)::text = 'all' OR u.role = sqlc.arg(role)::text)
 ORDER BY u.created_at;
 

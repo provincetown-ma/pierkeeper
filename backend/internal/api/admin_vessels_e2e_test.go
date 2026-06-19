@@ -1,23 +1,26 @@
 package api_test
 
 import (
+	"context"
 	"testing"
 )
 
-// TestAdminVesselsE2E covers the HM read surfaces (vessels Phase 1b):
-//   - GET /admin/users            — the broadened directory: BOTH users + vesselCount
+// TestAdminVesselsE2E covers the HM read surfaces over GLOBAL (identity-owned) vessels/insurance:
+//   - GET /admin/users            — the directory: BOTH users + a global vesselCount
 //   - GET /admin/users?role=user  — role filter: only the boater
-//   - GET /admin/users/{id}/vessels — one user's vessels
-//   - GET /admin/vessels          — every vessel in the tenant + ownerEmail
-//   - non-admin GET on both vessel-admin reads -> 403; unauthenticated -> 401.
+//   - GET /admin/users/{id}/vessels — one user's vessels, USAGE-SCOPED to this tenant
+//   - GET /admin/users/{id}/insurance — a policy linked to a vessel USED here
+//   - GET /admin/vessels          — every vessel USED at this tenant + ownerEmail
+//   - non-admin GET on the vessel-admin reads -> 403; unauthenticated -> 401.
 //
-// setupMapAPI seeds the 7 vessel types AND a tenant admin (e.adminEmail/e.adminPass),
-// so the admin logs in directly and a registered boater creates a vessel — one tenant.
+// A global vessel is visible to the HM ONLY through a usage link (an application/permit at this
+// tenant referencing it). The boater creates a vessel + a linked policy, then a permit_application
+// referencing the vessel is inserted (the usage root); the admin reads then surface them.
 func TestAdminVesselsE2E(t *testing.T) {
 	e := setupMapAPI(t)
+	ctx := context.Background()
 	const ptown = "provincetown.localhost"
 
-	// --- the seeded tenant admin logs in ---
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
@@ -41,18 +44,26 @@ func TestAdminVesselsE2E(t *testing.T) {
 		t.Fatalf("kayak vessel type not seeded: %+v", types)
 	}
 
-	// --- a boater registers (logged in immediately) and creates one vessel ---
+	// --- a boater registers, records an insurance policy, and a vessel LINKED to it ---
 	const boaterEmail = "boater@ptown.test"
 	boater := e.client(t, ptown)
 	boater.ensureCSRF()
 	if r := boater.post("/api/v1/auth/register", obj("email", boaterEmail, "password", "supersecret12")); r.StatusCode != 200 {
 		t.Fatalf("register boater: %d", r.StatusCode)
 	}
-	type vessel struct {
+	type withID struct {
 		Id string `json:"id"`
 	}
-	var kayakV vessel
-	r := boater.post("/api/v1/vessels", obj("vesselTypeId", kayakID, "name", "Lil Yak", "lengthFt", 12, "commercial", false))
+	var polV withID
+	rp := boater.post("/api/v1/insurance-policies", obj(
+		"insuredName", "Ahab Fisheries LLC", "provider", "Nantucket Mutual", "policyNumber", "POL-42",
+	))
+	if rp.StatusCode != 200 {
+		t.Fatalf("create policy: %d", rp.StatusCode)
+	}
+	decode(t, rp, &polV)
+	var kayakV withID
+	r := boater.post("/api/v1/vessels", obj("vesselTypeId", kayakID, "name", "Lil Yak", "lengthFt", 12, "commercial", false, "insurancePolicyId", polV.Id))
 	if r.StatusCode != 200 {
 		t.Fatalf("create kayak: %d", r.StatusCode)
 	}
@@ -65,7 +76,7 @@ func TestAdminVesselsE2E(t *testing.T) {
 		VesselCount *int   `json:"vesselCount"`
 	}
 
-	// --- GET /admin/users (no role): BOTH the admin and the boater, with counts ---
+	// --- GET /admin/users (no role): BOTH the admin and the boater, with GLOBAL counts ---
 	t.Run("directory_all_with_counts", func(t *testing.T) {
 		var users []adminUser
 		decode(t, admin.get("/api/v1/admin/users"), &users)
@@ -97,7 +108,29 @@ func TestAdminVesselsE2E(t *testing.T) {
 		boaterID = users[0].Id
 	})
 
-	// --- GET /admin/users/{boaterId}/vessels: the boater's one vessel ---
+	// --- before the usage link exists, the HM sees NO vessels (the usage root is required) ---
+	t.Run("no_usage_no_visibility", func(t *testing.T) {
+		var vs []map[string]any
+		decode(t, admin.get("/api/v1/admin/vessels"), &vs)
+		if len(vs) != 0 {
+			t.Fatalf("all-vessels before any usage link: want 0, got %d", len(vs))
+		}
+	})
+
+	// --- create the USAGE LINK: a permit_application at this tenant referencing the vessel ---
+	var mooringType string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, e.tenantID).Scan(&mooringType); err != nil {
+		t.Fatalf("resolve mooring permit type: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx,
+		`INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		 VALUES ($1, $2, $3, 1, $4, 'submitted')`,
+		e.tenantID, boaterID, mooringType, kayakV.Id); err != nil {
+		t.Fatalf("seed usage-link application: %v", err)
+	}
+
+	// --- GET /admin/users/{boaterId}/vessels: the boater's one vessel (now used here) ---
 	t.Run("user_vessels", func(t *testing.T) {
 		type uv struct {
 			Id       string `json:"id"`
@@ -110,18 +143,8 @@ func TestAdminVesselsE2E(t *testing.T) {
 		}
 	})
 
-	// --- the boater records one insurance policy (for the admin-insurance read) ---
+	// --- GET /admin/users/{boaterId}/insurance: the policy linked to the used vessel ---
 	t.Run("user_insurance", func(t *testing.T) {
-		boater.ensureCSRF()
-		if r := boater.post("/api/v1/insurance-policies", obj(
-			"insuredName", "Ahab Fisheries LLC",
-			"provider", "Nantucket Mutual",
-			"policyNumber", "POL-42",
-		)); r.StatusCode != 200 {
-			t.Fatalf("create policy: %d", r.StatusCode)
-		}
-
-		// As the ADMIN: GET /admin/users/{boaterId}/insurance -> 200 with the policy.
 		type pol struct {
 			Id          string `json:"id"`
 			InsuredName string `json:"insuredName"`
@@ -133,27 +156,7 @@ func TestAdminVesselsE2E(t *testing.T) {
 		}
 	})
 
-	// --- a NON-admin -> 403; unauthenticated -> 401 on the insurance read ---
-	t.Run("insurance_403_401", func(t *testing.T) {
-		other := e.client(t, ptown)
-		other.ensureCSRF()
-		if r := other.post("/api/v1/auth/register", obj("email", "plain2@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
-			t.Fatalf("register plain user: %d", r.StatusCode)
-		}
-		if r := other.get("/api/v1/admin/users/" + boaterID + "/insurance"); r.StatusCode != 403 {
-			t.Fatalf("non-admin GET /admin/users/{id}/insurance: want 403, got %d", r.StatusCode)
-		} else {
-			r.Body.Close()
-		}
-		anon := e.client(t, ptown)
-		if r := anon.get("/api/v1/admin/users/" + boaterID + "/insurance"); r.StatusCode != 401 {
-			t.Fatalf("unauth GET /admin/users/{id}/insurance: want 401, got %d", r.StatusCode)
-		} else {
-			r.Body.Close()
-		}
-	})
-
-	// --- GET /admin/vessels: every vessel + ownerEmail ---
+	// --- GET /admin/vessels: every vessel used here + ownerEmail ---
 	t.Run("all_vessels", func(t *testing.T) {
 		type av struct {
 			Id         string `json:"id"`
@@ -170,27 +173,20 @@ func TestAdminVesselsE2E(t *testing.T) {
 		}
 	})
 
-	// --- a NON-admin (a second plain user) -> 403 on both vessel-admin reads ---
-	t.Run("non_admin_403", func(t *testing.T) {
+	// --- a NON-admin -> 403 on the vessel-admin reads; unauthenticated -> 401 ---
+	t.Run("guards_403_401", func(t *testing.T) {
 		other := e.client(t, ptown)
 		other.ensureCSRF()
 		if r := other.post("/api/v1/auth/register", obj("email", "plain@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 			t.Fatalf("register plain user: %d", r.StatusCode)
 		}
-		if r := other.get("/api/v1/admin/vessels"); r.StatusCode != 403 {
-			t.Fatalf("non-admin GET /admin/vessels: want 403, got %d", r.StatusCode)
-		} else {
-			r.Body.Close()
+		for _, path := range []string{"/api/v1/admin/vessels", "/api/v1/admin/users/" + boaterID + "/vessels", "/api/v1/admin/users/" + boaterID + "/insurance"} {
+			if r := other.get(path); r.StatusCode != 403 {
+				t.Fatalf("non-admin GET %s: want 403, got %d", path, r.StatusCode)
+			} else {
+				r.Body.Close()
+			}
 		}
-		if r := other.get("/api/v1/admin/users/" + boaterID + "/vessels"); r.StatusCode != 403 {
-			t.Fatalf("non-admin GET /admin/users/{id}/vessels: want 403, got %d", r.StatusCode)
-		} else {
-			r.Body.Close()
-		}
-	})
-
-	// --- unauthenticated GET /admin/vessels -> 401 (GETs need no CSRF; RequireAdmin rejects) ---
-	t.Run("unauth_401", func(t *testing.T) {
 		anon := e.client(t, ptown)
 		if r := anon.get("/api/v1/admin/vessels"); r.StatusCode != 401 {
 			t.Fatalf("unauth GET /admin/vessels: want 401, got %d", r.StatusCode)

@@ -113,8 +113,6 @@ type IdentityAuthToken struct {
 
 type InsurancePolicy struct {
 	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	UserID        uuid.UUID          `json:"user_id"`
 	InsuredName   string             `json:"insured_name"`
 	Provider      string             `json:"provider"`
 	PolicyNumber  string             `json:"policy_number"`
@@ -122,7 +120,7 @@ type InsurancePolicy struct {
 	ExpiryDate    pgtype.Date        `json:"expiry_date"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IdentityID    pgtype.UUID        `json:"identity_id"`
+	IdentityID    uuid.UUID          `json:"identity_id"`
 }
 
 type Mooring struct {
@@ -347,8 +345,7 @@ type User struct {
 
 type Vessel struct {
 	ID                uuid.UUID          `json:"id"`
-	TenantID          uuid.UUID          `json:"tenant_id"`
-	UserID            uuid.UUID          `json:"user_id"`
+	OriginTenantID    uuid.UUID          `json:"origin_tenant_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	Name              string             `json:"name"`
 	LengthFt          float64            `json:"length_ft"`
@@ -357,7 +354,7 @@ type Vessel struct {
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	IdentityID        pgtype.UUID        `json:"identity_id"`
+	IdentityID        uuid.UUID          `json:"identity_id"`
 	VesselTypeName    string             `json:"vessel_type_name"`
 	VesselTypeSlug    string             `json:"vessel_type_slug"`
 }

@@ -142,7 +142,18 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	return ReactivateAdmin204Response{}, nil
 }
 
-// GetAdminUserVessels lists one tenant user's vessels for the HM (tenant admin only).
+// resolveMemberIdentity resolves a tenant membership user-id to its global identity-id (the
+// owner key for global vessels/insurance). ok=false when the membership/identity is absent.
+func (s *Server) resolveMemberIdentity(ctx context.Context, tid, memberID uuid.UUID) (uuid.UUID, bool) {
+	u, err := s.auth.GetAdminUser(ctx, tid, memberID)
+	if err != nil || !u.IdentityID.Valid {
+		return uuid.Nil, false
+	}
+	return uuid.UUID(u.IdentityID.Bytes), true
+}
+
+// GetAdminUserVessels lists one tenant user's vessels for the HM (tenant admin only) — scoped to
+// vessels used at this tenant (the usage root), keyed by the member's global identity.
 func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error) {
 	id, ok := auth.IdentityFrom(ctx)
 	if !ok {
@@ -151,7 +162,11 @@ func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVessel
 	if id.Role != auth.RoleAdmin {
 		return GetAdminUserVessels403Response{}, nil
 	}
-	vs, err := s.vessels.ListForUser(ctx, id.TenantID, req.Id)
+	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
+	if !ok {
+		return GetAdminUserVessels200JSONResponse([]Vessel{}), nil
+	}
+	vs, err := s.vessels.ListForUser(ctx, id.TenantID, identityID)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +187,11 @@ func (s *Server) GetAdminUserInsurance(ctx context.Context, req GetAdminUserInsu
 	if id.Role != auth.RoleAdmin {
 		return GetAdminUserInsurance403Response{}, nil
 	}
-	ps, err := s.vessels.ListPoliciesForUser(ctx, id.TenantID, req.Id)
+	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
+	if !ok {
+		return GetAdminUserInsurance200JSONResponse([]InsurancePolicy{}), nil
+	}
+	ps, err := s.vessels.ListPoliciesForUser(ctx, id.TenantID, identityID)
 	if err != nil {
 		return nil, err
 	}

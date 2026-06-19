@@ -215,7 +215,7 @@ func TestAdmin_DeleteCustomTypeInUse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateType: %v", err)
 	}
-	if _, err := svc.Create(ctx, tid, userA, vessels.VesselWrite{
+	if _, err := svc.Create(ctx, userA, tid, vessels.VesselWrite{
 		VesselTypeID: id, Name: "Boaty", LengthFt: 10,
 	}); err != nil {
 		t.Fatalf("create vessel on custom type: %v", err)

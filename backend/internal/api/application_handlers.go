@@ -72,6 +72,9 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	if id, ok := auth.IdentityFrom(ctx); ok && id.IsTenantMember() {
 		uid := id.MembershipID
 		in.AuthedUserID = &uid
+		// The acting global identity owns the (now global) vessel chosen at apply.
+		idv := id.IdentityID
+		in.AuthedIdentityID = &idv
 	} else if b.Applicant != nil {
 		if b.Applicant.Email != nil {
 			in.ApplicantEmail = string(*b.Applicant.Email)

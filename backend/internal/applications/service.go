@@ -104,23 +104,24 @@ func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string)
 }
 
 type SubmitInput struct {
-	Kind           string
-	PermitTypeID   *uuid.UUID     // nil → built-in Mooring type (back-compat)
-	FieldValues    map[string]any // values for the type's custom fields, keyed by field id
-	PermitSpotID   *uuid.UUID     // selected spot for a spatial_mode='spots' type
-	Point          *string        // GeoJSON Point text (point)
-	MooringID      *uuid.UUID
-	Note           string
-	ApplicantEmail string
-	ApplicantName  string
-	Phone          string
-	VesselName     string
-	VesselType     string
-	VesselLoaFt    *float64
-	VesselID       *uuid.UUID     // optional: a holder-owned vessel to size the swing radius + snapshot
-	AuthedUserID   *uuid.UUID     // set when the request is authenticated
-	Profile        map[string]any // applicant-profile field values captured at apply (keyed by field_key)
-	Host           string         // for the email link
+	Kind             string
+	PermitTypeID     *uuid.UUID     // nil → built-in Mooring type (back-compat)
+	FieldValues      map[string]any // values for the type's custom fields, keyed by field id
+	PermitSpotID     *uuid.UUID     // selected spot for a spatial_mode='spots' type
+	Point            *string        // GeoJSON Point text (point)
+	MooringID        *uuid.UUID
+	Note             string
+	ApplicantEmail   string
+	ApplicantName    string
+	Phone            string
+	VesselName       string
+	VesselType       string
+	VesselLoaFt      *float64
+	VesselID         *uuid.UUID     // optional: a holder-owned vessel to size the swing radius + snapshot
+	AuthedUserID     *uuid.UUID     // membership user-id when the request is authenticated (permit holder)
+	AuthedIdentityID *uuid.UUID     // global identity-id when authenticated (owns vessels/insurance)
+	Profile          map[string]any // applicant-profile field values captured at apply (keyed by field_key)
+	Host             string         // for the email link
 }
 
 // tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
@@ -301,8 +302,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// (frozen-at-submit, mirroring VesselLoaFt). Resolved from the picked vessel below; 0
 		// when no vessel / no recorded draft (→ no depth check).
 		var vesselDraftFt float64
-		if in.VesselID != nil && in.AuthedUserID != nil {
-			if v, e := q.GetVesselForUser(ctx, gen.GetVesselForUserParams{ID: *in.VesselID, UserID: *in.AuthedUserID}); e == nil {
+		if in.VesselID != nil && in.AuthedIdentityID != nil {
+			// Vessels are global (identity-owned): the chosen vessel must belong to the acting
+			// identity, not just a same-tenant membership.
+			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: *in.AuthedIdentityID}); e == nil {
 				if in.VesselLoaFt == nil {
 					loa := v.LengthFt
 					in.VesselLoaFt = &loa

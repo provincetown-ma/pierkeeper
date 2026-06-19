@@ -171,9 +171,12 @@ func TestVesselsE2E(t *testing.T) {
 		t.Fatalf("intruder should see no vessels, got %d", len(otherMine))
 	}
 
-	// --- a non-existent vessel id -> 404 for an authed user ---
-	if r := user.get("/api/v1/vessels/00000000-0000-0000-0000-000000000000"); r.StatusCode != 404 {
-		t.Fatalf("unknown vessel expected 404, got %d", r.StatusCode)
+	// --- a vessel id that isn't the caller's (unknown OR another identity's) -> 403 ---
+	// Global vessels are read holder-scoped by identity in a single query, so "doesn't exist"
+	// and "exists but not yours" are indistinguishable — both 403, which avoids leaking which
+	// vessel ids exist across municipalities.
+	if r := user.get("/api/v1/vessels/00000000-0000-0000-0000-000000000000"); r.StatusCode != 403 {
+		t.Fatalf("unknown vessel expected 403, got %d", r.StatusCode)
 	}
 
 	// --- owner can update + delete their own vessel ---
