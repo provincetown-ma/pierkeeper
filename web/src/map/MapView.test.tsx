@@ -87,7 +87,7 @@ describe("MapView depth legend + layer toggles", () => {
 describe("DepthReadout", () => {
   it("shows a placeholder before the first probe (undefined)", () => {
     render(<DepthReadout depthM={undefined} unit="ft" />);
-    expect(screen.getByText(/Move over the water to read depth/i)).toBeInTheDocument();
+    expect(screen.getByText(/Tap the water to read depth/i)).toBeInTheDocument();
   });
 
   it("shows 'No depth data' off-coverage (null)", () => {

@@ -291,7 +291,7 @@ export default function Harbor() {
       {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas.
           "Expired – reserved" is public (a held spot in its renewal grace); the fully-hidden
           expired/removed/derelict statuses live behind the admin "Show expired & derelict" toggle. */}
-      <div className="absolute bottom-6 left-4 z-10 rounded-xl bg-white/90 shadow px-4 py-3 text-xs text-slate-600 space-y-1">
+      <div className="hidden md:block absolute bottom-6 left-4 z-10 rounded-xl bg-white/90 shadow px-4 py-3 text-xs text-slate-600 space-y-1">
         {(["available", "applied_for", "assigned", "inactive", "expired_reserved"] as const).map((s) => (
           <div key={s}>
             <span className="inline-block w-3 h-3 rounded-full align-middle mr-2" style={{ background: MOORING_STATUS_COLORS[s] }} />

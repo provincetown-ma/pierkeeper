@@ -131,6 +131,10 @@ export function MapView({
             .setLngLat(ev.lngLat)
             .setHTML(blockPopupHTML(block.properties ?? {}))
             .addTo(map);
+        } else {
+          // Tapping open water reads the depth there — the touch equivalent of desktop hover
+          // (touch devices have no mousemove), so depth is usable on mobile.
+          probeDepthRef.current?.(ev.lngLat.lng, ev.lngLat.lat);
         }
         return;
       }
@@ -148,6 +152,8 @@ export function MapView({
         return;
       }
       pick({ kind: "point", lng: ev.lngLat.lng, lat: ev.lngLat.lat });
+      // Placing the pin by tap also reads the depth there (touch has no hover to drive it).
+      probeDepthRef.current?.(ev.lngLat.lng, ev.lngLat.lat);
     });
     // Live depth-on-hover: throttle pointer moves, probe the server, store latest-wins.
     const probeDepth = trailingThrottle((lng: number, lat: number) => {
@@ -292,14 +298,15 @@ export function MapView({
 export function DepthReadout({ depthM, unit }: { depthM: number | null | undefined; unit: DepthUnit }) {
   const body =
     depthM === undefined ? (
-      <span className="text-slate-400">Move over the water to read depth</span>
+      <span className="text-slate-400">Tap the water to read depth</span>
     ) : depthM === null ? (
       <span className="text-slate-400">No depth data</span>
     ) : (
       <span className="font-semibold text-slate-800">{formatDepth(depthM, unit)}</span>
     );
+  // Bottom-center on mobile (clear of the top-left municipality chooser), top-center on desktop.
   return (
-    <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 rounded-xl bg-white/90 shadow px-4 py-2 text-sm text-slate-600 pointer-events-none">
+    <div className="absolute bottom-6 md:bottom-auto md:top-4 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-white/90 shadow px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
       <span className="text-slate-500 mr-2">Depth at low tide:</span>
       {body}
     </div>
