@@ -82,6 +82,12 @@ func (s *Service) permitLink(host string, permitID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/account/permits/" + permitID.String()
 }
 
+// applicationsLink builds the boater-facing applications URL for a tenant host (where the
+// message thread is read/replied to), mirroring permitLink.
+func (s *Service) applicationsLink(host string) string {
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/applications"
+}
+
 // sendStatus emails the applicant a status update. host + permitID are threaded only for
 // the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
 // (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).

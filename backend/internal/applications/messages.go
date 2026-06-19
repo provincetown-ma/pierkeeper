@@ -72,7 +72,7 @@ func toMessage(role, authorName, body string, row gen.InsertApplicationMessageRo
 
 // PostAdminMessage records a plain HM message on an application (no status change) and emails
 // the applicant best-effort. Empty body → ErrBadRequest.
-func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body string) (Message, error) {
+func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, host string) (Message, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return Message{}, ErrBadRequest
@@ -102,14 +102,14 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 	if err != nil {
 		return Message{}, err
 	}
-	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body)
+	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body, host)
 	return out, nil
 }
 
 // RequestInfo records an HM message AND moves the application to awaiting_applicant (the HM
 // needs more information), then emails the applicant best-effort. Empty body → ErrBadRequest;
 // an illegal transition (e.g. from granted) → ErrIllegalTransition.
-func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body string) error {
+func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, host string) error {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return ErrBadRequest
@@ -146,7 +146,7 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 	if err != nil {
 		return err
 	}
-	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body)
+	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body, host)
 	return nil
 }
 
@@ -258,31 +258,43 @@ func adminDisplayName(ctx context.Context, q *gen.Queries, adminUserID uuid.UUID
 
 // ---------- emails (best-effort, branded per-municipality) ----------
 
-// sendApplicantMessage tells the applicant the harbor master sent them a message.
-func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body string) {
+// sendApplicantMessage tells the applicant the harbor master sent them a message, with a CTA
+// linking to their applications (where the thread is read/replied to). host == "" → no button.
+func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string) {
 	if to == "" {
 		return
 	}
 	name := typeNameOr(typeName)
+	var btn *email.Button
+	if host != "" {
+		btn = &email.Button{Text: "View message & reply", URL: s.applicationsLink(host)}
+	}
 	s.sendRendered(ctx, to, "New message about your "+name+" application", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "The harbor master sent you a message.",
 		Heading:   "New message from the harbor master",
-		Body:      []string{"The harbor master sent you a message about your " + name + " application:", body, "Sign in to your applications to reply."},
+		Body:      []string{"The harbor master sent you a message about your " + name + " application:", body, "Sign in to view the message and reply."},
+		Button:    btn,
 	})
 }
 
-// sendInfoRequested tells the applicant the harbor master needs more information.
-func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body string) {
+// sendInfoRequested tells the applicant the harbor master needs more information, with a CTA
+// linking to their applications (where the thread is read/replied to). host == "" → no button.
+func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string) {
 	if to == "" {
 		return
 	}
 	name := typeNameOr(typeName)
+	var btn *email.Button
+	if host != "" {
+		btn = &email.Button{Text: "View request & reply", URL: s.applicationsLink(host)}
+	}
 	s.sendRendered(ctx, to, "More information needed for your "+name+" application", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "The harbor master needs more information.",
 		Heading:   "More information needed",
-		Body:      []string{"The harbor master needs more information about your " + name + " application:", body, "Sign in to your applications to reply."},
+		Body:      []string{"The harbor master needs more information about your " + name + " application:", body, "Sign in to view the request and reply."},
+		Button:    btn,
 	})
 }
 

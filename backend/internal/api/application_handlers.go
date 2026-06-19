@@ -589,7 +589,7 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
-	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body)
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, hostFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostAdminMessage400Response{}, nil
@@ -611,7 +611,7 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
 	}
-	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body)
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, hostFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return RequestApplicationInfo400Response{}, nil
