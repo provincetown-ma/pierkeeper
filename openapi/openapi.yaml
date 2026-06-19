@@ -2123,6 +2123,36 @@ components:
         vesselSnapshot: { $ref: "#/components/schemas/VesselSnapshot" }
         events: { type: array, items: { $ref: "#/components/schemas/ApplicationEvent" } }
         messages: { type: array, items: { $ref: "#/components/schemas/ApplicationMessage" } }
+        emailActivity:
+          type: array
+          description: "Delivery/open/click tracking for emails sent to the applicant about this application (audit trail)."
+          items: { $ref: "#/components/schemas/EmailRecord" }
+    EmailEventEntry:
+      type: object
+      required: [type, occurredAt]
+      properties:
+        type: { type: string, description: "delivered | opened | clicked | bounced | spam_complaint" }
+        occurredAt: { type: string, description: "RFC3339 timestamp the event occurred" }
+        clickedUrl: { type: string, nullable: true, description: "the link, for click events" }
+    EmailRecord:
+      type: object
+      required: [id, kind, subject, recipientEmail, createdAt, openCount, clickCount, events]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, description: "e.g. hm_message, info_requested, status_offered, status_granted" }
+        subject: { type: string }
+        recipientEmail: { type: string }
+        applicationMessageId: { type: string, format: uuid, nullable: true, description: "the thread message this email delivered, when it was a message email (for inline status)" }
+        createdAt: { type: string, description: "RFC3339 timestamp the email was sent" }
+        deliveredAt: { type: string, nullable: true }
+        firstOpenedAt: { type: string, nullable: true }
+        lastOpenedAt: { type: string, nullable: true }
+        openCount: { type: integer }
+        firstClickedAt: { type: string, nullable: true }
+        lastClickedAt: { type: string, nullable: true }
+        clickCount: { type: integer }
+        bouncedAt: { type: string, nullable: true }
+        events: { type: array, items: { $ref: "#/components/schemas/EmailEventEntry" } }
     WaitlistEntry:
       type: object
       required: [id, status, position, email]

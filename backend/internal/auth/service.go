@@ -481,8 +481,10 @@ func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
 		Body:      []string{intro},
 		Button:    &email.Button{Text: button, URL: link},
 	})
+	// NB: no Track — these carry single-use tokens; click-tracking would let inbox scanners
+	// consume the link (see Email.Track).
 	msg := Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}
-	if err := s.mailer.Send(ctx, msg); err != nil {
+	if _, err := s.mailer.Send(ctx, msg); err != nil {
 		// Best-effort: the user can re-request. Do not fail the calling action.
 		_ = err
 	}

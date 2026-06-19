@@ -47,7 +47,10 @@ const (
 func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, today time.Time) (int, error) {
 	today = today.UTC()
 	// Offers raised this sweep, emailed after commit (best-effort, like the other status arms).
-	type offer struct{ email, typeName string }
+	type offer struct {
+		email, typeName string
+		appID           uuid.UUID
+	}
 	var offers []offer
 	var processed int
 
@@ -88,12 +91,12 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 				if e := q.ExpirePermit(ctx, p.ID); e != nil {
 					return e
 				}
-				em, tn, offered, e := s.freeSpotForExpiredPermit(ctx, q, tenantID, p)
+				em, tn, aid, offered, e := s.freeSpotForExpiredPermit(ctx, q, tenantID, p)
 				if e != nil {
 					return e
 				}
 				if offered {
-					offers = append(offers, offer{em, tn})
+					offers = append(offers, offer{em, tn, aid})
 				}
 			}
 		}
@@ -103,7 +106,8 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 		return 0, err
 	}
 	for _, o := range offers {
-		s.sendStatus(ctx, tenantID, o.email, StatusOffered, o.typeName, "", uuid.Nil)
+		o := o
+		s.sendStatus(ctx, tenantID, o.email, StatusOffered, o.typeName, "", uuid.Nil, emailMeta{ApplicationID: &o.appID})
 	}
 	return processed, nil
 }
@@ -156,20 +160,20 @@ func (s *Service) reserveExpiringMooring(ctx context.Context, q *gen.Queries, mo
 //     waitlist is empty the mooring is hidden ('expired').
 //   - spots/none/area: offer the freed capacity to the top waitlisted applicant via the
 //     existing offerTopWaitlisted (the spot is auto-assigned at grant — no mooring change).
-func (s *Service) freeSpotForExpiredPermit(ctx context.Context, q *gen.Queries, tenantID uuid.UUID, p gen.ListExpiringPermitsRow) (email, typeName string, offered bool, err error) {
+func (s *Service) freeSpotForExpiredPermit(ctx context.Context, q *gen.Queries, tenantID uuid.UUID, p gen.ListExpiringPermitsRow) (email, typeName string, appID uuid.UUID, offered bool, err error) {
 	if p.SpatialMode == spatialMooring && p.MooringID.Valid {
 		mid := uuid.UUID(p.MooringID.Bytes)
-		em, tn, ok, e := s.offerFreedMooring(ctx, q, tenantID, mid, p.PermitTypeID)
+		em, tn, aid, ok, e := s.offerFreedMooring(ctx, q, tenantID, mid, p.PermitTypeID)
 		if e != nil {
-			return "", "", false, e
+			return "", "", uuid.Nil, false, e
 		}
 		if !ok {
 			// No taker: hide the freed mooring until the HM acts (slice 3b).
 			if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpired}); e != nil {
-				return "", "", false, e
+				return "", "", uuid.Nil, false, e
 			}
 		}
-		return em, tn, ok, nil
+		return em, tn, aid, ok, nil
 	}
 	// spots / none / area: offer the freed capacity to the top waitlisted applicant (system).
 	return s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")

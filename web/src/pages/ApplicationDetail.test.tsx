@@ -69,6 +69,34 @@ const detail = {
   messages: [
     { id: "m1", authorRole: "hm", authorName: "Test Admin", body: "Welcome aboard.", createdAt: "2026-05-02T10:00:00Z" },
   ],
+  emailActivity: [
+    {
+      id: "e1",
+      kind: "hm_message",
+      subject: "New message about your Kayak rack application",
+      recipientEmail: "jane@example.com",
+      applicationMessageId: "m1",
+      createdAt: "2026-05-02T10:00:01Z",
+      deliveredAt: "2026-05-02T10:00:05Z",
+      firstOpenedAt: "2026-05-02T10:05:00Z",
+      lastOpenedAt: "2026-05-02T10:05:00Z",
+      openCount: 1,
+      clickCount: 1,
+      lastClickedAt: "2026-05-02T10:06:00Z",
+      events: [{ type: "clicked", occurredAt: "2026-05-02T10:06:00Z", clickedUrl: "https://x/applications" }],
+    },
+    {
+      id: "e2",
+      kind: "status_offered",
+      subject: "A Kayak rack is available for you",
+      recipientEmail: "jane@example.com",
+      createdAt: "2026-05-03T09:00:00Z",
+      deliveredAt: "2026-05-03T09:00:03Z",
+      openCount: 0,
+      clickCount: 0,
+      events: [],
+    },
+  ],
 };
 
 // The permit-type catalog supplies the custom-field label (f1 → "Boat name").
@@ -131,6 +159,21 @@ describe("ApplicationDetail", () => {
     expect(screen.getByText("Welcome aboard.")).toBeInTheDocument();
     expect(screen.getByText("HM")).toBeInTheDocument();
     expect(screen.getByText(/submitted → under review/)).toBeInTheDocument();
+  });
+
+  it("shows email delivery/open/click tracking (inline on the message + the activity audit list)", async () => {
+    mountDetail();
+    await screen.findByText("Welcome aboard.");
+
+    // The Email activity audit section lists both the message email and the automated offer notice.
+    expect(screen.getByText("Email activity")).toBeInTheDocument();
+    expect(screen.getByText("Message to applicant")).toBeInTheDocument();
+    expect(screen.getByText("Waitlist offer")).toBeInTheDocument();
+
+    // Engagement status renders: opened + clicked for the message email, delivered-only for the offer.
+    expect(screen.getAllByText(/Opened/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Clicked/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Delivered/).length).toBeGreaterThan(0);
   });
 
   it("shows a single terminal Approve (+ permit number) for a non-mooring app, no Start review", async () => {

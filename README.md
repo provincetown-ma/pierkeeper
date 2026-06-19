@@ -92,7 +92,9 @@ Then open the two demo tenants — same code, different data and branding:
   with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
   `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
-  (`harbor logs`) so dev works without a provider.
+  (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click
+  tracking** so the harbormaster can audit delivery (a dispute trail); Postmark posts events
+  to `POST /api/v1/webhooks/postmark`, guarded by `POSTMARK_WEBHOOK_SECRET` (prod only).
 - **First super-admin** is a global identity flagged `is_platform_admin`, created directly
   in the DB, then claims a password at the apex:
   ```sql

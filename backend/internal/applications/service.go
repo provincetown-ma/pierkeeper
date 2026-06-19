@@ -154,6 +154,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var appID uuid.UUID
 	var created bool
 	var toEmail string
+	var applicantUserID uuid.UUID // lifted out of the tx for the post-commit email tracking record
 	var permitTypeName string // captured for the confirmation/notify emails
 	var waitlisted bool       // resolved type's waitlist was open → app landed on the waitlist
 
@@ -521,6 +522,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		appID = app.ID
+		applicantUserID = userID
 		waitlisted = waitlistApp
 		// A new application joining the waitlist raises the type's waitlist fee (if any).
 		if waitlistApp {
@@ -539,13 +541,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 
 	// best-effort emails (after commit). A waitlisted application gets the waitlist
 	// confirmation; otherwise the normal submitted confirmation + admin review notice.
+	emailTo := emailMeta{RecipientUserID: &applicantUserID, ApplicationID: &appID}
 	if waitlisted {
 		if toEmail != "" {
-			s.sendWaitlisted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
+			s.sendWaitlisted(ctx, tenantID, in.Host, toEmail, created, permitTypeName, emailTo)
 		}
 	} else {
 		if toEmail != "" {
-			s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName)
+			s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName, emailTo)
 		}
 		// The new profile-based form sends the name in profile.full_name (not ApplicantName).
 		notifyName := profileNameValue(in.Profile)
@@ -761,7 +764,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		return err
 	}
 	_ = host
-	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName, "", uuid.Nil)
+	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	return nil
 }
 
@@ -1116,7 +1119,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID)
+	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
 	if needsNumber {
 		// Best-effort, after commit: a boater-driven grant landed without a number; the HM
 		// must assign one in Permits to finalize.

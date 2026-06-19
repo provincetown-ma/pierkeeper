@@ -27,6 +27,33 @@ type AdminApplicationDetail struct {
 	VesselSnapshot VesselSnapshot
 	Events         []ApplicationEventDTO
 	Messages       []ApplicationMessageDTO
+	EmailActivity  []EmailRecordDTO
+}
+
+// EmailRecordDTO is one sent applicant email + its delivery/open/click rollup + raw events — the
+// audit trail the HM uses to defend decisions (migration 0057).
+type EmailRecordDTO struct {
+	ID                   uuid.UUID
+	Kind                 string
+	Subject              string
+	RecipientEmail       string
+	ApplicationMessageID *uuid.UUID // set when this email delivered a thread message (inline status)
+	CreatedAt            time.Time
+	DeliveredAt          *time.Time
+	FirstOpenedAt        *time.Time
+	LastOpenedAt         *time.Time
+	OpenCount            int
+	FirstClickedAt       *time.Time
+	LastClickedAt        *time.Time
+	ClickCount           int
+	BouncedAt            *time.Time
+	Events               []EmailEventDTO
+}
+
+type EmailEventDTO struct {
+	Type       string
+	OccurredAt time.Time
+	ClickedURL *string
 }
 
 type ApplicantSummary struct {
@@ -192,9 +219,62 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 			return e
 		}
 		out.Messages = msgs
+
+		// Email delivery/open/click audit trail.
+		ea, e := loadEmailActivity(ctx, q, appID)
+		if e != nil {
+			return e
+		}
+		out.EmailActivity = ea
 		return nil
 	})
 	return out, err
+}
+
+// loadEmailActivity assembles the per-application email records + their grouped events (rollup +
+// raw event timeline), newest events nested under each email. Tenant-scoped via the caller's tx.
+func loadEmailActivity(ctx context.Context, q *gen.Queries, appID uuid.UUID) ([]EmailRecordDTO, error) {
+	msgs, e := q.ListEmailMessagesForApplication(ctx, pgUUID(&appID))
+	if e != nil {
+		return nil, e
+	}
+	evs, e := q.ListEmailEventsForApplication(ctx, pgUUID(&appID))
+	if e != nil {
+		return nil, e
+	}
+	byMsg := make(map[uuid.UUID][]EmailEventDTO, len(msgs))
+	for _, ev := range evs {
+		byMsg[ev.EmailMessageID] = append(byMsg[ev.EmailMessageID], EmailEventDTO{
+			Type: ev.Type, OccurredAt: ev.OccurredAt.Time, ClickedURL: ev.ClickedUrl,
+		})
+	}
+	out := make([]EmailRecordDTO, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, EmailRecordDTO{
+			ID: m.ID, Kind: m.Kind, Subject: m.Subject, RecipientEmail: m.RecipientEmail,
+			ApplicationMessageID: pgUUIDPtr(m.ApplicationMessageID),
+			CreatedAt:            m.CreatedAt.Time,
+			DeliveredAt:          tsPtr(m.DeliveredAt),
+			FirstOpenedAt:        tsPtr(m.FirstOpenedAt),
+			LastOpenedAt:         tsPtr(m.LastOpenedAt),
+			OpenCount:            int(m.OpenCount),
+			FirstClickedAt:       tsPtr(m.FirstClickedAt),
+			LastClickedAt:        tsPtr(m.LastClickedAt),
+			ClickCount:           int(m.ClickCount),
+			BouncedAt:            tsPtr(m.BouncedAt),
+			Events:               byMsg[m.ID],
+		})
+	}
+	return out, nil
+}
+
+// tsPtr converts a nullable timestamptz to *time.Time (nil when NULL).
+func tsPtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }
 
 // actorName prefers the display name, falls back to the email, else "system" (system events

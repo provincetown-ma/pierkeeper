@@ -112,7 +112,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 		t.Fatal(err)
 	}
 	ingestsvc := ingest.NewService(store, blob)
-	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc)
+	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, "test-webhook-secret")
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

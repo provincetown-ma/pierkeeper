@@ -39,12 +39,12 @@ type captureMailer struct {
 	sent []auth.Email
 }
 
-func (m *captureMailer) Send(_ context.Context, e auth.Email) error {
+func (m *captureMailer) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
 	m.last = e
 	m.sent = append(m.sent, e)
 	m.mu.Unlock()
-	return nil
+	return "", nil
 }
 
 // to returns every captured email addressed to a recipient (in send order).
@@ -75,11 +75,12 @@ func (m *captureMailer) token() string {
 }
 
 type env struct {
-	addr    string
-	mailer  *captureMailer
-	authsvc *auth.Service
-	store   *db.Store
-	tenantA uuid.UUID // provincetown.localhost
+	addr     string
+	mailer   *captureMailer
+	authsvc  *auth.Service
+	store    *db.Store
+	tenantA  uuid.UUID // provincetown.localhost
+	superDSN string    // superuser DSN for direct row setup/asserts (bypasses RLS)
 }
 
 func setupAPI(t *testing.T) *env {
@@ -135,13 +136,13 @@ func setupAPI(t *testing.T) *env {
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store))
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), "test-webhook-secret")
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil)
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &env{addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA}
+	return &env{addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA, superDSN: superDSN}
 }
 
 // client routes all requests to the test server while preserving the URL's Host,

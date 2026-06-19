@@ -62,6 +62,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
 		r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect (not in the spec)
 
+		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT tenant host,
+		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
+		r.Post("/webhooks/postmark", server.handlePostmarkWebhook)
+
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {

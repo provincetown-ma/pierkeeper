@@ -79,6 +79,7 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 	}
 	var out Message
 	var toEmail, typeName, authorName string
+	var recipientUserID, msgID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -88,6 +89,7 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 		}
 		toEmail = app.ApplicantEmail
 		typeName = app.PermitTypeName
+		recipientUserID = app.UserID
 		authorName = adminDisplayName(ctx, q, adminUserID)
 		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
 			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
@@ -96,13 +98,15 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 		if e != nil {
 			return e
 		}
+		msgID = row.ID
 		out = toMessage(authorHM, authorName, body, row)
 		return nil
 	})
 	if err != nil {
 		return Message{}, err
 	}
-	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body, host)
+	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body, host,
+		emailMeta{RecipientUserID: &recipientUserID, ApplicationID: &appID, ApplicationMessageID: &msgID})
 	return out, nil
 }
 
@@ -115,6 +119,7 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 		return ErrBadRequest
 	}
 	var toEmail, typeName string
+	var recipientUserID, msgID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -127,13 +132,16 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 		}
 		toEmail = app.ApplicantEmail
 		typeName = app.PermitTypeName
+		recipientUserID = app.UserID
 		// The HM's request is recorded as a thread message.
-		if _, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
+		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
 			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
 			AuthorRole: authorHM, Body: body,
-		}); e != nil {
+		})
+		if e != nil {
 			return e
 		}
+		msgID = row.ID
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusAwaitingApplicant}); e != nil {
 			return e
 		}
@@ -146,7 +154,8 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 	if err != nil {
 		return err
 	}
-	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body, host)
+	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body, host,
+		emailMeta{RecipientUserID: &recipientUserID, ApplicationID: &appID, ApplicationMessageID: &msgID})
 	return nil
 }
 
@@ -260,7 +269,7 @@ func adminDisplayName(ctx context.Context, q *gen.Queries, adminUserID uuid.UUID
 
 // sendApplicantMessage tells the applicant the harbor master sent them a message, with a CTA
 // linking to their applications (where the thread is read/replied to). host == "" → no button.
-func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string) {
+func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -269,18 +278,19 @@ func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, 
 	if host != "" {
 		btn = &email.Button{Text: "View message & reply", URL: s.applicationsLink(host)}
 	}
-	s.sendRendered(ctx, to, "New message about your "+name+" application", email.Message{
+	meta.Kind = "hm_message"
+	s.sendRendered(ctx, tenantID, to, "New message about your "+name+" application", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "The harbor master sent you a message.",
 		Heading:   "New message from the harbor master",
 		Body:      []string{"The harbor master sent you a message about your " + name + " application:", body, "Sign in to view the message and reply."},
 		Button:    btn,
-	})
+	}, meta)
 }
 
 // sendInfoRequested tells the applicant the harbor master needs more information, with a CTA
 // linking to their applications (where the thread is read/replied to). host == "" → no button.
-func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string) {
+func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -289,13 +299,14 @@ func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to,
 	if host != "" {
 		btn = &email.Button{Text: "View request & reply", URL: s.applicationsLink(host)}
 	}
-	s.sendRendered(ctx, to, "More information needed for your "+name+" application", email.Message{
+	meta.Kind = "info_requested"
+	s.sendRendered(ctx, tenantID, to, "More information needed for your "+name+" application", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "The harbor master needs more information.",
 		Heading:   "More information needed",
 		Body:      []string{"The harbor master needs more information about your " + name + " application:", body, "Sign in to view the request and reply."},
 		Button:    btn,
-	})
+	}, meta)
 }
 
 // notifyAdminsReplied emails the municipality's active admins that an applicant replied to a
@@ -327,6 +338,6 @@ func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, a
 		Body:      []string{who + " replied to your request for information on a " + name + " application. It's back under review in the harbor console."},
 	})
 	for _, to := range emails {
-		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
 	}
 }

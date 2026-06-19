@@ -25,6 +25,7 @@ const eventPermitRevoked = "permit_revoked"
 func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uuid.UUID) error {
 	var nextEmail, nextType string
 	var nextOffered bool
+	var nextAppID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		p, e := q.GetPermitForRevoke(ctx, permitID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -65,18 +66,18 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 		}
 		// System-driven offer (actor nil, kind 'system'), atomic with the revoke; no-op when
 		// the waitlist is empty.
-		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")
+		em, tn, aid, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")
 		if e != nil {
 			return e
 		}
-		nextEmail, nextType, nextOffered = em, tn, ok
+		nextEmail, nextType, nextAppID, nextOffered = em, tn, aid, ok
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	if nextOffered {
-		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil)
+		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil, emailMeta{ApplicationID: &nextAppID})
 	}
 	return nil
 }

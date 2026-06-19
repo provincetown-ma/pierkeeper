@@ -22,6 +22,7 @@ import { isEmptyProfileValue, coerceProfileValues, serializeProfileValues } from
 import { StatusBadge } from "./MyApplications";
 
 type Detail = components["schemas"]["AdminApplicationDetail"];
+type EmailRecord = components["schemas"]["EmailRecord"];
 type ProposeRequest = components["schemas"]["ProposeRequest"];
 type AssignRequest = components["schemas"]["AssignRequest"];
 type MessageRequest = components["schemas"]["MessageRequest"];
@@ -363,6 +364,10 @@ export default function ApplicationDetail() {
   const a = detail.applicant;
   const v = detail.vessel;
   const snap = detail.vesselSnapshot;
+  const emailActivity = detail.emailActivity ?? [];
+  const emailByMessage = new Map<string, EmailRecord>(
+    emailActivity.filter((e) => e.applicationMessageId).map((e) => [e.applicationMessageId as string, e]),
+  );
   const status = detail.status;
   // Pending = the HM may still act (approve/propose/reject/waitlist). `approved` is
   // retained only as the waitlist offer-accept landing state, but it's still actionable.
@@ -659,6 +664,9 @@ export default function ApplicationDetail() {
                   <span className="text-slate-400">{fmtDateTime(m.createdAt)}</span>
                 </div>
                 <div className="whitespace-pre-wrap text-sm text-slate-700">{m.body}</div>
+                {emailByMessage.get(m.id ?? "") && (
+                  <EmailStatusLine rec={emailByMessage.get(m.id ?? "")!} />
+                )}
               </li>
             ))}
           </ul>
@@ -675,7 +683,85 @@ export default function ApplicationDetail() {
           <Button variant="secondary" onClick={() => void requestInfo()}>Request info</Button>
         </div>
       </Card>
+
+      {/* Email activity — delivery/open/click audit trail for every notice sent to the applicant. */}
+      <Card className="mt-5 p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-500">Email activity</h2>
+          <p className="text-xs text-slate-400">
+            Delivery, opens, and link clicks for emails sent to {a.email}. Open tracking can be blocked by some mail apps,
+            so “not opened” isn’t proof it wasn’t read.
+          </p>
+        </div>
+        {emailActivity.length === 0 ? (
+          <p className="text-sm text-slate-400">No emails sent yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {emailActivity.map((rec) => (
+              <li key={rec.id} className="rounded-lg border bg-slate-50 p-3">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="font-medium text-slate-700">{emailKindLabel(rec.kind)}</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-500">{rec.subject}</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="text-xs text-slate-400">sent {fmtDateTime(rec.createdAt)}</span>
+                </div>
+                <EmailStatusLine rec={rec} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </PageShell>
+  );
+}
+
+// emailKindLabel maps an email_messages.kind to a friendly HM-facing label.
+function emailKindLabel(kind: string): string {
+  const map: Record<string, string> = {
+    application_received: "Application received",
+    waitlisted: "Waitlist confirmation",
+    hm_message: "Message to applicant",
+    info_requested: "Request for information",
+    status_approved: "Approved",
+    status_rejected: "Not approved",
+    status_granted: "Permit granted",
+    status_proposed: "Location proposed",
+    status_offered: "Waitlist offer",
+    status_waitlisted: "Waitlisted",
+  };
+  return map[kind] ?? kind.replace(/_/g, " ");
+}
+
+// EmailStatusLine renders the delivery/open/click rollup for one sent email — the inline status
+// under a thread message and the line in the Email activity list. Color signals engagement:
+// clicked (emerald) > opened (blue) > delivered (slate) > bounced (red) > sent only (amber).
+function EmailStatusLine({ rec }: { rec: EmailRecord }) {
+  const parts: { text: string; cls: string }[] = [];
+  if (rec.bouncedAt) parts.push({ text: `Bounced ${fmtDateTime(rec.bouncedAt)}`, cls: "text-red-700" });
+  if (rec.deliveredAt) parts.push({ text: `Delivered ${fmtDateTime(rec.deliveredAt)}`, cls: "text-slate-500" });
+  if (rec.openCount > 0)
+    parts.push({
+      text: `Opened${rec.openCount > 1 ? ` ×${rec.openCount}` : ""}${rec.lastOpenedAt ? ` · last ${fmtDateTime(rec.lastOpenedAt)}` : ""}`,
+      cls: "text-blue-700",
+    });
+  if (rec.clickCount > 0) {
+    const clicked = rec.events?.find((e) => e.type === "clicked" && e.clickedUrl);
+    parts.push({
+      text: `Clicked${rec.clickCount > 1 ? ` ×${rec.clickCount}` : ""}${rec.lastClickedAt ? ` · last ${fmtDateTime(rec.lastClickedAt)}` : ""}${clicked?.clickedUrl ? ` (${clicked.clickedUrl})` : ""}`,
+      cls: "text-emerald-700",
+    });
+  }
+  if (parts.length === 0) parts.push({ text: "Sent — not yet delivered", cls: "text-amber-700" });
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+      {parts.map((p, i) => (
+        <span key={i} className={p.cls}>
+          {i > 0 && <span className="mr-2 text-slate-300">·</span>}
+          {p.text}
+        </span>
+      ))}
+    </div>
   );
 }
 

@@ -58,6 +58,7 @@ sql:
       - "migrations/0054_users_finalize.up.sql"
       - "migrations/0055_ingest_jobs.up.sql"
       - "migrations/0056_sonar_overviews.up.sql"
+      - "migrations/0057_email_tracking.up.sql"
     queries: "queries"
     gen:
       go:

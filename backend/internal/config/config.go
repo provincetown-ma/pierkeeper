@@ -13,6 +13,10 @@ type Config struct {
 	Environment    string // "development" | "production"
 	PostmarkToken  string
 	EmailFrom      string
+	// Shared secret guarding the Postmark open/click webhook (POST /api/v1/webhooks/postmark).
+	// Set the same value as the basic-auth password on the Postmark webhook config. Empty ⇒ the
+	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
+	PostmarkWebhookSecret string
 
 	// Object storage for staging large async uploads (the sonar mosaic). When S3Bucket is set,
 	// the app uses the S3-compatible store; otherwise it falls back to a local filesystem dir
@@ -33,8 +37,9 @@ func Load() Config {
 		PlatformHost:   env("PLATFORM_HOST", "harbor.app"),
 		AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", "")),
 		Environment:    env("ENVIRONMENT", "development"),
-		PostmarkToken:  env("POSTMARK_API_TOKEN", ""),
-		EmailFrom:      env("EMAIL_FROM", "no-reply@harbor.app"),
+		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
+		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
+		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
 
 		// Accept either our own S3_* names or Railway's native bucket variables (BUCKET /
 		// ENDPOINT / ACCESS_KEY_ID / SECRET_ACCESS_KEY / REGION — see the bucket's Credentials

@@ -2739,6 +2739,40 @@ export interface components {
             vesselSnapshot: components["schemas"]["VesselSnapshot"];
             events: components["schemas"]["ApplicationEvent"][];
             messages: components["schemas"]["ApplicationMessage"][];
+            /** @description Delivery/open/click tracking for emails sent to the applicant about this application (audit trail). */
+            emailActivity?: components["schemas"]["EmailRecord"][];
+        };
+        EmailEventEntry: {
+            /** @description delivered | opened | clicked | bounced | spam_complaint */
+            type: string;
+            /** @description RFC3339 timestamp the event occurred */
+            occurredAt: string;
+            /** @description the link, for click events */
+            clickedUrl?: string | null;
+        };
+        EmailRecord: {
+            /** Format: uuid */
+            id: string;
+            /** @description e.g. hm_message, info_requested, status_offered, status_granted */
+            kind: string;
+            subject: string;
+            recipientEmail: string;
+            /**
+             * Format: uuid
+             * @description the thread message this email delivered, when it was a message email (for inline status)
+             */
+            applicationMessageId?: string | null;
+            /** @description RFC3339 timestamp the email was sent */
+            createdAt: string;
+            deliveredAt?: string | null;
+            firstOpenedAt?: string | null;
+            lastOpenedAt?: string | null;
+            openCount: number;
+            firstClickedAt?: string | null;
+            lastClickedAt?: string | null;
+            clickCount: number;
+            bouncedAt?: string | null;
+            events: components["schemas"]["EmailEventEntry"][];
         };
         WaitlistEntry: {
             /** Format: uuid */

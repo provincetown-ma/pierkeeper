@@ -822,14 +822,17 @@ type AdminApplicationDetail struct {
 	Applicant ApplicantSummary `json:"applicant"`
 
 	// CreatedAt RFC3339 timestamp the application was submitted
-	CreatedAt   *string                 `json:"createdAt,omitempty"`
-	Events      []ApplicationEvent      `json:"events"`
-	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
-	Id          openapi_types.UUID      `json:"id"`
-	Kind        string                  `json:"kind"`
-	Messages    []ApplicationMessage    `json:"messages"`
-	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
-	Note        *string                 `json:"note,omitempty"`
+	CreatedAt *string `json:"createdAt,omitempty"`
+
+	// EmailActivity Delivery/open/click tracking for emails sent to the applicant about this application (audit trail).
+	EmailActivity *[]EmailRecord          `json:"emailActivity,omitempty"`
+	Events        []ApplicationEvent      `json:"events"`
+	FieldValues   *map[string]interface{} `json:"fieldValues,omitempty"`
+	Id            openapi_types.UUID      `json:"id"`
+	Kind          string                  `json:"kind"`
+	Messages      []ApplicationMessage    `json:"messages"`
+	MooringId     *openapi_types.UUID     `json:"mooringId,omitempty"`
+	Note          *string                 `json:"note,omitempty"`
 
 	// PermitNumber the HM's proposed permit number, when set
 	PermitNumber   *string `json:"permitNumber,omitempty"`
@@ -1190,6 +1193,42 @@ type DepthSurvey struct {
 
 	// VerticalDatum Vertical datum of the raster elevations (e.g. NAVD88).
 	VerticalDatum string `json:"verticalDatum"`
+}
+
+// EmailEventEntry defines model for EmailEventEntry.
+type EmailEventEntry struct {
+	// ClickedUrl the link, for click events
+	ClickedUrl *string `json:"clickedUrl,omitempty"`
+
+	// OccurredAt RFC3339 timestamp the event occurred
+	OccurredAt string `json:"occurredAt"`
+
+	// Type delivered | opened | clicked | bounced | spam_complaint
+	Type string `json:"type"`
+}
+
+// EmailRecord defines model for EmailRecord.
+type EmailRecord struct {
+	// ApplicationMessageId the thread message this email delivered, when it was a message email (for inline status)
+	ApplicationMessageId *openapi_types.UUID `json:"applicationMessageId,omitempty"`
+	BouncedAt            *string             `json:"bouncedAt,omitempty"`
+	ClickCount           int                 `json:"clickCount"`
+
+	// CreatedAt RFC3339 timestamp the email was sent
+	CreatedAt      string             `json:"createdAt"`
+	DeliveredAt    *string            `json:"deliveredAt,omitempty"`
+	Events         []EmailEventEntry  `json:"events"`
+	FirstClickedAt *string            `json:"firstClickedAt,omitempty"`
+	FirstOpenedAt  *string            `json:"firstOpenedAt,omitempty"`
+	Id             openapi_types.UUID `json:"id"`
+
+	// Kind e.g. hm_message, info_requested, status_offered, status_granted
+	Kind           string  `json:"kind"`
+	LastClickedAt  *string `json:"lastClickedAt,omitempty"`
+	LastOpenedAt   *string `json:"lastOpenedAt,omitempty"`
+	OpenCount      int     `json:"openCount"`
+	RecipientEmail string  `json:"recipientEmail"`
+	Subject        string  `json:"subject"`
 }
 
 // EmailRequest defines model for EmailRequest.

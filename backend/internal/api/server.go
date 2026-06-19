@@ -36,12 +36,15 @@ type Server struct {
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
 	tileCache *tileCache
+	// postmarkWebhookSecret guards POST /api/v1/webhooks/postmark (basic-auth password). Empty ⇒
+	// the endpoint rejects everything (tracking ingest disabled). See email_webhook_handler.go.
+	postmarkWebhookSecret string
 }
 
-func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service) *Server {
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, postmarkWebhookSecret string) *Server {
 	// 128 MB byte-budgeted LRU of rendered raster tiles (depth + sonar). Sized to keep a panning
 	// session's neighborhood hot across zooms (heavy sonar RGBA tiles are ~tens of KB each).
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, tileCache: newTileCache(128 << 20)}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

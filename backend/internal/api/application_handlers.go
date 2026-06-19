@@ -470,6 +470,9 @@ func toAPIApplicationDetail(d applications.AdminApplicationDetail) AdminApplicat
 		Events:         toAPIEvents(d.Events),
 		Messages:       toAPIMessages(d.Messages),
 	}
+	if ea := toAPIEmailActivity(d.EmailActivity); len(ea) > 0 {
+		out.EmailActivity = &ea
+	}
 	if d.PermitNumber != "" {
 		out.PermitNumber = &d.PermitNumber
 	}
@@ -539,6 +542,44 @@ func toAPIVesselDetail(v applications.VesselDetail) *VesselDetail {
 		out.Insurance = api
 	}
 	return out
+}
+
+func toAPIEmailActivity(recs []applications.EmailRecordDTO) []EmailRecord {
+	out := make([]EmailRecord, 0, len(recs))
+	for _, r := range recs {
+		rec := EmailRecord{
+			Id: r.ID, Kind: r.Kind, Subject: r.Subject, RecipientEmail: r.RecipientEmail,
+			CreatedAt:      r.CreatedAt.Format(time.RFC3339),
+			OpenCount:      r.OpenCount,
+			ClickCount:     r.ClickCount,
+			DeliveredAt:    rfc3339Ptr(r.DeliveredAt),
+			FirstOpenedAt:  rfc3339Ptr(r.FirstOpenedAt),
+			LastOpenedAt:   rfc3339Ptr(r.LastOpenedAt),
+			FirstClickedAt: rfc3339Ptr(r.FirstClickedAt),
+			LastClickedAt:  rfc3339Ptr(r.LastClickedAt),
+			BouncedAt:      rfc3339Ptr(r.BouncedAt),
+			Events:         make([]EmailEventEntry, 0, len(r.Events)),
+		}
+		if r.ApplicationMessageID != nil {
+			rec.ApplicationMessageId = r.ApplicationMessageID
+		}
+		for _, ev := range r.Events {
+			rec.Events = append(rec.Events, EmailEventEntry{
+				Type: ev.Type, OccurredAt: ev.OccurredAt.Format(time.RFC3339), ClickedUrl: ev.ClickedURL,
+			})
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+
+// rfc3339Ptr formats a nullable time as an RFC3339 string pointer (nil when nil).
+func rfc3339Ptr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.Format(time.RFC3339)
+	return &s
 }
 
 func toAPIEvents(evs []applications.ApplicationEventDTO) []ApplicationEvent {

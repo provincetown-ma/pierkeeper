@@ -22,11 +22,13 @@ type capMailer struct {
 	n    int
 }
 
-func (m *capMailer) Send(_ context.Context, e auth.Email) error {
+func (m *capMailer) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
-	m.last, m.n = e, m.n+1
+	m.n++
+	m.last = e
+	id := fmt.Sprintf("pmid-%d", m.n) // a stable synthetic provider MessageID for tracking-record tests
 	m.mu.Unlock()
-	return nil
+	return id, nil
 }
 
 type fixture struct {

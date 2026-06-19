@@ -22,12 +22,12 @@ type fakeMailer struct {
 	sent int
 }
 
-func (f *fakeMailer) Send(_ context.Context, m auth.Email) error {
+func (f *fakeMailer) Send(_ context.Context, m auth.Email) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = m
 	f.sent++
-	return nil
+	return "", nil
 }
 func (f *fakeMailer) Last() auth.Email { f.mu.Lock(); defer f.mu.Unlock(); return f.last }
 func (f *fakeMailer) Count() int       { f.mu.Lock(); defer f.mu.Unlock(); return f.sent }

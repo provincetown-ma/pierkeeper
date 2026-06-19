@@ -32,7 +32,7 @@ func typeNameOr(name string) string {
 // sendSubmitted emails the applicant a confirmation. For a newly-created unclaimed
 // account it offers a button to set a password (via the existing /reset flow) so they
 // can track the application.
-func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string) {
+func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -43,20 +43,21 @@ func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, t
 		body = append(body, "Set a password to track your application's progress.")
 		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
 	}
-	s.sendRendered(ctx, to, name+" application received", email.Message{
+	meta.Kind = "application_received"
+	s.sendRendered(ctx, tenantID, to, name+" application received", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "We received your " + name + " application.",
 		Heading:   "Application received",
 		Body:      body,
 		Button:    btn,
-	})
+	}, meta)
 }
 
 // sendWaitlisted confirms to the applicant that their application is on the permit
 // type's waitlist (the type's capacity-driven waitlist policy routed it there on submit). The full
 // position number arrives with the offer cycle (B2); here it's a simple confirmation.
 // A newly-created unclaimed account is offered the set-a-password link as on submit.
-func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string) {
+func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -67,13 +68,14 @@ func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, 
 		body = append(body, "Set a password to track your place on the waitlist.")
 		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
 	}
-	s.sendRendered(ctx, to, "You're on the "+name+" waitlist", email.Message{
+	meta.Kind = "waitlisted"
+	s.sendRendered(ctx, tenantID, to, "You're on the "+name+" waitlist", email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "You've been added to the " + name + " waitlist.",
 		Heading:   "You're on the waitlist",
 		Body:      body,
 		Button:    btn,
-	})
+	}, meta)
 }
 
 // permitLink builds the boater-facing permit detail URL for a tenant host, mirroring
@@ -91,9 +93,13 @@ func (s *Service) applicationsLink(host string) string {
 // sendStatus emails the applicant a status update. host + permitID are threaded only for
 // the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
 // (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).
-func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName, host string, permitID uuid.UUID) {
+func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName, host string, permitID uuid.UUID, meta emailMeta) {
 	if to == "" {
 		return
+	}
+	meta.Kind = "status_" + status
+	if permitID != uuid.Nil {
+		meta.PermitID = &permitID
 	}
 	name := typeNameOr(typeName)
 	// Subject + heading default to the generic "application update" used by the existing
@@ -125,13 +131,13 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 	default:
 		return
 	}
-	s.sendRendered(ctx, to, subject, email.Message{
+	s.sendRendered(ctx, tenantID, to, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: line,
 		Heading:   heading,
 		Body:      []string{line},
 		Button:    btn,
-	})
+	}, meta)
 }
 
 // notifyAdmins emails the municipality's admins that a new application needs review
@@ -169,7 +175,7 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 		Button:    &email.Button{Text: "Review applications", URL: queueURL},
 	})
 	for _, to := range emails {
-		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
 	}
 }
 
@@ -205,11 +211,15 @@ func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uu
 		Body:      []string{line},
 	})
 	for _, to := range emails {
-		_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
 	}
 }
 
-func (s *Service) sendRendered(ctx context.Context, to, subject string, m email.Message) {
+// sendRendered renders + sends an applicant-facing email with open/click tracking enabled, then
+// records an email_messages row (best-effort) so the harbormaster can audit its delivery history.
+// tenantID scopes the recording; meta supplies the application/permit/message linkage + kind.
+func (s *Service) sendRendered(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta) {
 	htmlBody, textBody := email.Render(m)
-	_ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // best-effort
+	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: true}) // best-effort
+	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
 }

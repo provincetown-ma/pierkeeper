@@ -68,6 +68,39 @@ type DepthSurvey struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type EmailEvent struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	EmailMessageID uuid.UUID          `json:"email_message_id"`
+	Type           string             `json:"type"`
+	OccurredAt     pgtype.Timestamptz `json:"occurred_at"`
+	ClickedUrl     *string            `json:"clicked_url"`
+	ClientInfo     []byte             `json:"client_info"`
+	ReceivedAt     pgtype.Timestamptz `json:"received_at"`
+}
+
+type EmailMessage struct {
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	ProviderMessageID    *string            `json:"provider_message_id"`
+	Kind                 string             `json:"kind"`
+	Subject              string             `json:"subject"`
+	RecipientEmail       string             `json:"recipient_email"`
+	RecipientUserID      pgtype.UUID        `json:"recipient_user_id"`
+	ApplicationID        pgtype.UUID        `json:"application_id"`
+	PermitID             pgtype.UUID        `json:"permit_id"`
+	ApplicationMessageID pgtype.UUID        `json:"application_message_id"`
+	DeliveredAt          pgtype.Timestamptz `json:"delivered_at"`
+	FirstOpenedAt        pgtype.Timestamptz `json:"first_opened_at"`
+	LastOpenedAt         pgtype.Timestamptz `json:"last_opened_at"`
+	OpenCount            int32              `json:"open_count"`
+	FirstClickedAt       pgtype.Timestamptz `json:"first_clicked_at"`
+	LastClickedAt        pgtype.Timestamptz `json:"last_clicked_at"`
+	ClickCount           int32              `json:"click_count"`
+	BouncedAt            pgtype.Timestamptz `json:"bounced_at"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
 type Harbor struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`

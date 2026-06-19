@@ -76,7 +76,7 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil)
+	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	return nil
 }
 
@@ -92,7 +92,7 @@ func (s *Service) Offer(ctx context.Context, tenantID, appID, admin uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil)
+	s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	return nil
 }
 
@@ -102,19 +102,20 @@ func (s *Service) Offer(ctx context.Context, tenantID, appID, admin uuid.UUID) e
 func (s *Service) OfferNext(ctx context.Context, tenantID, permitTypeID, admin uuid.UUID) error {
 	var toEmail, typeName string
 	var offered bool
+	var offeredAppID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		em, tn, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, &admin, "admin")
+		em, tn, aid, ok, e := s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, &admin, "admin")
 		if e != nil {
 			return e
 		}
-		toEmail, typeName, offered = em, tn, ok
+		toEmail, typeName, offeredAppID, offered = em, tn, aid, ok
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	if offered {
-		s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil)
+		s.sendStatus(ctx, tenantID, toEmail, StatusOffered, typeName, "", uuid.Nil, emailMeta{ApplicationID: &offeredAppID})
 	}
 	return nil
 }
@@ -151,18 +152,18 @@ func (s *Service) offerTx(ctx context.Context, q *gen.Queries, tenantID, appID u
 // no-op). On a successful offer it returns the applicant email + permit-type name so the
 // caller can email after commit. actor is nil for a system-driven offer (auto-advance /
 // revoke) and the admin's id for an HM-driven "offer next"; actorKind is paired accordingly.
-func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenantID, typeID uuid.UUID, actor *uuid.UUID, actorKind string) (email, typeName string, offered bool, err error) {
+func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenantID, typeID uuid.UUID, actor *uuid.UUID, actorKind string) (email, typeName string, appID uuid.UUID, offered bool, err error) {
 	nextID, e := q.NextWaitlisted(ctx, typeID)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return "", "", false, nil // empty waitlist → no-op
+		return "", "", uuid.Nil, false, nil // empty waitlist → no-op
 	} else if e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
 	em, tn, e := s.offerTx(ctx, q, tenantID, nextID, actor, actorKind)
 	if e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
-	return em, tn, true, nil
+	return em, tn, nextID, true, nil
 }
 
 // offerFreedMooring offers the EXACT freed mooring to the next WAITLISTED applicant for the
@@ -172,29 +173,29 @@ func (s *Service) offerTopWaitlisted(ctx context.Context, q *gen.Queries, tenant
 // flips the app to 'offered' (OfferFreedMooring), sets the mooring to 'applied_for' (reserved
 // for this offer), writes a system offer event, and returns the applicant email + type name
 // (offered=true) so the caller can email after commit. Empty waitlist → offered=false (no-op).
-func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantID, mooringID, typeID uuid.UUID) (email, typeName string, offered bool, err error) {
+func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantID, mooringID, typeID uuid.UUID) (email, typeName string, appID uuid.UUID, offered bool, err error) {
 	nextID, e := q.NextWaitlisted(ctx, typeID)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return "", "", false, nil // empty waitlist → no-op
+		return "", "", uuid.Nil, false, nil // empty waitlist → no-op
 	} else if e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
 	app, e := q.GetApplicationForAdmin(ctx, nextID)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return "", "", false, ErrBadRequest
+		return "", "", uuid.Nil, false, ErrBadRequest
 	} else if e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
 	if !CanTransition(app.Status, StatusOffered) {
-		return "", "", false, ErrIllegalTransition
+		return "", "", uuid.Nil, false, ErrIllegalTransition
 	}
 	// Stamp the exact freed mooring + flip to offered (one update).
 	if e := q.OfferFreedMooring(ctx, gen.OfferFreedMooringParams{ID: nextID, OfferedMooringID: pgUUID(&mooringID)}); e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
 	// Reserve the mooring for this offer.
 	if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mooringID, Status: mooringAppliedFor}); e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
 	// System-driven offer event (actor_user_id NULL, kind 'system'), like auto-advance.
 	from := app.Status
@@ -202,9 +203,9 @@ func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantI
 		TenantID: tenantID, ApplicationID: nextID, FromStatus: &from, ToStatus: StatusOffered,
 		ActorUserID: pgUUID(nil), ActorKind: "system",
 	}); e != nil {
-		return "", "", false, e
+		return "", "", uuid.Nil, false, e
 	}
-	return app.ApplicantEmail, app.PermitTypeName, true, nil
+	return app.ApplicantEmail, app.PermitTypeName, nextID, true, nil
 }
 
 // AcceptOffer (applicant) accepts the offered spot. Three paths:
@@ -352,7 +353,7 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusGranted, typeName, host, grantedPermitID)
+	s.sendStatus(ctx, tenantID, toEmail, StatusGranted, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
 	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil
@@ -372,6 +373,7 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 	}
 	var nextEmail, nextType string
 	var nextOffered bool
+	var nextAppID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -395,12 +397,13 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		if app.OfferedMooringID.Valid {
 			mid := uuid.UUID(app.OfferedMooringID.Bytes)
 			var em, tn string
+			var aid uuid.UUID
 			var ok bool
-			em, tn, ok, e = s.offerFreedMooring(ctx, q, tenantID, mid, permitTypeID)
+			em, tn, aid, ok, e = s.offerFreedMooring(ctx, q, tenantID, mid, permitTypeID)
 			if e != nil {
 				return e
 			}
-			nextEmail, nextType, nextOffered = em, tn, ok
+			nextEmail, nextType, nextAppID, nextOffered = em, tn, aid, ok
 			if !ok {
 				if e := q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpired}); e != nil {
 					return e
@@ -411,12 +414,13 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 			}
 		} else {
 			var em, tn string
+			var aid uuid.UUID
 			var ok bool
-			em, tn, ok, e = s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, nil, "system")
+			em, tn, aid, ok, e = s.offerTopWaitlisted(ctx, q, tenantID, permitTypeID, nil, "system")
 			if e != nil {
 				return e
 			}
-			nextEmail, nextType, nextOffered = em, tn, ok
+			nextEmail, nextType, nextAppID, nextOffered = em, tn, aid, ok
 		}
 
 		// Status-only update. For stay this is critical: SetApplicationStatus does NOT touch
@@ -442,7 +446,7 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		return err
 	}
 	if nextOffered {
-		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil)
+		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil, emailMeta{ApplicationID: &nextAppID})
 	}
 	return nil
 }

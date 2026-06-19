@@ -267,7 +267,61 @@ Key mechanics (`backend/internal/auth`):
   no auth/applications deps (no import cycle). **Branding is per-municipality:** auth mail
   brands by host (`brandForHost` → tenant name/color, else default HarborMaster); application
   mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
-  Postmark-verified domain (prod: `no-reply@harbormaster.boats`).
+  Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the
+  provider `MessageID`** (the open/click correlation key; `""` for `LogMailer`), and `auth.Email`
+  carries a **`Track`** flag enabling provider open + link-click tracking per message — set ONLY for
+  applicant-facing application emails (see "Email delivery tracking"), NEVER for single-use-token
+  auth mail (claim/reset), because click-tracking rewrites links and inbox security scanners
+  pre-click them, which would consume the token.
+
+### Email delivery tracking (open/click audit — migration 0057, `internal/applications` + webhook)
+
+An audit trail the harbormaster uses to **defend decisions** (e.g. reassigning a non-renewed
+mooring: "the notices were delivered, opened, and the link clicked, but the holder never acted").
+Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive via a webhook.
+
+- **Tables** (migration 0057, RLS `ENABLE`+`FORCE`, `tenant_isolation`): **`email_messages`** —
+  one row per applicant-facing email sent: `provider_message_id` (Postmark MessageID, the webhook
+  correlation key, partial-UNIQUE; null for the dev LogMailer), `kind` (`hm_message`/
+  `info_requested`/`status_granted`/`status_offered`/`waitlisted`/`application_received`/…),
+  `subject`, `recipient_email`, nullable `recipient_user_id`/`application_id`/`permit_id`/
+  **`application_message_id`** (links a thread email to its exact message for inline status), plus
+  denormalized **rollups** (`delivered_at`, `first/last_opened_at`, `open_count`,
+  `first/last_clicked_at`, `click_count`, `bounced_at`). **`email_events`** — one row per raw
+  webhook event: `type` (`delivered|opened|clicked|bounced|spam_complaint`), `occurred_at`,
+  `clicked_url`, `client_info` jsonb (IP/user-agent/mail-client — the evidence). 0057 also adds a
+  **SECURITY DEFINER `email_message_for_provider(text)`** resolver (the webhook arrives with only a
+  MessageID and no tenant/host; the NOBYPASSRLS app role can't read `email_messages` cross-tenant —
+  mirrors `identity_memberships()`), read via the hand-written `db.Store.EmailMessageTenant`.
+- **Recording (`internal/applications/tracking.go`):** the applicant send chokepoint `sendRendered`
+  sends with `Track:true`, captures the provider id, and records an `email_messages` row
+  (best-effort, own tenant tx) via an `emailMeta{Kind, RecipientUserID, ApplicationID, PermitID,
+  ApplicationMessageID}` threaded from every applicant send site (submit/waitlisted/status/offer/
+  grant/message/request-info). HM-facing admin notices (`notifyAdmins*`) are untracked.
+- **Webhook** `POST /api/v1/webhooks/postmark` (`internal/api/email_webhook_handler.go`,
+  hand-mounted at the `/api/v1` top level — resolved by MessageID, NOT tenant host, so it's outside
+  the tenant groups AND **exempt from CSRF** by the `/api/v1/webhooks/` prefix in `auth.CSRF`).
+  **Secret-guarded:** basic-auth password must equal **`POSTMARK_WEBHOOK_SECRET`** (empty ⇒ the
+  endpoint 503s, never accepts unauthenticated writes). Dispatches on Postmark `RecordType`
+  (Delivery/Open/Click/Bounce/SpamComplaint) → `applications.Service.RecordProviderEmailEvent`
+  (resolve tenant → RLS tx → `InsertEmailEvent` + the matching rollup update). Always 200-acks a
+  well-formed authorized request (even an unknown MessageID) so Postmark doesn't retry-storm.
+- **HM read/UI:** `AdminApplicationDetail.emailActivity` (`GetDetail` → `loadEmailActivity`, the
+  per-application `email_messages` + grouped `email_events`) on `GET /admin/applications/{id}`.
+  `ApplicationWorkspace.tsx` renders **inline delivery/open/click status under each thread message**
+  (matched by `applicationMessageId`) + an **"Email activity"** audit section listing every tracked
+  email (incl. automated notices) with a friendly kind label + the delivered→opened→clicked timeline
+  (`EmailStatusLine`). Note shown to the HM: open tracking can be blocked by some mail apps, so "not
+  opened" isn't proof it wasn't read.
+- **Prod setup (one-time):** in the Postmark server, enable Open + Link tracking and point a webhook
+  at `https://<host>/api/v1/webhooks/postmark` with basic-auth password = `POSTMARK_WEBHOOK_SECRET`.
+  Tracking only produces data in prod (the dev LogMailer returns no MessageID). **Holder renewal/
+  expiration NOTICES themselves are a follow-up** (Phase 2) — the engine doesn't yet email the
+  current holder before/at expiry; tracking is wired for every email that DOES send today.
+- **Tests:** migration 0057 up/down (`migrate_email_tracking_test.go`); the record→webhook-ingest→
+  read service loop (`applications/tracking_test.go`); the HTTP webhook e2e (auth 401 + SECURITY
+  DEFINER resolve + rollup, `api/email_webhook_e2e_test.go`); `PostmarkMailer` MessageID-parse +
+  Track-flag (`auth/postmark_test.go`); and the web `ApplicationDetail.test.tsx` activity/inline UI.
 
 ### Bootstrapping the first super-admin (terminal SQL, no CLI)
 
@@ -1851,7 +1905,9 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
-  LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
+  LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
+  the webhook 503s / tracking ingest disabled — see "Email delivery tracking"). `PORT` is
+  Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the
   app reads them directly, no renaming, or our own `S3_*` aliases), the upload **streams to the

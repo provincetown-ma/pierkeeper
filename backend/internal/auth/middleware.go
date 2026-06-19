@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/google/uuid"
@@ -122,6 +123,12 @@ func CSRF(sessions *scs.SessionManager) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				next.ServeHTTP(w, r)
+				return
+			}
+			// External provider webhooks (e.g. Postmark open/click) are server-to-server and
+			// can't carry a session CSRF token; they authenticate with their own shared secret.
+			if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") {
 				next.ServeHTTP(w, r)
 				return
 			}
