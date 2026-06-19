@@ -151,6 +151,30 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for IngestJobStatus.
+const (
+	Failed    IngestJobStatus = "failed"
+	Pending   IngestJobStatus = "pending"
+	Running   IngestJobStatus = "running"
+	Succeeded IngestJobStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the IngestJobStatus enum.
+func (e IngestJobStatus) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Pending:
+		return true
+	case Running:
+		return true
+	case Succeeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MapSettingsDepthUnit.
 const (
 	MapSettingsDepthUnitFt MapSettingsDepthUnit = "ft"
@@ -1213,6 +1237,32 @@ type HarborUpdate struct {
 type Health struct {
 	Status string `json:"status"`
 }
+
+// IngestJob An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress.
+type IngestJob struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Error Failure message when status is failed (empty otherwise).
+	Error string             `json:"error"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// Kind Ingest kind (currently 'sonar').
+	Kind   string          `json:"kind"`
+	Status IngestJobStatus `json:"status"`
+
+	// SurveyId The survey created on success.
+	SurveyId  *openapi_types.UUID `json:"surveyId,omitempty"`
+	UpdatedAt time.Time           `json:"updatedAt"`
+
+	// WindowsDone Windows ingested so far (drives the progress bar).
+	WindowsDone int `json:"windowsDone"`
+
+	// WindowsTotal Total ingest windows (0 until the worker computes the grid).
+	WindowsTotal int `json:"windowsTotal"`
+}
+
+// IngestJobStatus defines model for IngestJob.Status.
+type IngestJobStatus string
 
 // InsuranceDetail defines model for InsuranceDetail.
 type InsuranceDetail struct {
@@ -2404,9 +2454,12 @@ type ServerInterface interface {
 	// The tenant's active sonar imagery survey metadata (admin)
 	// (GET /admin/sonar-survey)
 	GetSonarSurvey(w http.ResponseWriter, r *http.Request)
-	// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+	// Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
 	// (POST /admin/sonar-survey)
 	UploadSonarSurvey(w http.ResponseWriter, r *http.Request)
+	// The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
+	// (GET /admin/sonar-survey/job)
+	GetSonarJob(w http.ResponseWriter, r *http.Request)
 	// Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(w http.ResponseWriter, r *http.Request, kind string)
@@ -2925,9 +2978,15 @@ func (_ Unimplemented) GetSonarSurvey(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+// Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
 // (POST /admin/sonar-survey)
 func (_ Unimplemented) UploadSonarSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
+// (GET /admin/sonar-survey/job)
+func (_ Unimplemented) GetSonarJob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4432,6 +4491,20 @@ func (siw *ServerInterfaceWrapper) UploadSonarSurvey(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadSonarSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSonarJob operation middleware
+func (siw *ServerInterfaceWrapper) GetSonarJob(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSonarJob(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6340,6 +6413,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/sonar-survey", wrapper.UploadSonarSurvey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/sonar-survey/job", wrapper.GetSonarJob)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/survey-layer/{kind}", wrapper.DeleteSurveyLayer)
@@ -8404,16 +8480,16 @@ type UploadSonarSurveyResponseObject interface {
 	VisitUploadSonarSurveyResponse(w http.ResponseWriter) error
 }
 
-type UploadSonarSurvey200JSONResponse SonarSurvey
+type UploadSonarSurvey202JSONResponse IngestJob
 
-func (response UploadSonarSurvey200JSONResponse) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
+func (response UploadSonarSurvey202JSONResponse) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8447,6 +8523,51 @@ type UploadSonarSurvey413Response struct {
 
 func (response UploadSonarSurvey413Response) VisitUploadSonarSurveyResponse(w http.ResponseWriter) error {
 	w.WriteHeader(413)
+	return nil
+}
+
+type GetSonarJobRequestObject struct {
+}
+
+type GetSonarJobResponseObject interface {
+	VisitGetSonarJobResponse(w http.ResponseWriter) error
+}
+
+type GetSonarJob200JSONResponse IngestJob
+
+func (response GetSonarJob200JSONResponse) VisitGetSonarJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSonarJob401Response struct {
+}
+
+func (response GetSonarJob401Response) VisitGetSonarJobResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetSonarJob403Response struct {
+}
+
+func (response GetSonarJob403Response) VisitGetSonarJobResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetSonarJob404Response struct {
+}
+
+func (response GetSonarJob404Response) VisitGetSonarJobResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -11497,9 +11618,12 @@ type StrictServerInterface interface {
 	// The tenant's active sonar imagery survey metadata (admin)
 	// (GET /admin/sonar-survey)
 	GetSonarSurvey(ctx context.Context, request GetSonarSurveyRequestObject) (GetSonarSurveyResponseObject, error)
-	// Ingest a side-scan sonar RGB GeoTIFF as the tenant's sonar survey (admin)
+	// Stage a side-scan sonar RGB GeoTIFF and enqueue its async windowed ingest (admin)
 	// (POST /admin/sonar-survey)
 	UploadSonarSurvey(ctx context.Context, request UploadSonarSurveyRequestObject) (UploadSonarSurveyResponseObject, error)
+	// The tenant's most recent sonar ingest job (admin; drives the upload progress poll)
+	// (GET /admin/sonar-survey/job)
+	GetSonarJob(ctx context.Context, request GetSonarJobRequestObject) (GetSonarJobResponseObject, error)
 	// Remove the tenant's survey display layer of a kind (admin)
 	// (DELETE /admin/survey-layer/{kind})
 	DeleteSurveyLayer(ctx context.Context, request DeleteSurveyLayerRequestObject) (DeleteSurveyLayerResponseObject, error)
@@ -13234,6 +13358,30 @@ func (sh *strictHandler) UploadSonarSurvey(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UploadSonarSurveyResponseObject); ok {
 		if err := validResponse.VisitUploadSonarSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSonarJob operation middleware
+func (sh *strictHandler) GetSonarJob(w http.ResponseWriter, r *http.Request) {
+	var request GetSonarJobRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSonarJob(ctx, request.(GetSonarJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSonarJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSonarJobResponseObject); ok {
+		if err := validResponse.VisitGetSonarJobResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

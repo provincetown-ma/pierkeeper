@@ -4,22 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // maxSonarUploadBytes caps an uploaded sonar GeoTIFF at 512 MB (parse + Content-Length guard).
-// The HF Provincetown mosaic is ~351 MB at full-res; 512 MB leaves headroom. NOTE: the body is
-// read into memory then shuttled to Postgres, so the server needs matching memory headroom on a
-// large prod ingest (a documented operational caveat of the full-res upload choice).
+// The HF Provincetown mosaic is ~351 MB at full-res; 512 MB leaves headroom. The upload is
+// STREAMED to durable staging (memory flat, disk-backed) and ingested asynchronously in windows,
+// so the server no longer holds the whole raster in memory.
 const maxSonarUploadBytes = 512 << 20
+
+// sonarUploadMemoryBytes is the multipart in-memory buffer; anything larger spills to a temp file
+// on disk, so a multi-hundred-MB upload never balloons server memory before it reaches staging.
+const sonarUploadMemoryBytes = 32 << 20
 
 // sonarSurveyToAPI maps the spatial DTO to the generated SonarSurvey response shape (extent
 // string → GeoJSON object).
@@ -39,9 +43,31 @@ func sonarSurveyToAPI(ss spatial.SonarSurvey) SonarSurvey {
 	return out
 }
 
-// handleSonarSurveyUpload ingests a side-scan sonar RGB GeoTIFF as the tenant's sonar survey. A
-// PLAIN chi handler (hand-mounted, NOT the generated strict handler) — same multipart pattern as
-// handleDepthSurveyUpload. Mounted under RequireAdmin, so auth/CSRF are already enforced.
+// ingestJobToAPI maps the ingest Job DTO to the generated IngestJob response shape.
+func ingestJobToAPI(j ingest.Job) IngestJob {
+	out := IngestJob{
+		Id:           openapi_types.UUID(j.ID),
+		Kind:         j.Kind,
+		Status:       IngestJobStatus(j.Status),
+		WindowsTotal: j.WindowsTotal,
+		WindowsDone:  j.WindowsDone,
+		Error:        j.Error,
+		CreatedAt:    j.CreatedAt,
+		UpdatedAt:    j.UpdatedAt,
+	}
+	if j.SurveyID != nil {
+		id := openapi_types.UUID(*j.SurveyID)
+		out.SurveyId = &id
+	}
+	return out
+}
+
+// handleSonarSurveyUpload STREAMS a side-scan sonar RGB GeoTIFF to durable staging and enqueues a
+// background windowed-ingest job, returning the job (202) immediately. A PLAIN chi handler
+// (hand-mounted, NOT the generated strict handler) — same multipart pattern as
+// handleDepthSurveyUpload. Mounted under RequireAdmin, so auth/CSRF are already enforced. The
+// file part spills to a temp file past sonarUploadMemoryBytes, so memory stays flat; the worker
+// (worker.go) reads it back and ingests it window-by-window.
 func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request) {
 	tid, ok := adminTenant(r.Context())
 	if !ok {
@@ -53,7 +79,7 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxSonarUploadBytes)
-	if err := r.ParseMultipartForm(maxSonarUploadBytes); err != nil {
+	if err := r.ParseMultipartForm(sonarUploadMemoryBytes); err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
 			http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
@@ -63,34 +89,44 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	file, _, err := r.FormFile("file")
+	file, header, err := r.FormFile("file")
 	if err != nil {
 		http.Error(w, "missing file", http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
-	data, err := io.ReadAll(file)
+
+	jobID, err := s.ingest.EnqueueSonar(r.Context(), tid, r.FormValue("name"), file, header.Size)
 	if err != nil {
-		http.Error(w, "could not read file", http.StatusBadRequest)
+		http.Error(w, "could not stage upload", http.StatusInternalServerError)
 		return
 	}
-
-	ss, err := s.spatial.IngestSonarSurvey(r.Context(), tid, data, r.FormValue("name"))
+	job, _, err := s.ingest.GetJob(r.Context(), tid, jobID)
 	if err != nil {
-		if errors.Is(err, spatial.ErrBadSurvey) {
-			http.Error(w, "unusable raster: needs a projected/metric CRS", http.StatusBadRequest)
-			return
-		}
-		http.Error(w, "ingest failed", http.StatusInternalServerError)
+		http.Error(w, "could not read job", http.StatusInternalServerError)
 		return
 	}
-
-	// A new survey replaces the prior raster — drop any cached tiles.
-	s.clearSonarTileCache(tid)
 
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(sonarSurveyToAPI(ss))
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(ingestJobToAPI(job))
+}
+
+// GetSonarJob (strict) returns the tenant's most recent sonar ingest job, or 404 when none — the
+// upload panel polls it for progress + completion.
+func (s *Server) GetSonarJob(ctx context.Context, _ GetSonarJobRequestObject) (GetSonarJobResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return GetSonarJob404Response{}, nil
+	}
+	job, exists, err := s.ingest.GetLatestSonarJob(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return GetSonarJob404Response{}, nil
+	}
+	return GetSonarJob200JSONResponse(ingestJobToAPI(job)), nil
 }
 
 // GetSonarSurvey (strict) returns the tenant's active sonar survey, or 404 when none.

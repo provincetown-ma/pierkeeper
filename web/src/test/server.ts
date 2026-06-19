@@ -45,6 +45,8 @@ export const handlers = [
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
   // into an onUnhandledRequest error; tests that exercise sonar override per-test.
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
+  // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
+  http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

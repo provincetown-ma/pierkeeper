@@ -186,9 +186,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/depth-survey", si.GetDepthSurvey)
 			r.Post("/admin/depth-survey", server.handleDepthSurveyUpload)
 			r.Delete("/admin/depth-survey", si.DeleteDepthSurvey)
-			// Sonar imagery survey: GET/DELETE via the strict handlers; the POST upload is
-			// hand-mounted (multipart) — the generated strict UploadSonarSurvey is NOT mounted.
+			// Sonar imagery survey: GET/DELETE + the job-status poll via the strict handlers; the
+			// POST upload is hand-mounted (multipart, streams to staging + enqueues an async
+			// windowed ingest) — the generated strict UploadSonarSurvey is NOT mounted.
 			r.Get("/admin/sonar-survey", si.GetSonarSurvey)
+			r.Get("/admin/sonar-survey/job", si.GetSonarJob)
 			r.Post("/admin/sonar-survey", server.handleSonarSurveyUpload)
 			r.Delete("/admin/sonar-survey", si.DeleteSonarSurvey)
 			// Survey display layers (eelgrass / mooring blocks): import/read/remove a GeoJSON layer.

@@ -30,6 +30,9 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/testutil    integration-test DB setup (testcontainers | external DB)
   internal/slug        shared slug helpers (Valid / Slugify)
   internal/pgerr       Postgres error helpers (IsUniqueViolation)
+  internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
+  internal/storage     durable upload staging (filesystem | S3) behind a Store interface
+  internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
@@ -455,12 +458,14 @@ PostGIS spatial domain + interactive maps.
   it never feeds `ValidateMooringPoint`). **Migration 0044**: `sonar_surveys` (one active per tenant:
   `name, source_srid, extent`) + `sonar_raster_tiles` (`rast raster`, tiled native-CRS, GiST on
   `ST_ConvexHull`), both tenant-scoped + RLS forced. The GTiff/PNG GDAL drivers are already enabled
-  (0035/0036) so 0044 has **no GUC**. **In-DB GDAL ingest** mirrors depth (`ST_FromGDALRaster` +
-  `ST_Tile`; metric-CRS gate → `ErrBadSurvey`/400). Backed by `spatial.IngestSonarSurvey`/
-  `GetSonarSurvey`/`DeleteSonarSurvey`/`RenderSonarTile` (`internal/spatial/sonar.go`). Endpoints:
-  `POST /admin/sonar-survey` (hand-mounted multipart `file`+`name`, **512 MB cap** → 413 — the HF
-  Provincetown mosaic is ~351 MB at full-res; the body is read into memory then shuttled to PG, so
-  the server needs matching memory headroom), `GET /admin/sonar-survey` (summary or 404),
+  (0035/0036) so 0044 has **no GUC**. Render/read backed by `spatial.GetSonarSurvey`/
+  `DeleteSonarSurvey`/`RenderSonarTile` (`internal/spatial/sonar.go`). **Ingest is ASYNC + windowed**
+  (see "Async raster ingest" below — migration 0055): the synchronous in-memory `IngestSonarSurvey`
+  was replaced, so a multi-hundred-MB mosaic never sits whole in server **or** DB memory. Endpoints:
+  `POST /admin/sonar-survey` (hand-mounted multipart `file`+`name`, **512 MB cap** → 413; **streams**
+  the upload to durable staging + enqueues a background ingest job, returns **202 + `IngestJob`**),
+  `GET /admin/sonar-survey/job` (the latest sonar `IngestJob` for the upload progress poll, or 404),
+  `GET /admin/sonar-survey` (the ACTIVE survey summary or 404 — an inactive one is mid-ingest),
   `DELETE /admin/sonar-survey` (204, cascades tiles), and public **`GET /map/sonar-tiles/{z}/{x}/{y}`**
   (tenant-required, no auth; `.png` suffix ok) → a 256×256 web-mercator **RGBA** PNG. **The render
   (`RenderSonarTile`) emits raw RGB + a coverage alpha (no colormap):** the depth clip→reproject→
@@ -474,13 +479,52 @@ PostGIS spatial domain + interactive maps.
   `sonar-raster` at the **very bottom** (below `depth-raster` + all vectors, `raster-opacity 0.85`);
   a **"Sonar"** layer-toggle group (`layerToggles.ts`, present when `hasSonarSurvey`, persisted
   per-browser like the others, slate `fill` swatch — **off-able**, all-visible by default); the
-  `AdminHarbor` "Survey data" panel gains a **Sonar** uploader (file + name + "Uploading…" state) +
-  **Remove sonar** (no datum/offset — it's imagery). Tests: migration 0044 up/down
-  (`migrate_sonar_test.go`), the ingest/RGBA-render/delete service test (`spatial/sonar_test.go`,
-  PNG-alpha-decoded: covered opaque + uncovered transparent), the upload/tiles/`hasSonarSurvey`/
-  404/403/400/delete-cascade e2e (`api/sonar_e2e_test.go`), and the `layerToggles` Sonar-group unit
-  test. The MapLibre raster layer itself is the jsdom carve-out. *(Future: LF mosaic; per-contact
-  overlays; configurable opacity.)*
+  `AdminHarbor` "Survey data" panel gains a **Sonar** uploader (file + name) + **Remove sonar** (no
+  datum/offset — it's imagery). The uploader is **async**: POST → 202 `IngestJob`, then the panel
+  **polls `GET /admin/sonar-survey/job`** (`pollSonarJob`, every 2 s) showing an **"Ingesting… N of M
+  windows"** progress bar, flashing success (reloads the now-active survey + map) or the job's error;
+  the poll **resumes on mount** if an ingest is mid-flight (without re-announcing a stale finished
+  one). Tests: migration 0044 up/down (`migrate_sonar_test.go`), the RGBA-render/delete service test
+  (`spatial/sonar_test.go`, PNG-alpha-decoded: covered opaque + uncovered transparent), the
+  **async** upload(202)→poll-job→tiles/`hasSonarSurvey`/404/403/delete-cascade e2e
+  (`api/sonar_e2e_test.go`, driving a real `ingest.Worker`), the `layerToggles` Sonar-group unit
+  test, and the web `AdminHarbor.sonar.test.tsx` (upload → "Ingesting…" → success summary; bad-CRS
+  now fails the **job**, not the upload). The MapLibre raster layer itself is the jsdom carve-out.
+  *(Future: LF mosaic; per-contact overlays; configurable opacity.)*
+- **Async raster ingest (large uploads; migration 0055, `internal/ingest` + `internal/storage` +
+  `internal/raster`):** the engine behind sonar's async upload — a generic, **memory-flat** path for
+  ingesting a multi-hundred-MB (→ multi-GB) raster without the server or DB ever holding it whole.
+  - **`ingest_jobs`** (tenant-scoped, RLS forced — migration 0055): `kind` (`'sonar'`), `status`
+    (`pending|running|succeeded|failed`), `staging_key`, `windows_total`/`windows_done` (progress),
+    `error_message`, `survey_id`. Migration 0055 also adds **`sonar_surveys.active`** (default true)
+    for an **atomic swap-in**: the windowed ingest builds a survey **inactive**, tiles into it over
+    minutes, then flips it active (dropping the prior) only on full success — so `GET /map` +
+    tiles + `GetSonarSurveyForTenant`/`SonarTileHasContent`/`RenderSonarTile` (all gated on `active`)
+    never show a half-rendered backdrop. (Down: drop column + table.)
+  - **`storage.Store`** abstracts durable staging: a **filesystem** store (dev/tests/single-instance
+    via `INGEST_STAGING_DIR`, default `$TMPDIR/harbor-ingest`) or an **S3-compatible** store
+    (`minio-go`, the Railway bucket — used when `S3_BUCKET` is set; `S3_ENDPOINT`/`S3_ACCESS_KEY_ID`/
+    `S3_SECRET_ACCESS_KEY`/`S3_REGION`/`S3_USE_SSL`). `storage.New(cfg)` picks one. The upload handler
+    **streams** the multipart file part to the Store (spills past 32 MB to a temp file — memory flat);
+    `ingest.Service.EnqueueSonar` stages + inserts a `pending` job (RLS) and returns the id (202).
+  - **`raster`** wraps the **GDAL CLI** (`gdalinfo -json` + `gdal_translate -srcwin … /vsistdout/`):
+    `IngestSonarWindowed` (`internal/ingest/sonar.go`) reads the staged GeoTIFF in **2048²-pixel
+    windows** (`raster.Window`, streamed — ≈ one window in memory) and tiles each window into
+    `sonar_raster_tiles` via the per-window `ST_FromGDALRaster`+`ST_Tile` (in-DB, one tx per window),
+    so the DB never `ST_FromGDALRaster`s the whole file either. Metric/projected-CRS gate →
+    `ErrBadRaster` (fails the job). **This needs the GDAL CLI on the server image** — see Deployment
+    (the runtime is now `debian:12-slim` + `gdal-bin`, NOT distroless).
+  - **`ingest.Worker`** is the background side: a single in-process goroutine (started in
+    `cmd/server/main.go`, like the expiration sweep) that **claims per tenant** (`ClaimNextIngestJob`
+    `FOR UPDATE SKIP LOCKED`, enumerate-tenants → `WithTenantTx` — the `SweepAllTenants` pattern),
+    runs the windowed ingest updating `windows_done`, and on success calls `OnComplete` →
+    `Server.ClearSonarTileCache`. It **resets stuck `running` jobs to failed on boot** (a crash/deploy
+    can't resume), drains on startup + a 30 s poll tick + a **notifier** poke (`Service.SetNotifier(
+    worker.Notify)` so an enqueue is picked up immediately). Jobs run **serially** (plenty for
+    occasional uploads). Tests: migration 0055 up/down (`db/migrate_ingest_jobs_test.go`),
+    `raster` (`gdal_test.go`, skips without GDAL), `ingest` (`sonar_test.go` windowed ingest +
+    `worker_e2e_test.go` claim→run→succeed lifecycle), and `storage` (`fs_test.go`). *(Future: the
+    same path for the depth GeoTIFF + other large rasters; multi-worker fan-out if volume grows.)*
 - **Everything is named.** `restricted_areas.name`, `mooring_fields.name`, `moorings.label`
   (all existed since 0013–0015) are now exposed everywhere: create takes a name (the editor
   prefills the next sequential default — "Restricted area N" / "Mooring field N" / "Mooring N" —
@@ -1755,7 +1799,11 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 - **Build:** `backend/Dockerfile` is multi-stage — `node` builds the SPA
   (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
   `internal/webui/public/`, `go:embed`s it (`internal/webui/embed.go`), and builds
-  `cmd/server` + `cmd/migrate` into a distroless image. `railway.json` (repo root) sets
+  `cmd/server` + `cmd/migrate`. The final runtime stage is **`debian:12-slim` + `gdal-bin` +
+  `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
+  **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
+  those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
+  HTTPS). The Go binaries are static (`CGO_ENABLED=0`). `railway.json` (repo root) sets
   builder=DOCKERFILE, `preDeployCommand=/migrate`, `startCommand=/server`, and
   **`watchPatterns:["**"]`** — Railway auto-detected this monorepo with a `/web/**` watch,
   which silently skipped backend-only pushes; `["**"]` makes every push to the connected
@@ -1777,6 +1825,12 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer). `PORT` is Railway-injected. Secrets live only in Railway vars, never git.
+  **Async-ingest staging (sonar):** unset → the local filesystem store under
+  `INGEST_STAGING_DIR` (default `$TMPDIR/harbor-ingest`), which is fine for the single `web`
+  instance; for durability/multi-instance set **`S3_BUCKET`** (+ `S3_ENDPOINT`,
+  `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_USE_SSL`) to use a Railway
+  object-storage bucket (a staged upload only needs to outlive the seconds-to-minutes between
+  the HTTP upload and the worker draining it). See "Async raster ingest" under Geospatial.
 - **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
   is either the apex or one tenant — not both. **`PLATFORM_HOST` is the apex
   `harbormaster.boats`** (super-admin console / marketing). A municipality's map needs its *own*

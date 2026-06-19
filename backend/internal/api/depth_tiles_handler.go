@@ -82,6 +82,10 @@ func (s *Server) clearSonarTileCache(tenantID uuid.UUID) {
 	}
 }
 
+// ClearSonarTileCache is the exported hook the async ingest worker calls when a windowed sonar
+// ingest finishes and the new survey is swapped in, so the next tile request renders fresh.
+func (s *Server) ClearSonarTileCache(tenantID uuid.UUID) { s.clearSonarTileCache(tenantID) }
+
 // handleDepthTile serves one color-by-depth XYZ PNG tile for the resolved tenant's bathymetry
 // survey. PUBLIC (tenant required) and hand-mounted (binary image/png) — the generated strict
 // GetDepthTile is intentionally NOT mounted. The y param may carry a ".png" suffix (MapLibre

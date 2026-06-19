@@ -18,11 +18,14 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
@@ -101,7 +104,22 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	vesselsvc := vessels.NewService(store)
 	profilesvc := profile.NewService(store)
 	mail := &captureMailer{}
-	handler := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc), resolver, sessions, store, nil)
+
+	// Async ingest: a shared filesystem-staged ingest service + a real background worker, so the
+	// sonar e2e drives the true async path (upload → enqueue → worker windows it → poll job).
+	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingestsvc := ingest.NewService(store, blob)
+	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc)
+	worker := ingest.NewWorker(store, blob)
+	worker.OnComplete(srv.ClearSonarTileCache)
+	ingestsvc.SetNotifier(worker.Notify)
+	wctx, wcancel := context.WithCancel(context.Background())
+	t.Cleanup(wcancel)
+	go worker.Run(wctx)
+	handler := api.NewRouter(srv, resolver, sessions, store, nil)
 
 	// This tenant is inserted directly via SQL (not platform.Create), so seed its built-in
 	// vessel types explicitly — mirrors the Mooring permit type seed above.

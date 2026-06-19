@@ -12,6 +12,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activateSonarSurvey = `-- name: ActivateSonarSurvey :exec
+UPDATE sonar_surveys SET active = true WHERE id = $1
+`
+
+func (q *Queries) ActivateSonarSurvey(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, activateSonarSurvey, id)
+	return err
+}
+
 const countMoorings = `-- name: CountMoorings :one
 SELECT COUNT(*) FROM moorings
 `
@@ -162,6 +171,17 @@ func (q *Queries) DeleteHarbor(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteInactiveSonarSurveys = `-- name: DeleteInactiveSonarSurveys :exec
+DELETE FROM sonar_surveys WHERE active = false
+`
+
+// Clear any leftover inactive survey (from a prior failed/interrupted async ingest) before
+// starting a new one. The current ACTIVE survey stays visible during the new windowed ingest.
+func (q *Queries) DeleteInactiveSonarSurveys(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteInactiveSonarSurveys)
+	return err
+}
+
 const deleteMooring = `-- name: DeleteMooring :exec
 DELETE FROM moorings WHERE id = $1
 `
@@ -186,6 +206,25 @@ DELETE FROM restricted_areas WHERE id = $1
 
 func (q *Queries) DeleteRestrictedArea(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteRestrictedArea, id)
+	return err
+}
+
+const deleteSonarSurveyByID = `-- name: DeleteSonarSurveyByID :exec
+DELETE FROM sonar_surveys WHERE id = $1
+`
+
+func (q *Queries) DeleteSonarSurveyByID(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSonarSurveyByID, id)
+	return err
+}
+
+const deleteSonarSurveysExcept = `-- name: DeleteSonarSurveysExcept :exec
+DELETE FROM sonar_surveys WHERE id <> $1
+`
+
+// On successful windowed ingest: drop every survey except the freshly-built one (the prior active).
+func (q *Queries) DeleteSonarSurveysExcept(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSonarSurveysExcept, id)
 	return err
 }
 
@@ -446,7 +485,7 @@ func (q *Queries) GetHarborSettings(ctx context.Context, tenantID uuid.UUID) (Ge
 const getSonarSurveyForTenant = `-- name: GetSonarSurveyForTenant :one
 SELECT id, name, source_srid,
        COALESCE(ST_AsGeoJSON(extent)::text, '')::text AS extent_json, created_at
-FROM sonar_surveys WHERE tenant_id = $1
+FROM sonar_surveys WHERE tenant_id = $1 AND active
 ORDER BY created_at DESC LIMIT 1
 `
 
@@ -458,6 +497,7 @@ type GetSonarSurveyForTenantRow struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+// The tenant's ACTIVE sonar survey (an inactive one is mid-ingest and must stay hidden).
 func (q *Queries) GetSonarSurveyForTenant(ctx context.Context, tenantID uuid.UUID) (GetSonarSurveyForTenantRow, error) {
 	row := q.db.QueryRow(ctx, getSonarSurveyForTenant, tenantID)
 	var i GetSonarSurveyForTenantRow
@@ -542,6 +582,37 @@ func (q *Queries) InsertSonarSurvey(ctx context.Context, arg InsertSonarSurveyPa
 		arg.Extent,
 	)
 	var i InsertSonarSurveyRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const insertSonarSurveyInactive = `-- name: InsertSonarSurveyInactive :one
+INSERT INTO sonar_surveys (tenant_id, name, source_srid, extent, active)
+VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326), false)
+RETURNING id, created_at
+`
+
+type InsertSonarSurveyInactiveParams struct {
+	TenantID   uuid.UUID   `json:"tenant_id"`
+	Name       string      `json:"name"`
+	SourceSrid int32       `json:"source_srid"`
+	Extent     interface{} `json:"extent"`
+}
+
+type InsertSonarSurveyInactiveRow struct {
+	ID        uuid.UUID          `json:"id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// Create a survey hidden from the map; the windowed ingest tiles into it, then flips it active.
+func (q *Queries) InsertSonarSurveyInactive(ctx context.Context, arg InsertSonarSurveyInactiveParams) (InsertSonarSurveyInactiveRow, error) {
+	row := q.db.QueryRow(ctx, insertSonarSurveyInactive,
+		arg.TenantID,
+		arg.Name,
+		arg.SourceSrid,
+		arg.Extent,
+	)
+	var i InsertSonarSurveyInactiveRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
 }
@@ -958,6 +1029,7 @@ WITH env AS (
      clipped AS (
        SELECT ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg, ROW(2,'LAST')::unionarg, ROW(3,'LAST')::unionarg]) AS rast
        FROM sonar_raster_tiles t
+       JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
        WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
        HAVING ST_Union(t.rast, ARRAY[ROW(1,'LAST')::unionarg]) IS NOT NULL
      ),
@@ -1041,6 +1113,7 @@ WITH env AS (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857),
      env_native AS (SELECT ST_Transform((SELECT e3857 FROM env), $4::int) AS en)
 SELECT EXISTS(
          SELECT 1 FROM sonar_raster_tiles t
+         JOIN sonar_surveys s ON s.id = t.survey_id AND s.active
          WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
        )::bool AS has_content
 `
@@ -1052,9 +1125,10 @@ type SonarTileHasContentParams struct {
 	Srid int32 `json:"srid"`
 }
 
-// Cheap guard: does ANY of the tenant's sonar tiles intersect this 3857 tile envelope (after
-// transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false (the clip
-// would be NULL ⇒ ST_AsPNG errors), returning a 204.
+// Cheap guard: does ANY of the tenant's ACTIVE sonar tiles intersect this 3857 tile envelope
+// (after transforming it into the survey's native CRS)? The renderer skips ST_AsPNG when false
+// (the clip would be NULL ⇒ ST_AsPNG errors), returning a 204. Joins sonar_surveys so a survey
+// still being built (inactive) never renders.
 func (q *Queries) SonarTileHasContent(ctx context.Context, arg SonarTileHasContentParams) (bool, error) {
 	row := q.db.QueryRow(ctx, sonarTileHasContent,
 		arg.Z,
