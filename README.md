@@ -85,21 +85,23 @@ Then open the two demo tenants — same code, different data and branding:
 
 ## Accounts & auth
 
-- **Boaters/users** self-register and sign in at their municipality's host
-  (`http://provincetown.localhost:5173/register`). Email is unique per municipality —
-  the same address can hold separate accounts at different municipalities.
+- **One global identity per email.** A person signs in once with a single credential that
+  works at any host; at the apex they get a **municipality chooser** (a sole destination is
+  seamless), and their profile/vessels/insurance are visible to each municipality they use.
+  `users` is a per-municipality **membership** linking a global `identities` row to a tenant
+  with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
   `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
   (`harbor logs`) so dev works without a provider.
-- **First super-admin** (the only cross-tenant role) is created directly in the DB,
-  then claims a password at the apex:
+- **First super-admin** is a global identity flagged `is_platform_admin`, created directly
+  in the DB, then claims a password at the apex:
   ```sql
-  INSERT INTO platform_admins (email, status) VALUES ('you@example.com', 'active');
+  INSERT INTO identities (email, is_platform_admin, status)
+  VALUES ('you@example.com', true, 'active');
   ```
   Then open `http://harbor.app/reset` (or your apex host), request a link, and set a
-  password — grab the link from `harbor logs` in dev. Super-admins sign in only at
-  the apex; they then create each municipality's first admin, who manages their own
-  admins from the "Manage admins" page.
+  password — grab the link from `harbor logs` in dev. A super-admin then creates each
+  municipality's first admin, who manages their own admins from the "Manage admins" page.
 
 ## Harbor map
 
