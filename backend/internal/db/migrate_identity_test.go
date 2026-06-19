@@ -1032,3 +1032,91 @@ func TestMigration0052DropLegacyAuth(t *testing.T) {
 		}
 	}
 }
+
+// TestMigration0054UsersFinalize proves migration 0054: users.identity_id becomes NOT NULL with a
+// UNIQUE(tenant_id, identity_id) constraint, and the dead credential/profile columns are dropped.
+// The down re-adds the columns + relaxes the constraints — a clean up -> down -> up round-trip.
+func TestMigration0054UsersFinalize(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	sqlDB, err := sql.Open("pgx", superDSN)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer sqlDB.Close()
+	src, err := iofs.New(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("source: %v", err)
+	}
+	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
+	if err != nil {
+		t.Fatalf("driver: %v", err)
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
+	if err != nil {
+		t.Fatalf("migrate init: %v", err)
+	}
+
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("super pool: %v", err)
+	}
+	defer superPool.Close()
+
+	dead := []string{"password_hash", "email_verified_at", "display_name", "profile_values"}
+
+	// Up to 0053 — users still has the dead columns and a nullable identity_id.
+	if err := m.Migrate(53); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 53: %v", err)
+	}
+	for _, col := range dead {
+		if !columnExists(ctx, t, superPool, "users", col) {
+			t.Fatalf("before 0054, users.%s should still exist", col)
+		}
+	}
+
+	// Step up to 0054 — identity_id NOT NULL, dead columns dropped.
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("step up 0054: %v", err)
+	}
+	var isNullable string
+	if err := superPool.QueryRow(ctx,
+		`SELECT is_nullable FROM information_schema.columns WHERE table_name='users' AND column_name='identity_id'`).Scan(&isNullable); err != nil {
+		t.Fatalf("read identity_id nullability: %v", err)
+	}
+	if isNullable != "NO" {
+		t.Fatalf("after 0054, users.identity_id should be NOT NULL, got is_nullable=%q", isNullable)
+	}
+	for _, col := range dead {
+		if columnExists(ctx, t, superPool, "users", col) {
+			t.Fatalf("after 0054 up, users.%s should be dropped", col)
+		}
+	}
+	var hasUnique bool
+	if err := superPool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='users_tenant_identity_key')`).Scan(&hasUnique); err != nil {
+		t.Fatalf("check unique constraint: %v", err)
+	}
+	if !hasUnique {
+		t.Fatalf("after 0054, users_tenant_identity_key unique constraint should exist")
+	}
+
+	// Structural up -> down -> up reversibility for 0054.
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("step down 0054: %v", err)
+	}
+	for _, col := range dead {
+		if !columnExists(ctx, t, superPool, "users", col) {
+			t.Fatalf("after 0054 down, users.%s should be re-added", col)
+		}
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("re-apply 0054: %v", err)
+	}
+	for _, col := range dead {
+		if columnExists(ctx, t, superPool, "users", col) {
+			t.Fatalf("after re-applying 0054, users.%s should be dropped", col)
+		}
+	}
+}

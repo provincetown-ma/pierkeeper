@@ -146,10 +146,10 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 // owner key for global vessels/insurance). ok=false when the membership/identity is absent.
 func (s *Server) resolveMemberIdentity(ctx context.Context, tid, memberID uuid.UUID) (uuid.UUID, bool) {
 	u, err := s.auth.GetAdminUser(ctx, tid, memberID)
-	if err != nil || !u.IdentityID.Valid {
+	if err != nil {
 		return uuid.Nil, false
 	}
-	return uuid.UUID(u.IdentityID.Bytes), true
+	return u.IdentityID, true
 }
 
 // GetAdminUserVessels lists one tenant user's vessels for the HM (tenant admin only) — scoped to

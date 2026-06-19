@@ -31,9 +31,10 @@ FOR UPDATE SKIP LOCKED;
 -- The ordered waitlist for a permit type, for the admin view.
 SELECT a.id, a.status, a.waitlisted_at,
        rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at) AS position,
-       u.email, u.display_name
+       u.email, i.display_name
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
+  JOIN identities i ON i.id = u.identity_id
 WHERE a.permit_type_id = $1 AND a.status IN ('waitlisted','offered')
 ORDER BY a.waitlisted_at;
 

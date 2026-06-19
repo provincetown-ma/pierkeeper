@@ -320,8 +320,8 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 		t.Fatalf("seed gloucester identity: %v", err)
 	}
 	if _, err := e.superPool.Exec(ctx,
-		`INSERT INTO users (tenant_id,identity_id,email,role,status,password_hash,email_verified_at,display_name)
-		 VALUES ($1,$2,'boss@gloucester.test','admin','active',$3,now(),'GL Admin')`, gtid, glIdentity, ghash); err != nil {
+		`INSERT INTO users (tenant_id,identity_id,email,role,status)
+		 VALUES ($1,$2,'boss@gloucester.test','admin','active')`, gtid, glIdentity); err != nil {
 		t.Fatalf("seed gloucester admin: %v", err)
 	}
 	gl := e.client(t, "gloucester.localhost")

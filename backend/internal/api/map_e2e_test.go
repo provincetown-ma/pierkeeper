@@ -78,8 +78,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 		t.Fatal(err)
 	}
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id,identity_id,email,role,status,password_hash,email_verified_at,display_name)
-		 VALUES ($1,$2,'boss@ptown.test','admin','active',$3,now(),'Boss Admin') RETURNING id`, tid, adminIdentity, hash).Scan(&ownerID); err != nil {
+		`INSERT INTO users (tenant_id,identity_id,email,role,status)
+		 VALUES ($1,$2,'boss@ptown.test','admin','active') RETURNING id`, tid, adminIdentity).Scan(&ownerID); err != nil {
 		t.Fatal(err)
 	}
 

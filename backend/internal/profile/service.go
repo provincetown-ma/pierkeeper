@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -261,7 +260,7 @@ func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, in
 		if ProfileComplete(schema, merged) {
 			// Clear the person's conditional permits at THIS tenant (their membership here).
 			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{
-				IdentityID: pgtype.UUID{Bytes: identityID, Valid: true}, TenantID: tid,
+				IdentityID: identityID, TenantID: tid,
 			}); e == nil {
 				if e := q.ClearConditionalForHolder(ctx, m.ID); e != nil {
 					return e

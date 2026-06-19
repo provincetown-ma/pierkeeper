@@ -50,11 +50,12 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ps.label, '') AS permit_spot_label,
-       u.email AS holder_email, u.display_name AS holder_name
+       u.email AS holder_email, i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
 ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one
@@ -70,10 +71,11 @@ SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'acti
 SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
        pt.name AS permit_type_name, pt.price_cents, pt.gl_code, pt.billing_period,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
-       u.display_name AS holder_name
+       i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
 WHERE pm.id = $1 AND pm.holder_user_id = $2;
 
 -- name: RenewPermit :one

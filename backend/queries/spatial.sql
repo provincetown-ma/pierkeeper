@@ -83,8 +83,10 @@ DELETE FROM mooring_fields WHERE id = $1;
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
        m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       u.display_name AS owner_name, u.email AS owner_email
-FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
+       i.display_name AS owner_name, u.email AS owner_email
+FROM moorings m
+  LEFT JOIN users u ON u.id = m.owner_user_id
+  LEFT JOIN identities i ON i.id = u.identity_id
 ORDER BY m.created_at;
 
 -- name: ListPublicMoorings :many
@@ -95,8 +97,10 @@ ORDER BY m.created_at;
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
        m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       u.display_name AS owner_name, u.email AS owner_email
-FROM moorings m LEFT JOIN users u ON u.id = m.owner_user_id
+       i.display_name AS owner_name, u.email AS owner_email
+FROM moorings m
+  LEFT JOIN users u ON u.id = m.owner_user_id
+  LEFT JOIN identities i ON i.id = u.identity_id
 WHERE m.status NOT IN ('expired','removed','derelict')
 ORDER BY m.created_at;
 
@@ -212,7 +216,9 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom)
 SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
-SELECT id, email, display_name FROM users WHERE status = 'active' ORDER BY email;
+SELECT u.id, u.email, i.display_name FROM users u
+  JOIN identities i ON i.id = u.identity_id
+WHERE u.status = 'active' ORDER BY u.email;
 
 -- ---------- depth surveys (in-DB GeoTIFF ingest via postgis_raster / GDAL) ----------
 -- The raster never crosses the sqlc boundary as a Go type: uploaded GeoTIFF bytes go IN as

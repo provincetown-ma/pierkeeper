@@ -74,7 +74,8 @@ func setup(t *testing.T) *fixture {
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO moorings (tenant_id, geom, status) VALUES ('%s', ST_GeomFromText('POINT(-70.180 42.050)',4326),'available') RETURNING id`, tid)).Scan(&mid))
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO mooring_fields (tenant_id, name, geom) VALUES ('%s','Field', ST_GeomFromText('POLYGON((-70.179 42.044,-70.176 42.044,-70.176 42.047,-70.179 42.047,-70.179 42.044))',4326)) RETURNING id`, tid)).Scan(&cb))
 	var adminID uuid.UUID
-	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO users (tenant_id,email,role,status) VALUES ('%s','admin@app.test','admin','active') RETURNING id`, tid)).Scan(&adminID))
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status) VALUES ('admin@app.test','active') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'admin@app.test','admin','active' FROM i RETURNING id`, tid)).Scan(&adminID))
 
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
 	must(err)

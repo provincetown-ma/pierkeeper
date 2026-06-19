@@ -112,13 +112,13 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email,
 		if e != nil {
 			return e
 		}
-		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID}); e == nil {
+		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
 			return ErrEmailTaken
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
 		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleUser,
+			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleUser,
 		})
 		if e != nil {
 			return e
@@ -155,7 +155,7 @@ func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID,
 		if e != nil {
 			return e
 		}
-		m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID})
+		m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
 		if e == nil {
 			membershipID = m.ID
 			return nil
@@ -164,7 +164,7 @@ func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID,
 			return e
 		}
 		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleUser,
+			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleUser,
 		})
 		if e != nil {
 			return e
@@ -355,13 +355,13 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, hos
 		if e != nil {
 			return e
 		}
-		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID}); e == nil {
+		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
 			return ErrEmailTaken
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
 		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: pgUUID(identityID), Email: email, Role: RoleAdmin,
+			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleAdmin,
 		})
 		if e != nil {
 			return e

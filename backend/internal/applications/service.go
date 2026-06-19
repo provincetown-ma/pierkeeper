@@ -190,7 +190,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 			toEmail = i.Email
 			cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
-				TenantID: tenantID, IdentityID: pgtype.UUID{Bytes: identityID, Valid: true},
+				TenantID: tenantID, IdentityID: identityID,
 				Email: i.Email, Role: "user",
 			})
 			if ce != nil {
@@ -216,12 +216,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			} else {
 				return e
 			}
-			idParam := pgtype.UUID{Bytes: identityID, Valid: true}
-			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: idParam, TenantID: tenantID}); e == nil {
+			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
 				userID = m.ID
 			} else if errors.Is(e, pgx.ErrNoRows) {
 				cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
-					TenantID: tenantID, IdentityID: idParam, Email: lowEmail, Role: "user",
+					TenantID: tenantID, IdentityID: identityID, Email: lowEmail, Role: "user",
 				})
 				if ce != nil {
 					return ce

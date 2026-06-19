@@ -47,7 +47,7 @@ func holderIdentityID(ctx context.Context, q *gen.Queries, membershipID uuid.UUI
 	if err != nil {
 		return uuid.Nil, err
 	}
-	return uuid.UUID(u.IdentityID.Bytes), nil
+	return u.IdentityID, nil
 }
 
 func decodeProfileValues(raw []byte) map[string]any {

@@ -215,6 +215,7 @@ func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantI
 //   - other mooring type (no offered_mooring_id): → `approved` (the HM finalizes placement +
 //     number in the workspace).
 //   - any non-mooring spatial mode: → `granted` (mints the permit; spot auto-assigned at grant).
+//
 // Position-holding ends in every case.
 func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {

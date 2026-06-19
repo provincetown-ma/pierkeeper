@@ -330,17 +330,13 @@ type TenantDomain struct {
 }
 
 type User struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	Email           string             `json:"email"`
-	Role            string             `json:"role"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	Status          string             `json:"status"`
-	DisplayName     *string            `json:"display_name"`
-	ProfileValues   []byte             `json:"profile_values"`
-	IdentityID      pgtype.UUID        `json:"identity_id"`
+	ID         uuid.UUID          `json:"id"`
+	TenantID   uuid.UUID          `json:"tenant_id"`
+	Email      string             `json:"email"`
+	Role       string             `json:"role"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	Status     string             `json:"status"`
+	IdentityID uuid.UUID          `json:"identity_id"`
 }
 
 type Vessel struct {

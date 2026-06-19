@@ -42,8 +42,13 @@ func TestCrossTenantIsolation(t *testing.T) {
 		tenantB); err != nil {
 		t.Fatalf("seed domain B: %v", err)
 	}
-	if _, err := superPool.Exec(ctx,
-		`INSERT INTO users (tenant_id, email, role) VALUES ($1,'a@ptown.test','user'),($2,'b@gloucester.test','user')`,
+	// users are memberships of a global identity (identity_id NOT NULL since migration 0054).
+	if _, err := superPool.Exec(ctx, `
+		WITH ia AS (INSERT INTO identities (email,status) VALUES ('a@ptown.test','active') RETURNING id),
+		     ib AS (INSERT INTO identities (email,status) VALUES ('b@gloucester.test','active') RETURNING id)
+		INSERT INTO users (tenant_id, identity_id, email, role)
+		VALUES ($1,(SELECT id FROM ia),'a@ptown.test','user'),
+		       ($2,(SELECT id FROM ib),'b@gloucester.test','user')`,
 		tenantA, tenantB); err != nil {
 		t.Fatalf("seed users: %v", err)
 	}

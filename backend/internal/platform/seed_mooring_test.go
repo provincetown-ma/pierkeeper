@@ -353,7 +353,7 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 		t.Fatalf("seed tenant: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO users (tenant_id,email,role) VALUES ($1,'charge@example.com','user') RETURNING id`, tid).Scan(&uid); err != nil {
+		`WITH i AS (INSERT INTO identities (email,status) VALUES ('charge@example.com','active') RETURNING id) INSERT INTO users (tenant_id,identity_id,email,role) SELECT $1, id, 'charge@example.com', 'user' FROM i RETURNING id`, tid).Scan(&uid); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,

@@ -19,19 +19,19 @@ RETURNING id, tenant_id, identity_id, email, role, status
 `
 
 type CreateMembershipParams struct {
-	TenantID   uuid.UUID   `json:"tenant_id"`
-	IdentityID pgtype.UUID `json:"identity_id"`
-	Email      string      `json:"email"`
-	Role       string      `json:"role"`
+	TenantID   uuid.UUID `json:"tenant_id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
 }
 
 type CreateMembershipRow struct {
-	ID         uuid.UUID   `json:"id"`
-	TenantID   uuid.UUID   `json:"tenant_id"`
-	IdentityID pgtype.UUID `json:"identity_id"`
-	Email      string      `json:"email"`
-	Role       string      `json:"role"`
-	Status     string      `json:"status"`
+	ID         uuid.UUID `json:"id"`
+	TenantID   uuid.UUID `json:"tenant_id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	Status     string    `json:"status"`
 }
 
 // The unified-identity membership insert: links a global identity to a tenant. email is
@@ -55,53 +55,6 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return i, err
 }
 
-const createUserAccount = `-- name: CreateUserAccount :one
-INSERT INTO users (tenant_id, email, role, status, password_hash, display_name)
-VALUES ($1, $2, $3, 'active', $4, $5)
-RETURNING id, tenant_id, email, role, status, password_hash, email_verified_at, display_name
-`
-
-type CreateUserAccountParams struct {
-	TenantID     uuid.UUID `json:"tenant_id"`
-	Email        string    `json:"email"`
-	Role         string    `json:"role"`
-	PasswordHash *string   `json:"password_hash"`
-	DisplayName  *string   `json:"display_name"`
-}
-
-type CreateUserAccountRow struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	Email           string             `json:"email"`
-	Role            string             `json:"role"`
-	Status          string             `json:"status"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName     *string            `json:"display_name"`
-}
-
-func (q *Queries) CreateUserAccount(ctx context.Context, arg CreateUserAccountParams) (CreateUserAccountRow, error) {
-	row := q.db.QueryRow(ctx, createUserAccount,
-		arg.TenantID,
-		arg.Email,
-		arg.Role,
-		arg.PasswordHash,
-		arg.DisplayName,
-	)
-	var i CreateUserAccountRow
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.Email,
-		&i.Role,
-		&i.Status,
-		&i.PasswordHash,
-		&i.EmailVerifiedAt,
-		&i.DisplayName,
-	)
-	return i, err
-}
-
 const deactivateUser = `-- name: DeactivateUser :exec
 UPDATE users SET status = 'deactivated' WHERE id = $1
 `
@@ -111,59 +64,28 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const getUserByEmail = `-- name: GetUserByEmail :one
-
-SELECT id, tenant_id, email, role, status, password_hash, email_verified_at, display_name
-FROM users WHERE email = $1
-`
-
-type GetUserByEmailRow struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	Email           string             `json:"email"`
-	Role            string             `json:"role"`
-	Status          string             `json:"status"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName     *string            `json:"display_name"`
-}
-
-// Tenant-realm queries (GetUserByEmail/GetUserByID/ListTenantAdmins/Create/Set...
-// /token consume) run inside WithTenantTx, so RLS scopes them to the current tenant.
-// Platform queries run on the plain pool (platform_admins/platform tokens are not RLS'd).
-func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error) {
-	row := q.db.QueryRow(ctx, getUserByEmail, email)
-	var i GetUserByEmailRow
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.Email,
-		&i.Role,
-		&i.Status,
-		&i.PasswordHash,
-		&i.EmailVerifiedAt,
-		&i.DisplayName,
-	)
-	return i, err
-}
-
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, tenant_id, identity_id, email, role, status, password_hash, email_verified_at, display_name
-FROM users WHERE id = $1
+
+SELECT u.id, u.tenant_id, u.identity_id, u.email, u.role, u.status,
+       i.email_verified_at, i.display_name
+FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1
 `
 
 type GetUserByIDRow struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
-	IdentityID      pgtype.UUID        `json:"identity_id"`
+	IdentityID      uuid.UUID          `json:"identity_id"`
 	Email           string             `json:"email"`
 	Role            string             `json:"role"`
 	Status          string             `json:"status"`
-	PasswordHash    *string            `json:"password_hash"`
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName     *string            `json:"display_name"`
 }
 
+// Tenant memberships (users) run inside WithTenantTx, so RLS scopes them to the current tenant.
+// The credential, verification, display_name + global profile live on the joined identity
+// (migration 0054 dropped the dead users credential/profile columns).
+// A membership + the identity-owned display_name/email_verified.
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i GetUserByIDRow
@@ -174,7 +96,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.Email,
 		&i.Role,
 		&i.Status,
-		&i.PasswordHash,
 		&i.EmailVerifiedAt,
 		&i.DisplayName,
 	)
@@ -182,8 +103,9 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 }
 
 const listTenantAdmins = `-- name: ListTenantAdmins :many
-SELECT id, email, role, status, email_verified_at, display_name, created_at
-FROM users WHERE role = 'admin' ORDER BY created_at
+SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
+FROM users u JOIN identities i ON i.id = u.identity_id
+WHERE u.role = 'admin' ORDER BY u.created_at
 `
 
 type ListTenantAdminsRow struct {
@@ -225,9 +147,10 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 }
 
 const listTenantUsers = `-- name: ListTenantUsers :many
-SELECT u.id, u.email, u.role, u.status, u.email_verified_at, u.display_name, u.created_at,
+SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
+JOIN identities i ON i.id = u.identity_id
 LEFT JOIN (SELECT identity_id, count(*) AS cnt FROM vessels GROUP BY identity_id) vc ON vc.identity_id = u.identity_id
 WHERE ($1::text = 'all' OR u.role = $1::text)
 ORDER BY u.created_at
@@ -244,11 +167,9 @@ type ListTenantUsersRow struct {
 	VesselCount     int32              `json:"vessel_count"`
 }
 
-// All tenant users (RLS-scoped), optionally filtered by role, with a vessel count.
-// role: 'all' (no filter), 'admin', or 'user'. The platform console keeps using the
-// admins-only ListTenantAdmins; this powers the broadened /admin/users directory.
-// Vessels are global (identity-owned), so the per-user vessel count is the count of that
-// person's identity's vessels (joined by identity_id, not the dropped vessels.user_id).
+// All tenant users (RLS-scoped), optionally filtered by role, with a global vessel count.
+// role: 'all' (no filter), 'admin', or 'user'. display_name/email_verified come from the
+// identity; the vessel count is the person's identity's (global) vessels.
 func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenantUsersRow, error) {
 	rows, err := q.db.Query(ctx, listTenantUsers, role)
 	if err != nil {
@@ -284,29 +205,5 @@ UPDATE users SET status = 'active' WHERE id = $1
 
 func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, reactivateUser, id)
-	return err
-}
-
-const setUserPassword = `-- name: SetUserPassword :exec
-UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
-WHERE id = $1
-`
-
-type SetUserPasswordParams struct {
-	ID           uuid.UUID `json:"id"`
-	PasswordHash *string   `json:"password_hash"`
-}
-
-func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
-	_, err := q.db.Exec(ctx, setUserPassword, arg.ID, arg.PasswordHash)
-	return err
-}
-
-const setUserVerified = `-- name: SetUserVerified :exec
-UPDATE users SET email_verified_at = now() WHERE id = $1
-`
-
-func (q *Queries) SetUserVerified(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, setUserVerified, id)
 	return err
 }

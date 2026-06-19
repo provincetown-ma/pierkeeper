@@ -12,9 +12,13 @@ import (
 )
 
 const clearConditionalForHolder = `-- name: ClearConditionalForHolder :exec
+
 UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional
 `
 
+// Profile VALUES are global (identity-owned) — read/written via the identity queries
+// (GetIdentityProfileValues / UpdateIdentityProfileValues / SetIdentityDisplayName in
+// queries/identities.sql). The old users.profile_values queries were removed with migration 0054.
 func (q *Queries) ClearConditionalForHolder(ctx context.Context, holderUserID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearConditionalForHolder, holderUserID)
 	return err
@@ -38,17 +42,6 @@ DELETE FROM profile_fields WHERE tenant_id = $1
 func (q *Queries) DeleteProfileFields(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteProfileFields, tenantID)
 	return err
-}
-
-const getUserProfileValues = `-- name: GetUserProfileValues :one
-SELECT profile_values FROM users WHERE id = $1
-`
-
-func (q *Queries) GetUserProfileValues(ctx context.Context, id uuid.UUID) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getUserProfileValues, id)
-	var profile_values []byte
-	err := row.Scan(&profile_values)
-	return profile_values, err
 }
 
 const insertProfileField = `-- name: InsertProfileField :exec
@@ -124,22 +117,4 @@ func (q *Queries) ListProfileFields(ctx context.Context) ([]ListProfileFieldsRow
 		return nil, err
 	}
 	return items, nil
-}
-
-const updateUserProfile = `-- name: UpdateUserProfile :exec
-UPDATE users
-SET profile_values = $1,
-    display_name   = COALESCE($2, display_name)
-WHERE id = $3
-`
-
-type UpdateUserProfileParams struct {
-	ProfileValues []byte    `json:"profile_values"`
-	DisplayName   *string   `json:"display_name"`
-	ID            uuid.UUID `json:"id"`
-}
-
-func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) error {
-	_, err := q.db.Exec(ctx, updateUserProfile, arg.ProfileValues, arg.DisplayName, arg.ID)
-	return err
 }

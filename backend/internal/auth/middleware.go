@@ -60,7 +60,7 @@ func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID)
 	if tenant, ok := tenancy.FromContext(ctx); ok {
 		// Resolve the membership for THIS host (RLS-scoped). Absent => role-less visitor.
 		_ = store.WithTenantTx(ctx, tenant.ID, func(q *gen.Queries) error {
-			m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenant.ID})
+			m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenant.ID})
 			if e == nil && m.Status == "active" {
 				id.TenantID = tenant.ID
 				id.MembershipID = m.ID

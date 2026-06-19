@@ -150,17 +150,17 @@ FROM users WHERE identity_id = $1 AND tenant_id = $2
 `
 
 type GetMembershipParams struct {
-	IdentityID pgtype.UUID `json:"identity_id"`
-	TenantID   uuid.UUID   `json:"tenant_id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	TenantID   uuid.UUID `json:"tenant_id"`
 }
 
 type GetMembershipRow struct {
-	ID         uuid.UUID   `json:"id"`
-	TenantID   uuid.UUID   `json:"tenant_id"`
-	IdentityID pgtype.UUID `json:"identity_id"`
-	Email      string      `json:"email"`
-	Role       string      `json:"role"`
-	Status     string      `json:"status"`
+	ID         uuid.UUID `json:"id"`
+	TenantID   uuid.UUID `json:"tenant_id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	Status     string    `json:"status"`
 }
 
 // NOTE: the cross-tenant membership read for the apex chooser does NOT live here — `users` is

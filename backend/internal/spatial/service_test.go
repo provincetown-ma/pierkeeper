@@ -32,7 +32,9 @@ func TestGetMapAssemblyAndVisibility(t *testing.T) {
 		}
 	}
 	must(pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('m','M') RETURNING id`).Scan(&tid))
-	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO users (tenant_id,email,role,status,display_name) VALUES ('%s','owner@m.test','user','active','Olive Owner') RETURNING id`, tid)).Scan(&ownerID))
+	// The owner's display name lives on the GLOBAL identity (migration 0054 dropped users.display_name).
+	must(pool.QueryRow(ctx, fmt.Sprintf(`WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('owner@m.test','active','Olive Owner') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT '%s', id, 'owner@m.test','user','active' FROM i RETURNING id`, tid)).Scan(&ownerID))
 	for _, s := range []string{
 		fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id, ownership_visibility, center_lng, center_lat) VALUES ('%s','occupancy_only',-70.18,42.05)`, tid),
 		fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid),

@@ -12,14 +12,9 @@ DELETE FROM profile_fields WHERE tenant_id = $1;
 -- name: CountProfileFields :one
 SELECT count(*) FROM profile_fields;
 
--- name: GetUserProfileValues :one
-SELECT profile_values FROM users WHERE id = $1;
-
--- name: UpdateUserProfile :exec
-UPDATE users
-SET profile_values = sqlc.arg(profile_values),
-    display_name   = COALESCE(sqlc.narg(display_name), display_name)
-WHERE id = sqlc.arg(id);
+-- Profile VALUES are global (identity-owned) — read/written via the identity queries
+-- (GetIdentityProfileValues / UpdateIdentityProfileValues / SetIdentityDisplayName in
+-- queries/identities.sql). The old users.profile_values queries were removed with migration 0054.
 
 -- name: ClearConditionalForHolder :exec
 UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional;

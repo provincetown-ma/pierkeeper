@@ -21,7 +21,7 @@ const handoffTTL = 60 * time.Second
 func (s *Service) MintHandoff(ctx context.Context, identityID, tenantID uuid.UUID) (string, error) {
 	var ok bool
 	if e := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		_, err := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: pgUUID(identityID), TenantID: tenantID})
+		_, err := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
