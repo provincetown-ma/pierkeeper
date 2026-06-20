@@ -313,8 +313,13 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   email (incl. automated notices) with a friendly kind label + the delivered→opened→clicked timeline
   (`EmailStatusLine`). Note shown to the HM: open tracking can be blocked by some mail apps, so "not
   opened" isn't proof it wasn't read.
-- **Prod setup (one-time):** in the Postmark server, enable Open + Link tracking and point a webhook
-  at `https://<host>/api/v1/webhooks/postmark` with basic-auth password = `POSTMARK_WEBHOOK_SECRET`.
+- **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
+  covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
+  apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
+  **Webhooks API** (one webhook, id 24647455, `MessageStream:"outbound"`, all triggers Open/Click/Delivery/
+  Bounce/SpamComplaint, `HttpAuth` basic-auth Username `postmark` / Password = `POSTMARK_WEBHOOK_SECRET`).
+  Open + Link tracking are enabled on the server. To rotate the secret: reset `POSTMARK_WEBHOOK_SECRET` on
+  the Railway web service AND update the webhook's `HttpAuth.Password` via `PUT /webhooks/24647455`.
   Tracking only produces data in prod (the dev LogMailer returns no MessageID). **Holder renewal/
   expiration NOTICES themselves are a follow-up** (Phase 2) — the engine doesn't yet email the
   current holder before/at expiry; tracking is wired for every email that DOES send today.
