@@ -1,7 +1,10 @@
 package spatial_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"image/png"
 	"math"
 	"testing"
 
@@ -11,6 +14,26 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
+
+// assertDepthPNG decodes a rendered depth tile and checks it is 256×256 with ≥1 opaque pixel.
+func assertDepthPNG(data []byte) error {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	b := img.Bounds()
+	if b.Dx() != 256 || b.Dy() != 256 {
+		return fmt.Errorf("bounds %v, want 256x256", b)
+	}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a>>8 == 255 {
+				return nil // found an opaque (covered) pixel
+			}
+		}
+	}
+	return fmt.Errorf("no opaque pixel — tile rendered empty")
+}
 
 // tileForLngLat computes the XYZ (web-mercator) tile column/row containing a lng/lat at zoom z.
 func tileForLngLat(lng, lat float64, z int) (x, y int) {
@@ -80,6 +103,12 @@ func TestRenderDepthTile(t *testing.T) {
 		if png[i] != b {
 			t.Fatalf("PNG signature byte %d = %#x, want %#x", i, png[i], b)
 		}
+	}
+
+	// Decode it: a 256×256 image with at least one opaque (data-covered) pixel — the Go
+	// compositor (color ramp + hillshade + crosshatch) ran over the resampled elevation grid.
+	if err := assertDepthPNG(png); err != nil {
+		t.Fatalf("covering tile PNG: %v", err)
 	}
 
 	// --- far-away tile → no content ---

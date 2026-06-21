@@ -4,11 +4,11 @@
 package spatial
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"strings"
+	"image/png"
 	"time"
 
 	"github.com/google/uuid"
@@ -764,65 +764,67 @@ func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) err
 	})
 }
 
-// depthColorMap builds the PostGIS ST_ColorMap string (in ELEVATION space) for the depth-tile
-// ramp from a survey's MLLW-relative depth range. The raster band stores NAVD88 elevations
-// (negative-down); depth = lowWaterOffsetM − elevation, so the shallowest charted depth
-// (minDepthM) maps to the HIGHEST elevation (eShallow = offset − minDepth) and the deepest
-// (maxDepthM) to the LOWEST (eDeep = offset − maxDepth). ST_ColorMap wants stops in DESCENDING
-// value order, so we emit eShallow → eDeep. Colors go warm (shallow = red/orange) → cool (deep =
-// blue), and a trailing "nv 0 0 0 0" makes NODATA fully transparent. Degenerate (min==max)
-// ranges still yield a valid ramp.
-func depthColorMap(lowWaterOffsetM, minDepthM, maxDepthM float64) string {
-	eShallow := lowWaterOffsetM - minDepthM // highest elevation (shallow)
-	eDeep := lowWaterOffsetM - maxDepthM    // lowest elevation (deep)
-
-	// 5-stop warm→cool ramp (shallow first). RGB picked so red dominates at the shallow end and
-	// blue dominates at the deep end (asserted by the unit test).
-	colors := [][3]int{
-		{215, 48, 39},   // shallow: red
-		{252, 141, 89},  // orange
-		{255, 255, 191}, // pale yellow (mid)
-		{145, 191, 219}, // light blue
-		{49, 54, 149},   // deep: dark blue
-	}
-	n := len(colors)
-	var b strings.Builder
-	if eShallow == eDeep {
-		// Flat survey: a single opaque stop + nodata.
-		fmt.Fprintf(&b, "%g %d %d %d 255\n", eShallow, colors[0][0], colors[0][1], colors[0][2])
-		b.WriteString("nv 0 0 0 0")
-		return b.String()
-	}
-	for i := 0; i < n; i++ {
-		// t = 0 at shallow → 1 at deep; elevation descends from eShallow to eDeep.
-		frac := float64(i) / float64(n-1)
-		elev := eShallow + (eDeep-eShallow)*frac
-		c := colors[i]
-		fmt.Fprintf(&b, "%g %d %d %d 255\n", elev, c[0], c[1], c[2])
-	}
-	b.WriteString("nv 0 0 0 0")
-	return b.String()
-}
+// depthElevationDumpSQL resamples the tenant's depth raster onto a buffered 264×264 web-mercator
+// grid aligned to the z/x/y tile (the 256 tile + 4 px each side, so the Go hillshade kernel has
+// neighbours at the tile edges) and dumps band-1 NAVD88 elevations as a double precision[][].
+// This is GEOSPATIAL ONLY — all styling (the non-linear color ramp, hillshade, intertidal
+// crosshatch) happens in Go (compositeDepthTile). It runs raw (not sqlc) because sqlc can't
+// model the 2-D ST_DumpValues array, the same reason sridIsMetric reads raw. The ref raster is
+// sentinel-filled ($5) with NO nodata value and nodata2expr writes the sentinel, so uncovered/
+// nodata cells come back as the sentinel (not NULL) and the scan is a clean [][]float64.
+const depthElevationDumpSQL = `
+WITH bounds AS (
+  SELECT ST_XMin(e) xmin, ST_YMin(e) ymin, ST_XMax(e) xmax, ST_YMax(e) ymax,
+         (ST_XMax(e)-ST_XMin(e))/256.0 px, (ST_YMax(e)-ST_YMin(e))/256.0 py
+  FROM (SELECT ST_TileEnvelope($1::int, $2::int, $3::int) e) t
+),
+expanded AS (
+  SELECT xmin - 4*px AS gxmin, ymax + 4*py AS gymax, px, py,
+         ST_MakeEnvelope(xmin-4*px, ymin-4*py, xmax+4*px, ymax+4*py, 3857) AS e3857
+  FROM bounds
+),
+ref AS (
+  SELECT ST_AddBand(
+           ST_MakeEmptyRaster(264, 264, gxmin, gymax, px, -py, 0, 0, 3857),
+           '32BF'::text, $5::float8, NULL) AS rast
+  FROM expanded
+),
+env_native AS (
+  SELECT ST_Transform((SELECT e3857 FROM expanded), $4::int) AS en
+),
+clipped AS (
+  SELECT ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) AS rast
+  FROM depth_raster_tiles t
+  WHERE ST_Intersects(t.rast, (SELECT en FROM env_native))
+  HAVING ST_Union(ST_Clip(t.rast, (SELECT en FROM env_native))) IS NOT NULL
+),
+aligned AS (
+  SELECT ST_Resample(ST_Transform((SELECT rast FROM clipped), 3857), (SELECT rast FROM ref)) AS rast
+),
+merged AS (
+  SELECT ST_MapAlgebra((SELECT rast FROM ref), 1, (SELECT rast FROM aligned), 1,
+                       '[rast2]'::text, '32BF'::text, 'FIRST'::text,
+                       '[rast1]'::text, '[rast1]'::text, $5::float8) AS rast
+)
+SELECT ST_DumpValues((SELECT rast FROM merged), 1, false)
+`
 
 // RenderDepthTile renders one color-by-depth XYZ PNG tile (z/x/y, web-mercator) for the
-// tenant's bathymetry survey. The returned hasContent is false (with png nil) when the tenant
-// has no survey OR the tile is outside the survey coverage (no raster tiles intersect) — the
-// caller serves a 204 in that case. The colormap is built in Go (elevation space) from the
-// survey's depth range; everything else (clip/reproject/resample/colormap/PNG) runs in the DB.
-func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x, y int) (png []byte, hasContent bool, err error) {
-	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+// tenant's bathymetry survey. hasContent is false (png nil) when the tenant has no survey OR
+// the tile is outside coverage — the caller serves a 204. The DB only clips/reprojects/resamples
+// and dumps the elevation grid; the color ramp, hillshade, and intertidal crosshatch are all
+// composited in Go (compositeDepthTile).
+func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x, y int) (pngOut []byte, hasContent bool, err error) {
+	err = s.store.WithTenantTxRaw(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		q := gen.New(tx)
 		ds, e := q.GetDepthSurveyForTenant(ctx, tenantID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil // no survey → no content
 		} else if e != nil {
 			return e
 		}
-		// Need the depth range + native SRID to build the colormap and clip the tiles.
-		if ds.MinDepthM == nil || ds.MaxDepthM == nil {
-			return nil // survey has no derived range → nothing to color
-		}
 
-		// Cheap guard: skip the (expensive, NULL-clip-fragile) render when no tiles intersect.
+		// Cheap guard: skip the dump/composite when no tiles intersect the exact tile envelope.
 		has, e := q.DepthTileHasContent(ctx, gen.DepthTileHasContentParams{
 			Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid,
 		})
@@ -833,21 +835,28 @@ func (s *Service) RenderDepthTile(ctx context.Context, tenantID uuid.UUID, z, x,
 			return nil // outside coverage → no content
 		}
 
-		cmap := depthColorMap(ds.LowWaterOffsetM, *ds.MinDepthM, *ds.MaxDepthM)
-		b, e := q.RenderDepthTile(ctx, gen.RenderDepthTileParams{
-			Colormap: cmap, Z: int32(z), X: int32(x), Y: int32(y), Srid: ds.SourceSrid,
-		})
-		if e != nil {
+		var vals [][]float64
+		if e := tx.QueryRow(ctx, depthElevationDumpSQL, z, x, y, ds.SourceSrid, depthNoData).Scan(&vals); e != nil {
 			return e
 		}
-		if len(b) == 0 {
+
+		maxDepth := depthD25 // deep-band extent; a shallow/range-less survey collapses the >25 ft band
+		if ds.MaxDepthM != nil {
+			maxDepth = *ds.MaxDepthM
+		}
+		img, ok := compositeDepthTile(vals, ds.LowWaterOffsetM, maxDepth, tileCenterLatRad(z, y), tileCellSize3857M(z))
+		if !ok {
 			return nil
 		}
-		png = b
+		var buf bytes.Buffer
+		if e := png.Encode(&buf, img); e != nil {
+			return e
+		}
+		pngOut = buf.Bytes()
 		hasContent = true
 		return nil
 	})
-	return png, hasContent, err
+	return pngOut, hasContent, err
 }
 
 // sridIsMetric reports whether the SRID is a projected/metric CRS. spatial_ref_sys is global

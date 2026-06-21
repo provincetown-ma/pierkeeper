@@ -48,18 +48,29 @@ function withSurvey(extra?: Partial<MapData["settings"]>): MapData {
 describe("MapView depth legend + layer toggles", () => {
   beforeEach(() => { toggleControls.length = 0; });
 
-  it("renders the depth legend (range labels) when a survey exists and Depth is on", async () => {
+  it("renders the depth legend (band ticks + intertidal swatch) when a survey exists and Depth is on", async () => {
     render(<MapView data={withSurvey()} brand="#0f172a" />);
-    // The legend is identified by its unique range labels (the "Depth at low tide" phrase is
-    // now shared with the always-on depth-on-hover readout, so it can't disambiguate).
-    await waitFor(() => expect(screen.getByText(/2\.6 ft shallow/)).toBeInTheDocument());
-    // Feet by default (0.8 m → 2.6 ft, 12.3 m → 40.4 ft); a ft/m toggle switches to meters.
-    expect(screen.getByText(/40\.4 ft deep/)).toBeInTheDocument();
+    // The legend is identified by its intertidal swatch label (the "Depth at low tide" phrase is
+    // shared with the always-on depth-on-hover readout, so it can't disambiguate).
+    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
+    // Feet by default: fixed mooring-band ticks 1/5/25 ft + the survey deep end (12.3 m → 40 ft).
+    expect(screen.getByText("Depth at low tide (ft)")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("25")).toBeInTheDocument();
+    expect(screen.getByText("40")).toBeInTheDocument();
+  });
+
+  it("renders the legend ticks in meters when the municipality unit is metric", async () => {
+    render(<MapView data={withSurvey({ depthUnit: "m" })} brand="#0f172a" />);
+    await waitFor(() => expect(screen.getByText("Depth at low tide (m)")).toBeInTheDocument());
+    // 7.62 m mooring-band tick rounds to 8; the survey deep end 12.3 m rounds to 12.
+    expect(screen.getByText("8")).toBeInTheDocument();
+    expect(screen.getByText("12")).toBeInTheDocument();
   });
 
   it("renders no depth legend when there's no survey", () => {
     render(<MapView data={{ settings: baseSettings, restrictedAreas: emptyFC, moorings: emptyFC, mooringFields: emptyFC }} brand="#0f172a" />);
-    expect(screen.queryByText(/Depth at low tide/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Intertidal — dries at low tide/i)).not.toBeInTheDocument();
   });
 
   it("mounts a layer-toggle control with a Depth checkbox when a survey exists", () => {
@@ -73,14 +84,14 @@ describe("MapView depth legend + layer toggles", () => {
 
   it("hides the legend when the Depth checkbox is unchecked", async () => {
     render(<MapView data={withSurvey()} brand="#0f172a" />);
-    // Target the legend's unique range labels (the "Depth at low tide" phrase is now shared
-    // with the always-on depth-on-hover readout, which stays mounted when Depth is toggled off).
-    await waitFor(() => expect(screen.getByText(/2\.6 ft shallow/)).toBeInTheDocument());
+    // Target the legend's unique intertidal label (the "Depth at low tide" phrase is shared with
+    // the always-on depth-on-hover readout, which stays mounted when Depth is toggled off).
+    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
     const ctrl = toggleControls.find((el) => el.textContent?.includes("Depth"))!;
     const cb = ctrl.querySelector('input[type="checkbox"]') as HTMLInputElement;
     cb.checked = false;
     cb.dispatchEvent(new Event("change"));
-    await waitFor(() => expect(screen.queryByText(/2\.6 ft shallow/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Intertidal — dries at low tide/)).not.toBeInTheDocument());
   });
 });
 

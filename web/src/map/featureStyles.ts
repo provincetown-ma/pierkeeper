@@ -100,18 +100,32 @@ export const MOORING_STATUS_OPTIONS = [
   "derelict",
 ] as const;
 
-// The depth color ramp (shallow → deep), defined ONCE so the legend gradient roughly
-// matches the server-rendered ST_ColorMap (shallow = warm red/orange = caution, deep =
-// blue). Ordered shallow→deep; used as the legend's CSS gradient stops.
-// Exactly the server's depthColorMap RdYlBu 5 stops (rgb 215,48,39 → 49,54,149) so the legend
-// reads true against the rendered tiles — shallow red → deep dark-blue, no green mid-stop.
-export const DEPTH_RAMP = ["#d73027", "#fc8d59", "#ffffbf", "#91bfdb", "#313695"] as const;
+// The depth color ramp (shallow → deep), defined ONCE so the legend gradient matches the
+// server-composited tiles (shallow = warm red/orange = caution, deep = blue). Ordered
+// shallow→deep; used as the legend's CSS gradient stops. These are the 6 palette-B stops the
+// Go compositor interpolates (internal/spatial/depthrender.go depthPalette) — the server then
+// allocates this spectrum NON-linearly across depth (10% to 1–5 ft, 85% to the 5–25 ft mooring
+// band, 5% beyond 25 ft); the legend's depth ticks (DepthLegend) show that allocation.
+export const DEPTH_RAMP = ["#d73027", "#fc8d59", "#fee090", "#91bfdb", "#4575b4", "#313695"] as const;
 
 // depthRampGradient builds the CSS `linear-gradient(...)` string (left = shallow) for the
 // depth legend bar.
 export function depthRampGradient(): string {
   return `linear-gradient(to right, ${DEPTH_RAMP.join(", ")})`;
 }
+
+// INTERTIDAL_CROSSHATCH is the CSS for the drying-area legend swatch — the server bakes the same
+// tan + dark-brown crosshatch into tiles where the low-tide depth ≤ 0 (intertidal / drying).
+export const INTERTIDAL_CROSSHATCH = {
+  backgroundColor: "#cbb994",
+  backgroundImage:
+    "repeating-linear-gradient(45deg, rgba(74,52,24,.7) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, rgba(74,52,24,.7) 0 2px, transparent 2px 6px)",
+} as const;
+
+// DEPTH_BAND_M are the fixed physical depth breakpoints (metres) the server uses to allocate the
+// spectrum, mirrored here so the legend's ticks line up with the rendered ramp. floor = 1 ft (ramp
+// shallow edge), mooringLo = 5 ft (10% mark), mooringHi = 25 ft (95% mark).
+export const DEPTH_BAND_M = { floor: 0.3048, mooringLo: 1.524, mooringHi: 7.62 } as const;
 
 // Terra Draw select-mode handle styling (shared look for every edited polygon). The
 // polygon fill/outline color is the per-tenant brand, passed in.

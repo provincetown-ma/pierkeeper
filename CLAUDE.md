@@ -425,19 +425,29 @@ PostGIS spatial domain + interactive maps.
   sonar-imagery section below), **`depthCoverage`** (the active survey's extent GeoJSON, null when
   none), and **`depthRange`** (`{minM,maxM}` MLLW-relative depths for the depth-tile legend, null
   when no survey).
-  **Depth tiles (server-rendered bathymetry):** public **`GET /map/depth-tiles/{z}/{x}/{y}`**
+  **Depth tiles (DB geospatial + Go compositing):** public **`GET /map/depth-tiles/{z}/{x}/{y}`**
   (tenant-required, no auth; `.png` suffix on `y` allowed) serves a 256×256 web-mercator
-  color-by-depth PNG for a MapLibre raster layer — rendered entirely in PostGIS
-  (`spatial.RenderDepthTile`): clip the tenant's `depth_raster_tiles` to the tile envelope (the
-  3857 envelope transformed to the survey's native CRS), reproject to 3857, `ST_Resample` onto a
-  256×256 grid aligned to the tile, `ST_MapAlgebra` onto a full-tile empty reference
-  (extenttype='FIRST', so uncovered cells = NODATA), then `ST_ColorMap` (a Go-built warm→cool
-  **elevation-space** ramp from the survey's depth range — `depthColorMap`) + `ST_AsPNG`.
-  Requires the **GDAL PNG output driver**, enabled at the DB level by **migration 0036**
-  (`postgis.gdal_enabled_drivers='GTiff PNG'`, extending 0035's GTiff-only ingest setting — a
-  GUC-only migration, EXCLUDED from `sqlc.yaml` like 0005/0033). A tile outside the survey
-  coverage → **204** (a cheap `DepthTileHasContent` intersect-EXISTS guards the NULL-clip case
-  before `ST_AsPNG`); apex/no-survey → 404/204. Rendered PNGs are memoized in a shared
+  color-by-depth PNG for a MapLibre raster layer. **The DB does geospatial work ONLY; Go composites
+  all styling** (`spatial.RenderDepthTile` + `internal/spatial/depthrender.go`). The raw
+  `depthElevationDumpSQL` (inline, not sqlc — `ST_DumpValues` returns a `double precision[][]` sqlc
+  can't model, like `sridIsMetric`; run via the new **`store.WithTenantTxRaw`** so RLS still applies)
+  clips the tenant's `depth_raster_tiles` to the tile envelope (transformed to the survey's native
+  CRS), reprojects to 3857, `ST_Resample`s onto a **buffered 264×264 grid** (the 256 tile + 4 px each
+  side, so the Go hillshade kernel has neighbours at tile edges), `ST_MapAlgebra`s onto a
+  sentinel-filled reference (extenttype='FIRST'; uncovered cells = the `-1e6` sentinel, NOT nodata, so
+  the dump is a clean `[][]float64`), and dumps band-1 NAVD88 elevations. Then **`compositeDepthTile`
+  (pure Go)** turns the grid into RGBA: depth = `lowWaterOffset − elev`; a **non-linear color ramp**
+  (palette B, 6 warm→cool stops) allocates the spectrum across FIXED physical depths — `≤1 ft` = the
+  shallowest red, `1–5 ft` = first 10%, `5–25 ft` = 85% (the mooring band), `>25 ft` = final 5%
+  (clamped at the survey max) — multiplied by a **GDAL/Horn hillshade** (azimuth 315°, altitude 45°,
+  ×3 vertical exaggeration, 0.5 blend; cell size = the 3857 px size × cos(lat)); **drying cells
+  (depth ≤ 0) render an intertidal tan + dark-brown 45°/−45° crosshatch** instead of a ramp color;
+  nodata cells are transparent; the 264 grid is cropped to the centre 256×256 and `png.Encode`d.
+  Styling params live as Go constants (no tenant config). A tile outside coverage → **204** (the cheap
+  `DepthTileHasContent` intersect-EXISTS still guards it); apex/no-survey → 404/204. (Sonar tiles still
+  render in PostGIS via `ST_AsPNG`, so **migration 0036**'s GDAL **PNG output driver**
+  [`postgis.gdal_enabled_drivers='GTiff PNG'`, GUC-only, EXCLUDED from `sqlc.yaml`] is still required;
+  depth tiles no longer use it.) Rendered PNGs are memoized in a shared
   **`tileCache`** keyed `tenantID|layer|z|x|y` (depth + sonar) — a **byte-budgeted LRU** (128 MB,
   evicts least-recently-used, NOT flush-all, so panning a heavy layer keeps the recent neighborhood
   hot instead of cold-re-rendering every tile), **cleared per-tenant on survey ingest/delete**
@@ -642,9 +652,12 @@ PostGIS spatial domain + interactive maps.
   layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
   refresh — MapView no longer separately seeds `depthOn`) and re-saves on every toggle. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
-  (`DEPTH_RAMP`/`depthRampGradient` in `featureStyles.ts`, roughly matching the server
-  `ST_ColorMap`) + the `depthRange.minM/maxM` labels ("shallow → deep, depth at low tide");
-  shown only when a survey exists AND Depth is on — the imperative control bridges
+  (the 6 `DEPTH_RAMP` palette-B stops / `depthRampGradient` in `featureStyles.ts`, matching the Go
+  compositor's `depthPalette`) with **band ticks** at the 10% / 95% spectrum boundaries labeled by
+  the fixed mooring-band depths (`DEPTH_BAND_M` 1 / 5 / 25, in the municipality's display unit) + the
+  `depthRange.maxM` deep label, a "most detail in the 5–25 ft mooring band" caption, and an
+  **intertidal crosshatch swatch** (`INTERTIDAL_CROSSHATCH`, matching the drying-area fill baked into
+  tiles); shown only when a survey exists AND Depth is on — the imperative control bridges
   to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer
   rendering is the jsdom carve-out (the legend + toggle-checkbox rendering + toggle logic
   are RTL/unit-tested; tile loading is manual-smoke).

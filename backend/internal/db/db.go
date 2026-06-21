@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -50,6 +51,26 @@ func (s *Store) WithTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(q 
 		return fmt.Errorf("set tenant scope: %w", err)
 	}
 	if err := fn(gen.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// WithTenantTxRaw is WithTenantTx but hands the callback the raw pgx.Tx (still scoped to the
+// tenant GUC, so RLS applies). Use only when a query can't go through sqlc — e.g. the depth
+// tile renderer's ST_DumpValues, which returns a double precision[][] that sqlc can't model
+// (the same reason sridIsMetric reads raw). Prefer WithTenantTx everywhere else.
+func (s *Store) WithTenantTxRaw(ctx context.Context, tenantID uuid.UUID, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	if _, err := tx.Exec(ctx, "SELECT set_config('app.current_tenant_id', $1, true)", tenantID.String()); err != nil {
+		return fmt.Errorf("set tenant scope: %w", err)
+	}
+	if err := fn(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
