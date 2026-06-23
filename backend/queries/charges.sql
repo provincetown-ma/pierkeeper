@@ -27,3 +27,13 @@ UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee'
 
 -- name: GetPermitTypeWaitlistFee :one
 SELECT waitlist_fee_cents, gl_code, name FROM permit_types WHERE id=$1;
+
+-- name: ListChargesForPermitRecord :many
+-- All charges for a permit record (the read-only show page), matched by the permit id OR its
+-- source application id: the grant/renewal fee links by permit_id, while an earlier waitlist fee
+-- links by application_id. The application phase passes permit_id=NULL.
+SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+FROM charges
+WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
+   OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
+ORDER BY created_at DESC;

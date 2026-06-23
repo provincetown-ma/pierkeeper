@@ -151,3 +151,83 @@ WHERE ps.permit_type_id = $1
 -- the HM admin "waiting" count for the permit-types catalog read.
 SELECT COUNT(*) FROM permit_applications
 WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');
+
+-- name: GetPermitViewByID :one
+-- The full granted-permit record for the read-only permit show page (PermitView). No holder
+-- filter — authorization (holder OR tenant admin) is enforced in the service; tenant RLS is the
+-- boundary. LEFT JOINs the mooring (label + GeoJSON point) and the source application's vessel
+-- snapshot so the page renders location + boat without extra round-trips.
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.id = $1;
+
+-- name: GetPermitViewByNumber :one
+-- Same as GetPermitViewByID but resolves a non-blank permit number (the pretty /permits/{number}
+-- key). The partial unique index (migration 0058) guarantees at most one match per tenant.
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.permit_number = $1 AND pm.permit_number <> '';
+
+-- name: GetPermitViewByApplicationID :one
+-- Resolve a granted permit from its source application id (so a /permits/{application-uuid} URL
+-- for an already-granted application shows the GRANTED permit, not the application phase). One
+-- permit per application today; newest wins defensively.
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.application_id = $1
+ORDER BY pm.created_at DESC
+LIMIT 1;
+
+-- name: GetGrantApprover :one
+-- Best-effort "approved by": the admin actor on the application's grant event. NULL display_name
+-- / pgx.ErrNoRows when there's no admin grant event (system/boater-driven grant). Used by the
+-- permit show page only for granted permits.
+SELECT i.display_name AS approver_name
+FROM permit_application_events e
+LEFT JOIN users u ON u.id = e.actor_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE e.application_id = $1 AND e.to_status = 'granted' AND e.actor_kind = 'admin'
+ORDER BY e.created_at DESC
+LIMIT 1;

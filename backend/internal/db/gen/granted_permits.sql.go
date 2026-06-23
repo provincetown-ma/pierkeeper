@@ -181,6 +181,26 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 	return id, err
 }
 
+const getGrantApprover = `-- name: GetGrantApprover :one
+SELECT i.display_name AS approver_name
+FROM permit_application_events e
+LEFT JOIN users u ON u.id = e.actor_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE e.application_id = $1 AND e.to_status = 'granted' AND e.actor_kind = 'admin'
+ORDER BY e.created_at DESC
+LIMIT 1
+`
+
+// Best-effort "approved by": the admin actor on the application's grant event. NULL display_name
+// / pgx.ErrNoRows when there's no admin grant event (system/boater-driven grant). Used by the
+// permit show page only for granted permits.
+func (q *Queries) GetGrantApprover(ctx context.Context, applicationID uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, getGrantApprover, applicationID)
+	var approver_name *string
+	err := row.Scan(&approver_name)
+	return approver_name, err
+}
+
 const getPermitForHolder = `-- name: GetPermitForHolder :one
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
@@ -361,6 +381,236 @@ func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UU
 	var waitlist_auto_offer bool
 	err := row.Scan(&waitlist_auto_offer)
 	return waitlist_auto_offer, err
+}
+
+const getPermitViewByApplicationID = `-- name: GetPermitViewByApplicationID :one
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.application_id = $1
+ORDER BY pm.created_at DESC
+LIMIT 1
+`
+
+type GetPermitViewByApplicationIDRow struct {
+	ID               uuid.UUID          `json:"id"`
+	ApplicationID    pgtype.UUID        `json:"application_id"`
+	HolderUserID     uuid.UUID          `json:"holder_user_id"`
+	PermitNumber     string             `json:"permit_number"`
+	Status           string             `json:"status"`
+	PeriodStart      pgtype.Date        `json:"period_start"`
+	PeriodEnd        pgtype.Date        `json:"period_end"`
+	FieldValues      []byte             `json:"field_values"`
+	MooringID        pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID     pgtype.UUID        `json:"permit_spot_id"`
+	Conditional      bool               `json:"conditional"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName   string             `json:"permit_type_name"`
+	HolderEmail      *string            `json:"holder_email"`
+	HolderName       *string            `json:"holder_name"`
+	PermitSpotLabel  string             `json:"permit_spot_label"`
+	MooringLabel     string             `json:"mooring_label"`
+	MooringPointJson string             `json:"mooring_point_json"`
+	VesselName       *string            `json:"vessel_name"`
+	VesselType       *string            `json:"vessel_type"`
+	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
+}
+
+// Resolve a granted permit from its source application id (so a /permits/{application-uuid} URL
+// for an already-granted application shows the GRANTED permit, not the application phase). One
+// permit per application today; newest wins defensively.
+func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationID pgtype.UUID) (GetPermitViewByApplicationIDRow, error) {
+	row := q.db.QueryRow(ctx, getPermitViewByApplicationID, applicationID)
+	var i GetPermitViewByApplicationIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.HolderUserID,
+		&i.PermitNumber,
+		&i.Status,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.FieldValues,
+		&i.MooringID,
+		&i.PermitSpotID,
+		&i.Conditional,
+		&i.CreatedAt,
+		&i.PermitTypeName,
+		&i.HolderEmail,
+		&i.HolderName,
+		&i.PermitSpotLabel,
+		&i.MooringLabel,
+		&i.MooringPointJson,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+	)
+	return i, err
+}
+
+const getPermitViewByID = `-- name: GetPermitViewByID :one
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.id = $1
+`
+
+type GetPermitViewByIDRow struct {
+	ID               uuid.UUID          `json:"id"`
+	ApplicationID    pgtype.UUID        `json:"application_id"`
+	HolderUserID     uuid.UUID          `json:"holder_user_id"`
+	PermitNumber     string             `json:"permit_number"`
+	Status           string             `json:"status"`
+	PeriodStart      pgtype.Date        `json:"period_start"`
+	PeriodEnd        pgtype.Date        `json:"period_end"`
+	FieldValues      []byte             `json:"field_values"`
+	MooringID        pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID     pgtype.UUID        `json:"permit_spot_id"`
+	Conditional      bool               `json:"conditional"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName   string             `json:"permit_type_name"`
+	HolderEmail      *string            `json:"holder_email"`
+	HolderName       *string            `json:"holder_name"`
+	PermitSpotLabel  string             `json:"permit_spot_label"`
+	MooringLabel     string             `json:"mooring_label"`
+	MooringPointJson string             `json:"mooring_point_json"`
+	VesselName       *string            `json:"vessel_name"`
+	VesselType       *string            `json:"vessel_type"`
+	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
+}
+
+// The full granted-permit record for the read-only permit show page (PermitView). No holder
+// filter — authorization (holder OR tenant admin) is enforced in the service; tenant RLS is the
+// boundary. LEFT JOINs the mooring (label + GeoJSON point) and the source application's vessel
+// snapshot so the page renders location + boat without extra round-trips.
+func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermitViewByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPermitViewByID, id)
+	var i GetPermitViewByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.HolderUserID,
+		&i.PermitNumber,
+		&i.Status,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.FieldValues,
+		&i.MooringID,
+		&i.PermitSpotID,
+		&i.Conditional,
+		&i.CreatedAt,
+		&i.PermitTypeName,
+		&i.HolderEmail,
+		&i.HolderName,
+		&i.PermitSpotLabel,
+		&i.MooringLabel,
+		&i.MooringPointJson,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+	)
+	return i, err
+}
+
+const getPermitViewByNumber = `-- name: GetPermitViewByNumber :one
+SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.conditional, pm.created_at,
+       pt.name AS permit_type_name,
+       u.email AS holder_email, i.display_name AS holder_name,
+       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(m.label, '') AS mooring_label,
+       COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+FROM permits pm
+JOIN permit_types pt ON pt.id = pm.permit_type_id
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN moorings m ON m.id = pm.mooring_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+WHERE pm.permit_number = $1 AND pm.permit_number <> ''
+`
+
+type GetPermitViewByNumberRow struct {
+	ID               uuid.UUID          `json:"id"`
+	ApplicationID    pgtype.UUID        `json:"application_id"`
+	HolderUserID     uuid.UUID          `json:"holder_user_id"`
+	PermitNumber     string             `json:"permit_number"`
+	Status           string             `json:"status"`
+	PeriodStart      pgtype.Date        `json:"period_start"`
+	PeriodEnd        pgtype.Date        `json:"period_end"`
+	FieldValues      []byte             `json:"field_values"`
+	MooringID        pgtype.UUID        `json:"mooring_id"`
+	PermitSpotID     pgtype.UUID        `json:"permit_spot_id"`
+	Conditional      bool               `json:"conditional"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName   string             `json:"permit_type_name"`
+	HolderEmail      *string            `json:"holder_email"`
+	HolderName       *string            `json:"holder_name"`
+	PermitSpotLabel  string             `json:"permit_spot_label"`
+	MooringLabel     string             `json:"mooring_label"`
+	MooringPointJson string             `json:"mooring_point_json"`
+	VesselName       *string            `json:"vessel_name"`
+	VesselType       *string            `json:"vessel_type"`
+	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
+}
+
+// Same as GetPermitViewByID but resolves a non-blank permit number (the pretty /permits/{number}
+// key). The partial unique index (migration 0058) guarantees at most one match per tenant.
+func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string) (GetPermitViewByNumberRow, error) {
+	row := q.db.QueryRow(ctx, getPermitViewByNumber, permitNumber)
+	var i GetPermitViewByNumberRow
+	err := row.Scan(
+		&i.ID,
+		&i.ApplicationID,
+		&i.HolderUserID,
+		&i.PermitNumber,
+		&i.Status,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.FieldValues,
+		&i.MooringID,
+		&i.PermitSpotID,
+		&i.Conditional,
+		&i.CreatedAt,
+		&i.PermitTypeName,
+		&i.HolderEmail,
+		&i.HolderName,
+		&i.PermitSpotLabel,
+		&i.MooringLabel,
+		&i.MooringPointJson,
+		&i.VesselName,
+		&i.VesselType,
+		&i.VesselLoaFt,
+	)
+	return i, err
 }
 
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
