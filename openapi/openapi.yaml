@@ -905,6 +905,15 @@ paths:
         "200": { description: permit, content: { application/json: { schema: { $ref: "#/components/schemas/PermitDetail" } } } }
         "401": { description: not authenticated }
         "404": { description: permit not found or not the holder's }
+  /permits/view/{key}:
+    get:
+      operationId: getPermitView
+      summary: Read-only permit record (application or granted phase) by permit number or UUID; holder-or-admin scoped
+      parameters: [{ in: path, name: key, required: true, schema: { type: string }, description: "a permit number, or a permit/application UUID" }]
+      responses:
+        "200": { description: permit record, content: { application/json: { schema: { $ref: "#/components/schemas/PermitView" } } } }
+        "401": { description: not authenticated }
+        "404": { description: not found, or not the holder's and the viewer is not an admin }
   /permits/{id}/renew:
     post:
       operationId: renewPermit
@@ -1989,6 +1998,38 @@ components:
         renewable: { type: boolean, description: "the permit type allows boater self-renewal" }
         renewableNow: { type: boolean, description: "the holder may renew right now (renewable + has an expiry + today <= period_end + renewalGraceDays)" }
         renewalGraceDays: { type: integer, description: "days past period_end during which renewal stays open" }
+    PermitLocation:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, description: "mooring | spot | none" }
+        label: { type: string, description: "the mooring/spot label" }
+        point: { type: string, description: "GeoJSON text of the location point, or empty" }
+    PermitView:
+      type: object
+      required: [phase, permitTypeName, status, fieldValues, charges, balanceCents]
+      description: "The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits."
+      properties:
+        phase: { type: string, description: "application | granted" }
+        permitId: { type: string, format: uuid, nullable: true, description: "the granted permit id (null in the application phase)" }
+        applicationId: { type: string, format: uuid, nullable: true, description: "the source/in-progress application id" }
+        reference: { type: string, description: "human-readable application reference (e.g. 2026-0001), when in the application phase" }
+        permitTypeName: { type: string }
+        permitNumber: { type: string, description: "empty when pending or in the application phase" }
+        status: { type: string }
+        conditional: { type: boolean, description: "granted while the holder's required profile was incomplete" }
+        periodStart: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        periodEnd: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) or null" }
+        location: { allOf: [{ $ref: "#/components/schemas/PermitLocation" }], nullable: true }
+        vesselName: { type: string, nullable: true }
+        vesselType: { type: string, nullable: true }
+        vesselLoaFt: { type: number, format: float, nullable: true }
+        holderName: { type: string, nullable: true, description: "the holder/applicant display name" }
+        holderEmail: { type: string, nullable: true, description: "the holder/applicant email (only when the viewer is the holder or an admin)" }
+        approvedByName: { type: string, nullable: true, description: "the admin who granted the permit (best-effort; granted phase only)" }
+        fieldValues: { type: object, additionalProperties: true, description: "the type's custom field values" }
+        charges: { type: array, items: { $ref: "#/components/schemas/Charge" } }
+        balanceCents: { type: integer, description: "sum of owed charge amounts" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]

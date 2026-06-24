@@ -1097,6 +1097,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/permits/view/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read-only permit record (application or granted phase) by permit number or UUID; holder-or-admin scoped */
+        get: operations["getPermitView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permits/{id}/renew": {
         parameters: {
             query?: never;
@@ -2559,6 +2576,59 @@ export interface components {
             renewableNow?: boolean;
             /** @description days past period_end during which renewal stays open */
             renewalGraceDays?: number;
+        };
+        PermitLocation: {
+            /** @description mooring | spot | none */
+            kind: string;
+            /** @description the mooring/spot label */
+            label?: string;
+            /** @description GeoJSON text of the location point, or empty */
+            point?: string;
+        };
+        /** @description The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits. */
+        PermitView: {
+            /** @description application | granted */
+            phase: string;
+            /**
+             * Format: uuid
+             * @description the granted permit id (null in the application phase)
+             */
+            permitId?: string | null;
+            /**
+             * Format: uuid
+             * @description the source/in-progress application id
+             */
+            applicationId?: string | null;
+            /** @description human-readable application reference (e.g. 2026-0001), when in the application phase */
+            reference?: string;
+            permitTypeName: string;
+            /** @description empty when pending or in the application phase */
+            permitNumber?: string;
+            status: string;
+            /** @description granted while the holder's required profile was incomplete */
+            conditional?: boolean;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodStart?: string | null;
+            /** @description ISO date (YYYY-MM-DD) or null */
+            periodEnd?: string | null;
+            location?: components["schemas"]["PermitLocation"] | null;
+            vesselName?: string | null;
+            vesselType?: string | null;
+            /** Format: float */
+            vesselLoaFt?: number | null;
+            /** @description the holder/applicant display name */
+            holderName?: string | null;
+            /** @description the holder/applicant email (only when the viewer is the holder or an admin) */
+            holderEmail?: string | null;
+            /** @description the admin who granted the permit (best-effort; granted phase only) */
+            approvedByName?: string | null;
+            /** @description the type's custom field values */
+            fieldValues: {
+                [key: string]: unknown;
+            };
+            charges: components["schemas"]["Charge"][];
+            /** @description sum of owed charge amounts */
+            balanceCents: number;
         };
         Charge: {
             /** Format: uuid */
@@ -5987,6 +6057,43 @@ export interface operations {
                 content?: never;
             };
             /** @description permit not found or not the holder's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPermitView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description a permit number, or a permit/application UUID */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permit record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitView"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
             404: {
                 headers: {
                     [name: string]: unknown;
