@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -112,7 +113,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 		t.Fatal(err)
 	}
 	ingestsvc := ingest.NewService(store, blob)
-	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, "test-webhook-secret")
+	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), "test-webhook-secret")
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

@@ -90,6 +90,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Applicant's own applications (require auth).
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
+			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen).
+			r.Post("/documents", server.handleDocumentUpload)
+			r.Get("/documents/{id}", server.handleDocumentDownload)
+			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)
 			r.Get("/permits/mine", si.ListMyPermits)
 			r.Get("/permits/view/{key}", si.GetPermitView)

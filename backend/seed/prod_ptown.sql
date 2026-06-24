@@ -137,12 +137,14 @@ BEGIN
             RETURNING id INTO new_type_id;
             fi := 0;
             FOR f IN SELECT * FROM jsonb_array_elements(ty.v->'fields') AS e(v) LOOP
-                INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
+                INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, required_commercial_only, options, position, built_in)
                 VALUES (
                     t.id, new_type_id, f.v->>0,
                     catalog->(f.v->>0)->>'label',
                     catalog->(f.v->>0)->>'type',
-                    f.v->>1, f.v->>2,
+                    f.v->>1,
+                    CASE WHEN f.v->>2 IN ('required','required_if_commercial') THEN 'required_to_submit' ELSE 'optional' END,
+                    (f.v->>2 = 'required_if_commercial'),
                     catalog->(f.v->>0)->'options',
                     fi, true);
                 fi := fi + 1;
@@ -158,8 +160,8 @@ INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement
 SELECT t.id, v.field_key, v.label, v.field_type, v.requirement, v.position, true
 FROM tenants t
 CROSS JOIN (VALUES
-  ('full_name',        'Full name',        'text',    'required', 0),
-  ('mailing_address',  'Mailing address',  'address', 'required', 1),
+  ('full_name',        'Full name',        'text',    'required_to_submit', 0),
+  ('mailing_address',  'Mailing address',  'address', 'required_to_submit', 1),
   ('phone',            'Phone',            'text',    'optional', 2),
   ('seasonal_address', 'Seasonal address', 'address', 'optional', 3)
 ) AS v(field_key, label, field_type, requirement, position)
