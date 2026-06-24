@@ -13,6 +13,8 @@ import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
+import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
+import type { DocumentConfig } from "../ui/DocumentField";
 
 type AdminVesselType = components["schemas"]["AdminVesselType"];
 type AdminVesselTypeCatalog = components["schemas"]["AdminVesselTypeCatalog"];
@@ -51,6 +53,7 @@ type EditorField = {
   show: ShowMode;
   requirement: Requirement;
   options: string; // CSV
+  config?: Record<string, unknown>;
   builtIn: boolean;
 };
 
@@ -99,6 +102,7 @@ function toDraft(t: AdminVesselType): Draft {
       show: f.show,
       requirement: f.requirement,
       options: (f.options ?? []).join(", "),
+      config: f.config,
       builtIn: !!f.builtIn,
     })),
   };
@@ -275,6 +279,7 @@ export default function AdminVesselTypes() {
         show: f.show,
         requirement: f.requirement,
         options: f.type === "select" && !f.builtIn ? splitCSV(f.options) : undefined,
+        config: f.type === "document" ? (f.config as NonNullable<VesselTypeInput["fields"]>[number]["config"]) : undefined,
         builtIn: f.builtIn,
       })),
     };
@@ -559,6 +564,9 @@ export default function AdminVesselTypes() {
                       />
                       <FieldError msg={fe.errors[`field.${i}.options`]} />
                     </>
+                  )}
+                  {f.type === "document" && (
+                    <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
                   )}
                 </div>
               ))}

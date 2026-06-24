@@ -15,6 +15,8 @@ import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
+import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
+import type { DocumentConfig } from "../ui/DocumentField";
 
 type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 
@@ -500,6 +502,9 @@ export default function AdminPermitTypes() {
                         <input id={`pt-field-${i}-options`} className={`w-full rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`} placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => { fe.clearField(`field.${i}.options`); updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) }); }} />
                         <FieldError msg={fe.errors[`field.${i}.options`]} />
                       </>
+                    )}
+                    {f.type === "document" && (
+                      <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
                     )}
                   </div>
                 ))}
