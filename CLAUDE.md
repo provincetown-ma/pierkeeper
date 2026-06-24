@@ -1196,7 +1196,12 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `MyApplications.tsx` (with an amber "the harbormaster requested more information" highlight) **and
   on `PermitShow`** whenever the record has a linked application; an
   applicant reply on an `awaiting_applicant` app **auto-bounces it to `under_review`** (recorded
-  with `actor_kind='system'`, like the waitlist auto-advance) + notifies admins. `awaiting_applicant`
+  with `actor_kind='system'`, like the waitlist auto-advance). **EVERY applicant message emails the
+  active admins** — a reply to a request-for-info uses `notifyAdminsReplied` ("replied … back under
+  review"); a PROACTIVE message (any other status, no bounce) uses `notifyAdminsApplicantMessage`
+  ("new message") — so the HM is never left unnotified (previously only the request-info reply
+  emailed). Both go through the shared `emailActiveAdmins` helper (the de-duplicated
+  list-active-admins → render → send path behind every `notifyAdmins*`). `awaiting_applicant`
   was added to the `statemachine.go` `allowed` map (submitted/under_review → awaiting_applicant;
   awaiting_applicant → under_review/approved/rejected/waitlisted/withdrawn) and to the
   `permit_applications_status_check` (0037 up widens it; **the down rewrites orphaned rows to
