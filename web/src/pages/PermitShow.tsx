@@ -10,6 +10,7 @@ import { apiCall } from "../lib/apiCall";
 import { useFlash } from "../flash/FlashProvider";
 import { PageShell } from "../ui/PageShell";
 import { osmStyle } from "../map/basemap";
+import { ApplicationThread } from "../account/ApplicationThread";
 import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 
 type PermitView = components["schemas"]["PermitView"];
@@ -158,6 +159,19 @@ export default function PermitShow() {
           <Row key={k} label={fieldLabels.get(k) ?? k} value={String(v)} />
         ))}
       </section>
+
+      {/* Correspondence with the harbormaster about this record (read + reply). Present whenever
+          there's a linked application — the in-progress application itself or a granted permit's
+          source — so an email "view & reply" link lands here. */}
+      {view.applicationId && (
+        <div className="mb-6">
+          <ApplicationThread
+            applicationId={view.applicationId}
+            emphasize={view.status === "awaiting_applicant"}
+            onPosted={() => void load()}
+          />
+        </div>
+      )}
 
       {/* Read-only locator map (granted permits with a location point). */}
       {granted && locPoint && (
