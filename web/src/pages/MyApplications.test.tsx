@@ -275,6 +275,34 @@ describe("MyApplications — clickable records (follow-up)", () => {
     expect(view).toHaveAttribute("href", "/permits/a-sub");
   });
 
+  it("groups permits by status under section headers (active/expired/revoked)", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          { id: "pa", permitTypeId: "t", permitTypeName: "Active Permit", permitNumber: "A-1", status: "active" },
+          { id: "pe", permitTypeId: "t", permitTypeName: "Expired Permit", permitNumber: "E-1", status: "expired" },
+          { id: "pr", permitTypeId: "t", permitTypeName: "Revoked Permit", permitNumber: "R-1", status: "revoked" },
+        ]),
+      ),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json(noCharges)),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    expect(await screen.findByText("Active Permit")).toBeInTheDocument();
+    // a section header per state, and the revoked permit shows (under "Revoked", not "granted").
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(screen.getByText("Expired")).toBeInTheDocument();
+    expect(screen.getByText("Revoked")).toBeInTheDocument();
+    expect(screen.getByText("Revoked Permit")).toBeInTheDocument();
+    expect(screen.queryByText(/My permits \(granted\)/)).not.toBeInTheDocument();
+  });
+
+  it("links the empty pending-applications state to /apply", async () => {
+    mountWith({ apps: [] });
+    const link = await screen.findByRole("link", { name: /Apply for a permit/i });
+    expect(link).toHaveAttribute("href", "/apply");
+  });
+
   it("links an owed charge to the permit it's for", async () => {
     server.use(
       http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),

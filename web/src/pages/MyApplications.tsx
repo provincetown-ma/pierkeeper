@@ -153,7 +153,7 @@ export default function MyApplications() {
         ) : (
           <>
             <section className="mb-8">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">My permits (granted)</h2>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">My permits</h2>
               {/* A conditionally-granted permit needs the holder to finish their profile;
                   completing it clears `conditional` server-side, so a refetch removes this. */}
               {permits.some((p) => p.conditional) && (
@@ -170,35 +170,16 @@ export default function MyApplications() {
               {permits.length === 0 ? (
                 <p className="text-slate-500">No permits yet.</p>
               ) : (
-                <ul className="divide-y rounded-xl border bg-white">
-                  {permits.map((p) => (
-                    <li key={p.id}>
-                      <Link to={`/permits/${p.permitNumber || p.id}`} className="block px-4 py-3 hover:bg-slate-50">
-                        <div className="flex justify-between items-center gap-2">
-                          <span className="font-medium text-slate-800">{p.permitTypeName}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {p.conditional && (
-                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                                Conditional
-                              </span>
-                            )}
-                            <PermitStatusBadge status={p.status} />
-                            <span className="text-slate-400" aria-hidden>→</span>
-                          </div>
-                        </div>
-                        <div className="mt-1 text-sm text-slate-500 space-x-3">
-                          {p.permitNumber ? (
-                            <span>Permit #{p.permitNumber}</span>
-                          ) : (
-                            <span className="text-slate-400">Permit # pending</span>
-                          )}
-                          <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
-                          {p.spotLabel && <span>{p.spotLabel}</span>}
-                        </div>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                permitGroups(permits).map(({ status, label, items }) => (
+                  <div key={status} className="mb-4">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">{label}</h3>
+                    <ul className="divide-y rounded-xl border bg-white">
+                      {items.map((p) => (
+                        <PermitRow key={p.id} permit={p} />
+                      ))}
+                    </ul>
+                  </div>
+                ))
               )}
             </section>
 
@@ -274,7 +255,7 @@ export default function MyApplications() {
             <section>
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Pending applications</h2>
               {pending.length === 0 ? (
-                <p className="text-slate-500">No pending applications. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
+                <p className="text-slate-500">No pending applications. <Link to="/apply" className="underline" style={{ color: brand }}>Apply for a permit →</Link></p>
               ) : (
                 <ul className="divide-y rounded-xl border bg-white">
                   {pending.map((a) => (
@@ -453,6 +434,57 @@ function roleBadge(role: string): string {
   if (role === "hm") return "bg-blue-100 text-blue-800";
   if (role === "system") return "bg-slate-200 text-slate-600";
   return "bg-emerald-100 text-emerald-800";
+}
+
+// PERMIT_STATUS_LABEL / ORDER drive the per-state section headers under "My permits".
+const PERMIT_STATUS_LABEL: Record<string, string> = {
+  active: "Active",
+  expired: "Expired",
+  revoked: "Revoked",
+};
+const PERMIT_STATUS_ORDER = ["active", "expired", "revoked"];
+
+// permitGroups buckets a holder's permits by status into ordered, non-empty sections (Active →
+// Expired → Revoked → any other status last, by its own label) so each renders under its own
+// header instead of all under one "granted" list.
+function permitGroups(permits: Permit[]): { status: string; label: string; items: Permit[] }[] {
+  const statuses = [...new Set(permits.map((p) => p.status))].sort((a, b) => {
+    const ia = PERMIT_STATUS_ORDER.indexOf(a);
+    const ib = PERMIT_STATUS_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  return statuses.map((status) => ({
+    status,
+    label: PERMIT_STATUS_LABEL[status] ?? status.charAt(0).toUpperCase() + status.slice(1),
+    items: permits.filter((p) => p.status === status),
+  }));
+}
+
+// PermitRow is one clickable permit line (→ its show page), shared across the status sections.
+function PermitRow({ permit: p }: { permit: Permit }) {
+  return (
+    <li>
+      <Link to={`/permits/${p.permitNumber || p.id}`} className="block px-4 py-3 hover:bg-slate-50">
+        <div className="flex justify-between items-center gap-2">
+          <span className="font-medium text-slate-800">{p.permitTypeName}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {p.conditional && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                Conditional
+              </span>
+            )}
+            <PermitStatusBadge status={p.status} />
+            <span className="text-slate-400" aria-hidden>→</span>
+          </div>
+        </div>
+        <div className="mt-1 text-sm text-slate-500 space-x-3">
+          {p.permitNumber ? <span>Permit #{p.permitNumber}</span> : <span className="text-slate-400">Permit # pending</span>}
+          <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
+          {p.spotLabel && <span>{p.spotLabel}</span>}
+        </div>
+      </Link>
+    </li>
+  );
 }
 
 export function StatusBadge({ status }: { status: string }) {
