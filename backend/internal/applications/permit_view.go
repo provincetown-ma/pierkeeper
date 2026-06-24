@@ -16,7 +16,7 @@ import (
 // PermitLocation is where a permit record sits on the map: a mooring or spot (with a label and
 // a GeoJSON point) or none.
 type PermitLocation struct {
-	Kind  string `json:"kind"`  // mooring | spot | none
+	Kind  string `json:"kind"` // mooring | spot | none
 	Label string `json:"label"`
 	Point string `json:"point"` // GeoJSON text or ""
 }
@@ -135,19 +135,19 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 	}
 	permitID := r.ID
 	rec := PermitRecord{
-		Phase:          "granted",
-		PermitID:       &permitID,
-		ApplicationID:  pgUUIDPtr(r.ApplicationID),
-		PermitTypeName: r.PermitTypeName,
-		PermitNumber:   r.PermitNumber,
-		Status:         r.Status,
-		Conditional:    r.Conditional,
-		PeriodStart:    dateStr(r.PeriodStart),
-		PeriodEnd:      dateStr(r.PeriodEnd),
-		Location:       grantedLocation(r),
-		VesselName:     emptyToNil(r.VesselName),
-		VesselType:     emptyToNil(r.VesselType),
-		VesselLoaFt:    r.VesselLoaFt,
+		Phase:            "granted",
+		PermitID:         &permitID,
+		ApplicationID:    pgUUIDPtr(r.ApplicationID),
+		PermitTypeName:   r.PermitTypeName,
+		PermitNumber:     r.PermitNumber,
+		Status:           r.Status,
+		Conditional:      r.Conditional,
+		PeriodStart:      dateStr(r.PeriodStart),
+		PeriodEnd:        dateStr(r.PeriodEnd),
+		Location:         grantedLocation(r),
+		VesselName:       emptyToNil(r.VesselName),
+		VesselType:       emptyToNil(r.VesselType),
+		VesselLoaFt:      r.VesselLoaFt,
 		HolderName:       r.HolderName,
 		HolderEmail:      r.HolderEmail,
 		FieldValues:      decodeFieldValues(r.FieldValues),

@@ -38,7 +38,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots",
-		"fields", []any{obj("label", "Vessel color", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
 			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
 			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
@@ -176,7 +176,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
 		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
-		"fields", []any{obj("label", "Vessel color", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
 			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
 			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),

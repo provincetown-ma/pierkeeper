@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 )
 
@@ -104,7 +105,7 @@ func profileValueBlank(v any) bool {
 func missingRequiredProfile(schema []profile.ProfileField, values map[string]any) []string {
 	var missing []string
 	for _, f := range schema {
-		if f.Requirement != "required" {
+		if !fields.RequiredAtSubmit(f.Requirement) {
 			continue
 		}
 		if !profile.ProfileComplete([]profile.ProfileField{f}, values) {

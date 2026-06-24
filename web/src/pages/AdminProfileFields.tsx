@@ -8,6 +8,8 @@ import { apiCall } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
+import type { DocumentConfig } from "../ui/DocumentField";
 
 type ProfileField = components["schemas"]["ProfileField"];
 type ProfileSchema = components["schemas"]["ProfileSchema"];
@@ -16,10 +18,11 @@ type ProfileFieldInput = components["schemas"]["ProfileFieldInput"];
 type FieldType = ProfileField["type"];
 type Requirement = ProfileField["requirement"];
 
-const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "address"];
+const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "address", "document"];
 const REQUIREMENT_OPTIONS: [Requirement, string][] = [
   ["optional", "Optional"],
-  ["required", "Required"],
+  ["required_to_submit", "Required to submit"],
+  ["required_to_approve", "Required to approve"],
 ];
 
 // One field row in the editor. `options` is a CSV string for the input; built-in fields
@@ -31,6 +34,7 @@ type EditorField = {
   type: FieldType;
   requirement: Requirement;
   options: string; // CSV
+  config?: Record<string, unknown>;
   builtIn: boolean;
 };
 
@@ -43,6 +47,7 @@ function toEditor(f: ProfileField): EditorField {
     type: f.type,
     requirement: f.requirement,
     options: (f.options ?? []).join(", "),
+    config: f.config,
     builtIn: f.builtIn,
   };
 }
@@ -147,6 +152,7 @@ export default function AdminProfileFields() {
         type: f.type,
         requirement: f.requirement,
         options: f.type === "select" && !f.builtIn ? splitCSV(f.options) : undefined,
+        config: f.type === "document" ? (f.config as ProfileFieldInput["config"]) : undefined,
         builtIn: f.builtIn,
       })),
     };
@@ -254,6 +260,9 @@ export default function AdminProfileFields() {
                     />
                     <FieldError msg={fe.errors[`field.${i}.options`]} />
                   </>
+                )}
+                {f.type === "document" && (
+                  <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
                 )}
               </div>
             ))}

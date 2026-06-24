@@ -49,7 +49,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Beach sticker", "priceCents", 5000, "glCode", "4300-BEACH", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
-		"fields", []any{obj("label", "License plate", "type", "text", "required", true)},
+		"fields", []any{obj("label", "License plate", "type", "text", "requirement", "required_to_submit")},
 	)), &noneType)
 	if noneType.ID == "" || len(noneType.Fields) != 1 {
 		t.Fatalf("none type create: %+v", noneType)

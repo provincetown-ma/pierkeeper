@@ -39,7 +39,7 @@ func TestAvailabilityE2E(t *testing.T) {
 			"name", name, "priceCents", 0, "glCode", gl, "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", waitlistMode, "capacityMode", capacityMode, "capacity", capacity,
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" || len(pt.Fields) != 1 {
 			t.Fatalf("create type %s: %+v", name, pt)

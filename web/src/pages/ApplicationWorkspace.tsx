@@ -1,3 +1,4 @@
+import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -30,7 +31,7 @@ type ProfileField = components["schemas"]["ProfileField"];
 
 // The permit-type catalog supplies labels for the application's custom-field
 // answers (field ids are globally-unique UUIDs — flatten every type's fields).
-type PermitField = { id?: string; label: string; type: string; required?: boolean; options?: string[]; hmAssigned?: boolean };
+type PermitField = { id?: string; label: string; type: string; requirement?: string; options?: string[]; config?: Record<string, unknown>; hmAssigned?: boolean };
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -334,10 +335,13 @@ export default function ApplicationDetail() {
   // Resolve the application's custom-field answers to labeled rows.
   const fieldRows = useMemo(() => {
     const fv = detail?.fieldValues ?? {};
-    return Object.entries(fv).map(([fid, val]) => ({
-      label: fieldLabels.get(fid)?.label ?? fid,
-      value: fmtValue(val),
-    }));
+    return Object.entries(fv).map(([fid, val]) => {
+      const meta = fieldLabels.get(fid);
+      return {
+        label: meta?.label ?? fid,
+        value: meta?.type === "document" ? <DocumentLinks value={val} /> : fmtValue(val),
+      };
+    });
   }, [detail?.fieldValues, fieldLabels]);
 
   // Applicant profile completeness: the server-computed flag drives the grant gate;
@@ -347,7 +351,7 @@ export default function ApplicationDetail() {
   const missingProfile = useMemo(
     () =>
       profileFields.filter(
-        (f) => f.requirement === "required" && isEmptyProfileValue(f.type, profileValues[f.key]),
+        (f) => requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, profileValues[f.key]),
       ),
     [profileFields, profileValues],
   );
@@ -443,7 +447,7 @@ export default function ApplicationDetail() {
                   key: f.id!,
                   label: f.label,
                   type: f.type as FieldKind,
-                  required: !!f.required,
+                  required: requiredAtSubmit(f.requirement),
                   options: f.options ?? undefined,
                 }}
                 value={hmValues[f.id!]}
@@ -829,12 +833,30 @@ function EmailStatusTimeline({ rec }: { rec: EmailRecord }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-slate-400">{label}</dt>
       <dd className="text-slate-800 text-right">{value}</dd>
     </div>
+  );
+}
+
+// DocumentLinks renders an applicant's uploaded document field value as HM-downloadable links
+// (via the usage-link admin endpoint). Handles a single doc-id or an array of them.
+function DocumentLinks({ value }: { value: unknown }) {
+  const ids = (typeof value === "string" ? (value ? [value] : []) : Array.isArray(value) ? value : []).filter(
+    (x): x is string => typeof x === "string" && !!x,
+  );
+  if (ids.length === 0) return <span className="text-slate-400">— not provided</span>;
+  return (
+    <span className="space-x-2">
+      {ids.map((id, i) => (
+        <a key={id} href={`/api/v1/admin/documents/${id}`} target="_blank" rel="noreferrer" className="text-sky-700 underline">
+          View{ids.length > 1 ? ` ${i + 1}` : ""}
+        </a>
+      ))}
+    </span>
   );
 }
 
@@ -865,7 +887,7 @@ function ProfileEditForm({
     fe.clearAll();
     let firstErr: string | null = null;
     for (const f of fields) {
-      if (f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key])) {
+      if (requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, values[f.key])) {
         const k = `field.${f.key}`;
         fe.setFieldError(k, "This field is required.");
         if (!firstErr) firstErr = k;
@@ -898,7 +920,7 @@ function ProfileEditForm({
             key: f.key,
             label: f.label,
             type: f.type as FieldKind,
-            required: f.requirement === "required",
+            required: requiredAtSubmit(f.requirement),
             options: f.options,
           }}
           value={values[f.key]}

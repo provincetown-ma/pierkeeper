@@ -94,8 +94,8 @@ func TestSeedDefaults(t *testing.T) {
 	if reg == nil {
 		t.Fatal("expected powerboat to have a registration_number field")
 	}
-	if reg.Requirement != "required" {
-		t.Fatalf("powerboat registration_number requirement = %q, want required", reg.Requirement)
+	if reg.Requirement != "required_to_submit" {
+		t.Fatalf("powerboat registration_number requirement = %q, want required_to_submit", reg.Requirement)
 	}
 }
 

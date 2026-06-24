@@ -68,6 +68,19 @@ type DepthSurvey struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type Document struct {
+	ID               uuid.UUID          `json:"id"`
+	IdentityID       uuid.UUID          `json:"identity_id"`
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	StorageKey       string             `json:"storage_key"`
+	OriginalFilename string             `json:"original_filename"`
+	ContentType      string             `json:"content_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	ExpiryDate       pgtype.Date        `json:"expiry_date"`
+	FinalizedAt      pgtype.Timestamptz `json:"finalized_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
 type EmailEvent struct {
 	ID             uuid.UUID          `json:"id"`
 	TenantID       uuid.UUID          `json:"tenant_id"`
@@ -291,11 +304,12 @@ type PermitTypeField struct {
 	PermitTypeID uuid.UUID          `json:"permit_type_id"`
 	Label        string             `json:"label"`
 	FieldType    string             `json:"field_type"`
-	Required     bool               `json:"required"`
 	Options      []byte             `json:"options"`
 	Position     int32              `json:"position"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	HmAssigned   bool               `json:"hm_assigned"`
+	Requirement  string             `json:"requirement"`
+	Config       []byte             `json:"config"`
 }
 
 type PlatformAuditLog struct {
@@ -319,6 +333,7 @@ type ProfileField struct {
 	Position    int32              `json:"position"`
 	BuiltIn     bool               `json:"built_in"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	Config      []byte             `json:"config"`
 }
 
 type RestrictedArea struct {
@@ -420,16 +435,18 @@ type VesselType struct {
 }
 
 type VesselTypeField struct {
-	ID           uuid.UUID          `json:"id"`
-	TenantID     uuid.UUID          `json:"tenant_id"`
-	VesselTypeID uuid.UUID          `json:"vessel_type_id"`
-	FieldKey     string             `json:"field_key"`
-	Label        string             `json:"label"`
-	FieldType    string             `json:"field_type"`
-	Show         string             `json:"show"`
-	Requirement  string             `json:"requirement"`
-	Options      []byte             `json:"options"`
-	Position     int32              `json:"position"`
-	BuiltIn      bool               `json:"built_in"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID                     uuid.UUID          `json:"id"`
+	TenantID               uuid.UUID          `json:"tenant_id"`
+	VesselTypeID           uuid.UUID          `json:"vessel_type_id"`
+	FieldKey               string             `json:"field_key"`
+	Label                  string             `json:"label"`
+	FieldType              string             `json:"field_type"`
+	Show                   string             `json:"show"`
+	Requirement            string             `json:"requirement"`
+	Options                []byte             `json:"options"`
+	Position               int32              `json:"position"`
+	BuiltIn                bool               `json:"built_in"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	RequiredCommercialOnly bool               `json:"required_commercial_only"`
+	Config                 []byte             `json:"config"`
 }

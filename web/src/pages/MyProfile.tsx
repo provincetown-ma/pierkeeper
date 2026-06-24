@@ -1,3 +1,4 @@
+import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -60,7 +61,7 @@ export default function MyProfile() {
 
     const errs: Record<string, string> = {};
     for (const f of fields) {
-      if (f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key])) {
+      if (requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, values[f.key])) {
         errs[`field.${f.key}`] = "This field is required.";
       }
     }
@@ -114,7 +115,7 @@ export default function MyProfile() {
                   key: f.key,
                   label: f.label,
                   type: f.type as FieldKind,
-                  required: f.requirement === "required",
+                  required: requiredAtSubmit(f.requirement),
                   options: f.options,
                 }}
                 value={values[f.key]}

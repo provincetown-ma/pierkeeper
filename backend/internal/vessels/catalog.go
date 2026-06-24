@@ -1,5 +1,7 @@
 package vessels
 
+import "github.com/arelenglish/harbor_master/backend/internal/fields"
+
 // catalogField maps a built-in field_key to its label, field_type, and options
 // (for the catalog + seed).
 type catalogField struct {
@@ -22,9 +24,25 @@ var builtinFields = []catalogField{
 	{"color", "Color", "text", nil},
 }
 
-// seedField is one default schema row (show/requirement per the spec §4 matrix).
+// seedField is one default schema row (show/requirement per the spec §4 matrix). Requirement
+// uses the legacy seed vocabulary (optional|required|required_if_commercial); mapSeedRequirement
+// translates it to the unified model at insert time.
 type seedField struct {
 	Key, Show, Requirement string
+}
+
+// mapSeedRequirement translates a seed's legacy requirement string to the unified (requirement,
+// commercialOnly) model: required → required_to_submit; required_if_commercial → required_to_submit
+// + commercialOnly; anything else → optional.
+func mapSeedRequirement(legacy string) (requirement string, commercialOnly bool) {
+	switch legacy {
+	case "required":
+		return fields.RequirementSubmit, false
+	case "required_if_commercial":
+		return fields.RequirementSubmit, true
+	default:
+		return fields.RequirementOptional, false
+	}
 }
 
 // seedType is a seeded vessel type + its insurance settings + default field schema.

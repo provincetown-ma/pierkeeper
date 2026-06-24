@@ -32,7 +32,7 @@ func TestPendingPermitNumberE2E(t *testing.T) {
 		"name", "Kayak rack", "priceCents", 0, "glCode", "7100-RACK", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "always", "capacityMode", "unlimited",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)

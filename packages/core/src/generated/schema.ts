@@ -2151,12 +2151,18 @@ export interface components {
             key: string;
             label: string;
             /** @enum {string} */
-            type: "text" | "number" | "date" | "select" | "boolean";
+            type: "text" | "number" | "date" | "select" | "boolean" | "document";
             /** @enum {string} */
             show: "always" | "commercial";
             /** @enum {string} */
-            requirement: "optional" | "required" | "required_if_commercial";
+            requirement: "optional" | "required_to_submit" | "required_to_approve";
+            /** @description narrows the requirement to commercial vessels (migrated from required_if_commercial) */
+            requiredCommercialOnly?: boolean;
             options?: string[];
+            /** @description per-type field config (e.g. document acceptedTypes/expires/multiple/instructions) */
+            config?: {
+                [key: string]: unknown;
+            };
             /** @description true for catalog fields (label/type fixed); false for custom fields */
             builtIn?: boolean;
         };
@@ -2215,12 +2221,16 @@ export interface components {
             key?: string;
             label?: string;
             /** @enum {string} */
-            type: "text" | "number" | "date" | "select" | "boolean";
+            type: "text" | "number" | "date" | "select" | "boolean" | "document";
             /** @enum {string} */
             show: "always" | "commercial";
             /** @enum {string} */
-            requirement: "optional" | "required" | "required_if_commercial";
+            requirement: "optional" | "required_to_submit" | "required_to_approve";
+            requiredCommercialOnly?: boolean;
             options?: string[];
+            config?: {
+                [key: string]: unknown;
+            };
             builtIn: boolean;
         };
         VesselTypeInput: {
@@ -2248,10 +2258,14 @@ export interface components {
             key: string;
             label: string;
             /** @enum {string} */
-            type: "text" | "number" | "date" | "select" | "boolean" | "address";
+            type: "text" | "number" | "date" | "select" | "boolean" | "address" | "document";
             /** @enum {string} */
-            requirement: "optional" | "required";
+            requirement: "optional" | "required_to_submit" | "required_to_approve";
             options?: string[];
+            /** @description per-type field config (e.g. document acceptedTypes/expires/multiple/instructions) */
+            config?: {
+                [key: string]: unknown;
+            };
             builtIn: boolean;
             position?: number;
         };
@@ -2260,10 +2274,13 @@ export interface components {
             key: string;
             label?: string;
             /** @enum {string} */
-            type: "text" | "number" | "date" | "select" | "boolean" | "address";
+            type: "text" | "number" | "date" | "select" | "boolean" | "address" | "document";
             /** @enum {string} */
-            requirement: "optional" | "required";
+            requirement: "optional" | "required_to_submit" | "required_to_approve";
             options?: string[];
+            config?: {
+                [key: string]: unknown;
+            };
             builtIn: boolean;
         };
         ProfileSchema: {
@@ -2299,12 +2316,38 @@ export interface components {
             id?: string;
             label: string;
             /** @enum {string} */
-            type: "text" | "number" | "date" | "select" | "boolean";
-            required?: boolean;
+            type: "text" | "number" | "date" | "select" | "boolean" | "document";
+            /**
+             * @description when this field is required (default optional)
+             * @enum {string}
+             */
+            requirement?: "optional" | "required_to_submit" | "required_to_approve";
             /** @description choices for type=select */
             options?: string[];
+            /** @description per-type field config (e.g. document acceptedTypes/expires/multiple/instructions) */
+            config?: {
+                [key: string]: unknown;
+            };
             /** @description filled by the harbormaster at grant, not the applicant */
             hmAssigned?: boolean;
+        };
+        /** @description An uploaded document (license, insurance, photo). Returned by POST /documents; referenced by document field values. Bytes are fetched via GET /documents/{id} (authenticated). */
+        Document: {
+            /** Format: uuid */
+            id: string;
+            originalFilename: string;
+            contentType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description ISO date (YYYY-MM-DD) the document expires, or null */
+            expiryDate?: string | null;
+            /**
+             * Format: date-time
+             * @description set once the document is part of an approved permit's record — then it can't be deleted
+             */
+            finalizedAt?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
         };
         PermitSpot: {
             /** Format: uuid */

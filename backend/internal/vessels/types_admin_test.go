@@ -133,7 +133,7 @@ func TestAdmin_UpdateBuiltInTypeFields(t *testing.T) {
 
 	// Replace the field set: a required color (built-in) + a new custom field.
 	fields := []vessels.TypeFieldInput{
-		{Key: "color", Show: "always", Requirement: "required", BuiltIn: true},
+		{Key: "color", Show: "always", Requirement: "required_to_submit", BuiltIn: true},
 		{Key: "nickname", Label: "Nickname", Type: "text", Show: "always", Requirement: "optional", BuiltIn: false},
 	}
 	if err := svc.UpdateType(ctx, tid, pb, vessels.TypeUpdateInput{Fields: &fields}); err != nil {
@@ -148,7 +148,7 @@ func TestAdmin_UpdateBuiltInTypeFields(t *testing.T) {
 		t.Fatalf("field set replaced: want 2 fields, got %d", len(got.Fields))
 	}
 	color, ok := fieldByKey(got.Fields, "color")
-	if !ok || color.Requirement != "required" {
+	if !ok || color.Requirement != "required_to_submit" {
 		t.Fatalf("color requirement not updated: %+v", color)
 	}
 	if _, ok := fieldByKey(got.Fields, "nickname"); !ok {

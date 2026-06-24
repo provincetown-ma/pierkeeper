@@ -57,7 +57,7 @@ func TestVesselsE2E(t *testing.T) {
 	// Powerboat requires registration_number and is insurance required_if_commercial.
 	var hasReg bool
 	for _, f := range powerboat.Fields {
-		if f.Key == "registration_number" && f.Requirement == "required" {
+		if f.Key == "registration_number" && f.Requirement == "required_to_submit" {
 			hasReg = true
 		}
 	}

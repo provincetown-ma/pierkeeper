@@ -183,3 +183,28 @@ func TestValidateAddressField(t *testing.T) {
 		}
 	})
 }
+
+func TestDocumentField(t *testing.T) {
+	defs := []FieldDef{{ID: "license", Type: "document", Required: true}}
+	// missing → error
+	if err := ValidateFieldValues(defs, map[string]any{}); err == nil {
+		t.Fatal("required document missing: want error")
+	}
+	// a single id string → ok
+	if err := ValidateFieldValues(defs, map[string]any{"license": "doc-123"}); err != nil {
+		t.Fatalf("single id: %v", err)
+	}
+	// an array of ids → ok
+	if err := ValidateFieldValues(defs, map[string]any{"license": []any{"a", "b"}}); err != nil {
+		t.Fatalf("array ids: %v", err)
+	}
+	// empty array → required error
+	if err := ValidateFieldValues(defs, map[string]any{"license": []any{}}); err == nil {
+		t.Fatal("required document empty array: want error")
+	}
+	// optional document missing → ok
+	opt := []FieldDef{{ID: "x", Type: "document"}}
+	if err := ValidateFieldValues(opt, map[string]any{}); err != nil {
+		t.Fatalf("optional doc missing: %v", err)
+	}
+}

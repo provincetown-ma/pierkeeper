@@ -37,7 +37,9 @@ type AdminVesselType struct {
 }
 type AdminTypeField struct {
 	Key, Label, Type, Show, Requirement string
+	RequiredCommercialOnly              bool
 	Options                             []string
+	Config                              map[string]any
 	BuiltIn                             bool
 }
 
@@ -49,7 +51,9 @@ type BuiltInField struct {
 
 type TypeFieldInput struct {
 	Key, Label, Type, Show, Requirement string
+	RequiredCommercialOnly              bool
 	Options                             []string
+	Config                              map[string]any
 	BuiltIn                             bool
 }
 type TypeCreateInput struct {
@@ -91,7 +95,8 @@ func (s *Service) ListAllTypes(ctx context.Context, tid uuid.UUID) ([]AdminVesse
 		for _, f := range allFields {
 			byType[f.VesselTypeID] = append(byType[f.VesselTypeID], AdminTypeField{
 				Key: f.FieldKey, Label: f.Label, Type: f.FieldType, Show: f.Show,
-				Requirement: f.Requirement, Options: fields.DecodeOptions(f.Options), BuiltIn: f.BuiltIn,
+				Requirement: f.Requirement, RequiredCommercialOnly: f.RequiredCommercialOnly,
+				Options: fields.DecodeOptions(f.Options), Config: decodeConfig(f.Config), BuiltIn: f.BuiltIn,
 			})
 		}
 		for _, t := range types {
@@ -263,7 +268,9 @@ func (s *Service) DeleteType(ctx context.Context, tid, id uuid.UUID) error {
 
 type preparedField struct {
 	Key, Label, Type, Show, Requirement string
+	RequiredCommercialOnly              bool
 	Options                             []string
+	Config                              map[string]any
 	BuiltIn                             bool
 }
 
@@ -287,10 +294,13 @@ func prepareFields(in []TypeFieldInput) ([]preparedField, error) {
 		if !in2(f.Show, "always", "commercial") {
 			return nil, ErrBadRequest
 		}
-		if !in3(f.Requirement, "optional", "required", "required_if_commercial") {
+		if !fields.ValidRequirement(f.Requirement) {
 			return nil, ErrBadRequest
 		}
-		pf := preparedField{Show: f.Show, Requirement: f.Requirement, BuiltIn: f.BuiltIn}
+		pf := preparedField{
+			Show: f.Show, Requirement: f.Requirement,
+			RequiredCommercialOnly: f.RequiredCommercialOnly, Config: f.Config, BuiltIn: f.BuiltIn,
+		}
 		if f.BuiltIn {
 			cf, ok := catalogLookup(f.Key)
 			if !ok {
@@ -303,7 +313,7 @@ func prepareFields(in []TypeFieldInput) ([]preparedField, error) {
 				return nil, ErrBadRequest
 			}
 			ft := f.Type
-			if !in5(ft, "text", "number", "date", "select", "boolean") {
+			if !in6(ft, "text", "number", "date", "select", "boolean", "document") {
 				return nil, ErrBadRequest
 			}
 			key := strings.ToLower(strings.TrimSpace(f.Key))
@@ -333,6 +343,7 @@ func writeTypeFields(ctx context.Context, q *gen.Queries, tid, typeID uuid.UUID,
 		if err := q.InsertVesselTypeField(ctx, gen.InsertVesselTypeFieldParams{
 			TenantID: tid, VesselTypeID: typeID, FieldKey: f.Key, Label: f.Label, FieldType: f.Type,
 			Show: f.Show, Requirement: f.Requirement, Options: encodeOptions(f.Options),
+			Config: encodeConfig(f.Config), RequiredCommercialOnly: f.RequiredCommercialOnly,
 			Position: int32(i), BuiltIn: f.BuiltIn,
 		}); err != nil {
 			return err
@@ -348,9 +359,30 @@ func encodeOptions(opts []string) []byte {
 	b, _ := json.Marshal(opts)
 	return b
 }
+
+// encodeConfig/decodeConfig (de)serialize a field's per-type config jsonb (e.g. a document
+// field's acceptedTypes/expires/multiple/instructions). Absent → an empty object.
+func encodeConfig(cfg map[string]any) []byte {
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	b, _ := json.Marshal(cfg)
+	return b
+}
+
+func decodeConfig(b []byte) map[string]any {
+	out := map[string]any{}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
 func in2(v, a, b string) bool          { return v == a || v == b }
 func in3(v, a, b, c string) bool       { return v == a || v == b || v == c }
 func in5(v, a, b, c, d, e string) bool { return v == a || v == b || v == c || v == d || v == e }
+func in6(v, a, b, c, d, e, f string) bool {
+	return v == a || v == b || v == c || v == d || v == e || v == f
+}
 func deref(p *string, d string) string {
 	if p != nil {
 		return *p

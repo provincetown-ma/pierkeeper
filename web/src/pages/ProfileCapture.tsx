@@ -1,3 +1,4 @@
+import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
@@ -58,7 +59,7 @@ export function useProfileCapture(loggedIn: boolean, enabled: boolean = true) {
 
   // The required fields that still need a value (anonymous: all required; logged-in:
   // only those the stored profile doesn't already satisfy).
-  const asked = loggedIn ? missingRequired(fields, stored) : fields.filter((f) => f.requirement === "required");
+  const asked = loggedIn ? missingRequired(fields, stored) : fields.filter((f) => requiredAtSubmit(f.requirement));
 
   // A logged-in applicant whose required profile is already complete.
   const allComplete = loggedIn && fields.length > 0 && asked.length === 0;

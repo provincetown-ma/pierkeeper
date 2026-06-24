@@ -79,7 +79,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// (binary image/png); the generated strict GetSonarTile is intentionally NOT wired.
 			r.Get("/map/sonar-tiles/{z}/{x}/{y}", server.handleSonarTile)
 			r.Post("/moorings/validate", si.ValidateMooring)
-			r.Get("/map/depth-at", si.GetDepthAt) // live depth-on-hover readout (public; tenant required)
+			r.Get("/map/depth-at", si.GetDepthAt)                                    // live depth-on-hover readout (public; tenant required)
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
@@ -90,6 +90,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Applicant's own applications (require auth).
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
+			// Documents: identity-owned uploads (multipart/binary → hand-mounted, not strict-gen).
+			r.Post("/documents", server.handleDocumentUpload)
+			r.Get("/documents/{id}", server.handleDocumentDownload)
+			r.Delete("/documents/{id}", server.handleDocumentDelete)
 			r.Get("/applications/mine", si.ListMyApplications)
 			r.Get("/permits/mine", si.ListMyPermits)
 			r.Get("/permits/view/{key}", si.GetPermitView)
@@ -124,6 +128,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
+			// HM document review via the usage-link (hand-mounted: binary stream, not strict-gen).
+			r.Get("/admin/documents/{id}", server.handleAdminDocumentDownload)
 			r.Get("/admin/applications", si.ListApplicationQueue)
 			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)

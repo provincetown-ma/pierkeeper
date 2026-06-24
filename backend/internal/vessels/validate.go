@@ -15,6 +15,7 @@ var (
 // SchemaField is a type's field as the validator/renderer sees it.
 type SchemaField struct {
 	Key, Type, Show, Requirement string
+	RequiredCommercialOnly       bool
 	Options                      []string
 }
 
@@ -28,11 +29,21 @@ type VesselInput struct {
 	InsuranceRequired string // from the vessel type
 }
 
-func effectiveRequired(req string, commercial bool) bool {
-	return req == "required" || (req == "required_if_commercial" && commercial)
+// effectiveRequired reports whether a vessel field must be filled when SAVING the vessel (the
+// submit gate). A required_to_submit field is required; the commercial-only modifier (migrated
+// from the old required_if_commercial) narrows that to commercial vessels. required_to_approve is
+// checked later at permit grant, not here.
+func effectiveRequired(req string, commercialOnly, commercial bool) bool {
+	return fields.RequiredAtSubmit(req) && (!commercialOnly || commercial)
 }
 func effectiveVisible(show string, commercial bool) bool {
 	return show == "always" || (show == "commercial" && commercial)
+}
+
+// insuranceRequired is the type-level insurance-policy requirement (a separate enum from the
+// field requirement): required, or required only for commercial vessels.
+func insuranceRequired(req string, commercial bool) bool {
+	return req == "required" || (req == "required_if_commercial" && commercial)
 }
 
 // ValidateVessel checks core fields + the conditional schema + the type-level insurance
@@ -50,7 +61,7 @@ func ValidateVessel(schema []SchemaField, in VesselInput) error {
 		}
 		allowed[f.Key] = true
 		defs = append(defs, fields.FieldDef{
-			ID: f.Key, Type: f.Type, Required: effectiveRequired(f.Requirement, in.Commercial), Options: f.Options,
+			ID: f.Key, Type: f.Type, Required: effectiveRequired(f.Requirement, f.RequiredCommercialOnly, in.Commercial), Options: f.Options,
 		})
 	}
 	// Reject unknown keys (not in the visible schema).
@@ -62,8 +73,10 @@ func ValidateVessel(schema []SchemaField, in VesselInput) error {
 	if err := fields.ValidateFieldValues(defs, in.FieldValues); err != nil {
 		return fmt.Errorf("%w: %v", ErrBadRequest, err)
 	}
-	// Type-level insurance: when effectively required, a policy must be linked.
-	if effectiveVisible(in.InsuranceShow, in.Commercial) && effectiveRequired(in.InsuranceRequired, in.Commercial) {
+	// Type-level insurance: when effectively required, a policy must be linked. The insurance
+	// requirement enum (never|optional|required|required_if_commercial) is independent of the
+	// field requirement model, so it keeps its own predicate.
+	if effectiveVisible(in.InsuranceShow, in.Commercial) && insuranceRequired(in.InsuranceRequired, in.Commercial) {
 		if in.InsurancePolicyID == nil || *in.InsurancePolicyID == "" {
 			return ErrInsuranceRequired
 		}

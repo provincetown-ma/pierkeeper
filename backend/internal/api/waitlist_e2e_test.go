@@ -36,7 +36,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 			"name", name, "priceCents", 5000, "glCode", gl, "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", waitlistMode, "capacityMode", "unlimited",
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" || len(pt.Fields) != 1 {
 			t.Fatalf("create type %s: %+v", name, pt)
@@ -118,7 +118,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 		"name", "Waitlisted permit", "priceCents", 5000, "glCode", "7000-WAIT", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "unlimited",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)); r.StatusCode != 200 {
 		t.Fatalf("close waitlist (PUT): %d", r.StatusCode)
 	}
@@ -222,7 +222,7 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 		"name", "Kayak rack", "priceCents", 5000, "glCode", "7100-RACK", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "always", "capacityMode", "unlimited",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)

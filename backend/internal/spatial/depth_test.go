@@ -200,8 +200,9 @@ func utmTo4326GeoJSON(t *testing.T, pool *pgxpool.Pool, x, y float64) string {
 // NAVD88 elevations (negative-down); conservative low-water depth = low_water_offset_m −
 // elevation; the boat sweeps a swing circle of radius candidate_radius, and the SHALLOWEST
 // water it sweeps = the MAX elevation over the circle, so
-//   min_depth_m = low_water_offset_m − max_elev_over_circle
-//   too_shallow := (draft_m + depth_safety_margin_m) > min_depth_m.
+//
+//	min_depth_m = low_water_offset_m − max_elev_over_circle
+//	too_shallow := (draft_m + depth_safety_margin_m) > min_depth_m.
 //
 // Raster (SRID 6348 UTM, anchored top-left at (402000,4655600), 20×20 cells of 0.5 m, grows
 // right +x / down −y): fill −6.0 (deep ⇒ depth 4.55), with a 4×4 shallow block at cells
@@ -225,7 +226,7 @@ func TestValidateMooringPointTooShallow(t *testing.T) {
 	svc := spatial.NewService(store)
 
 	const offset = -1.45
-	const deepElev = -6.0   // depth = -1.45 - (-6.0) = 4.55
+	const deepElev = -6.0    // depth = -1.45 - (-6.0) = 4.55
 	const shallowElev = -2.0 // depth = -1.45 - (-2.0) = 0.55
 	tif := buildGeoTIFF(t, superPool, 20, 20, 402000, 4655600, 0.5, deepElev, 6348,
 		&shallowBlock{x0: 2, y0: 2, nx: 4, ny: 4, val: shallowElev})

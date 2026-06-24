@@ -13,8 +13,8 @@ type builtinField struct {
 // builtins is the default applicant-profile schema seeded per tenant (mirrors migration
 // 0038's backfill). Order is the seeded position.
 var builtins = []builtinField{
-	{Key: "full_name", Label: "Full name", Type: "text", Requirement: "required"},
-	{Key: "mailing_address", Label: "Mailing address", Type: "address", Requirement: "required"},
+	{Key: "full_name", Label: "Full name", Type: "text", Requirement: "required_to_submit"},
+	{Key: "mailing_address", Label: "Mailing address", Type: "address", Requirement: "required_to_submit"},
 	{Key: "phone", Label: "Phone", Type: "text", Requirement: "optional"},
 	{Key: "seasonal_address", Label: "Seasonal address", Type: "address", Requirement: "optional"},
 }

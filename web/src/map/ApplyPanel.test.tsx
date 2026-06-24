@@ -83,8 +83,8 @@ describe("ApplyPanel", () => {
       http.get("*/api/v1/me/profile", () =>
         HttpResponse.json({
           fields: [
-            { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
-            { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+            { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
+            { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required_to_submit", builtIn: true },
           ],
           values: { full_name: "Test Admin" },
         }),

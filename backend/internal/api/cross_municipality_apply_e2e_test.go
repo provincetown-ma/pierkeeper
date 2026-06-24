@@ -46,8 +46,8 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 	}
 	if _, err := e.superPool.Exec(ctx,
 		`INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, options, position, built_in) VALUES
-		 ($1,'full_name','Full name','text','required','[]',0,true),
-		 ($1,'mailing_address','Mailing address','address','required','[]',1,true)`, gtid); err != nil {
+		 ($1,'full_name','Full name','text','required_to_submit','[]',0,true),
+		 ($1,'mailing_address','Mailing address','address','required_to_submit','[]',1,true)`, gtid); err != nil {
 		t.Fatalf("seed gloucester profile schema: %v", err)
 	}
 

@@ -13,26 +13,30 @@ import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
+import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
+import type { DocumentConfig } from "../ui/DocumentField";
 
 type AdminVesselType = components["schemas"]["AdminVesselType"];
 type AdminVesselTypeCatalog = components["schemas"]["AdminVesselTypeCatalog"];
 type BuiltInVesselField = components["schemas"]["BuiltInVesselField"];
 type VesselTypeInput = components["schemas"]["VesselTypeInput"];
 
-type FieldType = "text" | "number" | "date" | "select" | "boolean";
+type FieldType = "text" | "number" | "date" | "select" | "boolean" | "document";
 type ShowMode = "always" | "commercial";
-type Requirement = "optional" | "required" | "required_if_commercial";
+type Requirement = "optional" | "required_to_submit" | "required_to_approve";
 type InsuranceShow = "never" | "always" | "commercial";
+// The type-level insurance-policy requirement — a SEPARATE enum from the field requirement.
+type InsuranceRequirement = "optional" | "required" | "required_if_commercial";
 
-const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
+const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "document"];
 const SHOW_OPTIONS: [ShowMode, string][] = [
   ["always", "Always"],
   ["commercial", "When commercial"],
 ];
 const REQUIREMENT_OPTIONS: [Requirement, string][] = [
   ["optional", "Optional"],
-  ["required", "Required"],
-  ["required_if_commercial", "Required if commercial"],
+  ["required_to_submit", "Required to submit"],
+  ["required_to_approve", "Required to approve"],
 ];
 const INSURANCE_SHOW_OPTIONS: [InsuranceShow, string][] = [
   ["never", "Never"],
@@ -49,6 +53,7 @@ type EditorField = {
   show: ShowMode;
   requirement: Requirement;
   options: string; // CSV
+  config?: Record<string, unknown>;
   builtIn: boolean;
 };
 
@@ -60,7 +65,7 @@ type Draft = {
   active: boolean;
   builtIn: boolean;
   insuranceShow: InsuranceShow;
-  insuranceRequired: Requirement;
+  insuranceRequired: InsuranceRequirement;
   fields: EditorField[];
 };
 
@@ -97,6 +102,7 @@ function toDraft(t: AdminVesselType): Draft {
       show: f.show,
       requirement: f.requirement,
       options: (f.options ?? []).join(", "),
+      config: f.config,
       builtIn: !!f.builtIn,
     })),
   };
@@ -273,6 +279,7 @@ export default function AdminVesselTypes() {
         show: f.show,
         requirement: f.requirement,
         options: f.type === "select" && !f.builtIn ? splitCSV(f.options) : undefined,
+        config: f.type === "document" ? (f.config as NonNullable<VesselTypeInput["fields"]>[number]["config"]) : undefined,
         builtIn: f.builtIn,
       })),
     };
@@ -448,7 +455,7 @@ export default function AdminVesselTypes() {
                 id="vt-insuranceRequired"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 value={draft.insuranceRequired}
-                onChange={(e) => up({ insuranceRequired: e.target.value as Requirement })}
+                onChange={(e) => up({ insuranceRequired: e.target.value as InsuranceRequirement })}
               >
                 {REQUIREMENT_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
@@ -557,6 +564,9 @@ export default function AdminVesselTypes() {
                       />
                       <FieldError msg={fe.errors[`field.${i}.options`]} />
                     </>
+                  )}
+                  {f.type === "document" && (
+                    <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
                   )}
                 </div>
               ))}

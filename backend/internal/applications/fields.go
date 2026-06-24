@@ -27,7 +27,7 @@ func (s *Service) fieldDefs(ctx context.Context, q *gen.Queries, permitTypeID uu
 		defs = append(defs, fields.FieldDef{
 			ID:       r.ID.String(),
 			Type:     r.FieldType,
-			Required: r.Required,
+			Required: fields.RequiredAtSubmit(r.Requirement), // applicant submit gate
 			Options:  fields.DecodeOptions(r.Options),
 		})
 	}
@@ -49,7 +49,7 @@ func (s *Service) hmAssignedDefs(ctx context.Context, q *gen.Queries, permitType
 		defs = append(defs, fields.FieldDef{
 			ID:       r.ID.String(),
 			Type:     r.FieldType,
-			Required: r.Required,
+			Required: fields.IsRequired(r.Requirement), // HM fills these at grant
 			Options:  fields.DecodeOptions(r.Options),
 		})
 	}

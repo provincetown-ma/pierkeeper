@@ -13,7 +13,7 @@ const schema = {
       key: "full_name",
       label: "Full name",
       type: "text",
-      requirement: "required",
+      requirement: "required_to_submit",
       builtIn: true,
       position: 0,
     },
@@ -77,14 +77,14 @@ describe("AdminProfileFields", () => {
 
     // Flip the built-in mailing_address (position 1) from optional → required.
     const reqSelect = document.getElementById("pf-field-1-requirement") as HTMLSelectElement;
-    await user.selectOptions(reqSelect, "required");
+    await user.selectOptions(reqSelect, "required_to_submit");
 
     await user.click(screen.getByRole("button", { name: /save/i }));
 
     expect(await screen.findByText(/saved/i)).toBeInTheDocument();
     await waitFor(() => expect(putBody).not.toBeNull());
     const addr = putBody!.fields!.find((f) => f.key === "mailing_address");
-    expect(addr!.requirement).toBe("required");
+    expect(addr!.requirement).toBe("required_to_submit");
   });
 
   it("adds a custom field and PUTs it", async () => {

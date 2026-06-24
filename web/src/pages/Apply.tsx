@@ -11,7 +11,8 @@ import { money } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
+import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useProfileCapture, ProfileCapture } from "./ProfileCapture";
 
 type PermitType = components["schemas"]["ApplyPermitType"];
@@ -193,7 +194,8 @@ function ApplyForm({
     // read fe.errors right after setting it). We mirror these into fe at the end.
     const errs: Record<string, string> = {};
     for (const f of fields) {
-      if (f.required && f.type !== "boolean") {
+      // Document presence is enforced server-side (the value is a doc-id reference, not text).
+      if (requiredAtSubmit(f.requirement) && f.type !== "boolean" && f.type !== "document") {
         const v = values[f.id!];
         if (typeof v !== "string" || v.trim() === "") errs[`field.${f.id}`] = "This field is required.";
       }
@@ -277,8 +279,9 @@ function ApplyForm({
             key: f.id!,
             label: f.label,
             type: f.type as FieldKind,
-            required: f.required,
+            required: requiredAtSubmit(f.requirement),
             options: f.options,
+            config: f.config as DynField["config"],
           }}
           value={values[f.id!]}
           onChange={(v) => {

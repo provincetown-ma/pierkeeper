@@ -37,9 +37,11 @@ func (s *Service) SeedDefaults(ctx context.Context, tid uuid.UUID) error {
 				if cf.Options == nil {
 					opts = []byte("[]")
 				}
+				req, commercialOnly := mapSeedRequirement(f.Requirement)
 				if err := q.InsertVesselTypeField(ctx, gen.InsertVesselTypeFieldParams{
 					TenantID: tid, VesselTypeID: typeID, FieldKey: f.Key, Label: cf.Label, FieldType: cf.Type,
-					Show: f.Show, Requirement: f.Requirement, Options: opts, Position: int32(fi), BuiltIn: true,
+					Show: f.Show, Requirement: req, RequiredCommercialOnly: commercialOnly,
+					Options: opts, Config: []byte("{}"), Position: int32(fi), BuiltIn: true,
 				}); err != nil {
 					return err
 				}

@@ -29,7 +29,9 @@ var (
 
 type TypeField struct {
 	Key, Label, Type, Show, Requirement string
+	RequiredCommercialOnly              bool
 	Options                             []string
+	Config                              map[string]any
 	Position                            int
 }
 
@@ -136,8 +138,8 @@ func (s *Service) ListTypes(ctx context.Context, tid uuid.UUID) ([]VesselType, e
 		for _, f := range fieldRows {
 			byType[f.VesselTypeID] = append(byType[f.VesselTypeID], TypeField{
 				Key: f.FieldKey, Label: f.Label, Type: f.FieldType,
-				Show: f.Show, Requirement: f.Requirement,
-				Options: fields.DecodeOptions(f.Options), Position: int(f.Position),
+				Show: f.Show, Requirement: f.Requirement, RequiredCommercialOnly: f.RequiredCommercialOnly,
+				Options: fields.DecodeOptions(f.Options), Config: decodeConfig(f.Config), Position: int(f.Position),
 			})
 		}
 		for _, r := range rows {
@@ -175,7 +177,8 @@ func (s *Service) typeSchemaForVessel(ctx context.Context, q *gen.Queries, vesse
 	for _, f := range fieldRows {
 		schema = append(schema, SchemaField{
 			Key: f.FieldKey, Type: f.FieldType, Show: f.Show,
-			Requirement: f.Requirement, Options: fields.DecodeOptions(f.Options),
+			Requirement: f.Requirement, RequiredCommercialOnly: f.RequiredCommercialOnly,
+			Options: fields.DecodeOptions(f.Options),
 		})
 	}
 	vt := VesselType{

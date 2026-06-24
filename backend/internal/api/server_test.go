@@ -16,6 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -36,6 +37,15 @@ func testIngestService(t *testing.T, store *db.Store) *ingest.Service {
 		t.Fatalf("storage: %v", err)
 	}
 	return ingest.NewService(store, blob)
+}
+
+func testDocumentsService(t *testing.T, store *db.Store) *documents.Service {
+	t.Helper()
+	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	return documents.NewService(store, blob)
 }
 
 func TestTenantEndpointResolvesByHost(t *testing.T) {
@@ -73,7 +83,7 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), "test-webhook-secret"), resolver, sessions, store, nil)
+	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), "test-webhook-secret"), resolver, sessions, store, nil)
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)

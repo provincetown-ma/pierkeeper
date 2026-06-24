@@ -59,6 +59,8 @@ sql:
       - "migrations/0055_ingest_jobs.up.sql"
       - "migrations/0056_sonar_overviews.up.sql"
       - "migrations/0057_email_tracking.up.sql"
+      - "migrations/0059_documents.up.sql"
+      - "migrations/0060_field_requirement_unify.up.sql"
     queries: "queries"
     gen:
       go:

@@ -1,3 +1,4 @@
+import { requiredAtSubmit } from "./fieldRequirement";
 import type { components } from "@harbor/core";
 import type { AddressValue } from "../ui/DynamicField";
 
@@ -27,7 +28,7 @@ export function missingRequired(
   values: Record<string, unknown>,
 ): ProfileField[] {
   return fields.filter(
-    (f) => f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key]),
+    (f) => requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, values[f.key]),
   );
 }
 

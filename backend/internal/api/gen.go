@@ -193,13 +193,35 @@ func (e MapSettingsDepthUnit) Valid() bool {
 	}
 }
 
+// Defines values for PermitFieldRequirement.
+const (
+	PermitFieldRequirementOptional          PermitFieldRequirement = "optional"
+	PermitFieldRequirementRequiredToApprove PermitFieldRequirement = "required_to_approve"
+	PermitFieldRequirementRequiredToSubmit  PermitFieldRequirement = "required_to_submit"
+)
+
+// Valid indicates whether the value is a known member of the PermitFieldRequirement enum.
+func (e PermitFieldRequirement) Valid() bool {
+	switch e {
+	case PermitFieldRequirementOptional:
+		return true
+	case PermitFieldRequirementRequiredToApprove:
+		return true
+	case PermitFieldRequirementRequiredToSubmit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitFieldType.
 const (
-	PermitFieldTypeBoolean PermitFieldType = "boolean"
-	PermitFieldTypeDate    PermitFieldType = "date"
-	PermitFieldTypeNumber  PermitFieldType = "number"
-	PermitFieldTypeSelect  PermitFieldType = "select"
-	PermitFieldTypeText    PermitFieldType = "text"
+	PermitFieldTypeBoolean  PermitFieldType = "boolean"
+	PermitFieldTypeDate     PermitFieldType = "date"
+	PermitFieldTypeDocument PermitFieldType = "document"
+	PermitFieldTypeNumber   PermitFieldType = "number"
+	PermitFieldTypeSelect   PermitFieldType = "select"
+	PermitFieldTypeText     PermitFieldType = "text"
 )
 
 // Valid indicates whether the value is a known member of the PermitFieldType enum.
@@ -208,6 +230,8 @@ func (e PermitFieldType) Valid() bool {
 	case PermitFieldTypeBoolean:
 		return true
 	case PermitFieldTypeDate:
+		return true
+	case PermitFieldTypeDocument:
 		return true
 	case PermitFieldTypeNumber:
 		return true
@@ -462,8 +486,9 @@ func (e PermitTypeInputWaitlistMode) Valid() bool {
 
 // Defines values for ProfileFieldRequirement.
 const (
-	ProfileFieldRequirementOptional ProfileFieldRequirement = "optional"
-	ProfileFieldRequirementRequired ProfileFieldRequirement = "required"
+	ProfileFieldRequirementOptional          ProfileFieldRequirement = "optional"
+	ProfileFieldRequirementRequiredToApprove ProfileFieldRequirement = "required_to_approve"
+	ProfileFieldRequirementRequiredToSubmit  ProfileFieldRequirement = "required_to_submit"
 )
 
 // Valid indicates whether the value is a known member of the ProfileFieldRequirement enum.
@@ -471,7 +496,9 @@ func (e ProfileFieldRequirement) Valid() bool {
 	switch e {
 	case ProfileFieldRequirementOptional:
 		return true
-	case ProfileFieldRequirementRequired:
+	case ProfileFieldRequirementRequiredToApprove:
+		return true
+	case ProfileFieldRequirementRequiredToSubmit:
 		return true
 	default:
 		return false
@@ -480,12 +507,13 @@ func (e ProfileFieldRequirement) Valid() bool {
 
 // Defines values for ProfileFieldType.
 const (
-	ProfileFieldTypeAddress ProfileFieldType = "address"
-	ProfileFieldTypeBoolean ProfileFieldType = "boolean"
-	ProfileFieldTypeDate    ProfileFieldType = "date"
-	ProfileFieldTypeNumber  ProfileFieldType = "number"
-	ProfileFieldTypeSelect  ProfileFieldType = "select"
-	ProfileFieldTypeText    ProfileFieldType = "text"
+	ProfileFieldTypeAddress  ProfileFieldType = "address"
+	ProfileFieldTypeBoolean  ProfileFieldType = "boolean"
+	ProfileFieldTypeDate     ProfileFieldType = "date"
+	ProfileFieldTypeDocument ProfileFieldType = "document"
+	ProfileFieldTypeNumber   ProfileFieldType = "number"
+	ProfileFieldTypeSelect   ProfileFieldType = "select"
+	ProfileFieldTypeText     ProfileFieldType = "text"
 )
 
 // Valid indicates whether the value is a known member of the ProfileFieldType enum.
@@ -496,6 +524,8 @@ func (e ProfileFieldType) Valid() bool {
 	case ProfileFieldTypeBoolean:
 		return true
 	case ProfileFieldTypeDate:
+		return true
+	case ProfileFieldTypeDocument:
 		return true
 	case ProfileFieldTypeNumber:
 		return true
@@ -510,8 +540,9 @@ func (e ProfileFieldType) Valid() bool {
 
 // Defines values for ProfileFieldInputRequirement.
 const (
-	ProfileFieldInputRequirementOptional ProfileFieldInputRequirement = "optional"
-	ProfileFieldInputRequirementRequired ProfileFieldInputRequirement = "required"
+	ProfileFieldInputRequirementOptional          ProfileFieldInputRequirement = "optional"
+	ProfileFieldInputRequirementRequiredToApprove ProfileFieldInputRequirement = "required_to_approve"
+	ProfileFieldInputRequirementRequiredToSubmit  ProfileFieldInputRequirement = "required_to_submit"
 )
 
 // Valid indicates whether the value is a known member of the ProfileFieldInputRequirement enum.
@@ -519,7 +550,9 @@ func (e ProfileFieldInputRequirement) Valid() bool {
 	switch e {
 	case ProfileFieldInputRequirementOptional:
 		return true
-	case ProfileFieldInputRequirementRequired:
+	case ProfileFieldInputRequirementRequiredToApprove:
+		return true
+	case ProfileFieldInputRequirementRequiredToSubmit:
 		return true
 	default:
 		return false
@@ -528,12 +561,13 @@ func (e ProfileFieldInputRequirement) Valid() bool {
 
 // Defines values for ProfileFieldInputType.
 const (
-	ProfileFieldInputTypeAddress ProfileFieldInputType = "address"
-	ProfileFieldInputTypeBoolean ProfileFieldInputType = "boolean"
-	ProfileFieldInputTypeDate    ProfileFieldInputType = "date"
-	ProfileFieldInputTypeNumber  ProfileFieldInputType = "number"
-	ProfileFieldInputTypeSelect  ProfileFieldInputType = "select"
-	ProfileFieldInputTypeText    ProfileFieldInputType = "text"
+	ProfileFieldInputTypeAddress  ProfileFieldInputType = "address"
+	ProfileFieldInputTypeBoolean  ProfileFieldInputType = "boolean"
+	ProfileFieldInputTypeDate     ProfileFieldInputType = "date"
+	ProfileFieldInputTypeDocument ProfileFieldInputType = "document"
+	ProfileFieldInputTypeNumber   ProfileFieldInputType = "number"
+	ProfileFieldInputTypeSelect   ProfileFieldInputType = "select"
+	ProfileFieldInputTypeText     ProfileFieldInputType = "text"
 )
 
 // Valid indicates whether the value is a known member of the ProfileFieldInputType enum.
@@ -544,6 +578,8 @@ func (e ProfileFieldInputType) Valid() bool {
 	case ProfileFieldInputTypeBoolean:
 		return true
 	case ProfileFieldInputTypeDate:
+		return true
+	case ProfileFieldInputTypeDocument:
 		return true
 	case ProfileFieldInputTypeNumber:
 		return true
@@ -618,9 +654,9 @@ func (e VesselTypeInsuranceShow) Valid() bool {
 
 // Defines values for VesselTypeFieldRequirement.
 const (
-	VesselTypeFieldRequirementOptional             VesselTypeFieldRequirement = "optional"
-	VesselTypeFieldRequirementRequired             VesselTypeFieldRequirement = "required"
-	VesselTypeFieldRequirementRequiredIfCommercial VesselTypeFieldRequirement = "required_if_commercial"
+	VesselTypeFieldRequirementOptional          VesselTypeFieldRequirement = "optional"
+	VesselTypeFieldRequirementRequiredToApprove VesselTypeFieldRequirement = "required_to_approve"
+	VesselTypeFieldRequirementRequiredToSubmit  VesselTypeFieldRequirement = "required_to_submit"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldRequirement enum.
@@ -628,9 +664,9 @@ func (e VesselTypeFieldRequirement) Valid() bool {
 	switch e {
 	case VesselTypeFieldRequirementOptional:
 		return true
-	case VesselTypeFieldRequirementRequired:
+	case VesselTypeFieldRequirementRequiredToApprove:
 		return true
-	case VesselTypeFieldRequirementRequiredIfCommercial:
+	case VesselTypeFieldRequirementRequiredToSubmit:
 		return true
 	default:
 		return false
@@ -657,11 +693,12 @@ func (e VesselTypeFieldShow) Valid() bool {
 
 // Defines values for VesselTypeFieldType.
 const (
-	VesselTypeFieldTypeBoolean VesselTypeFieldType = "boolean"
-	VesselTypeFieldTypeDate    VesselTypeFieldType = "date"
-	VesselTypeFieldTypeNumber  VesselTypeFieldType = "number"
-	VesselTypeFieldTypeSelect  VesselTypeFieldType = "select"
-	VesselTypeFieldTypeText    VesselTypeFieldType = "text"
+	VesselTypeFieldTypeBoolean  VesselTypeFieldType = "boolean"
+	VesselTypeFieldTypeDate     VesselTypeFieldType = "date"
+	VesselTypeFieldTypeDocument VesselTypeFieldType = "document"
+	VesselTypeFieldTypeNumber   VesselTypeFieldType = "number"
+	VesselTypeFieldTypeSelect   VesselTypeFieldType = "select"
+	VesselTypeFieldTypeText     VesselTypeFieldType = "text"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldType enum.
@@ -670,6 +707,8 @@ func (e VesselTypeFieldType) Valid() bool {
 	case VesselTypeFieldTypeBoolean:
 		return true
 	case VesselTypeFieldTypeDate:
+		return true
+	case VesselTypeFieldTypeDocument:
 		return true
 	case VesselTypeFieldTypeNumber:
 		return true
@@ -684,9 +723,9 @@ func (e VesselTypeFieldType) Valid() bool {
 
 // Defines values for VesselTypeFieldInputRequirement.
 const (
-	VesselTypeFieldInputRequirementOptional             VesselTypeFieldInputRequirement = "optional"
-	VesselTypeFieldInputRequirementRequired             VesselTypeFieldInputRequirement = "required"
-	VesselTypeFieldInputRequirementRequiredIfCommercial VesselTypeFieldInputRequirement = "required_if_commercial"
+	VesselTypeFieldInputRequirementOptional          VesselTypeFieldInputRequirement = "optional"
+	VesselTypeFieldInputRequirementRequiredToApprove VesselTypeFieldInputRequirement = "required_to_approve"
+	VesselTypeFieldInputRequirementRequiredToSubmit  VesselTypeFieldInputRequirement = "required_to_submit"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldInputRequirement enum.
@@ -694,9 +733,9 @@ func (e VesselTypeFieldInputRequirement) Valid() bool {
 	switch e {
 	case VesselTypeFieldInputRequirementOptional:
 		return true
-	case VesselTypeFieldInputRequirementRequired:
+	case VesselTypeFieldInputRequirementRequiredToApprove:
 		return true
-	case VesselTypeFieldInputRequirementRequiredIfCommercial:
+	case VesselTypeFieldInputRequirementRequiredToSubmit:
 		return true
 	default:
 		return false
@@ -723,11 +762,12 @@ func (e VesselTypeFieldInputShow) Valid() bool {
 
 // Defines values for VesselTypeFieldInputType.
 const (
-	VesselTypeFieldInputTypeBoolean VesselTypeFieldInputType = "boolean"
-	VesselTypeFieldInputTypeDate    VesselTypeFieldInputType = "date"
-	VesselTypeFieldInputTypeNumber  VesselTypeFieldInputType = "number"
-	VesselTypeFieldInputTypeSelect  VesselTypeFieldInputType = "select"
-	VesselTypeFieldInputTypeText    VesselTypeFieldInputType = "text"
+	VesselTypeFieldInputTypeBoolean  VesselTypeFieldInputType = "boolean"
+	VesselTypeFieldInputTypeDate     VesselTypeFieldInputType = "date"
+	VesselTypeFieldInputTypeDocument VesselTypeFieldInputType = "document"
+	VesselTypeFieldInputTypeNumber   VesselTypeFieldInputType = "number"
+	VesselTypeFieldInputTypeSelect   VesselTypeFieldInputType = "select"
+	VesselTypeFieldInputTypeText     VesselTypeFieldInputType = "text"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldInputType enum.
@@ -736,6 +776,8 @@ func (e VesselTypeFieldInputType) Valid() bool {
 	case VesselTypeFieldInputTypeBoolean:
 		return true
 	case VesselTypeFieldInputTypeDate:
+		return true
+	case VesselTypeFieldInputTypeDocument:
 		return true
 	case VesselTypeFieldInputTypeNumber:
 		return true
@@ -750,19 +792,19 @@ func (e VesselTypeFieldInputType) Valid() bool {
 
 // Defines values for VesselTypeInputInsuranceRequired.
 const (
-	Optional             VesselTypeInputInsuranceRequired = "optional"
-	Required             VesselTypeInputInsuranceRequired = "required"
-	RequiredIfCommercial VesselTypeInputInsuranceRequired = "required_if_commercial"
+	VesselTypeInputInsuranceRequiredOptional             VesselTypeInputInsuranceRequired = "optional"
+	VesselTypeInputInsuranceRequiredRequired             VesselTypeInputInsuranceRequired = "required"
+	VesselTypeInputInsuranceRequiredRequiredIfCommercial VesselTypeInputInsuranceRequired = "required_if_commercial"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeInputInsuranceRequired enum.
 func (e VesselTypeInputInsuranceRequired) Valid() bool {
 	switch e {
-	case Optional:
+	case VesselTypeInputInsuranceRequiredOptional:
 		return true
-	case Required:
+	case VesselTypeInputInsuranceRequiredRequired:
 		return true
-	case RequiredIfCommercial:
+	case VesselTypeInputInsuranceRequiredRequiredIfCommercial:
 		return true
 	default:
 		return false
@@ -1613,16 +1655,24 @@ type PermitDetail struct {
 
 // PermitField defines model for PermitField.
 type PermitField struct {
+	// Config per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)
+	Config *map[string]interface{} `json:"config,omitempty"`
+
 	// HmAssigned filled by the harbormaster at grant, not the applicant
 	HmAssigned *bool               `json:"hmAssigned,omitempty"`
 	Id         *openapi_types.UUID `json:"id,omitempty"`
 	Label      string              `json:"label"`
 
 	// Options choices for type=select
-	Options  *[]string       `json:"options,omitempty"`
-	Required *bool           `json:"required,omitempty"`
-	Type     PermitFieldType `json:"type"`
+	Options *[]string `json:"options,omitempty"`
+
+	// Requirement when this field is required (default optional)
+	Requirement *PermitFieldRequirement `json:"requirement,omitempty"`
+	Type        PermitFieldType         `json:"type"`
 }
+
+// PermitFieldRequirement when this field is required (default optional)
+type PermitFieldRequirement string
 
 // PermitFieldType defines model for PermitField.Type.
 type PermitFieldType string
@@ -1848,7 +1898,10 @@ type PickerUser struct {
 
 // ProfileField defines model for ProfileField.
 type ProfileField struct {
-	BuiltIn     bool                    `json:"builtIn"`
+	BuiltIn bool `json:"builtIn"`
+
+	// Config per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)
+	Config      *map[string]interface{} `json:"config,omitempty"`
 	Key         string                  `json:"key"`
 	Label       string                  `json:"label"`
 	Options     *[]string               `json:"options,omitempty"`
@@ -1865,7 +1918,8 @@ type ProfileFieldType string
 
 // ProfileFieldInput defines model for ProfileFieldInput.
 type ProfileFieldInput struct {
-	BuiltIn bool `json:"builtIn"`
+	BuiltIn bool                    `json:"builtIn"`
+	Config  *map[string]interface{} `json:"config,omitempty"`
 
 	// Key catalog key (built-in) or custom slug (optional; derived from label)
 	Key         string                       `json:"key"`
@@ -2112,13 +2166,19 @@ type VesselTypeInsuranceShow string
 // VesselTypeField defines model for VesselTypeField.
 type VesselTypeField struct {
 	// BuiltIn true for catalog fields (label/type fixed); false for custom fields
-	BuiltIn     *bool                      `json:"builtIn,omitempty"`
-	Key         string                     `json:"key"`
-	Label       string                     `json:"label"`
-	Options     *[]string                  `json:"options,omitempty"`
-	Requirement VesselTypeFieldRequirement `json:"requirement"`
-	Show        VesselTypeFieldShow        `json:"show"`
-	Type        VesselTypeFieldType        `json:"type"`
+	BuiltIn *bool `json:"builtIn,omitempty"`
+
+	// Config per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)
+	Config  *map[string]interface{} `json:"config,omitempty"`
+	Key     string                  `json:"key"`
+	Label   string                  `json:"label"`
+	Options *[]string               `json:"options,omitempty"`
+
+	// RequiredCommercialOnly narrows the requirement to commercial vessels (migrated from required_if_commercial)
+	RequiredCommercialOnly *bool                      `json:"requiredCommercialOnly,omitempty"`
+	Requirement            VesselTypeFieldRequirement `json:"requirement"`
+	Show                   VesselTypeFieldShow        `json:"show"`
+	Type                   VesselTypeFieldType        `json:"type"`
 }
 
 // VesselTypeFieldRequirement defines model for VesselTypeField.Requirement.
@@ -2132,15 +2192,17 @@ type VesselTypeFieldType string
 
 // VesselTypeFieldInput defines model for VesselTypeFieldInput.
 type VesselTypeFieldInput struct {
-	BuiltIn bool `json:"builtIn"`
+	BuiltIn bool                    `json:"builtIn"`
+	Config  *map[string]interface{} `json:"config,omitempty"`
 
 	// Key catalog key (built-in) or custom slug (optional; derived from label)
-	Key         *string                         `json:"key,omitempty"`
-	Label       *string                         `json:"label,omitempty"`
-	Options     *[]string                       `json:"options,omitempty"`
-	Requirement VesselTypeFieldInputRequirement `json:"requirement"`
-	Show        VesselTypeFieldInputShow        `json:"show"`
-	Type        VesselTypeFieldInputType        `json:"type"`
+	Key                    *string                         `json:"key,omitempty"`
+	Label                  *string                         `json:"label,omitempty"`
+	Options                *[]string                       `json:"options,omitempty"`
+	RequiredCommercialOnly *bool                           `json:"requiredCommercialOnly,omitempty"`
+	Requirement            VesselTypeFieldInputRequirement `json:"requirement"`
+	Show                   VesselTypeFieldInputShow        `json:"show"`
+	Type                   VesselTypeFieldInputType        `json:"type"`
 }
 
 // VesselTypeFieldInputRequirement defines model for VesselTypeFieldInput.Requirement.

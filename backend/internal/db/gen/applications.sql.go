@@ -820,17 +820,18 @@ func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermit
 }
 
 const listFieldsForPermitType = `-- name: ListFieldsForPermitType :many
-SELECT id, label, field_type, required, options, hm_assigned FROM permit_type_fields
+SELECT id, label, field_type, requirement, options, config, hm_assigned FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position
 `
 
 type ListFieldsForPermitTypeRow struct {
-	ID         uuid.UUID `json:"id"`
-	Label      string    `json:"label"`
-	FieldType  string    `json:"field_type"`
-	Required   bool      `json:"required"`
-	Options    []byte    `json:"options"`
-	HmAssigned bool      `json:"hm_assigned"`
+	ID          uuid.UUID `json:"id"`
+	Label       string    `json:"label"`
+	FieldType   string    `json:"field_type"`
+	Requirement string    `json:"requirement"`
+	Options     []byte    `json:"options"`
+	Config      []byte    `json:"config"`
+	HmAssigned  bool      `json:"hm_assigned"`
 }
 
 func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid.UUID) ([]ListFieldsForPermitTypeRow, error) {
@@ -846,8 +847,9 @@ func (q *Queries) ListFieldsForPermitType(ctx context.Context, permitTypeID uuid
 			&i.ID,
 			&i.Label,
 			&i.FieldType,
-			&i.Required,
+			&i.Requirement,
 			&i.Options,
+			&i.Config,
 			&i.HmAssigned,
 		); err != nil {
 			return nil, err

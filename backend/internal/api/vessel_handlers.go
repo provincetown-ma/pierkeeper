@@ -45,13 +45,17 @@ func vesselTypeToAPI(t vessels.VesselType) VesselType {
 	}
 	for _, f := range t.Fields {
 		opts := f.Options
+		rco := f.RequiredCommercialOnly
+		cfg := f.Config
 		out.Fields = append(out.Fields, VesselTypeField{
-			Key:         f.Key,
-			Label:       f.Label,
-			Type:        VesselTypeFieldType(f.Type),
-			Show:        VesselTypeFieldShow(f.Show),
-			Requirement: VesselTypeFieldRequirement(f.Requirement),
-			Options:     &opts,
+			Key:                    f.Key,
+			Label:                  f.Label,
+			Type:                   VesselTypeFieldType(f.Type),
+			Show:                   VesselTypeFieldShow(f.Show),
+			Requirement:            VesselTypeFieldRequirement(f.Requirement),
+			RequiredCommercialOnly: &rco,
+			Options:                &opts,
+			Config:                 &cfg,
 		})
 	}
 	return out

@@ -31,7 +31,7 @@ func TestPermitViewE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Dock slip", "priceCents", 5000, "glCode", "7200-SLIP", "active", true,
 		"billingPeriod", "annual", "spatialMode", "none",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)

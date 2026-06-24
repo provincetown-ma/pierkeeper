@@ -158,7 +158,7 @@ func TestConditionalGrantE2E(t *testing.T) {
 		"name", "Beach sticker", "priceCents", 5000, "glCode", "4300-BEACH", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "fixed", "capacity", 1,
-		"fields", []any{obj("label", "Plate", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Plate", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)
@@ -186,11 +186,11 @@ func TestConditionalGrantE2E(t *testing.T) {
 	// Admin adds a NEW required profile field (boat-registration) → the holder is now missing
 	// a required value (incomplete profile) at grant time.
 	if r := admin.put("/api/v1/admin/profile-fields", obj("fields", []any{
-		obj("key", "full_name", "type", "text", "requirement", "required", "builtIn", true),
-		obj("key", "mailing_address", "type", "address", "requirement", "required", "builtIn", true),
+		obj("key", "full_name", "type", "text", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "mailing_address", "type", "address", "requirement", "required_to_submit", "builtIn", true),
 		obj("key", "phone", "type", "text", "requirement", "optional", "builtIn", true),
 		obj("key", "seasonal_address", "type", "address", "requirement", "optional", "builtIn", true),
-		obj("key", "boat-registration", "label", "Boat registration", "type", "text", "requirement", "required", "builtIn", false),
+		obj("key", "boat-registration", "label", "Boat registration", "type", "text", "requirement", "required_to_submit", "builtIn", false),
 	})); r.StatusCode != 200 {
 		t.Fatalf("add required field: %d", r.StatusCode)
 	}
@@ -293,7 +293,7 @@ func TestConditionalGrantE2E(t *testing.T) {
 		"name", "Dinghy tag", "priceCents", 0, "glCode", "4400-DINGHY", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0,
-		"fields", []any{obj("label", "Color", "type", "text", "required", false)},
+		"fields", []any{obj("label", "Color", "type", "text", "requirement", "optional")},
 	)), &pt2)
 	if pt2.ID == "" {
 		t.Fatalf("create type2: %+v", pt2)

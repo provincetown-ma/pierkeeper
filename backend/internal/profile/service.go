@@ -279,7 +279,7 @@ func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, in
 // grant. Exported.
 func ProfileComplete(schema []ProfileField, values map[string]any) bool {
 	for _, f := range schema {
-		if f.Requirement != "required" {
+		if !fields.RequiredAtSubmit(f.Requirement) {
 			continue
 		}
 		v, present := values[f.Key]
@@ -314,7 +314,7 @@ func toFieldDefs(schema []ProfileField) []fields.FieldDef {
 	out := make([]fields.FieldDef, 0, len(schema))
 	for _, f := range schema {
 		out = append(out, fields.FieldDef{
-			ID: f.Key, Type: f.Type, Required: f.Requirement == "required", Options: f.Options,
+			ID: f.Key, Type: f.Type, Required: fields.RequiredAtSubmit(f.Requirement), Options: f.Options,
 		})
 	}
 	return out
@@ -397,7 +397,7 @@ func validFieldType(t string) bool {
 	return false
 }
 
-func validRequirement(r string) bool { return r == "optional" || r == "required" }
+func validRequirement(r string) bool { return fields.ValidRequirement(r) }
 
 func catalogLookupOK(key string) bool {
 	_, ok := catalogLookup(key)

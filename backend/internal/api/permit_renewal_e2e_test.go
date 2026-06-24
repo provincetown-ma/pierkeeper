@@ -34,7 +34,7 @@ func TestPermitRenewalE2E(t *testing.T) {
 		"name", "Dock slip", "priceCents", 5000, "glCode", "7200-SLIP", "active", true,
 		"billingPeriod", "annual", "spatialMode", "none",
 		"expirationMode", "calendar_year_end", "renewable", true, "renewalGraceDays", 30,
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" || len(pt.Fields) != 1 {
 		t.Fatalf("create type: %+v", pt)
@@ -165,7 +165,7 @@ func TestPermitRenewalE2E(t *testing.T) {
 		"name", "One-off pass", "priceCents", 0, "glCode", "7300-PASS", "active", true,
 		"billingPeriod", "annual", "spatialMode", "none",
 		"expirationMode", "calendar_year_end", "renewable", false, "renewalGraceDays", 0,
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt2)
 	if pt2.ID == "" {
 		t.Fatalf("create non-renewable type: %+v", pt2)

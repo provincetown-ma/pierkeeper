@@ -17,7 +17,7 @@ const eventPermitNumberAssigned = "permit_number_assigned"
 // AssignPermitNumber (HM) fills the permit number on a numberless ("pending") permit,
 // finalizing a boater-driven grant (a waitlist-offer accept or a counter-proposal the HM
 // left without a number). An empty number → ErrBadRequest (400). The update is guarded to
-// permit_number='' so a permit that already has a number (or an unknown id) updates 0 rows;
+// permit_number=” so a permit that already has a number (or an unknown id) updates 0 rows;
 // the service maps that to ErrIllegalTransition (the handler → 409). When the permit targets
 // a mooring, the mooring's permit_number + map label are mirrored to the assigned number (the
 // permit number IS the mooring's name on the map). Audited on the source application

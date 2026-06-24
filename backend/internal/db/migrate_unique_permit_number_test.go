@@ -17,7 +17,7 @@ import (
 )
 
 // TestMigration0058UniquePermitNumber proves migration 0058 adds the partial unique index
-// permits_tenant_number_key (UNIQUE, partial on permit_number <> '') and round-trips cleanly
+// permits_tenant_number_key (UNIQUE, partial on permit_number <> ”) and round-trips cleanly
 // (up -> down -> up).
 func TestMigration0058UniquePermitNumber(t *testing.T) {
 	ctx := context.Background()
