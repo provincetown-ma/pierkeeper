@@ -40,6 +40,12 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 			return e
 		}
 
+		// A revoked permit carries no outstanding balance — void any still-owed charges on it
+		// (e.g. its permit_fee). Already-paid charges stand (refunds are out of scope).
+		if e := q.VoidOwedChargesForPermit(ctx, pgUUID(&permitID)); e != nil {
+			return e
+		}
+
 		// Audit the revoke on the source application (convention #11). application_id is null
 		// for backfilled permits (migration 0025) — those have no application to attach to.
 		if p.ApplicationID.Valid {

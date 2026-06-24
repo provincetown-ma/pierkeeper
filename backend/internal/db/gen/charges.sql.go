@@ -273,6 +273,17 @@ func (q *Queries) VoidCharge(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const voidOwedChargesForPermit = `-- name: VoidOwedChargesForPermit :exec
+UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed'
+`
+
+// Void any still-owed charge tied to a permit (e.g. its permit_fee) — used when the permit is
+// revoked, so a cancelled permit carries no outstanding balance. Already-paid charges stand.
+func (q *Queries) VoidOwedChargesForPermit(ctx context.Context, permitID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, voidOwedChargesForPermit, permitID)
+	return err
+}
+
 const voidOwedWaitlistChargesForApplication = `-- name: VoidOwedWaitlistChargesForApplication :exec
 UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee' AND status='owed'
 `

@@ -37,3 +37,8 @@ FROM charges
 WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
 ORDER BY created_at DESC;
+
+-- name: VoidOwedChargesForPermit :exec
+-- Void any still-owed charge tied to a permit (e.g. its permit_fee) — used when the permit is
+-- revoked, so a cancelled permit carries no outstanding balance. Already-paid charges stand.
+UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed';
