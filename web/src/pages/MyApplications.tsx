@@ -135,6 +135,17 @@ export default function MyApplications() {
     await apiCall(fn, { flash, success, onSuccess: () => void load() });
   }
 
+  // "Pending applications" = applications still in flight. Terminal outcomes are excluded:
+  // a granted application has become a permit (shown under "My permits"), and rejected/withdrawn
+  // ones are no longer pending. Without this, granted applications double-appeared here.
+  const TERMINAL = new Set(["granted", "rejected", "withdrawn"]);
+  const pending = apps.filter((a) => !TERMINAL.has(a.status));
+
+  // chargeTarget points a charge at the record it's for (its permit, else its application), so a
+  // boater can click an owed line to see what it's for. The permit show page resolves either id.
+  const chargeTarget = (c: Charge): string | null =>
+    c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null;
+
   return (
     <PageShell title="My permits & applications" backLink={{ to: "/", label: "Back to map" }}>
         {!loaded ? (
@@ -209,36 +220,52 @@ export default function MyApplications() {
                   <p className="px-4 py-3 text-slate-500">No charges.</p>
                 ) : (
                   <ul className="divide-y">
-                    {charges.map((c) => (
-                      <li key={c.id} className="px-4 py-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <span
-                            className={`font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}
-                          >
-                            {c.description}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
+                    {charges.map((c) => {
+                      const target = chargeTarget(c);
+                      const body = (
+                        <>
+                          <div className="flex items-center justify-between gap-3">
                             <span
-                              className={`text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}
+                              className={`font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}
                             >
-                              {money(c.amountCents)}
+                              {c.description}
                             </span>
-                            <ChargeStatusBadge status={c.status} />
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}
+                              >
+                                {money(c.amountCents)}
+                              </span>
+                              <ChargeStatusBadge status={c.status} />
+                              {target && <span className="text-slate-400" aria-hidden>→</span>}
+                            </div>
                           </div>
-                        </div>
-                        {c.status === "owed" && (
-                          <div className="mt-1 text-xs text-slate-500">
-                            Pay your harbormaster directly (check or cash); they'll mark it paid.
-                          </div>
-                        )}
-                        {c.status === "paid" && (c.method || c.paidAt) && (
-                          <div className="mt-1 text-xs text-slate-500">
-                            Paid{c.method ? ` by ${c.method}` : ""}
-                            {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
-                          </div>
-                        )}
-                      </li>
-                    ))}
+                          {c.status === "owed" && (
+                            <div className="mt-1 text-xs text-slate-500">
+                              {target ? "View this permit, or pay" : "Pay"} your harbormaster directly (check or
+                              cash); they'll mark it paid.
+                            </div>
+                          )}
+                          {c.status === "paid" && (c.method || c.paidAt) && (
+                            <div className="mt-1 text-xs text-slate-500">
+                              Paid{c.method ? ` by ${c.method}` : ""}
+                              {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
+                            </div>
+                          )}
+                        </>
+                      );
+                      return (
+                        <li key={c.id}>
+                          {target ? (
+                            <Link to={target} className="block px-4 py-3 hover:bg-slate-50">
+                              {body}
+                            </Link>
+                          ) : (
+                            <div className="px-4 py-3">{body}</div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -246,11 +273,11 @@ export default function MyApplications() {
 
             <section>
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Pending applications</h2>
-              {apps.length === 0 ? (
-                <p className="text-slate-500">No applications yet. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
+              {pending.length === 0 ? (
+                <p className="text-slate-500">No pending applications. <Link to="/" className="underline" style={{ color: brand }}>Get a mooring →</Link></p>
               ) : (
                 <ul className="divide-y rounded-xl border bg-white">
-                  {apps.map((a) => (
+                  {pending.map((a) => (
                     <li key={a.id} className="px-4 py-3">
                       {a.status === "awaiting_applicant" && (
                         <div className="mb-2 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
@@ -258,13 +285,18 @@ export default function MyApplications() {
                         </div>
                       )}
                       <div className="flex justify-between items-center">
-                        <span className="font-medium text-slate-800">{a.permitTypeName ?? "Mooring"}</span>
+                        <Link to={`/permits/${a.id}`} className="font-medium text-slate-800 hover:underline">
+                          {a.permitTypeName ?? "Mooring"}
+                        </Link>
                         <StatusBadge status={a.status} />
                       </div>
                       <div className="mt-0.5 text-sm text-slate-500">
                         {KIND_LABEL[a.kind] ?? a.kind}
                         {a.reference ? ` · ${a.reference}` : ""}
                       </div>
+                      <Link to={`/permits/${a.id}`} className="mt-1 inline-block text-sm underline" style={{ color: brand }}>
+                        View details →
+                      </Link>
                       {a.status === "waitlisted" && (
                         <div className="mt-2 flex items-center gap-2 text-sm">
                           <span className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs font-semibold">Waitlisted</span>

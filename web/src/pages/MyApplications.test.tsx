@@ -244,3 +244,61 @@ describe("MyApplications — message thread (Phase 4)", () => {
     await waitFor(() => expect(accepted).toBe(true));
   });
 });
+
+describe("MyApplications — clickable records (follow-up)", () => {
+  it("excludes granted/terminal applications from 'Pending applications'", async () => {
+    mountWith({
+      apps: [
+        { id: "a-granted", kind: "point", status: "granted", reference: "2026-0009", permitTypeName: "Dock slip" },
+        { id: "a-sub", kind: "point", status: "submitted", reference: "2026-0010", permitTypeName: "Mooring permit" },
+      ],
+      messages: { "a-sub": [] },
+    });
+    // The in-flight application shows; the granted one does not appear under pending.
+    expect(await screen.findByText(/2026-0010/)).toBeInTheDocument();
+    expect(screen.queryByText(/2026-0009/)).not.toBeInTheDocument();
+  });
+
+  it("shows 'No pending applications' when every application is terminal", async () => {
+    mountWith({
+      apps: [{ id: "a-granted", kind: "point", status: "granted", permitTypeName: "Dock slip" }],
+    });
+    expect(await screen.findByText(/No pending applications/i)).toBeInTheDocument();
+  });
+
+  it("links a pending application to its detail page", async () => {
+    mountWith({
+      apps: [{ id: "a-sub", kind: "point", status: "submitted", reference: "2026-0010", permitTypeName: "Mooring permit" }],
+      messages: { "a-sub": [] },
+    });
+    const view = await screen.findByRole("link", { name: /View details/i });
+    expect(view).toHaveAttribute("href", "/permits/a-sub");
+  });
+
+  it("links an owed charge to the permit it's for", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json(noPermits)),
+      http.get("*/api/v1/charges/mine", () =>
+        HttpResponse.json({
+          charges: [
+            {
+              id: "c1",
+              kind: "permit_fee",
+              description: "Dock slip permit",
+              amountCents: 5000,
+              glCode: "7200-SLIP",
+              status: "owed",
+              permitId: "p9",
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+          balanceCents: 5000,
+        }),
+      ),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    const charge = await screen.findByText("Dock slip permit");
+    expect(charge.closest("a")).toHaveAttribute("href", "/permits/p9");
+  });
+});
