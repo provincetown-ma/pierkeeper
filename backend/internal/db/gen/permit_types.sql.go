@@ -207,8 +207,8 @@ func (q *Queries) InsertPermitSpot(ctx context.Context, arg InsertPermitSpotPara
 }
 
 const insertPermitTypeField = `-- name: InsertPermitTypeField :exec
-INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, required, options, hm_assigned, position)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertPermitTypeFieldParams struct {
@@ -216,8 +216,9 @@ type InsertPermitTypeFieldParams struct {
 	PermitTypeID uuid.UUID `json:"permit_type_id"`
 	Label        string    `json:"label"`
 	FieldType    string    `json:"field_type"`
-	Required     bool      `json:"required"`
+	Requirement  string    `json:"requirement"`
 	Options      []byte    `json:"options"`
+	Config       []byte    `json:"config"`
 	HmAssigned   bool      `json:"hm_assigned"`
 	Position     int32     `json:"position"`
 }
@@ -228,8 +229,9 @@ func (q *Queries) InsertPermitTypeField(ctx context.Context, arg InsertPermitTyp
 		arg.PermitTypeID,
 		arg.Label,
 		arg.FieldType,
-		arg.Required,
+		arg.Requirement,
 		arg.Options,
+		arg.Config,
 		arg.HmAssigned,
 		arg.Position,
 	)
@@ -274,7 +276,7 @@ func (q *Queries) ListPermitSpots(ctx context.Context) ([]ListPermitSpotsRow, er
 }
 
 const listPermitTypeFields = `-- name: ListPermitTypeFields :many
-SELECT id, permit_type_id, label, field_type, required, options, hm_assigned, position
+SELECT id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position
 FROM permit_type_fields ORDER BY permit_type_id, position
 `
 
@@ -283,8 +285,9 @@ type ListPermitTypeFieldsRow struct {
 	PermitTypeID uuid.UUID `json:"permit_type_id"`
 	Label        string    `json:"label"`
 	FieldType    string    `json:"field_type"`
-	Required     bool      `json:"required"`
+	Requirement  string    `json:"requirement"`
 	Options      []byte    `json:"options"`
+	Config       []byte    `json:"config"`
 	HmAssigned   bool      `json:"hm_assigned"`
 	Position     int32     `json:"position"`
 }
@@ -303,8 +306,9 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 			&i.PermitTypeID,
 			&i.Label,
 			&i.FieldType,
-			&i.Required,
+			&i.Requirement,
 			&i.Options,
+			&i.Config,
 			&i.HmAssigned,
 			&i.Position,
 		); err != nil {

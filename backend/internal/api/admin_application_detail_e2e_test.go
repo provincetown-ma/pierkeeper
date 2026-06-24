@@ -137,7 +137,7 @@ func TestAdminApplicationDetailE2E(t *testing.T) {
 				ActorKind string `json:"actorKind"`
 				CreatedAt string `json:"createdAt"`
 			} `json:"events"`
-			Messages []any `json:"messages"`
+			Messages  []any  `json:"messages"`
 			CreatedAt string `json:"createdAt"`
 		}
 		decode(t, admin.get("/api/v1/admin/applications/"+app.Id), &d)

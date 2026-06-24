@@ -1698,10 +1698,12 @@ components:
       properties:
         key: { type: string }
         label: { type: string }
-        type: { type: string, enum: [text, number, date, select, boolean] }
+        type: { type: string, enum: [text, number, date, select, boolean, document] }
         show: { type: string, enum: [always, commercial] }
-        requirement: { type: string, enum: [optional, required, required_if_commercial] }
+        requirement: { type: string, enum: [optional, required_to_submit, required_to_approve] }
+        requiredCommercialOnly: { type: boolean, description: "narrows the requirement to commercial vessels (migrated from required_if_commercial)" }
         options: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: true, description: "per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)" }
         builtIn: { type: boolean, description: "true for catalog fields (label/type fixed); false for custom fields" }
     VesselType:
       type: object
@@ -1757,10 +1759,12 @@ components:
       properties:
         key: { type: string, description: "catalog key (built-in) or custom slug (optional; derived from label)" }
         label: { type: string }
-        type: { type: string, enum: [text, number, date, select, boolean] }
+        type: { type: string, enum: [text, number, date, select, boolean, document] }
         show: { type: string, enum: [always, commercial] }
-        requirement: { type: string, enum: [optional, required, required_if_commercial] }
+        requirement: { type: string, enum: [optional, required_to_submit, required_to_approve] }
+        requiredCommercialOnly: { type: boolean }
         options: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: true }
         builtIn: { type: boolean }
     VesselTypeInput:
       type: object
@@ -1788,9 +1792,10 @@ components:
       properties:
         key: { type: string }
         label: { type: string }
-        type: { type: string, enum: [text, number, date, select, boolean, address] }
-        requirement: { type: string, enum: [optional, required] }
+        type: { type: string, enum: [text, number, date, select, boolean, address, document] }
+        requirement: { type: string, enum: [optional, required_to_submit, required_to_approve] }
         options: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: true, description: "per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)" }
         builtIn: { type: boolean }
         position: { type: integer }
     ProfileFieldInput:
@@ -1799,9 +1804,10 @@ components:
       properties:
         key: { type: string, description: "catalog key (built-in) or custom slug (optional; derived from label)" }
         label: { type: string }
-        type: { type: string, enum: [text, number, date, select, boolean, address] }
-        requirement: { type: string, enum: [optional, required] }
+        type: { type: string, enum: [text, number, date, select, boolean, address, document] }
+        requirement: { type: string, enum: [optional, required_to_submit, required_to_approve] }
         options: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: true }
         builtIn: { type: boolean }
     ProfileSchema:
       type: object
@@ -1840,10 +1846,23 @@ components:
       properties:
         id: { type: string, format: uuid }
         label: { type: string }
-        type: { type: string, enum: [text, number, date, select, boolean] }
-        required: { type: boolean }
+        type: { type: string, enum: [text, number, date, select, boolean, document] }
+        requirement: { type: string, enum: [optional, required_to_submit, required_to_approve], description: "when this field is required (default optional)" }
         options: { type: array, items: { type: string }, description: "choices for type=select" }
+        config: { type: object, additionalProperties: true, description: "per-type field config (e.g. document acceptedTypes/expires/multiple/instructions)" }
         hmAssigned: { type: boolean, description: "filled by the harbormaster at grant, not the applicant" }
+    Document:
+      type: object
+      required: [id, originalFilename, contentType, sizeBytes]
+      description: "An uploaded document (license, insurance, photo). Returned by POST /documents; referenced by document field values. Bytes are fetched via GET /documents/{id} (authenticated)."
+      properties:
+        id: { type: string, format: uuid }
+        originalFilename: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
+        finalizedAt: { type: string, format: date-time, nullable: true, description: "set once the document is part of an approved permit's record — then it can't be deleted" }
+        createdAt: { type: string, format: date-time }
     PermitSpot:
       type: object
       required: [label, geom]

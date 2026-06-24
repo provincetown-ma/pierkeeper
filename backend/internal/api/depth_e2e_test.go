@@ -19,7 +19,10 @@ import (
 // drivers are available) and returns its raw bytes. Mirrors the spatial-package depth test's
 // fixture: w×h cells of `pixel` m, 32BF filled `fill`, anchored at (originX,originY), SRID
 // `srid`. A non-nil shallow block overwrites a rectangular patch with `val` (1-based cells).
-func buildDepthGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, originY, pixel, fill float64, srid int, sb *struct{ x0, y0, nx, ny int; val float64 }) []byte {
+func buildDepthGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, originY, pixel, fill float64, srid int, sb *struct {
+	x0, y0, nx, ny int
+	val            float64
+}) []byte {
 	t.Helper()
 	ctx := context.Background()
 	rast := `ST_AddBand(ST_MakeEmptyRaster($1::int,$2::int,$3::float8,$4::float8,$5::float8,-$5::float8,0,0,$6::int),'32BF'::text,$7::float8,NULL)`
@@ -121,17 +124,20 @@ func TestDepthSurveyUploadE2E(t *testing.T) {
 
 	// A 20×20 0.5 m SRID-6348 raster (NAVD88 elevations), deep fill, with a shallow block.
 	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
-		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+		&struct {
+			x0, y0, nx, ny int
+			val            float64
+		}{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
 
 	type depthSurvey struct {
-		ID              string  `json:"id"`
-		Name            string  `json:"name"`
-		Srid            int     `json:"srid"`
-		VerticalDatum   string  `json:"verticalDatum"`
-		LowWaterOffsetM float64 `json:"lowWaterOffsetM"`
-		PixelSizeM      float64 `json:"pixelSizeM"`
-		MinDepthM       float64 `json:"minDepthM"`
-		MaxDepthM       float64 `json:"maxDepthM"`
+		ID              string         `json:"id"`
+		Name            string         `json:"name"`
+		Srid            int            `json:"srid"`
+		VerticalDatum   string         `json:"verticalDatum"`
+		LowWaterOffsetM float64        `json:"lowWaterOffsetM"`
+		PixelSizeM      float64        `json:"pixelSizeM"`
+		MinDepthM       float64        `json:"minDepthM"`
+		MaxDepthM       float64        `json:"maxDepthM"`
 		Extent          map[string]any `json:"extent"`
 	}
 
@@ -223,7 +229,10 @@ func TestDepthTilesE2E(t *testing.T) {
 	// Ingest a fixture survey directly via the spatial service.
 	svc := spatial.NewService(e.store)
 	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
-		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+		&struct {
+			x0, y0, nx, ny int
+			val            float64
+		}{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
 	if _, err := svc.IngestDepthSurvey(ctx, e.tenantID, tif, "Survey", "NAVD88", -1.45); err != nil {
 		t.Fatalf("IngestDepthSurvey: %v", err)
 	}
@@ -315,7 +324,10 @@ func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
 	// separately above; here we just need a survey in place).
 	svc := spatial.NewService(e.store)
 	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
-		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+		&struct {
+			x0, y0, nx, ny int
+			val            float64
+		}{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
 	if _, err := svc.IngestDepthSurvey(ctx, e.tenantID, tif, "Survey", "NAVD88", -1.45); err != nil {
 		t.Fatalf("IngestDepthSurvey: %v", err)
 	}

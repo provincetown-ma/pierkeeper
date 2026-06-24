@@ -390,21 +390,23 @@ func (q *Queries) InsertVesselType(ctx context.Context, arg InsertVesselTypePara
 }
 
 const insertVesselTypeField = `-- name: InsertVesselTypeField :exec
-INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 `
 
 type InsertVesselTypeFieldParams struct {
-	TenantID     uuid.UUID `json:"tenant_id"`
-	VesselTypeID uuid.UUID `json:"vessel_type_id"`
-	FieldKey     string    `json:"field_key"`
-	Label        string    `json:"label"`
-	FieldType    string    `json:"field_type"`
-	Show         string    `json:"show"`
-	Requirement  string    `json:"requirement"`
-	Options      []byte    `json:"options"`
-	Position     int32     `json:"position"`
-	BuiltIn      bool      `json:"built_in"`
+	TenantID               uuid.UUID `json:"tenant_id"`
+	VesselTypeID           uuid.UUID `json:"vessel_type_id"`
+	FieldKey               string    `json:"field_key"`
+	Label                  string    `json:"label"`
+	FieldType              string    `json:"field_type"`
+	Show                   string    `json:"show"`
+	Requirement            string    `json:"requirement"`
+	Options                []byte    `json:"options"`
+	Config                 []byte    `json:"config"`
+	RequiredCommercialOnly bool      `json:"required_commercial_only"`
+	Position               int32     `json:"position"`
+	BuiltIn                bool      `json:"built_in"`
 }
 
 func (q *Queries) InsertVesselTypeField(ctx context.Context, arg InsertVesselTypeFieldParams) error {
@@ -417,6 +419,8 @@ func (q *Queries) InsertVesselTypeField(ctx context.Context, arg InsertVesselTyp
 		arg.Show,
 		arg.Requirement,
 		arg.Options,
+		arg.Config,
+		arg.RequiredCommercialOnly,
 		arg.Position,
 		arg.BuiltIn,
 	)
@@ -469,21 +473,23 @@ func (q *Queries) ListActiveVesselTypes(ctx context.Context) ([]ListActiveVessel
 }
 
 const listFieldsForVesselType = `-- name: ListFieldsForVesselType :many
-SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in
+SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in
 FROM vessel_type_fields WHERE vessel_type_id = $1 ORDER BY position
 `
 
 type ListFieldsForVesselTypeRow struct {
-	ID           uuid.UUID `json:"id"`
-	VesselTypeID uuid.UUID `json:"vessel_type_id"`
-	FieldKey     string    `json:"field_key"`
-	Label        string    `json:"label"`
-	FieldType    string    `json:"field_type"`
-	Show         string    `json:"show"`
-	Requirement  string    `json:"requirement"`
-	Options      []byte    `json:"options"`
-	Position     int32     `json:"position"`
-	BuiltIn      bool      `json:"built_in"`
+	ID                     uuid.UUID `json:"id"`
+	VesselTypeID           uuid.UUID `json:"vessel_type_id"`
+	FieldKey               string    `json:"field_key"`
+	Label                  string    `json:"label"`
+	FieldType              string    `json:"field_type"`
+	Show                   string    `json:"show"`
+	Requirement            string    `json:"requirement"`
+	Options                []byte    `json:"options"`
+	Config                 []byte    `json:"config"`
+	RequiredCommercialOnly bool      `json:"required_commercial_only"`
+	Position               int32     `json:"position"`
+	BuiltIn                bool      `json:"built_in"`
 }
 
 func (q *Queries) ListFieldsForVesselType(ctx context.Context, vesselTypeID uuid.UUID) ([]ListFieldsForVesselTypeRow, error) {
@@ -504,6 +510,8 @@ func (q *Queries) ListFieldsForVesselType(ctx context.Context, vesselTypeID uuid
 			&i.Show,
 			&i.Requirement,
 			&i.Options,
+			&i.Config,
+			&i.RequiredCommercialOnly,
 			&i.Position,
 			&i.BuiltIn,
 		); err != nil {
@@ -615,21 +623,23 @@ func (q *Queries) ListInsuranceUsedAtTenantForIdentity(ctx context.Context, iden
 }
 
 const listVesselTypeFields = `-- name: ListVesselTypeFields :many
-SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in
+SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in
 FROM vessel_type_fields ORDER BY vessel_type_id, position
 `
 
 type ListVesselTypeFieldsRow struct {
-	ID           uuid.UUID `json:"id"`
-	VesselTypeID uuid.UUID `json:"vessel_type_id"`
-	FieldKey     string    `json:"field_key"`
-	Label        string    `json:"label"`
-	FieldType    string    `json:"field_type"`
-	Show         string    `json:"show"`
-	Requirement  string    `json:"requirement"`
-	Options      []byte    `json:"options"`
-	Position     int32     `json:"position"`
-	BuiltIn      bool      `json:"built_in"`
+	ID                     uuid.UUID `json:"id"`
+	VesselTypeID           uuid.UUID `json:"vessel_type_id"`
+	FieldKey               string    `json:"field_key"`
+	Label                  string    `json:"label"`
+	FieldType              string    `json:"field_type"`
+	Show                   string    `json:"show"`
+	Requirement            string    `json:"requirement"`
+	Options                []byte    `json:"options"`
+	Config                 []byte    `json:"config"`
+	RequiredCommercialOnly bool      `json:"required_commercial_only"`
+	Position               int32     `json:"position"`
+	BuiltIn                bool      `json:"built_in"`
 }
 
 func (q *Queries) ListVesselTypeFields(ctx context.Context) ([]ListVesselTypeFieldsRow, error) {
@@ -650,6 +660,8 @@ func (q *Queries) ListVesselTypeFields(ctx context.Context) ([]ListVesselTypeFie
 			&i.Show,
 			&i.Requirement,
 			&i.Options,
+			&i.Config,
+			&i.RequiredCommercialOnly,
 			&i.Position,
 			&i.BuiltIn,
 		); err != nil {

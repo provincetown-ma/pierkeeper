@@ -158,8 +158,8 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var created bool
 	var toEmail string
 	var applicantUserID uuid.UUID // lifted out of the tx for the post-commit email tracking record
-	var permitTypeName string // captured for the confirmation/notify emails
-	var waitlisted bool       // resolved type's waitlist was open → app landed on the waitlist
+	var permitTypeName string     // captured for the confirmation/notify emails
+	var waitlisted bool           // resolved type's waitlist was open → app landed on the waitlist
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// 1. resolve applicant. The seamless-created account's display_name is sourced from the

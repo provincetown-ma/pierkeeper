@@ -11,11 +11,11 @@ SELECT id, name, slug, position, built_in, active, insurance_show, insurance_req
 FROM vessel_types WHERE id = $1;
 
 -- name: ListVesselTypeFields :many
-SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in
+SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in
 FROM vessel_type_fields ORDER BY vessel_type_id, position;
 
 -- name: ListFieldsForVesselType :many
-SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in
+SELECT id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in
 FROM vessel_type_fields WHERE vessel_type_id = $1 ORDER BY position;
 
 -- name: CountVesselTypes :one
@@ -27,8 +27,8 @@ VALUES (sqlc.arg(tenant_id), sqlc.arg(name), sqlc.arg(slug), sqlc.arg(position),
 RETURNING id;
 
 -- name: InsertVesselTypeField :exec
-INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, position, built_in)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_type_id), sqlc.arg(field_key), sqlc.arg(label), sqlc.arg(field_type), sqlc.arg(show), sqlc.arg(requirement), sqlc.arg(options), sqlc.arg(position), sqlc.arg(built_in));
+INSERT INTO vessel_type_fields (tenant_id, vessel_type_id, field_key, label, field_type, show, requirement, options, config, required_commercial_only, position, built_in)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_type_id), sqlc.arg(field_key), sqlc.arg(label), sqlc.arg(field_type), sqlc.arg(show), sqlc.arg(requirement), sqlc.arg(options), sqlc.arg(config), sqlc.arg(required_commercial_only), sqlc.arg(position), sqlc.arg(built_in));
 
 -- name: GetVesselTypeBySlug :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required

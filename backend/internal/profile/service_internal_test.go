@@ -4,8 +4,8 @@ import "testing"
 
 func TestProfileComplete(t *testing.T) {
 	schema := []ProfileField{
-		{Key: "full_name", Type: "text", Requirement: "required"},
-		{Key: "mailing_address", Type: "address", Requirement: "required"},
+		{Key: "full_name", Type: "text", Requirement: "required_to_submit"},
+		{Key: "mailing_address", Type: "address", Requirement: "required_to_submit"},
 		{Key: "phone", Type: "text", Requirement: "optional"},
 		{Key: "seasonal_address", Type: "address", Requirement: "optional"},
 	}
@@ -46,7 +46,7 @@ func TestProfileComplete(t *testing.T) {
 func TestPrepareFieldsBuiltInIntegrity(t *testing.T) {
 	t.Run("built-in label/type derived, requirement editable", func(t *testing.T) {
 		out, err := prepareFields([]ProfileField{
-			{Key: "phone", Label: "Hacked label", Type: "number", Requirement: "required"}, // override attempt
+			{Key: "phone", Label: "Hacked label", Type: "number", Requirement: "required_to_submit"}, // override attempt
 		})
 		if err != nil {
 			t.Fatalf("prepare: %v", err)
@@ -63,7 +63,7 @@ func TestPrepareFieldsBuiltInIntegrity(t *testing.T) {
 		if phone.Label != "Phone" || phone.Type != "text" {
 			t.Fatalf("built-in label/type should be catalog-derived: %+v", phone)
 		}
-		if phone.Requirement != "required" {
+		if phone.Requirement != "required_to_submit" {
 			t.Fatalf("requirement should be editable, got %q", phone.Requirement)
 		}
 		if !phone.BuiltIn {

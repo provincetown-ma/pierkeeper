@@ -32,11 +32,11 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		Port:           env("PORT", "8080"),
-		AppDatabaseURL: env("APP_DATABASE_URL", ""),
-		PlatformHost:   env("PLATFORM_HOST", "harbor.app"),
-		AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", "")),
-		Environment:    env("ENVIRONMENT", "development"),
+		Port:                  env("PORT", "8080"),
+		AppDatabaseURL:        env("APP_DATABASE_URL", ""),
+		PlatformHost:          env("PLATFORM_HOST", "harbor.app"),
+		AllowedOrigins:        splitCSV(env("ALLOWED_ORIGINS", "")),
+		Environment:           env("ENVIRONMENT", "development"),
 		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),

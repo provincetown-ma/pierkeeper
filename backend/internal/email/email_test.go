@@ -10,11 +10,11 @@ func TestRenderWithButton(t *testing.T) {
 		Button:  &Button{Text: "Set password", URL: "https://provincetown.harbormaster.boats/set-password?token=abc123"},
 	})
 	for _, want := range []string{
-		"Provincetown Harbor",                    // brand name in header + footer
-		"#16a34a",                                // brand color applied
-		"Set your password",                      // heading
-		"token=abc123",                           // link present in HTML
-		"Set password",                           // button label
+		"Provincetown Harbor", // brand name in header + footer
+		"#16a34a",             // brand color applied
+		"Set your password",   // heading
+		"token=abc123",        // link present in HTML
+		"Set password",        // button label
 	} {
 		if !contains(html, want) {
 			t.Errorf("html missing %q", want)

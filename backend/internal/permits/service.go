@@ -17,6 +17,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
@@ -37,15 +38,16 @@ type Service struct{ store *db.Store }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
 
-// Field is one typed piece of information a permit captures (e.g. a slip number).
+// Field is one typed piece of information a permit captures (e.g. a slip number, a document).
 type Field struct {
-	ID         uuid.UUID `json:"id"`
-	Label      string    `json:"label"`
-	Type       string    `json:"type"`
-	Required   bool      `json:"required"`
-	Options    []string  `json:"options"`
-	HMAssigned bool      `json:"hmAssigned"` // filled by the HM at grant, not the applicant
-	Position   int       `json:"position"`
+	ID          uuid.UUID      `json:"id"`
+	Label       string         `json:"label"`
+	Type        string         `json:"type"`
+	Requirement string         `json:"requirement"` // optional | required_to_submit | required_to_approve
+	Options     []string       `json:"options"`
+	Config      map[string]any `json:"config"` // per-type config (e.g. document acceptedTypes/expires/multiple)
+	HMAssigned  bool           `json:"hmAssigned"`
+	Position    int            `json:"position"`
 }
 
 // Spot is one placed, selectable location for a spatial_mode='spots' permit type.
@@ -91,11 +93,12 @@ type PermitType struct {
 }
 
 type FieldInput struct {
-	Label      string
-	Type       string
-	Required   bool
-	Options    []string
-	HMAssigned bool
+	Label       string
+	Type        string
+	Requirement string
+	Options     []string
+	Config      map[string]any
+	HMAssigned  bool
 }
 
 type SpotInput struct {
@@ -160,8 +163,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 		byField := map[uuid.UUID][]Field{}
 		for _, f := range fields {
 			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
-				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
+				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		bySpot := map[uuid.UUID][]Spot{}
@@ -302,8 +305,8 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 		byField := map[uuid.UUID][]Field{}
 		for _, f := range fields {
 			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
-				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
+				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		bySpot := map[uuid.UUID][]ApplySpot{}
@@ -363,8 +366,8 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 				continue
 			}
 			myFields = append(myFields, Field{
-				ID: f.ID, Label: f.Label, Type: f.FieldType, Required: f.Required,
-				Options: decodeOptions(f.Options), HMAssigned: f.HmAssigned, Position: int(f.Position),
+				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
+				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
 		var mySpots []ApplySpot
@@ -703,7 +706,8 @@ func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, field
 	for i, f := range fields {
 		if err := q.InsertPermitTypeField(ctx, gen.InsertPermitTypeFieldParams{
 			TenantID: tid, PermitTypeID: ptID, Label: f.Label, FieldType: f.Type,
-			Required: f.Required, Options: encodeOptions(f.Options), HmAssigned: f.HMAssigned, Position: int32(i),
+			Requirement: requirementOr(f.Requirement), Options: encodeOptions(f.Options),
+			Config: encodeConfig(f.Config), HmAssigned: f.HMAssigned, Position: int32(i),
 		}); err != nil {
 			return err
 		}
@@ -744,6 +748,32 @@ func encodeOptions(opts []string) []byte {
 
 func decodeOptions(b []byte) []string {
 	out := []string{}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// requirementOr normalizes a field requirement, defaulting an empty/unknown value to optional.
+func requirementOr(req string) string {
+	if fields.ValidRequirement(req) {
+		return req
+	}
+	return fields.RequirementOptional
+}
+
+// encodeConfig/decodeConfig (de)serialize a field's per-type config jsonb (e.g. a document
+// field's acceptedTypes/expires/multiple/instructions). Absent → an empty object.
+func encodeConfig(cfg map[string]any) []byte {
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	b, _ := json.Marshal(cfg)
+	return b
+}
+
+func decodeConfig(b []byte) map[string]any {
+	out := map[string]any{}
 	if len(b) > 0 {
 		_ = json.Unmarshal(b, &out)
 	}

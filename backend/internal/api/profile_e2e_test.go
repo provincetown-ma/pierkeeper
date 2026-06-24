@@ -47,7 +47,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	for _, f := range sc.Fields {
 		byKey[f.Key] = f
 	}
-	if byKey["mailing_address"].Type != "address" || byKey["mailing_address"].Requirement != "required" {
+	if byKey["mailing_address"].Type != "address" || byKey["mailing_address"].Requirement != "required_to_submit" {
 		t.Fatalf("mailing_address: %+v", byKey["mailing_address"])
 	}
 	if byKey["phone"].Requirement != "optional" {
@@ -56,9 +56,9 @@ func TestApplicantProfileE2E(t *testing.T) {
 
 	// ---- admin: PUT /admin/profile-fields — make phone required + add a custom field ----
 	saveBody := obj("fields", []any{
-		obj("key", "full_name", "type", "text", "requirement", "required", "builtIn", true),
-		obj("key", "mailing_address", "type", "address", "requirement", "required", "builtIn", true),
-		obj("key", "phone", "type", "text", "requirement", "required", "builtIn", true), // requirement edited
+		obj("key", "full_name", "type", "text", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "mailing_address", "type", "address", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "phone", "type", "text", "requirement", "required_to_submit", "builtIn", true), // requirement edited
 		obj("key", "seasonal_address", "type", "address", "requirement", "optional", "builtIn", true),
 		obj("key", "emergency_contact", "label", "Emergency contact", "type", "text", "requirement", "optional", "builtIn", false),
 	})
@@ -72,7 +72,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	for _, f := range saved.Fields {
 		savedByKey[f.Key] = f
 	}
-	if savedByKey["phone"].Requirement != "required" {
+	if savedByKey["phone"].Requirement != "required_to_submit" {
 		t.Fatalf("phone requirement should now be required: %+v", savedByKey["phone"])
 	}
 	if _, ok := savedByKey["emergency-contact"]; !ok {
@@ -90,8 +90,8 @@ func TestApplicantProfileE2E(t *testing.T) {
 
 	// Restore phone to optional so later boater saves don't trip on it.
 	if r := admin.put("/api/v1/admin/profile-fields", obj("fields", []any{
-		obj("key", "full_name", "type", "text", "requirement", "required", "builtIn", true),
-		obj("key", "mailing_address", "type", "address", "requirement", "required", "builtIn", true),
+		obj("key", "full_name", "type", "text", "requirement", "required_to_submit", "builtIn", true),
+		obj("key", "mailing_address", "type", "address", "requirement", "required_to_submit", "builtIn", true),
 		obj("key", "phone", "type", "text", "requirement", "optional", "builtIn", true),
 		obj("key", "seasonal_address", "type", "address", "requirement", "optional", "builtIn", true),
 	})); r.StatusCode != 200 {

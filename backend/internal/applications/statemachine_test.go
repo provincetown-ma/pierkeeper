@@ -33,10 +33,10 @@ func TestTransitions(t *testing.T) {
 	ok("submitted", "waitlisted")
 	ok("under_review", "waitlisted")
 	ok("waitlisted", "offered")
-	ok("offered", "granted")   // non-mooring accept
-	ok("offered", "approved")  // mooring accept
+	ok("offered", "granted")    // non-mooring accept
+	ok("offered", "approved")   // mooring accept
 	ok("offered", "waitlisted") // decline-stay
-	ok("offered", "withdrawn") // decline-leave
+	ok("offered", "withdrawn")  // decline-leave
 	// Illegal.
 	no("waitlisted", "granted")
 	no("offered", "proposed")

@@ -54,10 +54,11 @@ const (
 // permitExpiry computes a granted permit's expiry (period_end) on `today` from the permit
 // type's expiration policy. It is pure — a function of (today, policy) with no time.Now()
 // inside — so it's unit-testable. The bool is false → NULL period_end (no expiry).
-//   billing_period    → addPeriod(today, billingPeriod) (today's behavior; the default).
-//   none              → never expires.
-//   interval          → today + intervalMonths (requires intervalMonths >= 1; else NULL).
-//   calendar_year_end → Dec 31 of today's year.
+//
+//	billing_period    → addPeriod(today, billingPeriod) (today's behavior; the default).
+//	none              → never expires.
+//	interval          → today + intervalMonths (requires intervalMonths >= 1; else NULL).
+//	calendar_year_end → Dec 31 of today's year.
 func permitExpiry(today time.Time, mode string, intervalMonths int, billingPeriod string) (time.Time, bool) {
 	switch mode {
 	case expireNone:

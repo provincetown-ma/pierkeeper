@@ -67,12 +67,12 @@ UPDATE permit_types SET area_geom = NULL WHERE id = $1;
 DELETE FROM permit_types WHERE id = $1;
 
 -- name: ListPermitTypeFields :many
-SELECT id, permit_type_id, label, field_type, required, options, hm_assigned, position
+SELECT id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position
 FROM permit_type_fields ORDER BY permit_type_id, position;
 
 -- name: InsertPermitTypeField :exec
-INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, required, options, hm_assigned, position)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: DeletePermitTypeFields :exec
 DELETE FROM permit_type_fields WHERE permit_type_id = $1;

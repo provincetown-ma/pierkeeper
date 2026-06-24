@@ -11,8 +11,8 @@ func TestValidateVessel(t *testing.T) {
 	// A representative schema: one always-required field, one commercial-only
 	// required-if-commercial field, and one select field.
 	schema := []SchemaField{
-		{Key: "hull_id", Type: "text", Show: "always", Requirement: "required"},
-		{Key: "captain", Type: "text", Show: "commercial", Requirement: "required_if_commercial"},
+		{Key: "hull_id", Type: "text", Show: "always", Requirement: "required_to_submit"},
+		{Key: "captain", Type: "text", Show: "commercial", Requirement: "required_to_submit"},
 		{Key: "color", Type: "select", Show: "always", Requirement: "optional", Options: []string{"red", "blue"}},
 	}
 
@@ -147,8 +147,8 @@ func TestValidateVessel(t *testing.T) {
 			wantErr: ErrInsuranceRequired,
 		},
 		{
-			name:    "insurance required but empty-string policy -> insurance required",
-			schema:  nil,
+			name:   "insurance required but empty-string policy -> insurance required",
+			schema: nil,
 			in: VesselInput{
 				LengthFt:          12,
 				InsuranceShow:     "always",

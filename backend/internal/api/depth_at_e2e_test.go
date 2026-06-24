@@ -59,7 +59,10 @@ func TestDepthAtE2E(t *testing.T) {
 
 	// --- ingest a survey GeoTIFF (deep fill -6.0 m, shallow block -2.0 m near the origin) ---
 	tif := buildDepthGeoTIFF(t, e.superPool, 20, 20, 402000, 4655600, 0.5, -6.0, 6348,
-		&struct{ x0, y0, nx, ny int; val float64 }{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
+		&struct {
+			x0, y0, nx, ny int
+			val            float64
+		}{x0: 2, y0: 2, nx: 4, ny: 4, val: -2.0})
 	if r := postMultipart(admin, "/api/v1/admin/depth-survey", tif, map[string]string{
 		"name": "Survey A", "verticalDatum": "NAVD88", "lowWaterOffsetM": "-1.45",
 	}); r.StatusCode != 200 {

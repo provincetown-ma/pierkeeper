@@ -67,7 +67,7 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		}
 		// the detail now shows awaiting_applicant + the HM message + an event recording the move
 		var d struct {
-			Status   string `json:"status"`
+			Status   string       `json:"status"`
 			Messages []apiMessage `json:"messages"`
 			Events   []struct {
 				ToStatus  string `json:"toStatus"`
@@ -133,7 +133,7 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		}
 		// admin detail: status under_review, a system-actor event recording the bounce, 2 messages
 		var d struct {
-			Status   string `json:"status"`
+			Status   string       `json:"status"`
 			Messages []apiMessage `json:"messages"`
 			Events   []struct {
 				FromStatus *string `json:"fromStatus"`

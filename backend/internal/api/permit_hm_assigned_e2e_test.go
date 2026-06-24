@@ -38,8 +38,8 @@ func TestPermitHMAssignedFieldE2E(t *testing.T) {
 		"name", "Beach sticker", "priceCents", 0, "glCode", "4300-BEACH", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"fields", []any{
-			obj("label", "License plate", "type", "text", "required", true),
-			obj("label", "Sticker color", "type", "select", "required", true,
+			obj("label", "License plate", "type", "text", "requirement", "required_to_submit"),
+			obj("label", "Sticker color", "type", "select", "requirement", "required_to_submit",
 				"options", []any{"red", "blue"}, "hmAssigned", true),
 		},
 	)), &pt)

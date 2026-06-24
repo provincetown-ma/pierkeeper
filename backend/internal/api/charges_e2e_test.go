@@ -33,7 +33,7 @@ func TestChargesE2E(t *testing.T) {
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
 			"name", name, "priceCents", price, "glCode", gl, "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" || len(pt.Fields) != 1 {
 			t.Fatalf("create type %s: %+v", name, pt)
@@ -130,7 +130,7 @@ func TestChargesE2E(t *testing.T) {
 		"name", "Waitlist permit", "priceCents", 0, "glCode", "7202-WAIT", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 5000,
 		"waitlistMode", "always",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &wl)
 	if wl.ID == "" || len(wl.Fields) != 1 {
 		t.Fatalf("create waitlist type: %+v", wl)
@@ -183,7 +183,7 @@ func TestChargesE2E(t *testing.T) {
 		"name", "Waitlist permit 2", "priceCents", 0, "glCode", "7203-WAIT2", "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 4000,
 		"waitlistMode", "always",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &wl2)
 	if wl2.ID == "" || len(wl2.Fields) != 1 {
 		t.Fatalf("create waitlist type 2: %+v", wl2)

@@ -349,7 +349,7 @@ func TestExpirationSweepE2E(t *testing.T) {
 			"name", "Sticker EXP", "priceCents", 0, "glCode", "9100-EXP", "active", true,
 			"billingPeriod", "annual", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" {
 			t.Fatalf("create none type: %+v", pt)
@@ -428,7 +428,7 @@ func TestRunExpirationSweepEndpointE2E(t *testing.T) {
 		"name", "Sweep Now", "priceCents", 0, "glCode", "9200-SW", "active", true,
 		"billingPeriod", "annual", "spatialMode", "none", "waitlistMode", "none",
 		"capacityMode", "unlimited",
-		"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 	)), &pt)
 	if pt.ID == "" {
 		t.Fatalf("create type: %+v", pt)

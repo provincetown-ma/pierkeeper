@@ -19,37 +19,44 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 	out := PermitType{
 		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
-		SpatialMode:       PermitTypeSpatialMode(p.SpatialMode),
-		WaitlistFeeCents:  &p.WaitlistFeeCents,
-		WaitlistMode:      PermitTypeWaitlistMode(p.WaitlistMode),
-		CapacityMode:      PermitTypeCapacityMode(p.CapacityMode),
-		Capacity:          p.Capacity,
-		WaitlistAutoOffer: p.WaitlistAutoOffer,
+		SpatialMode:              PermitTypeSpatialMode(p.SpatialMode),
+		WaitlistFeeCents:         &p.WaitlistFeeCents,
+		WaitlistMode:             PermitTypeWaitlistMode(p.WaitlistMode),
+		CapacityMode:             PermitTypeCapacityMode(p.CapacityMode),
+		Capacity:                 p.Capacity,
+		WaitlistAutoOffer:        p.WaitlistAutoOffer,
 		ExpirationMode:           PermitTypeExpirationMode(p.ExpirationMode),
 		ExpirationIntervalMonths: p.ExpirationIntervalMonths,
 		Renewable:                p.Renewable,
 		RenewalGraceDays:         p.RenewalGraceDays,
 		Sold:                     p.Sold,
-		CapacityTotal:     p.CapacityTotal,
-		WaitlistCount:     p.WaitlistCount,
-		Fields:            make([]PermitField, 0, len(p.Fields)),
-		Spots:             make([]PermitSpot, 0, len(p.Spots)),
+		CapacityTotal:            p.CapacityTotal,
+		WaitlistCount:            p.WaitlistCount,
+		Fields:                   make([]PermitField, 0, len(p.Fields)),
+		Spots:                    make([]PermitSpot, 0, len(p.Spots)),
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
 		out.AreaGeom = &m
 	}
 	for _, f := range p.Fields {
-		id, req, opts, hm := f.ID, f.Required, f.Options, f.HMAssigned
-		out.Fields = append(out.Fields, PermitField{
-			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts, HmAssigned: &hm,
-		})
+		out.Fields = append(out.Fields, permitFieldToAPI(f))
 	}
 	for _, sp := range p.Spots {
 		id := sp.ID
 		out.Spots = append(out.Spots, PermitSpot{Id: &id, Label: sp.Label, Geom: geomToMap(sp.GeomJSON)})
 	}
 	return out
+}
+
+// permitFieldToAPI maps a service permit Field to the generated PermitField (shared by the admin +
+// apply reads).
+func permitFieldToAPI(f permits.Field) PermitField {
+	id, req, opts, cfg, hm := f.ID, PermitFieldRequirement(f.Requirement), f.Options, f.Config, f.HMAssigned
+	return PermitField{
+		Id: &id, Label: f.Label, Type: PermitFieldType(f.Type),
+		Requirement: &req, Options: &opts, Config: &cfg, HmAssigned: &hm,
+	}
 }
 
 // buildPermitInput validates a PermitTypeInput and converts it to a service CreateInput.
@@ -147,9 +154,16 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 			if f.Type == PermitFieldTypeSelect && len(opts) == 0 {
 				return permits.CreateInput{}, false // a dropdown needs choices
 			}
-			req := f.Required != nil && *f.Required
+			req := ""
+			if f.Requirement != nil {
+				req = string(*f.Requirement)
+			}
 			hm := f.HmAssigned != nil && *f.HmAssigned
-			fields = append(fields, permits.FieldInput{Label: f.Label, Type: string(f.Type), Required: req, Options: opts, HMAssigned: hm})
+			cfg := map[string]any{}
+			if f.Config != nil {
+				cfg = *f.Config
+			}
+			fields = append(fields, permits.FieldInput{Label: f.Label, Type: string(f.Type), Requirement: req, Options: opts, Config: cfg, HMAssigned: hm})
 		}
 	}
 
@@ -251,10 +265,7 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 		Fields:       make([]PermitField, 0, len(p.Fields)),
 	}
 	for _, f := range p.Fields {
-		id, req, opts, hm := f.ID, f.Required, f.Options, f.HMAssigned
-		out.Fields = append(out.Fields, PermitField{
-			Id: &id, Label: f.Label, Type: PermitFieldType(f.Type), Required: &req, Options: &opts, HmAssigned: &hm,
-		})
+		out.Fields = append(out.Fields, permitFieldToAPI(f))
 	}
 	for _, sp := range p.Spots {
 		out.Spots = append(out.Spots, struct {

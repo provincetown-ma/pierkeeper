@@ -124,7 +124,7 @@ func TestVesselTypeConfiguratorE2E(t *testing.T) {
 		"insuranceShow", "always", "insuranceRequired", "required_if_commercial",
 		"fields", []any{
 			obj("builtIn", true, "key", "registration_number", "show", "always", "requirement", "optional"),
-			obj("builtIn", false, "label", "Engine make", "type", "text", "show", "always", "requirement", "required"),
+			obj("builtIn", false, "label", "Engine make", "type", "text", "show", "always", "requirement", "required_to_submit"),
 		},
 	)
 	var updated adminVesselTypeResp

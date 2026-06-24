@@ -11,6 +11,7 @@ import (
 //   - calendar_year_end → Dec 31 of the grant year
 //   - interval (60 months) → grant date + 5 years
 //   - none → NULL period_end (never expires)
+//
 // All are `none`-spatial types so the grant is a single submitted→granted hop.
 func TestPermitExpiryAtGrantE2E(t *testing.T) {
 	e := setupMapAPI(t)

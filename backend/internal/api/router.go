@@ -79,7 +79,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// (binary image/png); the generated strict GetSonarTile is intentionally NOT wired.
 			r.Get("/map/sonar-tiles/{z}/{x}/{y}", server.handleSonarTile)
 			r.Post("/moorings/validate", si.ValidateMooring)
-			r.Get("/map/depth-at", si.GetDepthAt) // live depth-on-hover readout (public; tenant required)
+			r.Get("/map/depth-at", si.GetDepthAt)                                    // live depth-on-hover readout (public; tenant required)
 			r.Get("/apply/permit-types", si.ListApplyPermitTypes)                    // boater Apply read (auth optional)
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)

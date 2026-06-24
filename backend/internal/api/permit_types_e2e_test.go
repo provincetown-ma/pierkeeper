@@ -33,8 +33,8 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 10, "waitlistAutoOffer", true,
 		"expirationMode", "interval", "expirationIntervalMonths", 24, "renewable", true, "renewalGraceDays", 30,
 		"fields", []any{
-			obj("label", "Vessel color", "type", "text", "required", true),
-			obj("label", "Size", "type", "select", "required", false, "options", []string{"S", "M", "L"}),
+			obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit"),
+			obj("label", "Size", "type", "select", "requirement", "optional", "options", []string{"S", "M", "L"}),
 		},
 		"spots", []any{
 			obj("label", "Rack A - Slot 1", "geom", point(-70.181, 42.051)),
@@ -55,10 +55,10 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		Renewable                bool   `json:"renewable"`
 		RenewalGraceDays         int    `json:"renewalGraceDays"`
 		Fields                   []struct {
-			Label    string   `json:"label"`
-			Type     string   `json:"type"`
-			Required bool     `json:"required"`
-			Options  []string `json:"options"`
+			Label       string   `json:"label"`
+			Type        string   `json:"type"`
+			Requirement string   `json:"requirement"`
+			Options     []string `json:"options"`
 		} `json:"fields"`
 		Spots []struct {
 			Label string `json:"label"`
@@ -77,7 +77,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if created.ExpirationMode != "interval" || created.ExpirationIntervalMonths != 24 || !created.Renewable || created.RenewalGraceDays != 30 {
 		t.Fatalf("create expiration/renewal policy not echoed: %+v", created)
 	}
-	if len(created.Fields) != 2 || created.Fields[0].Label != "Vessel color" || !created.Fields[0].Required {
+	if len(created.Fields) != 2 || created.Fields[0].Label != "Vessel color" || created.Fields[0].Requirement != "required_to_submit" {
 		t.Fatalf("fields not returned: %+v", created.Fields)
 	}
 	if created.Fields[1].Type != "select" || len(created.Fields[1].Options) != 3 {
@@ -369,7 +369,7 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
 		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
-		"fields", []any{obj("label", "Vessel color", "type", "text", "required", true)},
+		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
 			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
 			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),

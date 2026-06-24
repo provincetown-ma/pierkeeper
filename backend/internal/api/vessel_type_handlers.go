@@ -27,13 +27,17 @@ func adminVesselTypeToAPI(t vessels.AdminVesselType) AdminVesselType {
 	}
 	for _, f := range t.Fields {
 		builtIn := f.BuiltIn
+		rco := f.RequiredCommercialOnly
+		cfg := f.Config
 		field := VesselTypeField{
-			BuiltIn:     &builtIn,
-			Key:         f.Key,
-			Label:       f.Label,
-			Type:        VesselTypeFieldType(f.Type),
-			Show:        VesselTypeFieldShow(f.Show),
-			Requirement: VesselTypeFieldRequirement(f.Requirement),
+			BuiltIn:                &builtIn,
+			Key:                    f.Key,
+			Label:                  f.Label,
+			Type:                   VesselTypeFieldType(f.Type),
+			Show:                   VesselTypeFieldShow(f.Show),
+			Requirement:            VesselTypeFieldRequirement(f.Requirement),
+			RequiredCommercialOnly: &rco,
+			Config:                 &cfg,
 		}
 		if len(f.Options) > 0 {
 			opts := f.Options
@@ -72,14 +76,20 @@ func buildVesselTypeFieldInputs(in []VesselTypeFieldInput) []vessels.TypeFieldIn
 		if f.Options != nil {
 			opts = *f.Options
 		}
+		cfg := map[string]any{}
+		if f.Config != nil {
+			cfg = *f.Config
+		}
 		out = append(out, vessels.TypeFieldInput{
-			Key:         key,
-			Label:       label,
-			Type:        string(f.Type),
-			Show:        string(f.Show),
-			Requirement: string(f.Requirement),
-			Options:     opts,
-			BuiltIn:     f.BuiltIn,
+			Key:                    key,
+			Label:                  label,
+			Type:                   string(f.Type),
+			Show:                   string(f.Show),
+			Requirement:            string(f.Requirement),
+			RequiredCommercialOnly: f.RequiredCommercialOnly != nil && *f.RequiredCommercialOnly,
+			Options:                opts,
+			Config:                 cfg,
+			BuiltIn:                f.BuiltIn,
 		})
 	}
 	return out

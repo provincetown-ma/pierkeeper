@@ -15,7 +15,9 @@ type FeatureCollection struct {
 	Features []Feature `json:"features"`
 }
 
-func newFC() FeatureCollection { return FeatureCollection{Type: "FeatureCollection", Features: []Feature{}} }
+func newFC() FeatureCollection {
+	return FeatureCollection{Type: "FeatureCollection", Features: []Feature{}}
+}
 
 // AsMap renders the FeatureCollection into the loosely-typed object the generated API
 // response expects (geometry carried as nested JSON objects).

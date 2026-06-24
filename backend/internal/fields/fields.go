@@ -45,6 +45,15 @@ func ValidateFieldValues(defs []FieldDef, values map[string]any) error {
 			}
 			continue
 		}
+		// Document: the value is a reference (a document-id string, or an array when the field
+		// allows multiple). isEmpty doesn't understand arrays, so handle presence here. The
+		// accepted-types/expiry/file checks happen at upload + the per-context gates, not here.
+		if d.Type == "document" {
+			if d.Required && len(DocumentIDs(values[d.ID])) == 0 {
+				return fmt.Errorf("field %q is required", d.ID)
+			}
+			continue
+		}
 		v, present := values[d.ID]
 		if !present || isEmpty(v) {
 			if d.Required {

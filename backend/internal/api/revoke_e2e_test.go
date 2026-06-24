@@ -83,7 +83,7 @@ func TestRevokePermitE2E(t *testing.T) {
 			"name", "Sticker R1", "priceCents", 0, "glCode", "9000-R1", "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "none", "capacityMode", "fixed", "capacity", 1,
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" {
 			t.Fatalf("create type: %+v", pt)
@@ -153,7 +153,7 @@ func TestRevokePermitE2E(t *testing.T) {
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
 			"waitlistAutoOffer", true,
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" {
 			t.Fatalf("create type: %+v", pt)
@@ -182,7 +182,7 @@ func TestRevokePermitE2E(t *testing.T) {
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
 			"waitlistAutoOffer", false,
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" {
 			t.Fatalf("create type: %+v", pt)
@@ -210,7 +210,7 @@ func TestRevokePermitE2E(t *testing.T) {
 			"name", "Priced PR", "priceCents", 5000, "glCode", "9009-PR", "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "none",
-			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
 		if pt.ID == "" {
 			t.Fatalf("create type: %+v", pt)
