@@ -1613,6 +1613,9 @@ the Phase 1b HM reads; the Phase 2 configurator).
 > per-municipality catalog. Self-service is keyed by identity; vessel reads use the **denormalized
 > `vessel_type_name`/`vessel_type_slug`** (no RLS join), and the vessel keeps **`origin_tenant_id`**
 > (the catalog whose schema validates an owner edit — NOT an isolation column).
+> **`documents` (migration 0059) follows the SAME global identity-owned pattern** — non-RLS,
+> `identity_id`-owned, HM-visible only via the usage-link (`DocumentReferencedInTenant`). See
+> "Document requirements (built)".
 
 - **Tables:**
   - `vessel_types` / `vessel_type_fields` — the per-municipality catalog (tenant-scoped, RLS
@@ -1911,6 +1914,75 @@ below). Web (Phases 3/4) built.
     a **"Conditional"** badge for a held conditional permit (auto-clears on profile completion).
   - The webui `routeTable` gains `/admin/profile-fields` ("Applicant info") + `/account/profile`
     ("My profile") for link previews.
+
+## Document requirements (built — `internal/documents` + the unified field-requirement model)
+
+The HM can require **file uploads** (driver's license, insurance, boat photo, …) on any custom-field
+form — permit-type, vessel-type, or applicant-profile — and decide per field whether each upload is
+optional, required before the form can be **submitted**, or required before the permit can be
+**approved**. Verification is **presence-is-enough** (no accept/reject). Uploads are **owner-owned**
+and reusable; the owner can delete one until it becomes part of an **approved** (granted) record,
+then it's **finalized** (locked).
+
+- **Unified requirement model (migration 0060).** The three field tables
+  (`permit_type_fields`/`vessel_type_fields`/`profile_fields`) share ONE `requirement` enum —
+  **`optional` | `required_to_submit` | `required_to_approve`** — plus a per-field **`config jsonb`**
+  (document options) and, on `vessel_type_fields` only, **`required_commercial_only`** (the migrated
+  `required_if_commercial` modifier). All three `field_type` CHECKs gained **`document`**. 0060
+  backfills `required`→`required_to_submit` and `required_if_commercial`→`required_to_submit` +
+  `required_commercial_only=true`. The pure helpers live in **`internal/fields/requirement.go`**
+  (`RequiredAtSubmit`/`RequiredAtApprove`/`IsRequired`/`DocumentIDs`); `fields.ValidateFieldValues`
+  gained a `document` case (a required document field needs ≥1 doc-id). The web mirror is
+  **`web/src/lib/fieldRequirement.ts`** (`requiredAtSubmit`/`requiredAtApprove`/`isRequired`); the
+  three HM builders render a 3-level requirement `<select>`; the **insurance** policy requirement on
+  vessel types stays a SEPARATE enum (`optional|required|required_if_commercial`).
+- **`documents` table (migration 0059, NON-RLS, identity-owned)** — like vessels/insurance (0053):
+  `id, identity_id NOT NULL → identities, tenant_id (nullable), storage_key, original_filename,
+  content_type, size_bytes, expiry_date, finalized_at, created_at`. A document is **global** (a
+  person uploads once, reuses across municipalities); an HM sees it only via a **usage-link**.
+  Stored bytes live in **`storage.Store`** (S3 in prod / filesystem in dev — the same Store as the
+  raster-ingest staging). Queries (`queries/documents.sql`): `InsertDocument`, `GetDocument`,
+  `DeleteDocumentOwned` (owner-scoped + `finalized_at IS NULL` guard, `:execrows`),
+  `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner`, and **`DocumentReferencedInTenant`**
+  (the HM usage-link: true iff the doc-id is a value — single or in a multi-file array — in any of
+  the tenant's `permit_applications`/`permits` `field_values`; RLS-scoped, no cross-tenant leak).
+- **Service (`internal/documents/service.go`):** `Upload` (25 MB cap → `ErrTooLarge`/413; content-type
+  allowlist pdf/jpeg/png/heic/webp → `ErrUnsupported`/415; stages into the Store + inserts the row),
+  `Open`/`Meta` (read), `Delete` (owner + not-finalized → `ErrFinalized`/409), `Finalize`,
+  `ReferencedInTenant` (RLS usage-link). Non-RLS reads via `store.Queries()`/`WithTx`; the usage-link
+  via `WithTenantTx`.
+- **Endpoints (hand-mounted — multipart/binary, not strict-gen):** boater (`RequireAuth`)
+  `POST /documents` (multipart `file` + optional `expiryDate` → `Document` JSON; streamed via
+  `MultipartReader`+`MaxBytesReader`), `GET /documents/{id}` (owner-only stream, 403 stranger / 401
+  anon), `DELETE /documents/{id}` (owner until finalized → 204/403/409). HM (`RequireAdmin`)
+  **`GET /admin/documents/{id}`** — streams a document the HM may review **via the usage-link**
+  (404, not 403, when unknown OR not referenced at their tenant — never leaks another municipality's
+  files). The `Document` OpenAPI schema is documentary; the field value stored in `field_values` is a
+  **doc-id reference** (a single id, or an array when the field allows multiple).
+- **Grant gate + finalize (`internal/applications`, Slice 2 — `grant_documents.go`).** The grant tx
+  now refuses unless the holder's submit-required profile is complete AND every **required_to_approve**
+  field (permit-type applicant fields + profile, documents included) is satisfied
+  (`approveRequirementsMet`) — overridable via **conditional grant** (the existing `AssignRequest.
+  conditional` → a conditional permit that auto-clears). On grant, every document the application
+  relied on (its permit-type document fields + the holder's profile document fields,
+  `collectGrantDocumentIDs`) is **finalized** (`q.FinalizeDocuments`) — locked from owner deletion as
+  part of the approved record. (Vessel-document finalize/usage-link is a follow-up — the vessel row
+  isn't loaded in the grant tx.) Pure helpers unit-tested; the HM-review endpoint + the gate/finalize
+  are e2e-covered (`documents_e2e_test.go`, `grant_documents_test.go`).
+- **Web.** The shared **`DocumentField`** (`web/src/ui/DocumentField.tsx`, wired into `DynamicField`'s
+  `document` case) is the upload control: a file picker (accept narrowed by the HM's accepted types) +
+  optional expiry input, uploaded files shown as download links with a remove ✕ (disabled/explained
+  once finalized → 409). The HM builders render the shared **`DocumentConfigEditor`** (accepted types
+  · expiry · multiple · instructions → the field's `config`) when a field's type is `document`. The
+  apply/profile/vessel forms upload through `DocumentField`; the submit gate skips the string-presence
+  check for documents (the server validates). The HM **`ApplicationWorkspace`** renders an applicant's
+  document field values as **`DocumentLinks`** (downloads via `/api/v1/admin/documents/{id}`). Web
+  fixtures + builders migrated to the 3-level requirement; full web suite + build green.
+- **Seed.** `backend/seed/{seed,prod_ptown}.sql` map the seeded vessel/profile field requirements to
+  the unified model (`required`→`required_to_submit`; `required_if_commercial`→`required_to_submit` +
+  `required_commercial_only`). *(Future: a metadata-only document endpoint so pre-existing ids show
+  their filename on reload; vessel-document usage-links for the HM; per-file expiry on multi-file
+  fields; expiry-driven "document expired" badges.)*
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 

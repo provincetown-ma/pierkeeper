@@ -13,6 +13,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // handleDocumentUpload (RequireAuth) streams a multipart `file` (plus an optional `expiryDate`
@@ -120,6 +121,44 @@ func (s *Server) handleDocumentDownload(w http.ResponseWriter, r *http.Request) 
 	}
 	doc, rc, err := s.documents.Open(r.Context(), docID)
 	if err != nil {
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+	w.Header().Set("Content-Type", doc.ContentType)
+	w.Header().Set("Content-Disposition", "inline; filename=\""+sanitizeFilename(doc.OriginalFilename)+"\"")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_, _ = io.Copy(w, rc)
+}
+
+// handleAdminDocumentDownload (RequireAdmin) streams a document to the harbormaster via the
+// usage-link: the document must be referenced by an application or permit at the HM's tenant. 404
+// (not 403) when unknown OR not referenced here, so it never leaks another municipality's documents.
+func (s *Server) handleAdminDocumentDownload(w http.ResponseWriter, r *http.Request) {
+	t, ok := tenancy.FromContext(r.Context())
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	docID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	referenced, err := s.documents.ReferencedInTenant(r.Context(), t.ID, docID)
+	if err != nil {
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	if !referenced {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	doc, rc, err := s.documents.Open(r.Context(), docID)
+	if errors.Is(err, documents.ErrNotFound) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	} else if err != nil {
 		http.Error(w, "error", http.StatusInternalServerError)
 		return
 	}

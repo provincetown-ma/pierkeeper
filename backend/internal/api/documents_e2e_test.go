@@ -123,3 +123,55 @@ func TestDocumentsE2E(t *testing.T) {
 		t.Fatalf("text/plain upload: want 415, got %d", rr.StatusCode)
 	}
 }
+
+// TestAdminDocumentReviewE2E covers the HM usage-link download: a non-admin is refused; an admin
+// gets 404 for a document not referenced at their tenant (no leak) and 200 once one of the tenant's
+// permits references it in its field_values.
+func TestAdminDocumentReviewE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	ctx := context.Background()
+
+	owner := e.client(t, ptown)
+	owner.ensureCSRF()
+	if r := owner.post("/api/v1/auth/register", obj("email", "docowner@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register owner: %d", r.StatusCode)
+	}
+	var doc struct {
+		Id string `json:"id"`
+	}
+	decode(t, uploadDoc(owner, "application/pdf", "license.pdf", []byte("%PDF-1.4 cert"), nil), &doc)
+
+	// --- a non-admin boater → 403 (RequireAdmin gate) ---
+	if rr := owner.get("/api/v1/admin/documents/" + doc.Id); rr.StatusCode != 403 {
+		t.Fatalf("non-admin admin-download: want 403, got %d", rr.StatusCode)
+	}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// --- admin, document NOT referenced anywhere at the tenant → 404 (no leak) ---
+	if rr := admin.get("/api/v1/admin/documents/" + doc.Id); rr.StatusCode != 404 {
+		t.Fatalf("admin unreferenced download: want 404, got %d", rr.StatusCode)
+	}
+
+	// --- reference the document from one of the tenant's permits → admin download 200 ---
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, status, field_values)
+		SELECT t.id, pt.id, u.id, 'DOC-TEST-1', 'active', jsonb_build_object('field', $1::text)
+		FROM tenants t
+		JOIN permit_types pt ON pt.tenant_id = t.id AND pt.spatial_mode = 'mooring'
+		JOIN users u ON u.tenant_id = t.id
+		WHERE t.slug = 'ptown'
+		LIMIT 1`, doc.Id); err != nil {
+		t.Fatalf("insert referencing permit: %v", err)
+	}
+	rr := admin.get("/api/v1/admin/documents/" + doc.Id)
+	if rr.StatusCode != 200 {
+		t.Fatalf("admin referenced download: want 200, got %d", rr.StatusCode)
+	}
+	rr.Body.Close()
+}

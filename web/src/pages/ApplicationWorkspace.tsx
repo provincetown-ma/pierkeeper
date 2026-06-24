@@ -335,10 +335,13 @@ export default function ApplicationDetail() {
   // Resolve the application's custom-field answers to labeled rows.
   const fieldRows = useMemo(() => {
     const fv = detail?.fieldValues ?? {};
-    return Object.entries(fv).map(([fid, val]) => ({
-      label: fieldLabels.get(fid)?.label ?? fid,
-      value: fmtValue(val),
-    }));
+    return Object.entries(fv).map(([fid, val]) => {
+      const meta = fieldLabels.get(fid);
+      return {
+        label: meta?.label ?? fid,
+        value: meta?.type === "document" ? <DocumentLinks value={val} /> : fmtValue(val),
+      };
+    });
   }, [detail?.fieldValues, fieldLabels]);
 
   // Applicant profile completeness: the server-computed flag drives the grant gate;
@@ -830,12 +833,30 @@ function EmailStatusTimeline({ rec }: { rec: EmailRecord }) {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-slate-400">{label}</dt>
       <dd className="text-slate-800 text-right">{value}</dd>
     </div>
+  );
+}
+
+// DocumentLinks renders an applicant's uploaded document field value as HM-downloadable links
+// (via the usage-link admin endpoint). Handles a single doc-id or an array of them.
+function DocumentLinks({ value }: { value: unknown }) {
+  const ids = (typeof value === "string" ? (value ? [value] : []) : Array.isArray(value) ? value : []).filter(
+    (x): x is string => typeof x === "string" && !!x,
+  );
+  if (ids.length === 0) return <span className="text-slate-400">— not provided</span>;
+  return (
+    <span className="space-x-2">
+      {ids.map((id, i) => (
+        <a key={id} href={`/api/v1/admin/documents/${id}`} target="_blank" rel="noreferrer" className="text-sky-700 underline">
+          View{ids.length > 1 ? ` ${i + 1}` : ""}
+        </a>
+      ))}
+    </span>
   );
 }
 

@@ -128,6 +128,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
+			// HM document review via the usage-link (hand-mounted: binary stream, not strict-gen).
+			r.Get("/admin/documents/{id}", server.handleAdminDocumentDownload)
 			r.Get("/admin/applications", si.ListApplicationQueue)
 			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)

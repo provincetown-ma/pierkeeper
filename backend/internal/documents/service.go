@@ -128,6 +128,19 @@ func (s *Service) Meta(ctx context.Context, id uuid.UUID) (Document, error) {
 	return toDocument(doc), nil
 }
 
+// ReferencedInTenant reports whether the document is a value in any of the tenant's applications' or
+// permits' field_values — the usage-link that authorizes an HM to view an applicant's document
+// (the HM is not the owner). RLS-scoped, so it can't see another municipality's references.
+func (s *Service) ReferencedInTenant(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
+	var referenced bool
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		ok, e := q.DocumentReferencedInTenant(ctx, id.String())
+		referenced = ok
+		return e
+	})
+	return referenced, err
+}
+
 // Delete removes a document the caller owns, refused once finalized (part of an approved record).
 // ErrNotFound (unknown), ErrNotOwner (someone else's), ErrFinalized (locked).
 func (s *Service) Delete(ctx context.Context, id, identityID uuid.UUID) error {
