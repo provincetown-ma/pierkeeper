@@ -22,7 +22,7 @@ const powerboat = {
       label: "Registration number",
       type: "text",
       show: "always",
-      requirement: "required",
+      requirement: "required_to_submit",
       builtIn: true,
     },
     {

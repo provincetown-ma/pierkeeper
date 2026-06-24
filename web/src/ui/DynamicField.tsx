@@ -1,6 +1,7 @@
 import { fieldBorder, FieldError } from "../lib/formErrors";
+import { DocumentField, type DocumentConfig } from "./DocumentField";
 
-export type FieldKind = "text" | "number" | "date" | "select" | "boolean" | "address";
+export type FieldKind = "text" | "number" | "date" | "select" | "boolean" | "address" | "document";
 
 /** The value shape for an `address` field — a nested object. */
 export type AddressValue = {
@@ -17,6 +18,7 @@ export type DynField = {
   type: FieldKind;
   required?: boolean;
   options?: string[];
+  config?: DocumentConfig; // for type=document
 };
 
 /**
@@ -47,6 +49,9 @@ export function DynamicField({
         {field.label}
         {field.required && field.type !== "boolean" && <span className="text-red-500"> *</span>}
       </span>
+      {field.config?.instructions && field.type === "document" && (
+        <span className="mb-1 block text-xs text-slate-400">{field.config.instructions}</span>
+      )}
       {field.type === "address" ? (
         <AddressInput
           idPrefix={id}
@@ -54,6 +59,8 @@ export function DynamicField({
           onChange={onChange}
           error={error}
         />
+      ) : field.type === "document" ? (
+        <DocumentField idPrefix={id} value={value} onChange={onChange} config={field.config} error={error} />
       ) : field.type === "select" ? (
         <select
           id={id}

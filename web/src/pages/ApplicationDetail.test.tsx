@@ -111,8 +111,8 @@ const permitTypes = [
 // The tenant's required applicant-profile schema (admin read).
 const profileSchema = {
   fields: [
-    { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
-    { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+    { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
+    { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required_to_submit", builtIn: true },
   ],
   builtInFields: [],
 };
@@ -250,7 +250,7 @@ describe("ApplicationDetail", () => {
         name: "Kayak rack",
         fields: [
           { id: "f1", label: "Boat name", type: "text" },
-          { id: "hm1", label: "Sticker color", type: "select", required: true, options: ["red", "blue"], hmAssigned: true },
+          { id: "hm1", label: "Sticker color", type: "select", requirement: "required_to_submit", options: ["red", "blue"], hmAssigned: true },
         ],
       },
     ];

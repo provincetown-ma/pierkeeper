@@ -19,20 +19,22 @@ type AdminVesselTypeCatalog = components["schemas"]["AdminVesselTypeCatalog"];
 type BuiltInVesselField = components["schemas"]["BuiltInVesselField"];
 type VesselTypeInput = components["schemas"]["VesselTypeInput"];
 
-type FieldType = "text" | "number" | "date" | "select" | "boolean";
+type FieldType = "text" | "number" | "date" | "select" | "boolean" | "document";
 type ShowMode = "always" | "commercial";
-type Requirement = "optional" | "required" | "required_if_commercial";
+type Requirement = "optional" | "required_to_submit" | "required_to_approve";
 type InsuranceShow = "never" | "always" | "commercial";
+// The type-level insurance-policy requirement — a SEPARATE enum from the field requirement.
+type InsuranceRequirement = "optional" | "required" | "required_if_commercial";
 
-const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
+const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "document"];
 const SHOW_OPTIONS: [ShowMode, string][] = [
   ["always", "Always"],
   ["commercial", "When commercial"],
 ];
 const REQUIREMENT_OPTIONS: [Requirement, string][] = [
   ["optional", "Optional"],
-  ["required", "Required"],
-  ["required_if_commercial", "Required if commercial"],
+  ["required_to_submit", "Required to submit"],
+  ["required_to_approve", "Required to approve"],
 ];
 const INSURANCE_SHOW_OPTIONS: [InsuranceShow, string][] = [
   ["never", "Never"],
@@ -60,7 +62,7 @@ type Draft = {
   active: boolean;
   builtIn: boolean;
   insuranceShow: InsuranceShow;
-  insuranceRequired: Requirement;
+  insuranceRequired: InsuranceRequirement;
   fields: EditorField[];
 };
 
@@ -448,7 +450,7 @@ export default function AdminVesselTypes() {
                 id="vt-insuranceRequired"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 value={draft.insuranceRequired}
-                onChange={(e) => up({ insuranceRequired: e.target.value as Requirement })}
+                onChange={(e) => up({ insuranceRequired: e.target.value as InsuranceRequirement })}
               >
                 {REQUIREMENT_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>

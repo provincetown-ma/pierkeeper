@@ -7,7 +7,7 @@ import { server } from "../test/server";
 // A profile schema with a required text field, an optional address field, and a select.
 const myProfile = {
   fields: [
-    { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
+    { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
     { key: "mailing_address", label: "Mailing address", type: "address", requirement: "optional", builtIn: true },
     {
       key: "boater_status",

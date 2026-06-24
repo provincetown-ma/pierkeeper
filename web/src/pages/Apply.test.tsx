@@ -19,7 +19,7 @@ const aType = {
   capacityMode: "unlimited",
   soldOut: false,
   state: "open",
-  fields: [{ id: "f1", label: "Boat name", type: "text", required: true }],
+  fields: [{ id: "f1", label: "Boat name", type: "text", requirement: "required_to_submit" }],
   spots: [],
 };
 
@@ -55,8 +55,8 @@ describe("Apply", () => {
     const typeWithHM = {
       ...aType,
       fields: [
-        { id: "f1", label: "Boat name", type: "text", required: true },
-        { id: "hm1", label: "Sticker color", type: "select", required: true, options: ["red", "blue"], hmAssigned: true },
+        { id: "f1", label: "Boat name", type: "text", requirement: "required_to_submit" },
+        { id: "hm1", label: "Sticker color", type: "select", requirement: "required_to_submit", options: ["red", "blue"], hmAssigned: true },
       ],
     };
     let body: Record<string, unknown> | null = null;
@@ -118,8 +118,8 @@ describe("Apply", () => {
 // "mailing_address". The apply form must collect the still-missing required
 // ones and post them under `profile`.
 const profileFields = [
-  { key: "full_name", label: "Full name", type: "text", requirement: "required", builtIn: true },
-  { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required", builtIn: true },
+  { key: "full_name", label: "Full name", type: "text", requirement: "required_to_submit", builtIn: true },
+  { key: "mailing_address", label: "Mailing address", type: "address", requirement: "required_to_submit", builtIn: true },
   { key: "newsletter", label: "Newsletter", type: "boolean", requirement: "optional", builtIn: false },
 ];
 

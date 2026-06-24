@@ -19,8 +19,9 @@ import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
 type PermitTypeInput = components["schemas"]["PermitTypeInput"];
 
 type Geom = Record<string, unknown>;
-type FieldType = "text" | "number" | "date" | "select" | "boolean";
-type Field = { id?: string; label: string; type: FieldType; required: boolean; options: string[]; hmAssigned: boolean };
+type FieldType = "text" | "number" | "date" | "select" | "boolean" | "document";
+type Requirement = "optional" | "required_to_submit" | "required_to_approve";
+type Field = { id?: string; label: string; type: FieldType; requirement: Requirement; options: string[]; config?: Record<string, unknown>; hmAssigned: boolean };
 type SpatialMode = "none" | "area" | "spots" | "mooring";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
@@ -69,7 +70,8 @@ function intervalToMonths(value: string, unit: IntervalUnit): number {
   return unit === "years" ? n * 12 : n;
 }
 
-const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean"];
+const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "document"];
+const REQUIREMENT_OPTIONS: [Requirement, string][] = [["optional","Optional"],["required_to_submit","Required to submit"],["required_to_approve","Required to approve"]];
 const waitlistLabel = (m: WaitlistMode) =>
   m === "always" ? "waitlist: always" : m === "when_full" ? "waitlist: when full" : "no waitlist";
 
@@ -99,7 +101,7 @@ function toDraft(p: PermitType): Draft {
     expirationIntervalUnit: monthsToInterval(p.expirationIntervalMonths).unit,
     renewable: p.renewable,
     renewalGraceDays: (p.renewalGraceDays ?? 0).toString(),
-    fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, required: !!f.required, options: f.options ?? [], hmAssigned: !!f.hmAssigned })),
+    fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, requirement: (f.requirement ?? "optional") as Requirement, options: f.options ?? [], config: f.config, hmAssigned: !!f.hmAssigned })),
     spots: p.spots.map((s) => ({ label: s.label, geom: s.geom })),
   };
 }
@@ -178,7 +180,7 @@ export default function AdminPermitTypes() {
   function addField() {
     if (!draft) return;
     fe.clearPrefix("field.");
-    up({ fields: [...draft.fields, { label: "", type: "text", required: false, options: [], hmAssigned: false }] });
+    up({ fields: [...draft.fields, { label: "", type: "text", requirement: "optional", options: [], hmAssigned: false }] });
   }
   function updField(i: number, patch: Partial<Field>) {
     if (!draft) return;
@@ -295,7 +297,8 @@ export default function AdminPermitTypes() {
       fields: draft.fields.map((f) => ({
         label: f.label.trim(),
         type: f.type,
-        required: f.required,
+        requirement: f.requirement,
+        config: f.config,
         options: f.type === "select" ? f.options.map((o) => o.trim()).filter(Boolean) : undefined,
         hmAssigned: f.hmAssigned,
       })),
@@ -482,7 +485,7 @@ export default function AdminPermitTypes() {
                       <select className="rounded border border-slate-300 px-2 py-1 text-sm" value={f.type} onChange={(e) => updField(i, { type: e.target.value as FieldType })}>
                         {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
-                      <label className="flex items-center gap-1 text-xs text-slate-600"><input type="checkbox" checked={f.required} onChange={(e) => updField(i, { required: e.target.checked })} /> req</label>
+                      <select className="rounded border border-slate-300 px-2 py-1 text-xs" value={f.requirement} onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}>{REQUIREMENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                       <button type="button" onClick={() => moveField(i, -1)} className="text-slate-400 hover:text-slate-600 px-1">↑</button>
                       <button type="button" onClick={() => moveField(i, 1)} className="text-slate-400 hover:text-slate-600 px-1">↓</button>
                       <button type="button" onClick={() => removeField(i)} className="text-red-600 text-xs hover:underline">remove</button>

@@ -1,3 +1,4 @@
+import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -30,7 +31,7 @@ type ProfileField = components["schemas"]["ProfileField"];
 
 // The permit-type catalog supplies labels for the application's custom-field
 // answers (field ids are globally-unique UUIDs — flatten every type's fields).
-type PermitField = { id?: string; label: string; type: string; required?: boolean; options?: string[]; hmAssigned?: boolean };
+type PermitField = { id?: string; label: string; type: string; requirement?: string; options?: string[]; config?: Record<string, unknown>; hmAssigned?: boolean };
 
 const TODAY = () => new Date().toISOString().slice(0, 10);
 
@@ -347,7 +348,7 @@ export default function ApplicationDetail() {
   const missingProfile = useMemo(
     () =>
       profileFields.filter(
-        (f) => f.requirement === "required" && isEmptyProfileValue(f.type, profileValues[f.key]),
+        (f) => requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, profileValues[f.key]),
       ),
     [profileFields, profileValues],
   );
@@ -443,7 +444,7 @@ export default function ApplicationDetail() {
                   key: f.id!,
                   label: f.label,
                   type: f.type as FieldKind,
-                  required: !!f.required,
+                  required: requiredAtSubmit(f.requirement),
                   options: f.options ?? undefined,
                 }}
                 value={hmValues[f.id!]}
@@ -865,7 +866,7 @@ function ProfileEditForm({
     fe.clearAll();
     let firstErr: string | null = null;
     for (const f of fields) {
-      if (f.requirement === "required" && isEmptyProfileValue(f.type, values[f.key])) {
+      if (requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, values[f.key])) {
         const k = `field.${f.key}`;
         fe.setFieldError(k, "This field is required.");
         if (!firstErr) firstErr = k;
@@ -898,7 +899,7 @@ function ProfileEditForm({
             key: f.key,
             label: f.label,
             type: f.type as FieldKind,
-            required: f.requirement === "required",
+            required: requiredAtSubmit(f.requirement),
             options: f.options,
           }}
           value={values[f.key]}

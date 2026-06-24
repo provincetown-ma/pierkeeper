@@ -16,10 +16,11 @@ type ProfileFieldInput = components["schemas"]["ProfileFieldInput"];
 type FieldType = ProfileField["type"];
 type Requirement = ProfileField["requirement"];
 
-const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "address"];
+const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "address", "document"];
 const REQUIREMENT_OPTIONS: [Requirement, string][] = [
   ["optional", "Optional"],
-  ["required", "Required"],
+  ["required_to_submit", "Required to submit"],
+  ["required_to_approve", "Required to approve"],
 ];
 
 // One field row in the editor. `options` is a CSV string for the input; built-in fields
