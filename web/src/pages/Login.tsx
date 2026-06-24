@@ -25,12 +25,16 @@ export default function Login() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Where to land after sign-in: the ?next= the guard set (e.g. from an email link), defaulting
+  // to home. Only same-app relative paths are honored (no open redirect / protocol-relative).
+  const next = safeNext(params.get("next"));
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     const { ok } = await login(email, password);
     setBusy(false);
-    if (ok) nav("/");
+    if (ok) nav(next);
     else flash.error("Invalid email or password.");
   }
 
@@ -42,7 +46,7 @@ export default function Login() {
         <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
       <div className="mt-4 text-sm text-slate-500 flex justify-between">
-        <Link to="/register" className="hover:underline">Create account</Link>
+        <Link to={next !== "/" ? `/register?next=${encodeURIComponent(next)}` : "/register"} className="hover:underline">Create account</Link>
         <Link to="/reset" className="hover:underline">Forgot / set password</Link>
       </div>
       <p className="mt-3 text-center text-xs text-slate-400">
@@ -50,4 +54,10 @@ export default function Login() {
       </p>
     </AuthShell>
   );
+}
+
+// safeNext accepts only a same-app relative path (starts with a single "/"), guarding against
+// open redirects and protocol-relative ("//evil.com") targets; anything else → home.
+function safeNext(raw: string | null): string {
+  return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
 }

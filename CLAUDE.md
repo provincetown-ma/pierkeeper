@@ -253,6 +253,9 @@ Key mechanics (`backend/internal/auth`):
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
 - Guards: `RequireAuth`, `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
   `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
+  The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
+  **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
+  open/protocol-relative redirects) — so an emailed deep link survives the login detour.
 - **CSRF:** session-bound token from `GET /auth/csrf`, required in `X-CSRF-Token` on
   unsafe methods. The SPA client (`web/src/auth/csrf.ts`) attaches it automatically.
 - **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateMembership` mints an
@@ -1003,8 +1006,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   email CTA (`permitLink` → `/permits/{id}`) all point here; the legacy **`/account/permits/:id`
   redirects to `/permits/:id`** (a `RedirectPermit` route, keeps old email links working). The
   webui `routeTable` carries `/permits/:key` ("Permit"). The holder-scoped `GET /permits/{id}`
-  (`PermitDetail`) is retained but unused by the page. Test: `PermitShow.test.tsx` (MSW + RTL —
-  granted/application phases, owner-email gating, pending number, Renew, 404).
+  (`PermitDetail`) is retained but unused by the page. The page also renders the **correspondence
+  thread** (`ApplicationThread`) whenever the record has a linked application, so a message/
+  request-info email CTA lands somewhere the applicant can read AND reply. Test:
+  `PermitShow.test.tsx` (MSW + RTL — granted/application phases, owner-email gating, pending
+  number, Renew, the correspondence thread + reply box, 404).
 - **HM Permits page (`web/src/pages/AdminPermits.tsx`, `/admin/permits`, "Permits",
   `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
   of `GET /admin/permits`, then **client-side** search/filter (instant, no refetch): a search box
@@ -1180,9 +1186,15 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   {hm,applicant,system}`, `body`, FK `ON DELETE CASCADE`). The HM posts a plain message (`POST
   /admin/applications/{id}/messages`, emails the applicant) or **requests info** (`POST
   /admin/applications/{id}/request-info {body}` — one tx: posts the message + transitions to the
-  new **`awaiting_applicant`** status + emails the applicant). The applicant reads/replies
-  **owner-scoped** (`GET`/`POST /applications/{id}/messages` — `requireOwner` → 403; shown on
-  `MyApplications.tsx` with an amber "the harbormaster requested more information" highlight); an
+  new **`awaiting_applicant`** status + emails the applicant). The message + request-info emails
+  **deep-link to the EXACT application** — `applicationLink(host, meta.ApplicationID)` →
+  `/permits/{applicationID}` (the permit show page resolves the application UUID), NOT the
+  `/applications` list, so the CTA lands on the record's correspondence thread. The applicant
+  reads/replies **owner-scoped** (`GET`/`POST /applications/{id}/messages` — `requireOwner` → 403)
+  via the shared **`web/src/account/ApplicationThread.tsx`** (the message thread + reply box,
+  extracted from `MyApplications` and reused on the permit show page — convention #15); shown on
+  `MyApplications.tsx` (with an amber "the harbormaster requested more information" highlight) **and
+  on `PermitShow`** whenever the record has a linked application; an
   applicant reply on an `awaiting_applicant` app **auto-bounces it to `under_review`** (recorded
   with `actor_kind='system'`, like the waitlist auto-advance) + notifies admins. `awaiting_applicant`
   was added to the `statemachine.go` `allowed` map (submitted/under_review → awaiting_applicant;

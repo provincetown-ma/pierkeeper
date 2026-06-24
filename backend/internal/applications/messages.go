@@ -276,7 +276,7 @@ func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, 
 	name := typeNameOr(typeName)
 	var btn *email.Button
 	if host != "" {
-		btn = &email.Button{Text: "View message & reply", URL: s.applicationsLink(host)}
+		btn = &email.Button{Text: "View message & reply", URL: s.applicationLink(host, meta.ApplicationID)}
 	}
 	meta.Kind = "hm_message"
 	s.sendRendered(ctx, tenantID, to, "New message about your "+name+" application", email.Message{
@@ -297,7 +297,7 @@ func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to,
 	name := typeNameOr(typeName)
 	var btn *email.Button
 	if host != "" {
-		btn = &email.Button{Text: "View request & reply", URL: s.applicationsLink(host)}
+		btn = &email.Button{Text: "View request & reply", URL: s.applicationLink(host, meta.ApplicationID)}
 	}
 	meta.Kind = "info_requested"
 	s.sendRendered(ctx, tenantID, to, "More information needed for your "+name+" application", email.Message{

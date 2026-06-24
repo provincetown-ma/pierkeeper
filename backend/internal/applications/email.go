@@ -84,10 +84,21 @@ func (s *Service) permitLink(host string, permitID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + permitID.String()
 }
 
-// applicationsLink builds the boater-facing applications URL for a tenant host (where the
-// message thread is read/replied to), mirroring permitLink.
+// applicationsLink builds the boater-facing applications URL for a tenant host (the lifecycle
+// list), mirroring permitLink.
 func (s *Service) applicationsLink(host string) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/applications"
+}
+
+// applicationLink builds the URL of one application's record page (the permit show page resolves
+// an application UUID), where the message thread is read + replied to. Used by the message /
+// request-info CTAs so an email links to the EXACT application, not the list. Falls back to the
+// list when the application id is unknown.
+func (s *Service) applicationLink(host string, applicationID *uuid.UUID) string {
+	if applicationID == nil || *applicationID == uuid.Nil {
+		return s.applicationsLink(host)
+	}
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + applicationID.String()
 }
 
 // sendStatus emails the applicant a status update. host + permitID are threaded only for

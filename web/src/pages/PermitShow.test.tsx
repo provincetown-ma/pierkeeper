@@ -43,10 +43,12 @@ const grantedView = {
   renewalGraceDays: 0,
 };
 
-function mountKey(key: string, view: Record<string, unknown>) {
+function mountKey(key: string, view: Record<string, unknown>, messages: unknown[] = []) {
   server.use(
     http.get(`*/api/v1/permits/view/${key}`, () => HttpResponse.json(view)),
     http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+    // The correspondence thread fetches the record's messages.
+    http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json(messages)),
   );
   return renderWithProviders(<PermitShow />, { route: `/permits/${key}`, path: "/permits/:key" });
 }
@@ -113,6 +115,7 @@ describe("PermitShow", () => {
         return new HttpResponse(null, { status: 204 });
       }),
       http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json([])),
     );
     renderWithProviders(<PermitShow />, { route: "/permits/KAYAK-1", path: "/permits/:key" });
 
@@ -127,6 +130,25 @@ describe("PermitShow", () => {
     const renew = await screen.findByRole("button", { name: "Renew" });
     expect(renew).toBeDisabled();
     expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
+  });
+
+  it("shows the correspondence thread and a reply box (so an email 'view & reply' link lands here)", async () => {
+    mountKey(
+      "44444444-4444-4444-4444-444444444444",
+      {
+        phase: "application",
+        applicationId: "44444444-4444-4444-4444-444444444444",
+        reference: "2026-0007",
+        permitTypeName: "Kayak rack",
+        status: "awaiting_applicant",
+        fieldValues: {},
+        charges: [],
+        balanceCents: 0,
+      },
+      [{ id: "m1", authorRole: "hm", authorName: "Harbor Master", body: "Please send your registration.", createdAt: "2026-06-01T10:00:00Z" }],
+    );
+    expect(await screen.findByText("Please send your registration.")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/reply/i)).toBeInTheDocument();
   });
 
   it("shows a not-found state on 404", async () => {
