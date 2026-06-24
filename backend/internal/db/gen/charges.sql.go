@@ -119,6 +119,72 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 	return items, nil
 }
 
+const listChargesForPermitRecord = `-- name: ListChargesForPermitRecord :many
+SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+FROM charges
+WHERE ($1::uuid IS NOT NULL AND permit_id = $1)
+   OR ($2::uuid IS NOT NULL AND application_id = $2)
+ORDER BY created_at DESC
+`
+
+type ListChargesForPermitRecordParams struct {
+	PermitID      pgtype.UUID `json:"permit_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+type ListChargesForPermitRecordRow struct {
+	ID            uuid.UUID          `json:"id"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	Kind          string             `json:"kind"`
+	PermitID      pgtype.UUID        `json:"permit_id"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
+	Description   string             `json:"description"`
+	AmountCents   int32              `json:"amount_cents"`
+	GlCode        string             `json:"gl_code"`
+	Status        string             `json:"status"`
+	Method        string             `json:"method"`
+	Reference     string             `json:"reference"`
+	PaidAt        pgtype.Timestamptz `json:"paid_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+// All charges for a permit record (the read-only show page), matched by the permit id OR its
+// source application id: the grant/renewal fee links by permit_id, while an earlier waitlist fee
+// links by application_id. The application phase passes permit_id=NULL.
+func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListChargesForPermitRecordParams) ([]ListChargesForPermitRecordRow, error) {
+	rows, err := q.db.Query(ctx, listChargesForPermitRecord, arg.PermitID, arg.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChargesForPermitRecordRow
+	for rows.Next() {
+		var i ListChargesForPermitRecordRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HolderUserID,
+			&i.Kind,
+			&i.PermitID,
+			&i.ApplicationID,
+			&i.Description,
+			&i.AmountCents,
+			&i.GlCode,
+			&i.Status,
+			&i.Method,
+			&i.Reference,
+			&i.PaidAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChargesForTenant = `-- name: ListChargesForTenant :many
 SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges

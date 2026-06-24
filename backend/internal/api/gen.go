@@ -1627,6 +1627,18 @@ type PermitField struct {
 // PermitFieldType defines model for PermitField.Type.
 type PermitFieldType string
 
+// PermitLocation defines model for PermitLocation.
+type PermitLocation struct {
+	// Kind mooring | spot | none
+	Kind string `json:"kind"`
+
+	// Label the mooring/spot label
+	Label *string `json:"label,omitempty"`
+
+	// Point GeoJSON text of the location point, or empty
+	Point *string `json:"point,omitempty"`
+}
+
 // PermitSpot defines model for PermitSpot.
 type PermitSpot struct {
 	// Geom GeoJSON Point
@@ -1768,6 +1780,64 @@ type PermitTypeInputSpatialMode string
 
 // PermitTypeInputWaitlistMode waitlist policy (default none)
 type PermitTypeInputWaitlistMode string
+
+// PermitView The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits.
+type PermitView struct {
+	// ApplicationId the source/in-progress application id
+	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
+
+	// ApprovedByName the admin who granted the permit (best-effort; granted phase only)
+	ApprovedByName *string `json:"approvedByName,omitempty"`
+
+	// BalanceCents sum of owed charge amounts
+	BalanceCents int      `json:"balanceCents"`
+	Charges      []Charge `json:"charges"`
+
+	// Conditional granted while the holder's required profile was incomplete
+	Conditional *bool `json:"conditional,omitempty"`
+
+	// FieldValues the type's custom field values
+	FieldValues map[string]interface{} `json:"fieldValues"`
+
+	// HolderEmail the holder/applicant email (only when the viewer is the holder or an admin)
+	HolderEmail *string `json:"holderEmail,omitempty"`
+
+	// HolderName the holder/applicant display name
+	HolderName *string         `json:"holderName,omitempty"`
+	Location   *PermitLocation `json:"location,omitempty"`
+
+	// PeriodEnd ISO date (YYYY-MM-DD) or null
+	PeriodEnd *string `json:"periodEnd,omitempty"`
+
+	// PeriodStart ISO date (YYYY-MM-DD) or null
+	PeriodStart *string `json:"periodStart,omitempty"`
+
+	// PermitId the granted permit id (null in the application phase)
+	PermitId *openapi_types.UUID `json:"permitId,omitempty"`
+
+	// PermitNumber empty when pending or in the application phase
+	PermitNumber   *string `json:"permitNumber,omitempty"`
+	PermitTypeName string  `json:"permitTypeName"`
+
+	// Phase application | granted
+	Phase string `json:"phase"`
+
+	// Reference human-readable application reference (e.g. 2026-0001), when in the application phase
+	Reference *string `json:"reference,omitempty"`
+
+	// Renewable the permit type allows boater self-renewal (granted phase)
+	Renewable *bool `json:"renewable,omitempty"`
+
+	// RenewableNow the holder may renew right now (renewable + has an expiry + within the grace window)
+	RenewableNow *bool `json:"renewableNow,omitempty"`
+
+	// RenewalGraceDays days past period_end during which renewal stays open
+	RenewalGraceDays *int     `json:"renewalGraceDays,omitempty"`
+	Status           string   `json:"status"`
+	VesselLoaFt      *float32 `json:"vesselLoaFt,omitempty"`
+	VesselName       *string  `json:"vesselName,omitempty"`
+	VesselType       *string  `json:"vesselType,omitempty"`
+}
 
 // PickerUser defines model for PickerUser.
 type PickerUser struct {
@@ -2694,6 +2764,9 @@ type ServerInterface interface {
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(w http.ResponseWriter, r *http.Request)
+	// Read-only permit record (application or granted phase) by permit number or UUID; holder-or-admin scoped
+	// (GET /permits/view/{key})
+	GetPermitView(w http.ResponseWriter, r *http.Request, key string)
 	// One of the authenticated user's granted permits (holder-scoped detail)
 	// (GET /permits/{id})
 	GetMyPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -3408,6 +3481,12 @@ func (_ Unimplemented) ValidateMooring(w http.ResponseWriter, r *http.Request) {
 // The authenticated user's granted permits
 // (GET /permits/mine)
 func (_ Unimplemented) ListMyPermits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Read-only permit record (application or granted phase) by permit number or UUID; holder-or-admin scoped
+// (GET /permits/view/{key})
+func (_ Unimplemented) GetPermitView(w http.ResponseWriter, r *http.Request, key string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5984,6 +6063,32 @@ func (siw *ServerInterfaceWrapper) ListMyPermits(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetPermitView operation middleware
+func (siw *ServerInterfaceWrapper) GetPermitView(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", chi.URLParam(r, "key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPermitView(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyPermit operation middleware
 func (siw *ServerInterfaceWrapper) GetMyPermit(w http.ResponseWriter, r *http.Request) {
 
@@ -6650,6 +6755,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/permits/view/{key}", wrapper.GetPermitView)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/{id}", wrapper.GetMyPermit)
@@ -11127,6 +11235,44 @@ func (response ListMyPermits401Response) VisitListMyPermitsResponse(w http.Respo
 	return nil
 }
 
+type GetPermitViewRequestObject struct {
+	Key string `json:"key"`
+}
+
+type GetPermitViewResponseObject interface {
+	VisitGetPermitViewResponse(w http.ResponseWriter) error
+}
+
+type GetPermitView200JSONResponse PermitView
+
+func (response GetPermitView200JSONResponse) VisitGetPermitViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPermitView401Response struct {
+}
+
+func (response GetPermitView401Response) VisitGetPermitViewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetPermitView404Response struct {
+}
+
+func (response GetPermitView404Response) VisitGetPermitViewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyPermitRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -11858,6 +12004,9 @@ type StrictServerInterface interface {
 	// The authenticated user's granted permits
 	// (GET /permits/mine)
 	ListMyPermits(ctx context.Context, request ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error)
+	// Read-only permit record (application or granted phase) by permit number or UUID; holder-or-admin scoped
+	// (GET /permits/view/{key})
+	GetPermitView(ctx context.Context, request GetPermitViewRequestObject) (GetPermitViewResponseObject, error)
 	// One of the authenticated user's granted permits (holder-scoped detail)
 	// (GET /permits/{id})
 	GetMyPermit(ctx context.Context, request GetMyPermitRequestObject) (GetMyPermitResponseObject, error)
@@ -15218,6 +15367,32 @@ func (sh *strictHandler) ListMyPermits(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyPermitsResponseObject); ok {
 		if err := validResponse.VisitListMyPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPermitView operation middleware
+func (sh *strictHandler) GetPermitView(w http.ResponseWriter, r *http.Request, key string) {
+	var request GetPermitViewRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPermitView(ctx, request.(GetPermitViewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPermitView")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPermitViewResponseObject); ok {
+		if err := validResponse.VisitGetPermitViewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

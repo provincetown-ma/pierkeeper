@@ -92,6 +92,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Use(tenancy.RequireTenant, auth.RequireAuth)
 			r.Get("/applications/mine", si.ListMyApplications)
 			r.Get("/permits/mine", si.ListMyPermits)
+			r.Get("/permits/view/{key}", si.GetPermitView)
 			r.Get("/permits/{id}", si.GetMyPermit)
 			r.Post("/permits/{id}/renew", si.RenewPermit)
 			r.Get("/charges/mine", si.GetMyCharges)

@@ -84,6 +84,41 @@ func (s *Service) ListMine(ctx context.Context, tid, holder uuid.UUID) ([]Charge
 	return out, err
 }
 
+// ListForPermitRecord returns the charges for one permit record (the read-only permit show
+// page), matched by the permit id OR its source application id, plus the owed balance (Σ of
+// 'owed' amounts). Either id may be nil (the application phase passes permitID=nil). Returns
+// an empty slice + 0 when both are nil.
+func (s *Service) ListForPermitRecord(ctx context.Context, tid uuid.UUID, permitID, applicationID *uuid.UUID) ([]Charge, int, error) {
+	if permitID == nil && applicationID == nil {
+		return []Charge{}, 0, nil
+	}
+	var out []Charge
+	var balance int
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListChargesForPermitRecord(ctx, gen.ListChargesForPermitRecordParams{
+			PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID),
+		})
+		if e != nil {
+			return e
+		}
+		out = make([]Charge, 0, len(rows))
+		balance = 0
+		for _, r := range rows {
+			if r.Status == "owed" {
+				balance += int(r.AmountCents)
+			}
+			out = append(out, Charge{
+				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
+				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
+				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
+				CreatedAt: r.CreatedAt.Time,
+			})
+		}
+		return nil
+	})
+	return out, balance, err
+}
+
 // RecordPayment marks an owed charge as paid offline (cash/check/other), stamping the
 // method, an optional reference, paid_at=now(), and the recording admin. The update is
 // guarded to status='owed', so re-recording a paid/void charge is a safe no-op.

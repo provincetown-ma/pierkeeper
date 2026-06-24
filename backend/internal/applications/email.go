@@ -81,7 +81,7 @@ func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, 
 // permitLink builds the boater-facing permit detail URL for a tenant host, mirroring
 // resetLink: the granted status email links straight to the holder's permit page.
 func (s *Service) permitLink(host string, permitID uuid.UUID) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/account/permits/" + permitID.String()
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + permitID.String()
 }
 
 // applicationsLink builds the boater-facing applications URL for a tenant host (where the

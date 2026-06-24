@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
 // Billing periods a permit type can declare (mirrors permit_types.billing_period).
@@ -108,7 +109,7 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		permitSpot = pgUUID(spotID)
 	}
 
-	return q.CreatePermit(ctx, gen.CreatePermitParams{
+	id, err := q.CreatePermit(ctx, gen.CreatePermitParams{
 		TenantID:      tid,
 		PermitTypeID:  app.PermitTypeID,
 		ApplicationID: pgtype.UUID{Bytes: app.ID, Valid: true},
@@ -122,4 +123,10 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		PermitSpotID:  permitSpot,
 		Conditional:   conditional,
 	})
+	// The per-tenant partial unique index on a non-blank permit_number (migration 0058) rejects
+	// a duplicate number → surface a clean 409 rather than a raw 500.
+	if err != nil && pgerr.IsUniqueViolation(err) {
+		return uuid.Nil, ErrPermitNumberTaken
+	}
+	return id, err
 }

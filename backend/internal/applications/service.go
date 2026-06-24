@@ -32,6 +32,9 @@ var (
 	ErrNotFound           = errors.New("not found")
 	// ErrPermitNumberRequired: a harbor master granting a permit must assign a permit number.
 	ErrPermitNumberRequired = errors.New("permit number is required to grant")
+	// ErrPermitNumberTaken: the requested permit number already belongs to another permit in
+	// this tenant (the partial unique index on permit_number, migration 0058) → 409.
+	ErrPermitNumberTaken = errors.New("permit number already in use")
 	// ErrProfileIncomplete is returned when granting a permit non-conditionally to a holder
 	// whose required applicant profile is incomplete (→ 409).
 	ErrProfileIncomplete = errors.New("applicant profile is incomplete")

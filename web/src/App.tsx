@@ -1,4 +1,4 @@
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate, useParams } from "react-router-dom";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
@@ -24,7 +24,7 @@ import AdminProfileFields from "./pages/AdminProfileFields";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
-import MyPermit from "./pages/MyPermit";
+import PermitShow from "./pages/PermitShow";
 import MyVessels from "./pages/MyVessels";
 import MyInsurance from "./pages/MyInsurance";
 import AdminApplications from "./pages/AdminApplications";
@@ -35,6 +35,12 @@ import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 //   - the platform apex shows the marketing Landing when logged out, and the unified-identity
 //     municipality chooser when signed in (which seamlessly hands off a sole destination and
 //     sends a super-admin to the console when that's their only one).
+// RedirectPermit forwards the legacy /account/permits/:id URL to the canonical /permits/:key.
+function RedirectPermit() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/permits/${id}`} replace />;
+}
+
 function Root() {
   const tenant = useTenant();
   const { me, loading } = useAuth();
@@ -171,13 +177,15 @@ export default function App() {
             }
           />
           <Route
-            path="/account/permits/:id"
+            path="/permits/:key"
             element={
               <RequireAuth>
-                <MyPermit />
+                <PermitShow />
               </RequireAuth>
             }
           />
+          {/* Legacy boater permit URL → the canonical show page (keeps old email CTAs working). */}
+          <Route path="/account/permits/:id" element={<RedirectPermit />} />
           <Route
             path="/admin/applications"
             element={

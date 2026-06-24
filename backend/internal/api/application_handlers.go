@@ -10,8 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -316,6 +319,96 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 	if p.VesselLoaFt != nil {
 		v := float32(*p.VesselLoaFt)
 		out.VesselLoaFt = &v
+	}
+	return out
+}
+
+// GetPermitView returns the read-only permit show-page record (application or granted phase),
+// resolved by permit number or UUID and holder-or-admin scoped (tenant from context,
+// convention #4). Unknown key OR an unauthorized viewer → 404 (don't leak existence). Charges
+// + balance are composed from the billing read.
+func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObject) (GetPermitViewResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || (!id.IsTenantMember() && !id.IsAdminHere()) {
+		return GetPermitView401Response{}, nil
+	}
+	rec, err := s.apps.GetPermitRecord(ctx, t.ID, id.MembershipID, id.IsAdminHere(), req.Key)
+	if errors.Is(err, applications.ErrNotFound) {
+		return GetPermitView404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	charges, balance, err := s.billing.ListForPermitRecord(ctx, t.ID, rec.PermitID, rec.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	return GetPermitView200JSONResponse(permitRecordToAPI(rec, charges, balance)), nil
+}
+
+// permitRecordToAPI maps a service PermitRecord (+ the composed charges/balance) to the
+// generated PermitView model.
+func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int) PermitView {
+	out := PermitView{
+		Phase:          rec.Phase,
+		PermitTypeName: rec.PermitTypeName,
+		Status:         rec.Status,
+		FieldValues:    rec.FieldValues,
+		BalanceCents:   balance,
+		Charges:        make([]Charge, 0, len(charges)),
+		HolderName:     rec.HolderName,
+		HolderEmail:    rec.HolderEmail,
+		ApprovedByName: rec.ApprovedByName,
+		VesselName:     rec.VesselName,
+		VesselType:     rec.VesselType,
+	}
+	if rec.Phase == "granted" {
+		out.Renewable = &rec.Renewable
+		out.RenewableNow = &rec.RenewableNow
+		grace := rec.RenewalGraceDays
+		out.RenewalGraceDays = &grace
+	}
+	for _, c := range charges {
+		out.Charges = append(out.Charges, chargeToAPI(c))
+	}
+	if rec.PermitID != nil {
+		u := openapi_types.UUID(*rec.PermitID)
+		out.PermitId = &u
+	}
+	if rec.ApplicationID != nil {
+		u := openapi_types.UUID(*rec.ApplicationID)
+		out.ApplicationId = &u
+	}
+	if rec.Reference != "" {
+		out.Reference = &rec.Reference
+	}
+	if rec.PermitNumber != "" {
+		out.PermitNumber = &rec.PermitNumber
+	}
+	cond := rec.Conditional
+	out.Conditional = &cond
+	if rec.PeriodStart != "" {
+		out.PeriodStart = &rec.PeriodStart
+	}
+	if rec.PeriodEnd != "" {
+		out.PeriodEnd = &rec.PeriodEnd
+	}
+	if rec.VesselLoaFt != nil {
+		v := float32(*rec.VesselLoaFt)
+		out.VesselLoaFt = &v
+	}
+	if rec.Location != nil {
+		loc := PermitLocation{Kind: rec.Location.Kind}
+		if rec.Location.Label != "" {
+			l := rec.Location.Label
+			loc.Label = &l
+		}
+		if rec.Location.Point != "" {
+			p := rec.Location.Point
+			loc.Point = &p
+		}
+		out.Location = &loc
 	}
 	return out
 }
@@ -820,7 +913,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
 	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrPermitNumberRequired):
 		return GrantApplication400Response{}, nil
-	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete):
+	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete), errors.Is(err, applications.ErrPermitNumberTaken):
 		return GrantApplication409Response{}, nil
 	case err != nil:
 		return nil, err
