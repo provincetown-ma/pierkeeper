@@ -203,6 +203,46 @@ func TestRevokePermitE2E(t *testing.T) {
 		}
 	})
 
+	// --- revoking a priced permit voids its owed charges (no balance on a revoked permit). ---
+	t.Run("revoke_voids_owed_charges", func(t *testing.T) {
+		var pt permitType
+		decode(t, admin.post("/api/v1/admin/permit-types", obj(
+			"name", "Priced PR", "priceCents", 5000, "glCode", "9009-PR", "active", true,
+			"billingPeriod", "seasonal", "spatialMode", "none",
+			"waitlistMode", "none",
+			"fields", []any{obj("label", "Notes", "type", "text", "required", true)},
+		)), &pt)
+		if pt.ID == "" {
+			t.Fatalf("create type: %+v", pt)
+		}
+		id1, _ := applyNone(pt)
+		grant(id1, "PR-1")
+		pid := permitIDFor(id1)
+
+		// The grant raised one owed permit_fee charge.
+		var owed int
+		if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM charges WHERE permit_id=$1 AND status='owed'`, pid).Scan(&owed); err != nil {
+			t.Fatalf("query owed charges: %v", err)
+		}
+		if owed != 1 {
+			t.Fatalf("expected 1 owed charge after grant, got %d", owed)
+		}
+
+		// Revoke → the owed charge is voided.
+		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 204 {
+			t.Fatalf("revoke expected 204, got %d", r.StatusCode)
+		}
+		var owedAfter, voided int
+		if err := e.superPool.QueryRow(ctx,
+			`SELECT count(*) FILTER (WHERE status='owed'), count(*) FILTER (WHERE status='void') FROM charges WHERE permit_id=$1`,
+			pid).Scan(&owedAfter, &voided); err != nil {
+			t.Fatalf("query charges after revoke: %v", err)
+		}
+		if owedAfter != 0 || voided != 1 {
+			t.Fatalf("after revoke want 0 owed / 1 void, got %d owed / %d void", owedAfter, voided)
+		}
+	})
+
 	// --- granting a waitlisted spots-application with no chosen spot auto-assigns a spot. ---
 	t.Run("grant_waitlisted_spots_auto_assign", func(t *testing.T) {
 		var spotsType permitType

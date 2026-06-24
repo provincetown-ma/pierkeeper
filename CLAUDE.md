@@ -1026,7 +1026,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   (`auth.RequireAdmin`, 204; unknown → 404, non-active → 409, non-admin → 403). `Service.RevokePermit`
   runs in one `WithTenantTx`: `GetPermitForRevoke` (404 if absent) → guard `status='active'` (else
   `ErrIllegalTransition`/409) → `RevokePermit` (`status='active'`-guarded flip to `revoked`, freeing
-  the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop) → write an audit
+  the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop) → **void any still-owed
+  charges on the permit** (`VoidOwedChargesForPermit` — a revoked permit carries no outstanding
+  balance; already-paid charges stand, refunds out of scope) → write an audit
   `permit_revoked` event. If the type's
   `waitlist_auto_offer` is true (`GetPermitTypeWaitlistAutoOffer`), the freed slot is **auto-offered**
   to the top waitlisted applicant in the SAME tx (`NextWaitlisted` + `offerTx`, system actor; no-op on
@@ -1037,7 +1039,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   (defaults to the app's own `permit_spot_id`; the auto-assigned spot overrides it) so the chosen spot
   reaches `CreatePermit`. Apps that picked a spot at submit are unchanged. Covered by
   `TestRevokePermitE2E` (revoke frees a fixed-1 slot; auto_offer true→offered / false→waitlisted;
-  grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403).
+  grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403;
+  revoking a priced permit voids its owed charge).
 - **Permit expiration engine (slice 3a, `internal/applications/expiration.go`):** a **daily sweep**
   expires lapsed permits, drives mooring statuses through grace→expired, and hands a freed mooring to
   the next waitlisted applicant. **Migration 0042** widens the moorings `status` CHECK with four new
