@@ -1057,8 +1057,19 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			if e != nil {
 				return e
 			}
+			// The applicant's permit-type fields drive the approve-gate (required_to_approve
+			// fields/documents) + which documents to finalize at grant.
+			permitFields, e := q.ListFieldsForPermitType(ctx, app.PermitTypeID)
+			if e != nil {
+				return e
+			}
 			conditional := false
-			if !profile.ProfileComplete(pschema, pvalues) {
+			// Grant is refused unless the holder's submit-required profile is complete AND every
+			// required-to-approve field (permit-type applicant fields + profile, documents
+			// included) is satisfied — unless the HM grants conditionally (→ a conditional permit
+			// that auto-clears when the data is later completed).
+			if !profile.ProfileComplete(pschema, pvalues) ||
+				!approveRequirementsMet(permitFields, decodeFieldValues(app.FieldValues), pschema, pvalues) {
 				wantConditional := opts != nil && opts.Conditional
 				if !wantConditional {
 					return ErrProfileIncomplete
@@ -1091,6 +1102,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 			grantedPermitID = permitID
+
+			// Finalize (lock from deletion) every document this now-granted application relied on —
+			// its permit-type document fields + the holder's profile document fields. Once part of
+			// an approved record the owner can no longer remove them.
+			if docIDs := collectGrantDocumentIDs(permitFields, decodeFieldValues(app.FieldValues), pschema, pvalues); len(docIDs) > 0 {
+				if e := q.FinalizeDocuments(ctx, docIDs); e != nil {
+					return e
+				}
+			}
 
 			// Raise the permit-fee charge (offline; status 'owed') for this grant. Skip
 			// entirely when the type is free ($0). The charge references the new permit;
