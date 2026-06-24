@@ -311,11 +311,13 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   well-formed authorized request (even an unknown MessageID) so Postmark doesn't retry-storm.
 - **HM read/UI:** `AdminApplicationDetail.emailActivity` (`GetDetail` → `loadEmailActivity`, the
   per-application `email_messages` + grouped `email_events`) on `GET /admin/applications/{id}`.
-  `ApplicationWorkspace.tsx` renders **inline delivery/open/click status under each thread message**
-  (matched by `applicationMessageId`) + an **"Email activity"** audit section listing every tracked
-  email (incl. automated notices) with a friendly kind label + the delivered→opened→clicked timeline
-  (`EmailStatusLine`). Note shown to the HM: open tracking can be blocked by some mail apps, so "not
-  opened" isn't proof it wasn't read.
+  `ApplicationWorkspace.tsx` renders each sent email's lifecycle as a **vertical dots-and-line
+  timeline** (`EmailStatusTimeline`) — Sent → Delivered → Opened → Clicked (or Sent → Bounced);
+  stages that happened are colored + dated, pending stages muted. It sits **beside each thread
+  message** (matched by `applicationMessageId`) on desktop and **stacks below on mobile**
+  (`flex-col sm:flex-row`), and also drives the **"Email activity"** audit section listing every
+  tracked email (incl. automated notices). HM-view only. Note shown to the HM: open tracking can be
+  blocked by some mail apps, so "not opened" isn't proof it wasn't read.
 - **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
   covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
   apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
@@ -1196,7 +1198,12 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `MyApplications.tsx` (with an amber "the harbormaster requested more information" highlight) **and
   on `PermitShow`** whenever the record has a linked application; an
   applicant reply on an `awaiting_applicant` app **auto-bounces it to `under_review`** (recorded
-  with `actor_kind='system'`, like the waitlist auto-advance) + notifies admins. `awaiting_applicant`
+  with `actor_kind='system'`, like the waitlist auto-advance). **EVERY applicant message emails the
+  active admins** — a reply to a request-for-info uses `notifyAdminsReplied` ("replied … back under
+  review"); a PROACTIVE message (any other status, no bounce) uses `notifyAdminsApplicantMessage`
+  ("new message") — so the HM is never left unnotified (previously only the request-info reply
+  emailed). Both go through the shared `emailActiveAdmins` helper (the de-duplicated
+  list-active-admins → render → send path behind every `notifyAdmins*`). `awaiting_applicant`
   was added to the `statemachine.go` `allowed` map (submitted/under_review → awaiting_applicant;
   awaiting_applicant → under_review/approved/rejected/waitlisted/withdrawn) and to the
   `permit_applications_status_check` (0037 up widens it; **the down rewrites orphaned rows to

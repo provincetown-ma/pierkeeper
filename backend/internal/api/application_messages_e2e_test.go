@@ -191,6 +191,39 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		}
 	})
 
+	// --- a PROACTIVE applicant message (app NOT awaiting_applicant) still notifies the HM ---
+	t.Run("applicant_proactive_message_notifies_admin", func(t *testing.T) {
+		before := len(e.mail.to(e.adminEmail))
+		var m apiMessage
+		decode(t, boater.post("/api/v1/applications/"+app.Id+"/messages", obj("body", "One more question about my mooring.")), &m)
+		if m.AuthorRole != "applicant" || m.Id == "" {
+			t.Fatalf("applicant message: %+v", m)
+		}
+		// status unchanged (was under_review; a proactive message doesn't bounce)
+		var d struct {
+			Status string `json:"status"`
+		}
+		decode(t, admin.get("/api/v1/admin/applications/"+app.Id), &d)
+		if d.Status != "under_review" {
+			t.Fatalf("proactive message changed status to %q, want under_review", d.Status)
+		}
+		// the HM is notified with a "new message" subject (the gap this fixes: previously only a
+		// request-info reply emailed the HM, so an out-of-the-blue message sent nothing).
+		mails := e.mail.to(e.adminEmail)
+		if len(mails) <= before {
+			t.Fatalf("expected a new admin email after the proactive message (had %d, now %d)", before, len(mails))
+		}
+		var sawMsg bool
+		for _, mm := range mails {
+			if strings.Contains(strings.ToLower(mm.Subject), "new message") {
+				sawMsg = true
+			}
+		}
+		if !sawMsg {
+			t.Fatalf("expected a 'new message' admin notification to %s, got subjects %v", e.adminEmail, subjects(mails))
+		}
+	})
+
 	// --- empty body -> 400 (both endpoints) ---
 	t.Run("empty_body_400", func(t *testing.T) {
 		if r := admin.post("/api/v1/admin/applications/"+app.Id+"/messages", obj("body", "   ")); r.StatusCode != 400 {

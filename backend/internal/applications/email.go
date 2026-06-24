@@ -151,9 +151,10 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 	}, meta)
 }
 
-// notifyAdmins emails the municipality's admins that a new application needs review
-// (best-effort, after commit). The button links to the tenant's review queue.
-func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName, typeName string) {
+// emailActiveAdmins renders + sends one HM-facing notice (open/click tracking OFF — these are
+// internal, not applicant-facing) to every ACTIVE admin of the tenant; no-op when there are none.
+// The shared "list active admins → render → send" path behind every notifyAdmins* helper.
+func (s *Service) emailActiveAdmins(ctx context.Context, tenantID uuid.UUID, subject string, m email.Message) {
 	var emails []string
 	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		rows, e := q.ListTenantAdmins(ctx)
@@ -167,6 +168,15 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 	if len(emails) == 0 {
 		return
 	}
+	htmlBody, textBody := email.Render(m)
+	for _, to := range emails {
+		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+	}
+}
+
+// notifyAdmins emails the municipality's admins that a new application needs review
+// (best-effort, after commit). The button links to the tenant's review queue.
+func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName, typeName string) {
 	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
@@ -178,16 +188,13 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 	}
 	subject := "New " + name + " application"
 	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/applications"
-	htmlBody, textBody := email.Render(email.Message{
+	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A new " + name + " application needs review.",
 		Heading:   subject,
 		Body:      []string{line + ". Review it in the harbor console."},
 		Button:    &email.Button{Text: "Review applications", URL: queueURL},
 	})
-	for _, to := range emails {
-		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
-	}
 }
 
 // notifyAdminsPermitNeedsNumber emails the municipality's active admins that a permit was
@@ -195,19 +202,6 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 // and now needs a permit number — an empty permit_number is the "pending" signal. Best-effort,
 // after commit. Mirrors notifyAdminsReplied (no button — the host isn't threaded here).
 func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uuid.UUID, holderName, typeName string) {
-	var emails []string
-	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		rows, e := q.ListTenantAdmins(ctx)
-		for _, r := range rows {
-			if r.Status == "active" {
-				emails = append(emails, r.Email)
-			}
-		}
-		return e
-	})
-	if len(emails) == 0 {
-		return
-	}
 	name := typeNameOr(typeName)
 	who := holderName
 	if who == "" {
@@ -215,15 +209,12 @@ func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uu
 	}
 	subject := "A " + name + " permit needs a permit number"
 	line := "A " + name + " permit was issued to " + who + " via the waitlist and needs a permit number — assign it in Permits to finalize it."
-	htmlBody, textBody := email.Render(email.Message{
+	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A permit needs a permit number.",
 		Heading:   subject,
 		Body:      []string{line},
 	})
-	for _, to := range emails {
-		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
-	}
 }
 
 // sendRendered renders + sends an applicant-facing email with open/click tracking enabled, then

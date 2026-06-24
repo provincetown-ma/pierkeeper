@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
@@ -215,9 +214,13 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 	if err != nil {
 		return Message{}, err
 	}
-	// Notify the active admins that the applicant replied (best-effort, after commit).
+	// Notify the active admins (best-effort, after commit). A reply to a request-for-info uses the
+	// "replied" copy (the app bounced back to under_review); a proactive message uses the generic
+	// "new message" copy. Either way the HM gets an email.
 	if bounced {
 		s.notifyAdminsReplied(ctx, tenantID, applicantName, typeName)
+	} else {
+		s.notifyAdminsApplicantMessage(ctx, tenantID, applicantName, typeName)
 	}
 	return out, nil
 }
@@ -312,32 +315,35 @@ func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to,
 // notifyAdminsReplied emails the municipality's active admins that an applicant replied to a
 // request for information (the application is back under review). Best-effort, after commit.
 func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, applicantName, typeName string) {
-	var emails []string
-	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		rows, e := q.ListTenantAdmins(ctx)
-		for _, r := range rows {
-			if r.Status == "active" {
-				emails = append(emails, r.Email)
-			}
-		}
-		return e
-	})
-	if len(emails) == 0 {
-		return
-	}
 	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
 		who = "An applicant"
 	}
 	subject := "Applicant replied — " + name + " application"
-	htmlBody, textBody := email.Render(email.Message{
+	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "An applicant replied to your request for information.",
 		Heading:   subject,
 		Body:      []string{who + " replied to your request for information on a " + name + " application. It's back under review in the harbor console."},
 	})
-	for _, to := range emails {
-		_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}) // HM-facing: untracked
+}
+
+// notifyAdminsApplicantMessage emails the municipality's active admins that an applicant sent a
+// message about their application — a PROACTIVE message (NOT a reply to a request-for-info, which
+// uses notifyAdminsReplied + bounces the app to under_review). Best-effort, after commit. Without
+// this, a boater messaging the HM out of the blue left the HM with no notification.
+func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID uuid.UUID, applicantName, typeName string) {
+	name := typeNameOr(typeName)
+	who := applicantName
+	if who == "" {
+		who = "An applicant"
 	}
+	subject := "New message — " + name + " application"
+	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
+		Brand:     s.brandForTenant(ctx, tenantID),
+		Preheader: "An applicant sent you a message.",
+		Heading:   subject,
+		Body:      []string{who + " sent you a message about their " + name + " application. View and reply in the harbor console."},
+	})
 }

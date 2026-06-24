@@ -170,7 +170,9 @@ describe("ApplicationDetail", () => {
     expect(screen.getByText("Message to applicant")).toBeInTheDocument();
     expect(screen.getByText("Waitlist offer")).toBeInTheDocument();
 
-    // Engagement status renders: opened + clicked for the message email, delivered-only for the offer.
+    // Engagement renders as a vertical timeline: every email shows the Sent → Delivered → Opened
+    // → Clicked stages (done stages colored, pending muted), so all four labels are present.
+    expect(screen.getAllByText("Sent").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Opened/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Clicked/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Delivered/).length).toBeGreaterThan(0);
