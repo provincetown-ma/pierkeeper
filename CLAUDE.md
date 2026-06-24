@@ -1291,13 +1291,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   per-municipality unit; "No depth data" off-coverage. The throttles are `cancel()`-ed on
   teardown. (MapLibre cursor/drag/hover wiring is the jsdom carve-out; `trailingThrottle` is
   unit-tested and the `DepthReadout`/`DepthLegend` rendering is RTL-tested.) `/applications`
-  (`pages/MyApplications.tsx`, the boater's **combined "My permits & applications"** page —
-  two labeled sections: **"My permits (granted)"** from `GET /permits/mine`
-  (type name, permit #, active/expired/revoked badge, period, spot label — each row is a
-  whole-row `Link` to the boater permit page `/account/permits/{id}`) and **"Pending
-  applications"** from `GET /applications/mine`, now showing each application's
-  `permitTypeName` (any permit type, not just mooring) alongside kind/status + the
-  counter-proposal accept/decline UI. **Waitlist UI (Slice 2, C1 — built):**
+  (`pages/MyApplications.tsx`, the boater's **single lifecycle view "My permits & applications"** —
+  ONE place to follow a permit from apply → review/Q&A → fees → granted → expired/revoked. It fetches
+  `GET /applications/mine` + `GET /permits/mine` + `GET /charges/mine` and renders, top to bottom:
+  a **balance-due banner** (when `balanceCents > 0`), the conditional-profile prompt, an **"In
+  progress"** section (in-flight applications — non-terminal: a granted app is excluded since it has
+  become a permit; each card carries the status-specific UI + the message thread + its fees), then
+  **permits grouped by status into per-state sections** (`permitGroups` → "Active/Expired/Revoked
+  permits", each a whole-row `Link` to `/permits/{number||id}`), then an **"Other charges"**
+  catch-all (fees not tied to a shown item, linkified), else a single empty state →
+  `/apply`. **Fees are shown inline** under the permit/application they belong to (`ChargeLines`,
+  matched by `permitId`/`applicationId`) so paying is part of the lifecycle, not a separate ledger.
+  Each in-progress application still shows its `permitTypeName` (any permit type) alongside
+  kind/status, a "View details →" link, and the counter-proposal accept/decline UI. **Waitlist UI (Slice 2, C1 — built):**
   a `waitlisted` app shows a violet "Waitlisted — #{waitlistPosition} of {waitlistSize}"
   line; an `offered` app renders a highlighted emerald offer card with three actions —
   **Accept** (`POST /applications/{id}/accept-offer`; message branches on `kind`: mooring →

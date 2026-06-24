@@ -135,16 +135,23 @@ export default function MyApplications() {
     await apiCall(fn, { flash, success, onSuccess: () => void load() });
   }
 
-  // "Pending applications" = applications still in flight. Terminal outcomes are excluded:
-  // a granted application has become a permit (shown under "My permits"), and rejected/withdrawn
-  // ones are no longer pending. Without this, granted applications double-appeared here.
+  // One lifecycle, one view: in-progress applications, then granted permits grouped by state.
+  // In-flight = applications not yet at a terminal outcome (a granted one has become a permit;
+  // rejected/withdrawn are done). Fees are shown inline under the permit/application they belong to.
   const TERMINAL = new Set(["granted", "rejected", "withdrawn"]);
   const pending = apps.filter((a) => !TERMINAL.has(a.status));
 
-  // chargeTarget points a charge at the record it's for (its permit, else its application), so a
-  // boater can click an owed line to see what it's for. The permit show page resolves either id.
-  const chargeTarget = (c: Charge): string | null =>
-    c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null;
+  const chargesForPermit = (id: string) => charges.filter((c) => c.permitId === id);
+  const chargesForApp = (id: string) => charges.filter((c) => c.applicationId === id && !c.permitId);
+  // Charges not attached to any item shown above (e.g. a fee from a withdrawn application) — kept
+  // visible so the ledger is complete.
+  const shownPermitIds = new Set(permits.map((p) => p.id));
+  const shownAppIds = new Set(pending.map((a) => a.id));
+  const otherCharges = charges.filter(
+    (c) =>
+      !(c.permitId && shownPermitIds.has(c.permitId)) &&
+      !(c.applicationId && shownAppIds.has(c.applicationId)),
+  );
 
   return (
     <PageShell title="My permits & applications" backLink={{ to: "/", label: "Back to map" }}>
@@ -152,111 +159,35 @@ export default function MyApplications() {
           <p className="text-slate-400">Loading…</p>
         ) : (
           <>
-            <section className="mb-8">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">My permits</h2>
-              {/* A conditionally-granted permit needs the holder to finish their profile;
-                  completing it clears `conditional` server-side, so a refetch removes this. */}
-              {permits.some((p) => p.conditional) && (
-                <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                  <p className="font-semibold text-amber-900">Complete your profile to finalize your permit</p>
-                  <p className="mt-0.5 text-sm text-amber-800">
-                    Your harbormaster granted your permit on the condition that you finish your details.{" "}
-                    <Link to="/account/profile" className="underline font-medium" style={{ color: brand }}>
-                      Complete your profile →
-                    </Link>
-                  </p>
-                </div>
-              )}
-              {permits.length === 0 ? (
-                <p className="text-slate-500">No permits yet.</p>
-              ) : (
-                permitGroups(permits).map(({ status, label, items }) => (
-                  <div key={status} className="mb-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">{label}</h3>
-                    <ul className="divide-y rounded-xl border bg-white">
-                      {items.map((p) => (
-                        <PermitRow key={p.id} permit={p} />
-                      ))}
-                    </ul>
-                  </div>
-                ))
-              )}
-            </section>
-
-            <section className="mb-8">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Balance</h2>
-              <div className="rounded-xl border bg-white">
-                <div className="flex items-baseline justify-between px-4 py-3 border-b">
-                  <span className="text-sm font-medium text-slate-600">
-                    {balanceCents > 0 ? "Balance due" : "Balance"}
-                  </span>
-                  <span
-                    className="text-xl font-bold"
-                    style={{ color: balanceCents > 0 ? "#b45309" : "#15803d" }}
-                  >
-                    {balanceCents > 0 ? money(balanceCents) : "You're all paid up — $0.00"}
-                  </span>
-                </div>
-                {charges.length === 0 ? (
-                  <p className="px-4 py-3 text-slate-500">No charges.</p>
-                ) : (
-                  <ul className="divide-y">
-                    {charges.map((c) => {
-                      const target = chargeTarget(c);
-                      const body = (
-                        <>
-                          <div className="flex items-center justify-between gap-3">
-                            <span
-                              className={`font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}
-                            >
-                              {c.description}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}
-                              >
-                                {money(c.amountCents)}
-                              </span>
-                              <ChargeStatusBadge status={c.status} />
-                              {target && <span className="text-slate-400" aria-hidden>→</span>}
-                            </div>
-                          </div>
-                          {c.status === "owed" && (
-                            <div className="mt-1 text-xs text-slate-500">
-                              {target ? "View this permit, or pay" : "Pay"} your harbormaster directly (check or
-                              cash); they'll mark it paid.
-                            </div>
-                          )}
-                          {c.status === "paid" && (c.method || c.paidAt) && (
-                            <div className="mt-1 text-xs text-slate-500">
-                              Paid{c.method ? ` by ${c.method}` : ""}
-                              {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
-                            </div>
-                          )}
-                        </>
-                      );
-                      return (
-                        <li key={c.id}>
-                          {target ? (
-                            <Link to={target} className="block px-4 py-3 hover:bg-slate-50">
-                              {body}
-                            </Link>
-                          ) : (
-                            <div className="px-4 py-3">{body}</div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+            {/* Balance due up top — fees are also shown inline under the item they're for. */}
+            {balanceCents > 0 && (
+              <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                <p className="font-semibold text-amber-900">Balance due: {money(balanceCents)}</p>
+                <p className="mt-0.5 text-sm text-amber-800">
+                  Pay your harbormaster directly (check or cash); they'll mark it paid. Each fee shows
+                  under the permit or application it's for, below.
+                </p>
               </div>
-            </section>
+            )}
 
-            <section>
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Pending applications</h2>
-              {pending.length === 0 ? (
-                <p className="text-slate-500">No pending applications. <Link to="/apply" className="underline" style={{ color: brand }}>Apply for a permit →</Link></p>
-              ) : (
+            {/* A conditionally-granted permit needs the holder to finish their profile;
+                completing it clears `conditional` server-side, so a refetch removes this. */}
+            {permits.some((p) => p.conditional) && (
+              <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                <p className="font-semibold text-amber-900">Complete your profile to finalize your permit</p>
+                <p className="mt-0.5 text-sm text-amber-800">
+                  Your harbormaster granted your permit on the condition that you finish your details.{" "}
+                  <Link to="/account/profile" className="underline font-medium" style={{ color: brand }}>
+                    Complete your profile →
+                  </Link>
+                </p>
+              </div>
+            )}
+
+            {/* Lifecycle, top to bottom: applications in progress → granted permits by state. */}
+            {pending.length > 0 && (
+              <section className="mb-8">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">In progress</h2>
                 <ul className="divide-y rounded-xl border bg-white">
                   {pending.map((a) => (
                     <li key={a.id} className="px-4 py-3">
@@ -307,6 +238,7 @@ export default function MyApplications() {
                           </div>
                         </div>
                       )}
+                      <ChargeLines charges={chargesForApp(a.id)} />
                       <Thread
                         applicationId={a.id}
                         emphasize={a.status === "awaiting_applicant"}
@@ -315,8 +247,33 @@ export default function MyApplications() {
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
+              </section>
+            )}
+
+            {permitGroups(permits).map(({ status, label, items }) => (
+              <section key={status} className="mb-8">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">{label} permits</h2>
+                <ul className="divide-y rounded-xl border bg-white">
+                  {items.map((p) => (
+                    <PermitRow key={p.id} permit={p} charges={chargesForPermit(p.id)} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+
+            {otherCharges.length > 0 && (
+              <section className="mb-8">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Other charges</h2>
+                <ChargeLines charges={otherCharges} linkify />
+              </section>
+            )}
+
+            {pending.length === 0 && permits.length === 0 && (
+              <p className="text-slate-500">
+                You don't have any permits or applications yet.{" "}
+                <Link to="/apply" className="underline" style={{ color: brand }}>Apply for a permit →</Link>
+              </p>
+            )}
           </>
         )}
     </PageShell>
@@ -460,8 +417,9 @@ function permitGroups(permits: Permit[]): { status: string; label: string; items
   }));
 }
 
-// PermitRow is one clickable permit line (→ its show page), shared across the status sections.
-function PermitRow({ permit: p }: { permit: Permit }) {
+// PermitRow is one permit line (→ its show page) plus any fees owed/paid on it, shared across the
+// status sections. The fees sit outside the row Link so they read as their own block.
+function PermitRow({ permit: p, charges }: { permit: Permit; charges: Charge[] }) {
   return (
     <li>
       <Link to={`/permits/${p.permitNumber || p.id}`} className="block px-4 py-3 hover:bg-slate-50">
@@ -483,7 +441,61 @@ function PermitRow({ permit: p }: { permit: Permit }) {
           {p.spotLabel && <span>{p.spotLabel}</span>}
         </div>
       </Link>
+      {charges.length > 0 && (
+        <div className="px-4 pb-3">
+          <ChargeLines charges={charges} />
+        </div>
+      )}
     </li>
+  );
+}
+
+// ChargeLines renders a compact list of a single item's fees (owed/paid/void), used inline under
+// each permit/application card and for the catch-all "Other charges" group (linkify=true makes
+// each line clickable through to the record it's for).
+function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?: boolean }) {
+  if (charges.length === 0) return null;
+  return (
+    <ul className="mt-2 rounded-lg border bg-slate-50 divide-y">
+      {charges.map((c) => {
+        const target = linkify ? (c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null) : null;
+        const body = (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <span className={`text-sm font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                {c.description}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`text-sm text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}>
+                  {money(c.amountCents)}
+                </span>
+                <ChargeStatusBadge status={c.status} />
+              </div>
+            </div>
+            {c.status === "owed" && (
+              <div className="mt-0.5 text-xs text-slate-500">
+                Pay your harbormaster directly (check or cash); they'll mark it paid.
+              </div>
+            )}
+            {c.status === "paid" && (c.method || c.paidAt) && (
+              <div className="mt-0.5 text-xs text-slate-500">
+                Paid{c.method ? ` by ${c.method}` : ""}
+                {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
+              </div>
+            )}
+          </>
+        );
+        return (
+          <li key={c.id}>
+            {target ? (
+              <Link to={target} className="block px-3 py-2 hover:bg-slate-100">{body}</Link>
+            ) : (
+              <div className="px-3 py-2">{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

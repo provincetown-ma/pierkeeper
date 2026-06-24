@@ -259,11 +259,14 @@ describe("MyApplications — clickable records (follow-up)", () => {
     expect(screen.queryByText(/2026-0009/)).not.toBeInTheDocument();
   });
 
-  it("shows 'No pending applications' when every application is terminal", async () => {
+  it("shows the unified empty state when there are no permits and no in-flight applications", async () => {
     mountWith({
       apps: [{ id: "a-granted", kind: "point", status: "granted", permitTypeName: "Dock slip" }],
     });
-    expect(await screen.findByText(/No pending applications/i)).toBeInTheDocument();
+    // The granted app became a permit (not shown via /permits/mine here), and there's nothing
+    // in flight → the single empty state, not an "In progress" section.
+    expect(await screen.findByText(/don't have any permits or applications yet/i)).toBeInTheDocument();
+    expect(screen.queryByText("In progress")).not.toBeInTheDocument();
   });
 
   it("links a pending application to its detail page", async () => {
@@ -290,11 +293,36 @@ describe("MyApplications — clickable records (follow-up)", () => {
     renderWithProviders(<MyApplications />, { route: "/applications" });
     expect(await screen.findByText("Active Permit")).toBeInTheDocument();
     // a section header per state, and the revoked permit shows (under "Revoked", not "granted").
-    expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.getByText("Expired")).toBeInTheDocument();
-    expect(screen.getByText("Revoked")).toBeInTheDocument();
+    expect(screen.getByText("Active permits")).toBeInTheDocument();
+    expect(screen.getByText("Expired permits")).toBeInTheDocument();
+    expect(screen.getByText("Revoked permits")).toBeInTheDocument();
     expect(screen.getByText("Revoked Permit")).toBeInTheDocument();
     expect(screen.queryByText(/My permits \(granted\)/)).not.toBeInTheDocument();
+  });
+
+  it("shows the balance-due banner and a permit's fee inline under that permit", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          { id: "p1", permitTypeId: "t", permitTypeName: "Mooring permit", permitNumber: "M-1", status: "active" },
+        ]),
+      ),
+      http.get("*/api/v1/charges/mine", () =>
+        HttpResponse.json({
+          charges: [
+            { id: "c1", kind: "permit_fee", description: "Mooring permit fee", amountCents: 5000, glCode: "4000-M", status: "owed", permitId: "p1", createdAt: "2026-01-01T00:00:00Z" },
+          ],
+          balanceCents: 5000,
+        }),
+      ),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    expect(await screen.findByText(/Balance due: \$50\.00/)).toBeInTheDocument();
+    // the fee renders inline (in the Active permits section, under the permit) — no separate
+    // "Other charges" group since it's attached to a shown permit.
+    expect(screen.getByText("Mooring permit fee")).toBeInTheDocument();
+    expect(screen.queryByText("Other charges")).not.toBeInTheDocument();
   });
 
   it("links the empty pending-applications state to /apply", async () => {
