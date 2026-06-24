@@ -18,16 +18,16 @@ type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number; m
 //   Operations — act on live work (review queue, money)
 //   Records    — browse who/what the municipality has (directory + ledgers)
 //   Setup      — configure the catalogs that drive everything else
-// `badge` opts a link into an admin count badge: "open" = open applications awaiting review,
-// "pendingPermits" = active permits awaiting an HM permit number.
-type BadgeKind = "open" | "pendingPermits";
+// `badge` opts a link into an admin count badge: "open" = open applications awaiting review.
+type BadgeKind = "open";
 type NavLink = { to: string; label: string; badge?: BadgeKind };
 const ADMIN_NAV_GROUPS: { heading: string; links: NavLink[] }[] = [
   {
     heading: "Operations",
+    // The permit lifecycle (queue → permits → waitlists → payments) is one console (AdminConsole),
+    // landing on the review queue; the badge counts applications awaiting review.
     links: [
-      { to: "/admin/applications", label: "Review applications", badge: "open" },
-      { to: "/admin/applications#payments", label: "Payments" },
+      { to: "/admin/permits?tab=queue", label: "Permits & applications", badge: "open" },
     ],
   },
   {
@@ -35,7 +35,6 @@ const ADMIN_NAV_GROUPS: { heading: string; links: NavLink[] }[] = [
     links: [
       { to: "/admin/users", label: "Users" },
       { to: "/admin/vessels", label: "Vessels" },
-      { to: "/admin/permits", label: "Permits", badge: "pendingPermits" },
     ],
   },
   {
@@ -97,21 +96,16 @@ export default function Harbor() {
   const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
   const [selectedVesselLoaFt, setSelectedVesselLoaFt] = useState<number | null>(null);
   const [openCount, setOpenCount] = useState(0);
-  // Active permits awaiting an HM permit number (empty permit_number = pending). Feeds the
-  // Permits nav badge.
-  const [pendingPermits, setPendingPermits] = useState(0);
   // The action overlay can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) return;
     void api.GET("/admin/applications/open-count").then(({ data }) => setOpenCount((data as { count: number })?.count ?? 0));
-    void api.GET("/admin/permits/pending-count").then(({ data }) => setPendingPermits((data as { count: number })?.count ?? 0));
   }, [isAdmin]);
 
   // Resolve a nav link's badge count (0 = no badge rendered).
-  const badgeCount = (kind: BadgeKind | undefined): number =>
-    kind === "open" ? openCount : kind === "pendingPermits" ? pendingPermits : 0;
+  const badgeCount = (kind: BadgeKind | undefined): number => (kind === "open" ? openCount : 0);
 
   // validatePoint previews a candidate placement against the server (placeable iff inside a
   // mooring field, clear of restricted areas + other moorings). It validates WITH the picked

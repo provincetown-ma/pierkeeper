@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
-import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { apiCall } from "../lib/apiCall";
 import { useFlash } from "../flash/FlashProvider";
-import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { PermitStatusBadge } from "./MyApplications";
 
@@ -29,8 +27,10 @@ function periodLabel(p: Permit): string {
   return `${p.periodStart ?? "—"} → ${p.periodEnd ?? "—"}`;
 }
 
-export default function AdminPermits() {
-  usePageTitle("Permits");
+// PermitsRegistry is the searchable system-of-record for every issued permit — the "Permits" tab
+// of the admin console (AdminConsole). Self-loading; renders content only (the console supplies
+// the page shell + title).
+export function PermitsRegistry() {
   const flash = useFlash();
   const [permits, setPermits] = useState<Permit[] | null>(null);
   const [query, setQuery] = useState("");
@@ -114,12 +114,10 @@ export default function AdminPermits() {
     );
   }
 
-  return (
-    <PageShell title="Permits" backLink={{ to: "/", label: "Harbor" }} maxWidth="max-w-4xl">
-      {permits === null ? (
-        <p className="text-sm text-slate-400">Loading…</p>
-      ) : (
-        <>
+  return permits === null ? (
+    <p className="text-sm text-slate-400">Loading…</p>
+  ) : (
+    <>
           <div className="mb-4 space-y-3">
             <input
               type="search"
@@ -272,8 +270,6 @@ export default function AdminPermits() {
               </ul>
             </Card>
           )}
-        </>
-      )}
-    </PageShell>
+    </>
   );
 }

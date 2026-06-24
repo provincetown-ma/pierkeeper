@@ -161,8 +161,8 @@ describe("ApplicationDetail", () => {
     expect(screen.getByText(/submitted → under review/)).toBeInTheDocument();
   });
 
-  it("shows email delivery/open/click tracking (inline on the message + the activity audit list)", async () => {
-    mountDetail();
+  it("shows email tracking as a collapsed status that expands to the full timeline", async () => {
+    const { user } = mountDetail();
     await screen.findByText("Welcome aboard.");
 
     // The Email activity audit section lists both the message email and the automated offer notice.
@@ -170,12 +170,17 @@ describe("ApplicationDetail", () => {
     expect(screen.getByText("Message to applicant")).toBeInTheDocument();
     expect(screen.getByText("Waitlist offer")).toBeInTheDocument();
 
-    // Engagement renders as a vertical timeline: every email shows the Sent → Delivered → Opened
-    // → Clicked stages (done stages colored, pending muted), so all four labels are present.
+    // Collapsed by default: each email shows only its FURTHEST stage as a summary — the message
+    // email reached Clicked, the offer notice only Delivered. The intermediate stages (Sent/Opened)
+    // are hidden until expanded.
+    expect(screen.getAllByText("Clicked").length).toBeGreaterThan(0);
+    expect(screen.getByText("Delivered")).toBeInTheDocument();
+    expect(screen.queryByText("Sent")).not.toBeInTheDocument();
+
+    // Expanding a status (click its caret/summary) reveals the full Sent → … → Clicked timeline.
+    await user.click(screen.getAllByRole("button", { name: /Clicked/i })[0]);
     expect(screen.getAllByText("Sent").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Opened/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Clicked/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Delivered/).length).toBeGreaterThan(0);
   });
 
   it("shows a single terminal Approve (+ permit number) for a non-mooring app, no Start review", async () => {

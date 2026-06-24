@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import AdminApplications from "./AdminApplications";
+import AdminConsole from "./AdminConsole";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -24,6 +24,7 @@ function mount(apps: unknown[] = [submittedApp], onGrant?: (id: string) => void)
     http.get("*/api/v1/admin/applications", () => HttpResponse.json(apps)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
     http.get("*/api/v1/admin/permits", () => HttpResponse.json([])),
+    http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 0 })),
     http.get("*/api/v1/admin/charges", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/waitlist", () => HttpResponse.json([])),
     http.post("*/api/v1/admin/applications/:id/grant", ({ params }) => {
@@ -31,10 +32,11 @@ function mount(apps: unknown[] = [submittedApp], onGrant?: (id: string) => void)
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  return renderWithProviders(<AdminApplications />, { route: "/admin/applications" });
+  // The console defaults to the Queue tab at /admin/permits.
+  return renderWithProviders(<AdminConsole />, { route: "/admin/permits", path: "/admin/permits" });
 }
 
-describe("AdminApplications queue", () => {
+describe("AdminConsole — Queue tab", () => {
   it("a submitted row shows Approve (no Start review), Waitlist, Reject", async () => {
     mount();
     await screen.findByText("Jane Boater");
@@ -81,5 +83,13 @@ describe("AdminApplications queue", () => {
     mount();
     const open = await screen.findByRole("link", { name: /open/i });
     expect(open).toHaveAttribute("href", "/admin/applications/a1");
+  });
+
+  it("switches to the Permits tab and shows the registry", async () => {
+    const { user } = mount();
+    await screen.findByText("Jane Boater"); // queue loaded
+    await user.click(screen.getByRole("button", { name: /^permits$/i }));
+    // PermitsRegistry self-loads /admin/permits ([]) → its search box renders.
+    expect(await screen.findByPlaceholderText(/search permit/i)).toBeInTheDocument();
   });
 });

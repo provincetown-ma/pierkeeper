@@ -313,10 +313,12 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   per-application `email_messages` + grouped `email_events`) on `GET /admin/applications/{id}`.
   `ApplicationWorkspace.tsx` renders each sent email's lifecycle as a **vertical dots-and-line
   timeline** (`EmailStatusTimeline`) — Sent → Delivered → Opened → Clicked (or Sent → Bounced);
-  stages that happened are colored + dated, pending stages muted. It sits **beside each thread
-  message** (matched by `applicationMessageId`) on desktop and **stacks below on mobile**
-  (`flex-col sm:flex-row`), and also drives the **"Email activity"** audit section listing every
-  tracked email (incl. automated notices). HM-view only. Note shown to the HM: open tracking can be
+  stages that happened are colored + dated, pending stages muted. **Collapsed by default** to a
+  one-line summary of the furthest stage reached + an **expand caret** (an `aria-expanded` button);
+  expanding shows the full timeline. It sits **beside each thread message** (matched by
+  `applicationMessageId`) on desktop and **stacks below on mobile** (`flex-col sm:flex-row`), and
+  also drives the **"Email activity"** audit section listing every tracked email (incl. automated
+  notices). HM-view only. Note shown to the HM: open tracking can be
   blocked by some mail apps, so "not opened" isn't proof it wasn't read.
 - **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
   covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
@@ -1013,7 +1015,23 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   request-info email CTA lands somewhere the applicant can read AND reply. Test:
   `PermitShow.test.tsx` (MSW + RTL — granted/application phases, owner-email gating, pending
   number, Renew, the correspondence thread + reply box, 404).
-- **HM Permits page (`web/src/pages/AdminPermits.tsx`, `/admin/permits`, "Permits",
+- **Admin console — one tabbed hub for the permit lifecycle (`web/src/pages/AdminConsole.tsx`,
+  `/admin/permits`, "Permits & applications", `RequireAdmin`).** The former separate
+  `/admin/applications` (review queue) and `/admin/permits` (registry) pages were **merged into one
+  console** with four tabs (URL `?tab=`, default `queue`): **Queue** (applications awaiting a
+  decision — the QueueRow list + Approve/Waitlist/Reject) · **Permits** (the registry, see below) ·
+  **Waitlists** (per-type offer-to-next) · **Payments** (the charges ledger). Tab badges: Queue =
+  apps awaiting review, Permits = permits pending a number (`/admin/permits/pending-count`). The
+  **Harbor admin overlay has ONE nav entry** "Permits & applications" → `/admin/permits?tab=queue`
+  (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
+  **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
+  `notifyAdmins` email link + bookmarks; `ApplicationWorkspace` back/after-action nav points at the
+  console too). The queue tab + the registry/waitlists/payments are the same code as before, just
+  composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
+  removed — it's the Permits tab now). Test: `AdminConsole.test.tsx` (queue actions + tab switch to
+  the registry).
+- **HM Permits registry (`PermitsRegistry`, exported from `web/src/pages/AdminPermits.tsx`, the
+  console's "Permits" tab,
   `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
   of `GET /admin/permits`, then **client-side** search/filter (instant, no refetch): a search box
   (case-insensitive substring over `permitNumber`/`holderName`/`holderEmail`/`permitTypeName`), a
@@ -1026,7 +1044,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   amber badge · spot/mooring label · a "View application →" link (`/admin/applications/{id}`) when
   `applicationId` present · a **Revoke** button (active only → `window.confirm` →
   `POST /admin/permits/{id}/revoke` → refetch). Newest-first (the read is `created_at DESC`).
-  Linked as **"Permits"** from the Harbor admin overlay (`Harbor.tsx`). Test: `AdminPermits.test.tsx`
+  Rendered as the console's **Permits tab**. Test: `AdminPermits.test.tsx`
   (render-all, search-by-number/person, status/year narrowing, holder link, view-application link,
   revoke POST).
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**
@@ -1182,7 +1200,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   status/type-aware action bar, applicant (+ a **View user →** link to `/admin/users/{userId}`),
   full vessel + insurance (Expired badge), application + **labeled** custom answers (resolved via
   the permit-type fields map — never a raw UUID), placement (map), correspondence, history. The
-  queue (`AdminApplications.tsx`) links every row to the detail page.
+  queue (the console Queue tab, `AdminConsole.tsx`) links every row to the detail page.
 - **HM↔applicant message thread + request-info + `awaiting_applicant` status (built):**
   `application_messages` (tenant-scoped, RLS forced — migration **0037**: `author_role ∈
   {hm,applicant,system}`, `body`, FK `ON DELETE CASCADE`). The HM posts a plain message (`POST
@@ -1329,7 +1347,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   "harbormaster will finalize", else "permit has been granted"), **Decline (stay on the list)**
   and **Decline (remove me)** (`POST /applications/{id}/decline-offer {stay}`), all via a
   `respondOffer` helper distinct from the `proposed`-flow `respond`). **The HM review queue (`/admin/applications`,
-  `pages/AdminApplications.tsx`) is unified across ALL permit types**, not just moorings: each
+  the console Queue tab in `pages/AdminConsole.tsx`) is unified across ALL permit types**, not just moorings: each
   row shows `permitTypeName`, applicant + status, and the submitted `fieldValues` rendered with
   human labels (resolved via a flat `Map<fieldId,{label,type}>` built by flattening every
   `GET /admin/permit-types` type's globally-unique `fields`). **Single terminal Approve = grant:
@@ -1929,7 +1947,7 @@ the boater sees their charges + outstanding balance.
   (owed=amber, paid=green, void=slate/strikethrough). `owed` rows show "Pay your harbormaster
   directly (check or cash); they'll mark it paid." (no online pay button — online is a future
   slice); `paid` rows show method/date; empty → "No charges." Cents→dollars via local `money()`.
-- **Web (C2 — built):** a **Payments** section on the HM review page (`pages/AdminApplications.tsx`,
+- **Web (C2 — built):** a **Payments** section on the console Payments tab (`pages/AdminConsole.tsx`,
   `ChargesView`/`ChargeRow`) consumes the admin endpoints: a status filter (All/Owed/Paid/Void →
   `?status=`), each row showing `description` · `$amount` · `ChargeStatusBadge` (reused from
   `MyApplications`) · kind; `paid` rows show method/reference/date. Each **owed** charge has an

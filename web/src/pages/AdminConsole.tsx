@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
-import { StatusBadge, PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
+import { StatusBadge, ChargeStatusBadge } from "./MyApplications";
+import { PermitsRegistry } from "./AdminPermits";
+
+// The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
+// awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
+// the separate /admin/applications + /admin/permits pages.
+const CONSOLE_TABS = ["queue", "permits", "waitlists", "payments"] as const;
+type ConsoleTab = (typeof CONSOLE_TABS)[number];
 
 type QueueApp = {
   id: string;
@@ -40,16 +47,6 @@ type WaitlistEntry = {
   email: string;
   displayName?: string | null;
   waitlistedAt?: string;
-};
-
-type Permit = {
-  id: string;
-  permitTypeName: string;
-  permitNumber?: string;
-  status: string;
-  periodStart?: string | null;
-  periodEnd?: string | null;
-  spotLabel?: string | null;
 };
 
 type Charge = {
@@ -112,23 +109,30 @@ function fmtValue(v: unknown): string {
   return String(v);
 }
 
-export default function AdminApplications() {
-  usePageTitle("Review applications");
+export default function AdminConsole() {
+  usePageTitle("Permits & applications");
   const brand = useBrand();
   const flash = useFlash();
+  const [params, setParams] = useSearchParams();
+  const tab = (CONSOLE_TABS as readonly string[]).includes(params.get("tab") ?? "")
+    ? (params.get("tab") as ConsoleTab)
+    : "queue";
+  const selectTab = (t: ConsoleTab) => setParams(t === "queue" ? {} : { tab: t }, { replace: false });
+
   const [apps, setApps] = useState<QueueApp[]>([]);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
-  const [permits, setPermits] = useState<Permit[]>([]);
   const [openTypes, setOpenTypes] = useState<PermitType[]>([]);
   const [waitlists, setWaitlists] = useState<Map<string, WaitlistEntry[]>>(new Map());
+  const [pendingCount, setPendingCount] = useState(0); // active permits awaiting a number → Permits badge
 
   const load = useCallback(async () => {
-    const [{ data: appsData }, { data: ptData }, { data: permitsData }] = await Promise.all([
+    const [{ data: appsData }, { data: ptData }, { data: pendingData }] = await Promise.all([
       api.GET("/admin/applications"),
       api.GET("/admin/permit-types"),
-      api.GET("/admin/permits"),
+      api.GET("/admin/permits/pending-count"),
     ]);
     setApps((appsData as QueueApp[]) ?? []);
+    setPendingCount((pendingData as { count: number })?.count ?? 0);
     const types = (ptData as PermitType[]) ?? [];
     // Flatten every permit type's fields into a global fieldId -> field map
     // (field ids are globally unique UUIDs).
@@ -139,7 +143,6 @@ export default function AdminApplications() {
       }
     }
     setFieldLabels(m);
-    setPermits((permitsData as Permit[]) ?? []);
 
     // Fetch the ordered waitlist for each type that has a waitlist.
     const open = types.filter((pt) => pt.waitlistMode && pt.waitlistMode !== "none");
@@ -186,28 +189,53 @@ export default function AdminApplications() {
     );
   }
 
-  async function revoke(permitId: string) {
-    if (!window.confirm("Revoke this permit? This frees the slot.")) return;
-    await apiCall(
-      () => api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } }),
-      { flash, success: "Permit revoked.", onSuccess: () => void load() },
-    );
-  }
+  const tabs: { key: ConsoleTab; label: string; badge?: number }[] = [
+    { key: "queue", label: "Queue", badge: apps.length || undefined },
+    { key: "permits", label: "Permits", badge: pendingCount || undefined },
+    { key: "waitlists", label: "Waitlists" },
+    { key: "payments", label: "Payments" },
+  ];
 
   return (
-    <PageShell title="Application review queue" backLink={{ to: "/", label: "Back to map" }} maxWidth="max-w-3xl">
-        <ul className="space-y-3">
-          {apps.map((a) => (
-            <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} />
-          ))}
-          {apps.length === 0 && <li className="text-slate-400">No applications.</li>}
-        </ul>
+    <PageShell title="Permits & applications" backLink={{ to: "/", label: "Back to map" }} maxWidth="max-w-4xl">
+      {/* Tab bar: scrolls horizontally on narrow screens so all four fit on mobile. */}
+      <div className="flex gap-1 overflow-x-auto border-b border-slate-200">
+        {tabs.map((t) => {
+          const active = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              onClick={() => selectTab(t.key)}
+              aria-current={active ? "page" : undefined}
+              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
+                active ? "" : "border-transparent text-slate-500 hover:text-slate-700"
+              }`}
+              style={active ? { color: brand, borderColor: brand } : undefined}
+            >
+              {t.label}
+              {t.badge ? (
+                <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{t.badge}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
 
-        <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
-
-        <GrantedPermits permits={permits} brand={brand} onRevoke={revoke} />
-
-        <ChargesView brand={brand} />
+      <div className="mt-5">
+        {tab === "queue" && (
+          <ul className="space-y-3">
+            {apps.map((a) => (
+              <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} />
+            ))}
+            {apps.length === 0 && <li className="text-slate-400">No applications awaiting review.</li>}
+          </ul>
+        )}
+        {tab === "permits" && <PermitsRegistry />}
+        {tab === "waitlists" && (
+          <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
+        )}
+        {tab === "payments" && <ChargesView brand={brand} />}
+      </div>
     </PageShell>
   );
 }
@@ -223,10 +251,11 @@ function WaitlistView({
   brand: string;
   onOfferNext: (permitTypeId: string) => Promise<void>;
 }) {
-  if (types.length === 0) return null;
+  if (types.length === 0) {
+    return <p className="text-sm text-slate-400">No permit types have a waitlist enabled.</p>;
+  }
   return (
-    <section className="mt-10">
-      <h2 className="text-lg font-bold mb-3" style={{ color: brand }}>Waitlists</h2>
+    <section>
       <div className="space-y-4">
         {types.map((pt) => {
           const entries = waitlists.get(pt.id) ?? [];
@@ -389,13 +418,13 @@ function ChargesView({ brand }: { brand: string }) {
   }, [load]);
 
   return (
-    <section id="payments" className="mt-10 scroll-mt-6">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-bold" style={{ color: brand }}>Payments</h2>
+    <section>
+      <div className="mb-3 flex items-center justify-end">
         <select
           className="rounded border border-slate-300 px-2 py-1 text-sm"
           value={filter}
           onChange={(e) => setFilter(e.target.value as "" | "owed" | "paid" | "void")}
+          aria-label="Filter charges by status"
         >
           <option value="">All</option>
           <option value="owed">Owed</option>
@@ -502,52 +531,5 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
         </div>
       )}
     </li>
-  );
-}
-
-function GrantedPermits({
-  permits,
-  brand,
-  onRevoke,
-}: {
-  permits: Permit[];
-  brand: string;
-  onRevoke: (permitId: string) => Promise<void>;
-}) {
-  const period = (p: Permit) =>
-    p.periodStart || p.periodEnd ? `${p.periodStart ?? "…"} → ${p.periodEnd ?? "…"}` : "";
-  return (
-    <section id="granted" className="mt-10 scroll-mt-6">
-      <h2 className="text-lg font-bold mb-3" style={{ color: brand }}>Granted permits</h2>
-      <ul className="space-y-2">
-        {permits.map((p) => (
-          <li key={p.id} className="flex items-center justify-between rounded-xl border bg-white px-4 py-3">
-            <div>
-              <div className="font-medium text-slate-800">
-                {p.permitTypeName}
-                {p.permitNumber ? <span className="text-slate-500"> · {p.permitNumber}</span> : ""}
-              </div>
-              <div className="text-xs text-slate-400">
-                {p.spotLabel ? `${p.spotLabel}` : ""}
-                {p.spotLabel && period(p) ? " · " : ""}
-                {period(p)}
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              {p.status === "active" && (
-                <button
-                  onClick={() => void onRevoke(p.id)}
-                  className="rounded border px-2 py-1 text-sm text-red-600 border-red-300 hover:bg-red-50"
-                >
-                  Revoke
-                </button>
-              )}
-              <PermitStatusBadge status={p.status} />
-            </div>
-          </li>
-        ))}
-        {permits.length === 0 && <li className="text-slate-400 text-sm">No granted permits yet.</li>}
-      </ul>
-    </section>
   );
 }
