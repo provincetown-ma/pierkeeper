@@ -162,7 +162,7 @@ export default function MyApplications() {
                 <ul className="divide-y rounded-xl border bg-white">
                   {permits.map((p) => (
                     <li key={p.id}>
-                      <Link to={`/account/permits/${p.id}`} className="block px-4 py-3 hover:bg-slate-50">
+                      <Link to={`/permits/${p.permitNumber || p.id}`} className="block px-4 py-3 hover:bg-slate-50">
                         <div className="flex justify-between items-center gap-2">
                           <span className="font-medium text-slate-800">{p.permitTypeName}</span>
                           <div className="flex items-center gap-2 shrink-0">

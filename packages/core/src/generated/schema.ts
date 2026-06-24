@@ -2629,6 +2629,12 @@ export interface components {
             charges: components["schemas"]["Charge"][];
             /** @description sum of owed charge amounts */
             balanceCents: number;
+            /** @description the permit type allows boater self-renewal (granted phase) */
+            renewable?: boolean;
+            /** @description the holder may renew right now (renewable + has an expiry + within the grace window) */
+            renewableNow?: boolean;
+            /** @description days past period_end during which renewal stays open */
+            renewalGraceDays?: number;
         };
         Charge: {
             /** Format: uuid */

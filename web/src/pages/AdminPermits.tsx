@@ -197,7 +197,9 @@ export default function AdminPermits() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-medium text-slate-800">{p.permitTypeName}</span>
                           {p.permitNumber ? (
-                            <span className="text-sm text-slate-500">{p.permitNumber}</span>
+                            <Link to={`/permits/${p.permitNumber}`} className="text-sm text-slate-500 underline hover:text-slate-800">
+                              {p.permitNumber}
+                            </Link>
                           ) : (
                             <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
                               Pending #

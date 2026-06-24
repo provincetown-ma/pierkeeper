@@ -1,0 +1,140 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import userEvent from "@testing-library/user-event";
+import PermitShow from "./PermitShow";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+const PERMIT_ID = "11111111-1111-1111-1111-111111111111";
+
+const grantedView = {
+  phase: "granted",
+  permitId: PERMIT_ID,
+  applicationId: "33333333-3333-3333-3333-333333333333",
+  permitTypeName: "Kayak rack",
+  permitNumber: "KAYAK-1",
+  status: "active",
+  conditional: false,
+  periodStart: "2026-01-01",
+  periodEnd: "2026-12-31",
+  location: { kind: "spot", label: "Slot 1" },
+  vesselName: "Sea Breeze",
+  vesselType: "sailboat",
+  vesselLoaFt: 28,
+  holderName: "Jane Boater",
+  holderEmail: "jane@x.test",
+  approvedByName: "Boss Admin",
+  fieldValues: {},
+  charges: [
+    {
+      id: "c1",
+      kind: "permit_fee",
+      description: "Kayak rack permit",
+      amountCents: 12000,
+      glCode: "4200-KAYAK",
+      status: "owed",
+      permitId: PERMIT_ID,
+      createdAt: "2026-01-01T00:00:00Z",
+    },
+  ],
+  balanceCents: 12000,
+  renewable: false,
+  renewableNow: false,
+  renewalGraceDays: 0,
+};
+
+function mountKey(key: string, view: Record<string, unknown>) {
+  server.use(
+    http.get(`*/api/v1/permits/view/${key}`, () => HttpResponse.json(view)),
+    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+  );
+  return renderWithProviders(<PermitShow />, { route: `/permits/${key}`, path: "/permits/:key" });
+}
+
+describe("PermitShow", () => {
+  it("renders a granted permit: number, status, period, vessel, owner, approver and charges", async () => {
+    mountKey("KAYAK-1", grantedView);
+    expect(await screen.findByText("#KAYAK-1")).toBeInTheDocument();
+    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByText("2026-01-01 → 2026-12-31")).toBeInTheDocument();
+    expect(screen.getByText(/Sea Breeze/)).toBeInTheDocument();
+    expect(screen.getByText(/28 ft/)).toBeInTheDocument();
+    expect(screen.getByText("Jane Boater")).toBeInTheDocument();
+    expect(screen.getByText("jane@x.test")).toBeInTheDocument(); // owner email (holder/admin)
+    expect(screen.getByText("Boss Admin")).toBeInTheDocument(); // approved by
+    expect(screen.getByText("Slot 1")).toBeInTheDocument();
+    // cost
+    expect(screen.getByText("Kayak rack permit")).toBeInTheDocument();
+    expect(screen.getByText(/Balance due/)).toBeInTheDocument();
+    expect(screen.getAllByText("$120.00").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("omits the owner email when the server didn't include it (non-holder/non-admin gating)", async () => {
+    mountKey("KAYAK-2", { ...grantedView, permitNumber: "KAYAK-2", holderEmail: undefined });
+    await screen.findByText("#KAYAK-2");
+    expect(screen.queryByText("jane@x.test")).not.toBeInTheDocument();
+  });
+
+  it("renders 'Permit # pending' when a granted permit has no number", async () => {
+    mountKey("33333333-3333-3333-3333-333333333333", { ...grantedView, permitNumber: "" });
+    expect(await screen.findByText(/Permit # pending/)).toBeInTheDocument();
+  });
+
+  it("renders an application-phase record with its reference and no permit number", async () => {
+    mountKey("44444444-4444-4444-4444-444444444444", {
+      phase: "application",
+      applicationId: "44444444-4444-4444-4444-444444444444",
+      reference: "2026-0007",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("2026-0007")).toBeInTheDocument();
+    expect(screen.getByText("submitted")).toBeInTheDocument();
+    expect(screen.queryByText(/Permit number/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
+  });
+
+  it("renews a renewable, in-window permit then shows 'Permit # pending'", async () => {
+    let renewed = false;
+    server.use(
+      http.get("*/api/v1/permits/view/KAYAK-1", () =>
+        HttpResponse.json(
+          renewed
+            ? { ...grantedView, permitNumber: "", renewable: true, renewableNow: true }
+            : { ...grantedView, renewable: true, renewableNow: true },
+        ),
+      ),
+      http.post(`*/api/v1/permits/${PERMIT_ID}/renew`, () => {
+        renewed = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+    );
+    renderWithProviders(<PermitShow />, { route: "/permits/KAYAK-1", path: "/permits/:key" });
+
+    const renew = await screen.findByRole("button", { name: "Renew" });
+    expect(renew).toBeEnabled();
+    await userEvent.click(renew);
+    await waitFor(() => expect(screen.getByText(/Permit # pending/)).toBeInTheDocument());
+  });
+
+  it("disables Renew outside the renewal window", async () => {
+    mountKey("KAYAK-1", { ...grantedView, renewable: true, renewableNow: false });
+    const renew = await screen.findByRole("button", { name: "Renew" });
+    expect(renew).toBeDisabled();
+    expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
+  });
+
+  it("shows a not-found state on 404", async () => {
+    server.use(
+      http.get("*/api/v1/permits/view/NOPE", () => new HttpResponse(null, { status: 404 })),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+    );
+    renderWithProviders(<PermitShow />, { route: "/permits/NOPE", path: "/permits/:key" });
+    await waitFor(() => expect(screen.getByText(/Permit not found/)).toBeInTheDocument());
+  });
+});

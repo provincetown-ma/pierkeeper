@@ -45,11 +45,11 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 	// The granted status email links straight to the holder's permit page (the
-	// /account/permits/{id} CTA), built from the tenant host like resetLink.
+	// /permits/{id} CTA), built from the tenant host like resetLink.
 	f.mailer.mu.Lock()
 	grantMail := f.mailer.last
 	f.mailer.mu.Unlock()
-	if !strings.Contains(grantMail.HTMLBody, "/account/permits/") || !strings.Contains(grantMail.TextBody, "/account/permits/") {
+	if !strings.Contains(grantMail.HTMLBody, "/permits/") || !strings.Contains(grantMail.TextBody, "/permits/") {
 		t.Fatalf("granted email missing permit link CTA:\nHTML=%s\nTEXT=%s", grantMail.HTMLBody, grantMail.TextBody)
 	}
 	// a new assigned mooring exists near the point, owned by the applicant

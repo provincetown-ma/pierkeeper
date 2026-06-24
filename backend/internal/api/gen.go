@@ -1823,11 +1823,20 @@ type PermitView struct {
 	Phase string `json:"phase"`
 
 	// Reference human-readable application reference (e.g. 2026-0001), when in the application phase
-	Reference   *string  `json:"reference,omitempty"`
-	Status      string   `json:"status"`
-	VesselLoaFt *float32 `json:"vesselLoaFt,omitempty"`
-	VesselName  *string  `json:"vesselName,omitempty"`
-	VesselType  *string  `json:"vesselType,omitempty"`
+	Reference *string `json:"reference,omitempty"`
+
+	// Renewable the permit type allows boater self-renewal (granted phase)
+	Renewable *bool `json:"renewable,omitempty"`
+
+	// RenewableNow the holder may renew right now (renewable + has an expiry + within the grace window)
+	RenewableNow *bool `json:"renewableNow,omitempty"`
+
+	// RenewalGraceDays days past period_end during which renewal stays open
+	RenewalGraceDays *int     `json:"renewalGraceDays,omitempty"`
+	Status           string   `json:"status"`
+	VesselLoaFt      *float32 `json:"vesselLoaFt,omitempty"`
+	VesselName       *string  `json:"vesselName,omitempty"`
+	VesselType       *string  `json:"vesselType,omitempty"`
 }
 
 // PickerUser defines model for PickerUser.

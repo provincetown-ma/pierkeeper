@@ -1,0 +1,295 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useParams } from "react-router-dom";
+import maplibregl from "maplibre-gl";
+import type { components } from "@harbor/core";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
+import { money } from "../lib/format";
+import { apiCall } from "../lib/apiCall";
+import { useFlash } from "../flash/FlashProvider";
+import { PageShell } from "../ui/PageShell";
+import { osmStyle } from "../map/basemap";
+import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
+
+type PermitView = components["schemas"]["PermitView"];
+type Charge = components["schemas"]["Charge"];
+type PermitField = components["schemas"]["PermitField"];
+
+// PermitShow is the canonical read-only show page for a single permit record, reachable from
+// anywhere a permit or permit number appears. It resolves the record by permit number or UUID
+// (granted or in-progress application phase) via GET /permits/view/{key}, holder-or-admin
+// scoped. The only mutating affordance is the holder's Renew button (granted + renewable).
+export default function PermitShow() {
+  const { key = "" } = useParams<{ key: string }>();
+  const brand = useBrand();
+  const flash = useFlash();
+
+  const [view, setView] = useState<PermitView | null>(null);
+  const [fieldLabels, setFieldLabels] = useState<Map<string, string>>(new Map());
+  const [loaded, setLoaded] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+
+  // Title: the permit number when granted, the reference when an application, else generic.
+  const title = view
+    ? view.phase === "granted"
+      ? view.permitNumber
+        ? `Permit ${view.permitNumber}`
+        : "Permit"
+      : `Application ${view.reference ?? ""}`.trim()
+    : "Permit";
+  usePageTitle(title);
+
+  const load = useCallback(async () => {
+    const [viewRes, typesRes] = await Promise.all([
+      api.GET("/permits/view/{key}", { params: { path: { key } } }),
+      api.GET("/apply/permit-types"),
+    ]);
+    if (!viewRes.response.ok || !viewRes.data) {
+      setNotFound(true);
+      setLoaded(true);
+      return;
+    }
+    setView(viewRes.data);
+    // Resolve custom-field labels from the public permit-type catalog (globally unique by id).
+    const m = new Map<string, string>();
+    for (const pt of typesRes.data ?? []) {
+      for (const f of (pt.fields ?? []) as PermitField[]) {
+        if (f.id) m.set(f.id, f.label);
+      }
+    }
+    setFieldLabels(m);
+    setLoaded(true);
+  }, [key]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function renew() {
+    if (!view?.permitId) return;
+    setRenewing(true);
+    await apiCall(() => api.POST("/permits/{id}/renew", { params: { path: { id: view.permitId as string } } }), {
+      flash,
+      success: "Renewed — your harbormaster will assign your new permit number.",
+      errors: { 409: "This permit can't be renewed right now (the renewal window is closed)." },
+      onSuccess: () => void load(),
+    });
+    setRenewing(false);
+  }
+
+  const back = { to: "/applications", label: "My permits & applications" };
+
+  if (!loaded) {
+    return (
+      <PageShell title="Permit" backLink={back}>
+        <p className="text-slate-400">Loading…</p>
+      </PageShell>
+    );
+  }
+  if (notFound || !view) {
+    return (
+      <PageShell title="Permit not found" backLink={back}>
+        <p className="text-slate-500">We couldn't find that permit, or you don't have access to it.</p>
+      </PageShell>
+    );
+  }
+
+  const granted = view.phase === "granted";
+  const period =
+    view.periodStart || view.periodEnd
+      ? `${view.periodStart ?? "—"} → ${view.periodEnd ?? "No expiry"}`
+      : "No expiry";
+  const vesselParts = [
+    view.vesselName,
+    view.vesselType,
+    view.vesselLoaFt != null ? `${view.vesselLoaFt} ft` : undefined,
+  ].filter(Boolean);
+  const fieldEntries = Object.entries(view.fieldValues ?? {}).filter(
+    ([, v]) => v !== null && v !== undefined && v !== "",
+  );
+  const charges = view.charges ?? [];
+  const locPoint = parsePoint(view.location?.point);
+
+  return (
+    <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
+      {/* Header: permit number (granted) or application reference. */}
+      <div className="rounded-xl border bg-white p-5 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              {granted ? "Permit number" : "Application"}
+            </div>
+            {granted ? (
+              view.permitNumber ? (
+                <div className="text-3xl font-bold" style={{ color: brand }}>
+                  #{view.permitNumber}
+                </div>
+              ) : (
+                <div className="text-2xl font-semibold text-slate-400">Permit # pending</div>
+              )
+            ) : (
+              <div className="text-2xl font-semibold text-slate-700">{view.reference || "In review"}</div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {view.conditional && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                Conditional
+              </span>
+            )}
+            <PermitStatusBadge status={view.status} />
+          </div>
+        </div>
+      </div>
+
+      <section className="rounded-xl border bg-white divide-y mb-6">
+        <Row label="Permit type" value={view.permitTypeName} />
+        <Row label="Period" value={period} />
+        {view.holderName && <Row label="Owner" value={view.holderName} />}
+        {view.holderEmail && <Row label="Owner email" value={view.holderEmail} />}
+        {granted && view.approvedByName && <Row label="Approved by" value={view.approvedByName} />}
+        {vesselParts.length > 0 && <Row label="Vessel" value={vesselParts.join(" · ")} />}
+        {view.location && view.location.kind !== "none" && view.location.label && (
+          <Row label={view.location.kind === "mooring" ? "Mooring" : "Spot"} value={view.location.label} />
+        )}
+        {fieldEntries.map(([k, v]) => (
+          <Row key={k} label={fieldLabels.get(k) ?? k} value={String(v)} />
+        ))}
+      </section>
+
+      {/* Read-only locator map (granted permits with a location point). */}
+      {granted && locPoint && (
+        <section className="mb-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Location</h2>
+          <PermitLocationMap lng={locPoint[0]} lat={locPoint[1]} color={brand} />
+        </section>
+      )}
+
+      {/* Renew (holder + renewable granted permit). */}
+      {granted && view.renewable && (
+        <div className="rounded-xl border bg-white p-5 mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm text-slate-600">
+            {view.periodEnd ? `Expires ${view.periodEnd}.` : "No expiry."} Renewing extends your term;
+            your harbormaster then assigns a new permit number.
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <button
+              onClick={() => void renew()}
+              disabled={!view.renewableNow || renewing}
+              className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ background: brand }}
+            >
+              {renewing ? "Renewing…" : "Renew"}
+            </button>
+            {!view.renewableNow && (
+              <span className="text-xs text-slate-400">
+                {view.periodEnd ? "Renewal window closed" : "Renewal opens near expiry"}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <section>
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Cost</h2>
+        <div className="rounded-xl border bg-white">
+          <div className="flex items-baseline justify-between px-4 py-3 border-b">
+            <span className="text-sm font-medium text-slate-600">
+              {view.balanceCents > 0 ? "Balance due" : "Balance"}
+            </span>
+            <span
+              className="text-xl font-bold"
+              style={{ color: view.balanceCents > 0 ? "#b45309" : "#15803d" }}
+            >
+              {view.balanceCents > 0 ? money(view.balanceCents) : "Paid up — $0.00"}
+            </span>
+          </div>
+          {charges.length === 0 ? (
+            <p className="px-4 py-3 text-slate-500">No charges for this permit.</p>
+          ) : (
+            <ul className="divide-y">
+              {charges.map((c: Charge) => (
+                <li key={c.id} className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span
+                      className={`font-medium ${c.status === "void" ? "text-slate-400 line-through" : "text-slate-800"}`}
+                    >
+                      {c.description}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`text-slate-700 ${c.status === "void" ? "line-through text-slate-400" : ""}`}>
+                        {money(c.amountCents)}
+                      </span>
+                      <ChargeStatusBadge status={c.status} />
+                    </div>
+                  </div>
+                  {c.status === "owed" && (
+                    <div className="mt-1 text-xs text-slate-500">
+                      Pay your harbormaster directly (check or cash); they'll mark it paid.
+                    </div>
+                  )}
+                  {c.status === "paid" && (c.method || c.paidAt) && (
+                    <div className="mt-1 text-xs text-slate-500">
+                      Paid{c.method ? ` by ${c.method}` : ""}
+                      {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </PageShell>
+  );
+}
+
+// parsePoint extracts [lng, lat] from a GeoJSON Point string, or null.
+function parsePoint(geojson: string | undefined): [number, number] | null {
+  if (!geojson) return null;
+  try {
+    const g = JSON.parse(geojson);
+    if (g?.type === "Point" && Array.isArray(g.coordinates) && g.coordinates.length >= 2) {
+      return [Number(g.coordinates[0]), Number(g.coordinates[1])];
+    }
+  } catch {
+    /* not a point */
+  }
+  return null;
+}
+
+// PermitLocationMap is a small, non-interactive locator map with a single marker at the
+// permit's location. MapLibre rendering is the jsdom carve-out (convention #17, manual smoke).
+function PermitLocationMap({ lng, lat, color }: { lng: number; lat: number; color: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: osmStyle,
+      center: [lng, lat],
+      zoom: 15,
+      interactive: false,
+      attributionControl: false,
+    });
+    new maplibregl.Marker({ color }).setLngLat([lng, lat]).addTo(map);
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [lng, lat, color]);
+  return <div ref={containerRef} className="rounded-xl border overflow-hidden" style={{ height: 240 }} />;
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4 px-4 py-3">
+      <span className="text-sm text-slate-500">{label}</span>
+      <span className="text-sm font-medium text-slate-800 text-right break-words">{value}</span>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,11 @@ type PermitRecord struct {
 	HolderEmail    *string
 	ApprovedByName *string
 	FieldValues    map[string]any
+	// Renewal state (granted phase): whether the type is renewable, whether the holder may renew
+	// right now (window open), and the grace window length. Zero in the application phase.
+	Renewable        bool
+	RenewableNow     bool
+	RenewalGraceDays int
 }
 
 // GetPermitRecord resolves a permit show-page record by key — a permit number, or a permit /
@@ -100,6 +106,8 @@ type grantedRow struct {
 	Conditional      bool
 	CreatedAt        pgtype.Timestamptz
 	PermitTypeName   string
+	Renewable        bool
+	RenewalGraceDays int32
 	HolderEmail      *string
 	HolderName       *string
 	PermitSpotLabel  string
@@ -140,9 +148,12 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 		VesselName:     emptyToNil(r.VesselName),
 		VesselType:     emptyToNil(r.VesselType),
 		VesselLoaFt:    r.VesselLoaFt,
-		HolderName:     r.HolderName,
-		HolderEmail:    r.HolderEmail,
-		FieldValues:    decodeFieldValues(r.FieldValues),
+		HolderName:       r.HolderName,
+		HolderEmail:      r.HolderEmail,
+		FieldValues:      decodeFieldValues(r.FieldValues),
+		Renewable:        r.Renewable,
+		RenewalGraceDays: int(r.RenewalGraceDays),
+		RenewableNow:     renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
 	}
 	// Best-effort "approved by": the admin actor on the grant event.
 	if rec.ApplicationID != nil {

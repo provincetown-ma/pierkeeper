@@ -388,6 +388,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
+       pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
@@ -419,6 +420,8 @@ type GetPermitViewByApplicationIDRow struct {
 	Conditional      bool               `json:"conditional"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName   string             `json:"permit_type_name"`
+	Renewable        bool               `json:"renewable"`
+	RenewalGraceDays int32              `json:"renewal_grace_days"`
 	HolderEmail      *string            `json:"holder_email"`
 	HolderName       *string            `json:"holder_name"`
 	PermitSpotLabel  string             `json:"permit_spot_label"`
@@ -449,6 +452,8 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
+		&i.Renewable,
+		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
 		&i.PermitSpotLabel,
@@ -466,6 +471,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
+       pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
@@ -495,6 +501,8 @@ type GetPermitViewByIDRow struct {
 	Conditional      bool               `json:"conditional"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName   string             `json:"permit_type_name"`
+	Renewable        bool               `json:"renewable"`
+	RenewalGraceDays int32              `json:"renewal_grace_days"`
 	HolderEmail      *string            `json:"holder_email"`
 	HolderName       *string            `json:"holder_name"`
 	PermitSpotLabel  string             `json:"permit_spot_label"`
@@ -526,6 +534,8 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
+		&i.Renewable,
+		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
 		&i.PermitSpotLabel,
@@ -543,6 +553,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
+       pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
@@ -572,6 +583,8 @@ type GetPermitViewByNumberRow struct {
 	Conditional      bool               `json:"conditional"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName   string             `json:"permit_type_name"`
+	Renewable        bool               `json:"renewable"`
+	RenewalGraceDays int32              `json:"renewal_grace_days"`
 	HolderEmail      *string            `json:"holder_email"`
 	HolderName       *string            `json:"holder_name"`
 	PermitSpotLabel  string             `json:"permit_spot_label"`
@@ -601,6 +614,8 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
+		&i.Renewable,
+		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
 		&i.PermitSpotLabel,

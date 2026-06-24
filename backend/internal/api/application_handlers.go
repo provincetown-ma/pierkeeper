@@ -363,6 +363,12 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 		VesselName:     rec.VesselName,
 		VesselType:     rec.VesselType,
 	}
+	if rec.Phase == "granted" {
+		out.Renewable = &rec.Renewable
+		out.RenewableNow = &rec.RenewableNow
+		grace := rec.RenewalGraceDays
+		out.RenewalGraceDays = &grace
+	}
 	for _, c := range charges {
 		out.Charges = append(out.Charges, chargeToAPI(c))
 	}
