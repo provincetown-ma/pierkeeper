@@ -16,7 +16,7 @@ import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import AdminUserDetail from "./pages/AdminUserDetail";
 import AdminVessels from "./pages/AdminVessels";
-import AdminPermits from "./pages/AdminPermits";
+import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
@@ -27,7 +27,6 @@ import MyApplications from "./pages/MyApplications";
 import PermitShow from "./pages/PermitShow";
 import MyVessels from "./pages/MyVessels";
 import MyInsurance from "./pages/MyInsurance";
-import AdminApplications from "./pages/AdminApplications";
 import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
 // The root path depends on host context:
@@ -92,7 +91,7 @@ export default function App() {
             path="/admin/permits"
             element={
               <RequireAdmin>
-                <AdminPermits />
+                <AdminConsole />
               </RequireAdmin>
             }
           />
@@ -186,14 +185,8 @@ export default function App() {
           />
           {/* Legacy boater permit URL → the canonical show page (keeps old email CTAs working). */}
           <Route path="/account/permits/:id" element={<RedirectPermit />} />
-          <Route
-            path="/admin/applications"
-            element={
-              <RequireAdmin>
-                <AdminApplications />
-              </RequireAdmin>
-            }
-          />
+          {/* Legacy queue URL → the console's Queue tab (keeps email/nav links + bookmarks working). */}
+          <Route path="/admin/applications" element={<Navigate to="/admin/permits?tab=queue" replace />} />
           <Route
             path="/admin/applications/:id"
             element={

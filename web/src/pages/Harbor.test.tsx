@@ -24,19 +24,16 @@ describe("Harbor admin nav", () => {
     expect(screen.getByText("Setup")).toBeInTheDocument();
     expect(screen.getByText("My account")).toBeInTheDocument();
 
-    // A representative link per group resolves to the right route.
-    expect(screen.getByRole("link", { name: /Review applications/ })).toHaveAttribute("href", "/admin/applications");
+    // A representative link per group resolves to the right route. The permit lifecycle
+    // (queue/permits/waitlists/payments) is now one console entry landing on the queue.
+    expect(screen.getByRole("link", { name: /Permits & applications/ })).toHaveAttribute("href", "/admin/permits?tab=queue");
     expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/admin/users");
     expect(screen.getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
     expect(screen.getByRole("link", { name: "Applicant fields" })).toHaveAttribute("href", "/admin/profile-fields");
     expect(screen.getByRole("link", { name: "Harbor Settings" })).toHaveAttribute("href", "/admin/harbor");
 
-    // The open-applications count badges the Review link (fetched after mount).
+    // The open-applications count badges the console entry (fetched after mount).
     expect(await screen.findByText("3")).toBeInTheDocument();
-
-    // The pending-permit-number count badges the Permits link.
-    expect(screen.getByRole("link", { name: /Permits/ })).toHaveAttribute("href", "/admin/permits");
-    expect(await screen.findByText("2")).toBeInTheDocument();
   });
 
   it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {

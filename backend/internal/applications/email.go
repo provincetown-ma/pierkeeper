@@ -187,7 +187,7 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 		line += " for " + vesselName
 	}
 	subject := "New " + name + " application"
-	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/applications"
+	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/permits?tab=queue"
 	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A new " + name + " application needs review.",

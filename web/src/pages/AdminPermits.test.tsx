@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
-import AdminPermits from "./AdminPermits";
+import { PermitsRegistry } from "./AdminPermits";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -90,7 +90,7 @@ describe("AdminPermits", () => {
 
   it("lists every permit; links holder to the user page and shows View application", async () => {
     mockList();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
 
     expect(await screen.findByText("MOOR-1")).toBeInTheDocument();
     expect(screen.getByText("KAYAK-7")).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("AdminPermits", () => {
   it("search filters by permit number and by person name (case-insensitive)", async () => {
     mockList();
     const user = userEvent.setup();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
     await screen.findByText("MOOR-1");
 
     const search = screen.getByLabelText("Search permits");
@@ -129,7 +129,7 @@ describe("AdminPermits", () => {
   it("Status filter narrows to active and to conditional", async () => {
     mockList();
     const user = userEvent.setup();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
     await screen.findByText("MOOR-1");
 
     // Active → the two active permits, not the revoked one.
@@ -147,7 +147,7 @@ describe("AdminPermits", () => {
   it("Year filter narrows to permits in that year", async () => {
     mockList();
     const user = userEvent.setup();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
     await screen.findByText("MOOR-1");
 
     await user.selectOptions(screen.getByLabelText("Filter by year"), "2024");
@@ -167,7 +167,7 @@ describe("AdminPermits", () => {
     );
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
     await screen.findByText("MOOR-1");
 
     // Active permits have a Revoke button; click the first.
@@ -188,7 +188,7 @@ describe("AdminPermits", () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithProviders(<AdminPermits />, { route: "/admin/permits", path: "/admin/permits" });
+    renderWithProviders(<PermitsRegistry />, { route: "/admin/permits", path: "/admin/permits" });
     await screen.findByText("MOOR-1");
 
     // The numberless permit shows the Pending # badge (and never a "Permit " label).

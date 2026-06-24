@@ -221,7 +221,7 @@ export default function ApplicationDetail() {
       success: successMsg,
       errors: { 409: "That action isn't allowed from the current status." },
       onSuccess: () => {
-        if (verb === "reject") nav("/admin/applications");
+        if (verb === "reject") nav("/admin/permits?tab=queue");
         else void load();
       },
     });
@@ -265,7 +265,7 @@ export default function ApplicationDetail() {
       flash.success(
         conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.",
       );
-      nav("/admin/applications");
+      nav("/admin/permits?tab=queue");
       return;
     }
     if (response.status === 422) {
@@ -293,7 +293,7 @@ export default function ApplicationDetail() {
     // The AdminApplicationDetail shape doesn't carry the granted permit id, and
     // revoke is keyed on the permit (POST /admin/permits/{id}/revoke). Route the
     // HM to the queue's Granted-permits list where the permit-scoped Revoke lives.
-    nav("/admin/applications#granted");
+    nav("/admin/permits?tab=permits");
   }
 
   async function send() {
@@ -377,7 +377,7 @@ export default function ApplicationDetail() {
   return (
     <PageShell
       title={detail.permitTypeName || (mooring ? "Mooring application" : "Permit application")}
-      backLink={{ to: "/admin/applications", label: "Review queue" }}
+      backLink={{ to: "/admin/permits?tab=queue", label: "Review queue" }}
       maxWidth="max-w-4xl"
     >
       {/* Header line */}
@@ -763,6 +763,9 @@ const TL_PENDING = { dot: "bg-slate-200 ring-1 ring-slate-300", line: "bg-slate-
 // dated; pending stages are muted, so the harbormaster reads delivery at a glance. HM-only (this is
 // delivery telemetry). Compact enough to sit beside a message on desktop and stack below on mobile.
 function EmailStatusTimeline({ rec }: { rec: EmailRecord }) {
+  // Collapsed by default: a one-line summary of the furthest stage reached + an expand caret.
+  // Clicking reveals the full Sent → Delivered → Opened → Clicked (or Sent → Bounced) timeline.
+  const [open, setOpen] = useState(false);
   const clickedUrl = rec.events?.find((e) => e.type === "clicked" && e.clickedUrl)?.clickedUrl;
   type Stage = { key: string; label: string; at?: string | null; sub?: string | null; done: boolean };
   const stages: Stage[] = rec.bouncedAt
@@ -776,28 +779,53 @@ function EmailStatusTimeline({ rec }: { rec: EmailRecord }) {
         { key: "opened", label: rec.openCount > 1 ? `Opened ×${rec.openCount}` : "Opened", at: rec.lastOpenedAt, done: rec.openCount > 0 },
         { key: "clicked", label: rec.clickCount > 1 ? `Clicked ×${rec.clickCount}` : "Clicked", at: rec.lastClickedAt, sub: clickedUrl, done: rec.clickCount > 0 },
       ];
+  // The summary shows the furthest stage that has happened.
+  const furthest = [...stages].reverse().find((s) => s.done) ?? stages[0];
+  const fStyle = TL_COLORS[furthest.key] ?? TL_COLORS.sent;
+
   return (
-    <ol className="text-xs">
-      {stages.map((s, i) => {
-        const style = s.done ? TL_COLORS[s.key] ?? TL_COLORS.sent : TL_PENDING;
-        const last = i === stages.length - 1;
-        const next = stages[i + 1];
-        const lineCls = !last ? (next.done ? (TL_COLORS[next.key] ?? TL_COLORS.sent).line : TL_PENDING.line) : "";
-        return (
-          <li key={s.key} className="flex gap-2">
-            <div className="flex flex-col items-center self-stretch">
-              <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${style.dot}`} />
-              {!last && <span className={`my-0.5 w-px flex-1 ${lineCls}`} />}
-            </div>
-            <div className={last ? "" : "pb-2"}>
-              <div className={`font-medium leading-tight ${style.text}`}>{s.label}</div>
-              {s.done && s.at && <div className="text-[11px] text-slate-400">{fmtDateTime(s.at)}</div>}
-              {s.done && s.sub && <div className="text-[11px] text-slate-400 break-all">{s.sub}</div>}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="-mx-1 flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-slate-100"
+      >
+        <svg
+          viewBox="0 0 16 16"
+          className={`h-3 w-3 shrink-0 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
+          fill="currentColor"
+          aria-hidden
+        >
+          <path d="M6 4l4 4-4 4V4z" />
+        </svg>
+        <span className={`font-medium ${fStyle.text}`}>{furthest.label}</span>
+        {furthest.at && <span className="text-slate-400">{fmtDateTime(furthest.at)}</span>}
+      </button>
+      {open && (
+        <ol className="mt-2">
+          {stages.map((s, i) => {
+            const style = s.done ? TL_COLORS[s.key] ?? TL_COLORS.sent : TL_PENDING;
+            const last = i === stages.length - 1;
+            const next = stages[i + 1];
+            const lineCls = !last ? (next.done ? (TL_COLORS[next.key] ?? TL_COLORS.sent).line : TL_PENDING.line) : "";
+            return (
+              <li key={s.key} className="flex gap-2">
+                <div className="flex flex-col items-center self-stretch">
+                  <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${style.dot}`} />
+                  {!last && <span className={`my-0.5 w-px flex-1 ${lineCls}`} />}
+                </div>
+                <div className={last ? "" : "pb-2"}>
+                  <div className={`font-medium leading-tight ${style.text}`}>{s.label}</div>
+                  {s.done && s.at && <div className="text-[11px] text-slate-400">{fmtDateTime(s.at)}</div>}
+                  {s.done && s.sub && <div className="text-[11px] text-slate-400 break-all">{s.sub}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
   );
 }
 
