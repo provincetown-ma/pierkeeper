@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -34,6 +34,7 @@ export function ApplyPanel({
   depthUnit?: string;
 }) {
   const { me, loading } = useAuth();
+  const navigate = useNavigate();
   const flash = useFlash();
   const depthUnit = depthUnitOf(depthUnitSetting);
   const fe = useFormErrors();
@@ -107,10 +108,14 @@ export function ApplyPanel({
     }
     if (!me) body.applicant = { email };
 
-    const { response } = await api.POST("/applications", { body });
+    const { data, response } = await api.POST("/applications", { body });
     setBusy(false);
-    if (response.status === 200) setDone(true);
-    else if (response.status === 409) flash.error("That mooring is no longer available.");
+    if (response.status === 200) {
+      // Logged-in boaters land on their application page to verify info, see cost, and finish any
+      // outstanding requirements. Anonymous applicants have no session yet → keep the email flow.
+      if (me && data?.id) navigate(`/permits/${data.id}`);
+      else setDone(true);
+    } else if (response.status === 409) flash.error("That mooring is no longer available.");
     else if (response.status === 422) flash.error("That spot isn't allowed. Try another location.");
     else flash.error("Could not submit your application.");
   }

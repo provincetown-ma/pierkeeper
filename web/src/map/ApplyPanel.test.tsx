@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { ApplyPanel } from "./ApplyPanel";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
 
 // A point pick (inside a mooring field, valid). The panel previews a "point" application;
@@ -38,8 +38,8 @@ describe("ApplyPanel", () => {
 
     await user.click(screen.getByRole("button", { name: /submit application/i }));
 
-    await screen.findByText(/Application submitted/i);
-    expect(body).toMatchObject({ vesselId: "v1" });
+    // Logged-in submit redirects to the application page; assert the POST body was sent.
+    await waitFor(() => expect(body).toMatchObject({ vesselId: "v1" }));
   });
 
   it("anonymous: shows free-text vessel fields and submits without vesselId", async () => {
@@ -110,10 +110,12 @@ describe("ApplyPanel", () => {
     await user.type(screen.getByLabelText("ZIP"), "02657");
     await user.click(screen.getByRole("button", { name: /submit application/i }));
 
-    await screen.findByText(/Application submitted/i);
-    expect(body!.profile).toMatchObject({
-      mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
-    });
+    // Logged-in submit redirects to the application page; assert the posted profile body.
+    await waitFor(() =>
+      expect(body!.profile).toMatchObject({
+        mailing_address: { street: "1 Dock St", city: "Provincetown", state: "MA", zip: "02657" },
+      }),
+    );
   });
 
   it("does not render a standalone phone input unless phone is a required profile field", async () => {
