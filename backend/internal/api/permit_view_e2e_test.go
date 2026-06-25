@@ -63,6 +63,8 @@ func TestPermitViewE2E(t *testing.T) {
 		HolderEmail    *string `json:"holderEmail"`
 		ApprovedByName *string `json:"approvedByName"`
 		BalanceCents   int     `json:"balanceCents"`
+		AppliedAt      *string `json:"appliedAt"`
+		PriceCents     *int    `json:"priceCents"`
 		Location       *struct {
 			Kind string `json:"kind"`
 		} `json:"location"`
@@ -87,6 +89,13 @@ func TestPermitViewE2E(t *testing.T) {
 	}
 	if pvApp.PermitId != nil {
 		t.Fatalf("application-phase view: permitId should be null")
+	}
+	// Enrichments: the application date is set and the type's price (the expected cost) rides along.
+	if pvApp.AppliedAt == nil || *pvApp.AppliedAt == "" {
+		t.Fatalf("application-phase view: missing appliedAt")
+	}
+	if pvApp.PriceCents == nil || *pvApp.PriceCents != 5000 {
+		t.Fatalf("application-phase view: priceCents=%v want 5000", pvApp.PriceCents)
 	}
 
 	// --- grant → granted phase ---

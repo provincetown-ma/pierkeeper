@@ -5,15 +5,18 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { money } from "../lib/format";
+import { money, periodLabel } from "../lib/format";
 import { apiCall } from "../lib/apiCall";
 import { useFlash } from "../flash/FlashProvider";
 import { PageShell } from "../ui/PageShell";
 import { osmStyle } from "../map/basemap";
 import { ApplicationThread } from "../account/ApplicationThread";
 import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
+import { useAuth } from "../auth/AuthProvider";
+import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
 
 type PermitView = components["schemas"]["PermitView"];
+type OutstandingItem = components["schemas"]["OutstandingItem"];
 type Charge = components["schemas"]["Charge"];
 type PermitField = components["schemas"]["PermitField"];
 
@@ -25,6 +28,7 @@ export default function PermitShow() {
   const { key = "" } = useParams<{ key: string }>();
   const brand = useBrand();
   const flash = useFlash();
+  const { me } = useAuth();
 
   const [view, setView] = useState<PermitView | null>(null);
   const [fieldLabels, setFieldLabels] = useState<Map<string, string>>(new Map());
@@ -145,8 +149,19 @@ export default function PermitShow() {
         </div>
       </div>
 
+      {/* Outstanding requirements (application phase, the holder's own view): fix inline. */}
+      {view.phase === "application" && (view.outstanding?.length ?? 0) > 0 && (
+        <OutstandingRequirements
+          items={view.outstanding ?? []}
+          editable={!!me && (!view.holderEmail || me.email === view.holderEmail)}
+          brand={brand}
+          onSaved={() => void load()}
+        />
+      )}
+
       <section className="rounded-xl border bg-white divide-y mb-6">
         <Row label="Permit type" value={view.permitTypeName} />
+        {view.appliedAt && <Row label="Applied" value={new Date(view.appliedAt).toLocaleString()} />}
         <Row label="Period" value={period} />
         {view.holderName && <Row label="Owner" value={view.holderName} />}
         {view.holderEmail && <Row label="Owner email" value={view.holderEmail} />}
@@ -159,6 +174,27 @@ export default function PermitShow() {
           <Row key={k} label={fieldLabels.get(k) ?? k} value={String(v)} />
         ))}
       </section>
+
+      {/* Insurance linked to the vessel on this application (provider · policy # · dates). */}
+      {view.insurance && (
+        <section className="rounded-xl border bg-white divide-y mb-6">
+          <div className="flex items-center justify-between px-4 py-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Insurance</h2>
+            {insExpired(view.insurance.expiryDate) && (
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Expired</span>
+            )}
+          </div>
+          {view.insurance.provider && <Row label="Provider" value={view.insurance.provider} />}
+          {view.insurance.insuredName && <Row label="Insured" value={view.insurance.insuredName} />}
+          {view.insurance.policyNumber && <Row label="Policy #" value={view.insurance.policyNumber} />}
+          {(view.insurance.effectiveDate || view.insurance.expiryDate) && (
+            <Row
+              label="Coverage"
+              value={`${view.insurance.effectiveDate || "—"} → ${view.insurance.expiryDate || "—"}`}
+            />
+          )}
+        </section>
+      )}
 
       {/* Correspondence with the harbormaster about this record (read + reply). Present whenever
           there's a linked application — the in-progress application itself or a granted permit's
@@ -209,6 +245,16 @@ export default function PermitShow() {
       <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Cost</h2>
         <div className="rounded-xl border bg-white">
+          {/* The permit type's price — what this permit costs. Charges (below) are raised at grant. */}
+          {view.priceCents != null && view.priceCents > 0 && (
+            <div className="flex items-baseline justify-between px-4 py-3 border-b">
+              <span className="text-sm font-medium text-slate-600">{granted ? "Permit fee" : "Estimated cost"}</span>
+              <span className="text-sm font-semibold text-slate-800">
+                {money(view.priceCents)}
+                {view.billingPeriod ? ` / ${periodLabel(view.billingPeriod)}` : ""}
+              </span>
+            </div>
+          )}
           <div className="flex items-baseline justify-between px-4 py-3 border-b">
             <span className="text-sm font-medium text-slate-600">
               {view.balanceCents > 0 ? "Balance due" : "Balance"}
@@ -258,6 +304,92 @@ export default function PermitShow() {
       </section>
     </PageShell>
   );
+}
+
+// OutstandingRequirements lists the required-to-approve applicant-profile fields the boater still
+// needs to satisfy (e.g. an insurance document) and lets the holder fix them inline — each renders
+// through the shared DynamicField; Save PUTs /me/profile and refetches. For an admin viewing
+// someone else's application it's read-only (editing would touch the admin's own profile).
+function OutstandingRequirements({
+  items,
+  editable,
+  brand,
+  onSaved,
+}: {
+  items: OutstandingItem[];
+  editable: boolean;
+  brand: string;
+  onSaved: () => void;
+}) {
+  const flash = useFlash();
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    await apiCall(() => api.PUT("/me/profile", { body: { values } }), {
+      flash,
+      success: "Saved — thanks. We'll review your application.",
+      errors: { 400: "Please complete the highlighted fields." },
+      onSuccess: onSaved,
+    });
+    setSaving(false);
+  }
+
+  return (
+    <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 mb-6">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-amber-800 mb-1">
+        Outstanding requirements
+      </h2>
+      <p className="text-sm text-amber-700 mb-3">
+        {editable
+          ? "A few items are needed before your permit can be approved."
+          : "The applicant still needs to provide:"}
+      </p>
+      {editable ? (
+        <div className="space-y-3">
+          {items.map((it) => (
+            <DynamicField
+              key={it.fieldKey}
+              field={
+                {
+                  key: it.fieldKey,
+                  label: it.label,
+                  type: it.type as FieldKind,
+                  required: true,
+                  config: it.config as DynField["config"],
+                } as DynField
+              }
+              value={values[it.fieldKey]}
+              onChange={(v) => setValues((s) => ({ ...s, [it.fieldKey]: v }))}
+              idPrefix="outstanding"
+            />
+          ))}
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40"
+            style={{ background: brand }}
+          >
+            {saving ? "Saving…" : "Save & submit"}
+          </button>
+        </div>
+      ) : (
+        <ul className="list-disc pl-5 text-sm text-amber-800">
+          {items.map((it) => (
+            <li key={it.fieldKey}>{it.label}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// insExpired reports whether an insurance expiry date (YYYY-MM-DD) is in the past.
+function insExpired(expiry: string | undefined): boolean {
+  if (!expiry) return false;
+  const d = new Date(expiry);
+  return !Number.isNaN(d.getTime()) && d < new Date();
 }
 
 // parsePoint extracts [lng, lat] from a GeoJSON Point string, or null.

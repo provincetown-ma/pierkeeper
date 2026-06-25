@@ -163,3 +163,10 @@ WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: DeleteInsurancePolicy :exec
 DELETE FROM insurance_policies WHERE id = $1 AND identity_id = $2;
+
+-- name: GetVesselInsurance :one
+-- The insurance policy linked to a vessel, for the permit show page. vessels + insurance_policies
+-- are global (non-RLS). No rows when the vessel has no linked policy.
+SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date
+FROM vessels v JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+WHERE v.id = $1;

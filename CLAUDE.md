@@ -1004,8 +1004,26 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   labeled `fieldValues`, the record's **`charges`** + **`balanceCents`** (composed via
   `billing.Service.ListForPermitRecord`, matched by permit id OR application id), and the
   **renewal state** (`renewable`/`renewableNow`/`renewalGraceDays`, granted phase) that drives the
-  holder **Renew** button (`POST /permits/{id}/renew`). The page shows a **read-only MapLibre
-  locator map** for a granted permit with a location point (the jsdom carve-out). **Reachability:**
+  holder **Renew** button (`POST /permits/{id}/renew`). **Enrichments (built):** the DTO also carries
+  **`appliedAt`** (the original application date/time — the 3 `GetPermitViewBy*` queries alias
+  `a.created_at`, the application phase uses its own `created_at`), the permit type's
+  **`priceCents`/`billingPeriod`** (the expected cost, shown as a permit-fee / estimated-cost line —
+  granted JOINs `pt.price_cents`; the application phase loads it via `GetPermitTypeGrantInfo`), the
+  **`insurance`** policy linked to the application's vessel (`PermitInsurance` — granted LEFT JOINs
+  `vessels`→`insurance_policies`; the application phase loads it via the new `GetVesselInsurance`;
+  rendered as an Insurance section with an **Expired** badge), and (application phase only)
+  **`outstanding`** — the required-to-approve applicant-profile fields not yet satisfied (e.g. an
+  insurance document), computed in `enrichApplicationView` over the profile schema/values. The page
+  renders an amber **"Outstanding requirements"** section that the **holder** fixes **inline** (a
+  shared `DynamicField` per item → `PUT /me/profile` → refetch); for an admin viewing someone else's
+  application it's a **read-only** list (editing would touch the admin's own profile). The page shows
+  a **read-only MapLibre locator map** for a granted permit with a location point (the jsdom
+  carve-out). **Apply hand-off:** a logged-in boater placing a mooring on the map (`ApplyPanel`)
+  **redirects to `/permits/{applicationId}`** on submit (instead of an inline toast) — so they land on
+  this page to verify info, see cost, and finish any `outstanding` requirements; anonymous applicants
+  keep the email-confirmation flow (no session yet). The map step stays minimal (spot + vessel +
+  only-still-missing required-to-submit profile fields); required-to-approve items (insurance, etc.)
+  surface on this page. **Reachability:**
   `MyApplications`' "My permits" rows, the HM `AdminPermits` permit number, and the granted-status
   email CTA (`permitLink` → `/permits/{id}`) all point here; the legacy **`/account/permits/:id`
   redirects to `/permits/:id`** (a `RedirectPermit` route, keeps old email links working). The

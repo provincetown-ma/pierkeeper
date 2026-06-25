@@ -41,6 +41,16 @@ const grantedView = {
   renewable: false,
   renewableNow: false,
   renewalGraceDays: 0,
+  appliedAt: "2026-01-02T15:04:05Z",
+  priceCents: 12000,
+  billingPeriod: "seasonal",
+  insurance: {
+    insuredName: "Jane B. Trust",
+    provider: "Acme Marine",
+    policyNumber: "POL-123",
+    effectiveDate: "2025-06-01",
+    expiryDate: "2027-05-31",
+  },
 };
 
 function mountKey(key: string, view: Record<string, unknown>, messages: unknown[] = []) {
@@ -69,6 +79,12 @@ describe("PermitShow", () => {
     expect(screen.getByText("Kayak rack permit")).toBeInTheDocument();
     expect(screen.getByText(/Balance due/)).toBeInTheDocument();
     expect(screen.getAllByText("$120.00").length).toBeGreaterThanOrEqual(2);
+    // applied date + insurance + permit fee (the enrichments)
+    expect(screen.getByText("Applied")).toBeInTheDocument();
+    expect(screen.getByText("Insurance")).toBeInTheDocument();
+    expect(screen.getByText("Acme Marine")).toBeInTheDocument();
+    expect(screen.getByText("POL-123")).toBeInTheDocument();
+    expect(screen.getByText("Permit fee")).toBeInTheDocument();
   });
 
   it("omits the owner email when the server didn't include it (non-holder/non-admin gating)", async () => {
@@ -98,6 +114,23 @@ describe("PermitShow", () => {
     expect(screen.getByText("submitted")).toBeInTheDocument();
     expect(screen.queryByText(/Permit number/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
+  });
+
+  it("shows outstanding requirements on an application record", async () => {
+    mountKey("55555555-5555-5555-5555-555555555555", {
+      phase: "application",
+      applicationId: "55555555-5555-5555-5555-555555555555",
+      reference: "2026-0008",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+      outstanding: [{ fieldKey: "insurance_doc", label: "Insurance document", type: "document" }],
+    });
+    expect(await screen.findByText("Outstanding requirements")).toBeInTheDocument();
+    expect(screen.getByText("Insurance document")).toBeInTheDocument();
   });
 
   it("renews a renewable, in-window permit then shows 'Permit # pending'", async () => {

@@ -2678,6 +2678,38 @@ export interface components {
             renewableNow?: boolean;
             /** @description days past period_end during which renewal stays open */
             renewalGraceDays?: number;
+            /**
+             * Format: date-time
+             * @description the original application date/time (RFC3339)
+             */
+            appliedAt?: string | null;
+            /** @description the permit type's price (the expected cost) */
+            priceCents?: number;
+            /** @description the permit type's billing period (one_time|seasonal|annual|…) */
+            billingPeriod?: string;
+            /** @description the insurance policy linked to the application's vessel (null when none) */
+            insurance?: components["schemas"]["PermitInsurance"] | null;
+            /** @description required-to-approve applicant-profile fields the boater still needs to satisfy (application phase) */
+            outstanding?: components["schemas"]["OutstandingItem"][];
+        };
+        OutstandingItem: {
+            fieldKey: string;
+            label: string;
+            /** @description text|number|date|select|boolean|address|document */
+            type: string;
+            /** @description per-field config (document acceptedTypes/expires/multiple/instructions) */
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        PermitInsurance: {
+            insuredName: string;
+            provider: string;
+            policyNumber: string;
+            /** @description YYYY-MM-DD or empty */
+            effectiveDate: string;
+            /** @description YYYY-MM-DD or empty */
+            expiryDate: string;
         };
         Charge: {
             /** Format: uuid */
