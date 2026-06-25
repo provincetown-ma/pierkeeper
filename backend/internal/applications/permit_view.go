@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/fields"
 )
 
 // PermitLocation is where a permit record sits on the map: a mooring or spot (with a label and
@@ -19,6 +20,16 @@ type PermitLocation struct {
 	Kind  string `json:"kind"` // mooring | spot | none
 	Label string `json:"label"`
 	Point string `json:"point"` // GeoJSON text or ""
+}
+
+// OutstandingItem is one applicant-profile requirement the boater still needs to satisfy before the
+// permit can be approved (a required_to_approve field — e.g. an insurance document — not yet filled).
+// Fixable inline on the application page via PUT /me/profile.
+type OutstandingItem struct {
+	FieldKey string         `json:"fieldKey"`
+	Label    string         `json:"label"`
+	Type     string         `json:"type"`
+	Config   map[string]any `json:"config,omitempty"`
 }
 
 // PermitInsurance is the insurance policy linked to the permit's vessel (read for the show page).
@@ -58,6 +69,9 @@ type PermitRecord struct {
 	PriceCents    int
 	BillingPeriod string
 	Insurance     *PermitInsurance
+	// Outstanding is the required-to-approve applicant-profile fields not yet satisfied (application
+	// phase). Empty when everything's in order or the record is granted.
+	Outstanding []OutstandingItem
 	// Renewal state (granted phase): whether the type is renewable, whether the holder may renew
 	// right now (window open), and the grace window length. Zero in the application phase.
 	Renewable        bool
@@ -254,6 +268,31 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
+		}
+	}
+	// Outstanding requirements: required-to-approve applicant-profile fields not yet satisfied
+	// (e.g. an insurance document). Fixable inline on the application page via PUT /me/profile.
+	ident, e := holderIdentityID(ctx, q, a.UserID)
+	if e != nil {
+		return e
+	}
+	pschema, e := loadProfileSchema(ctx, q)
+	if e != nil {
+		return e
+	}
+	pvals, e := loadProfileValues(ctx, q, ident)
+	if e != nil {
+		return e
+	}
+	for _, f := range pschema {
+		if !fields.RequiredAtApprove(f.Requirement) {
+			continue
+		}
+		def := fields.FieldDef{ID: f.Key, Type: f.Type, Required: true, Options: f.Options}
+		if fields.ValidateFieldValues([]fields.FieldDef{def}, pvals) != nil {
+			out.Outstanding = append(out.Outstanding, OutstandingItem{
+				FieldKey: f.Key, Label: f.Label, Type: f.Type, Config: f.Config,
+			})
 		}
 	}
 	return nil

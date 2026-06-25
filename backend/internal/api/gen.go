@@ -1568,6 +1568,17 @@ type OpenCount struct {
 	Count int `json:"count"`
 }
 
+// OutstandingItem defines model for OutstandingItem.
+type OutstandingItem struct {
+	// Config per-field config (document acceptedTypes/expires/multiple/instructions)
+	Config   *map[string]interface{} `json:"config,omitempty"`
+	FieldKey string                  `json:"fieldKey"`
+	Label    string                  `json:"label"`
+
+	// Type text|number|date|select|boolean|address|document
+	Type string `json:"type"`
+}
+
 // PendingCount defines model for PendingCount.
 type PendingCount struct {
 	Count int `json:"count"`
@@ -1876,6 +1887,9 @@ type PermitView struct {
 	// Insurance the insurance policy linked to the application's vessel (null when none)
 	Insurance *PermitInsurance `json:"insurance,omitempty"`
 	Location  *PermitLocation  `json:"location,omitempty"`
+
+	// Outstanding required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)
+	Outstanding *[]OutstandingItem `json:"outstanding,omitempty"`
 
 	// PeriodEnd ISO date (YYYY-MM-DD) or null
 	PeriodEnd *string `json:"periodEnd,omitempty"`

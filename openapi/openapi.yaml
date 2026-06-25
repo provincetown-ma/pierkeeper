@@ -2056,6 +2056,15 @@ components:
         priceCents: { type: integer, description: "the permit type's price (the expected cost)" }
         billingPeriod: { type: string, description: "the permit type's billing period (one_time|seasonal|annual|…)" }
         insurance: { allOf: [{ $ref: "#/components/schemas/PermitInsurance" }], nullable: true, description: "the insurance policy linked to the application's vessel (null when none)" }
+        outstanding: { type: array, items: { $ref: "#/components/schemas/OutstandingItem" }, description: "required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)" }
+    OutstandingItem:
+      type: object
+      required: [fieldKey, label, type]
+      properties:
+        fieldKey: { type: string }
+        label: { type: string }
+        type: { type: string, description: "text|number|date|select|boolean|address|document" }
+        config: { type: object, additionalProperties: true, description: "per-field config (document acceptedTypes/expires/multiple/instructions)" }
     PermitInsurance:
       type: object
       required: [insuredName, provider, policyNumber, effectiveDate, expiryDate]

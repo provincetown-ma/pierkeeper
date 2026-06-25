@@ -24,10 +24,21 @@ func loadProfileSchema(ctx context.Context, q *gen.Queries) ([]profile.ProfileFi
 	for _, r := range rows {
 		out = append(out, profile.ProfileField{
 			Key: r.FieldKey, Label: r.Label, Type: r.FieldType, Requirement: r.Requirement,
+			Options: fields.DecodeOptions(r.Options), Config: decodeConfigMap(r.Config),
 			BuiltIn: r.BuiltIn, Position: int(r.Position),
 		})
 	}
 	return out, nil
+}
+
+// decodeConfigMap unmarshals a field's per-field config jsonb (e.g. a document field's
+// accepted-types/expires options), or an empty map.
+func decodeConfigMap(b []byte) map[string]any {
+	out := map[string]any{}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
 }
 
 // loadProfileValues reads the GLOBAL profile_values (jsonb → map) for an identity inside the

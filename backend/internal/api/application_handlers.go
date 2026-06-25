@@ -385,6 +385,18 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 			ExpiryDate:    rec.Insurance.ExpiryDate,
 		}
 	}
+	if len(rec.Outstanding) > 0 {
+		items := make([]OutstandingItem, 0, len(rec.Outstanding))
+		for _, o := range rec.Outstanding {
+			it := OutstandingItem{FieldKey: o.FieldKey, Label: o.Label, Type: o.Type}
+			if len(o.Config) > 0 {
+				cfg := o.Config
+				it.Config = &cfg
+			}
+			items = append(items, it)
+		}
+		out.Outstanding = &items
+	}
 	for _, c := range charges {
 		out.Charges = append(out.Charges, chargeToAPI(c))
 	}

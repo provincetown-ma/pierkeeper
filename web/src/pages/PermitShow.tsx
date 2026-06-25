@@ -12,8 +12,11 @@ import { PageShell } from "../ui/PageShell";
 import { osmStyle } from "../map/basemap";
 import { ApplicationThread } from "../account/ApplicationThread";
 import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
+import { useAuth } from "../auth/AuthProvider";
+import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
 
 type PermitView = components["schemas"]["PermitView"];
+type OutstandingItem = components["schemas"]["OutstandingItem"];
 type Charge = components["schemas"]["Charge"];
 type PermitField = components["schemas"]["PermitField"];
 
@@ -25,6 +28,7 @@ export default function PermitShow() {
   const { key = "" } = useParams<{ key: string }>();
   const brand = useBrand();
   const flash = useFlash();
+  const { me } = useAuth();
 
   const [view, setView] = useState<PermitView | null>(null);
   const [fieldLabels, setFieldLabels] = useState<Map<string, string>>(new Map());
@@ -144,6 +148,16 @@ export default function PermitShow() {
           </div>
         </div>
       </div>
+
+      {/* Outstanding requirements (application phase, the holder's own view): fix inline. */}
+      {view.phase === "application" && (view.outstanding?.length ?? 0) > 0 && (
+        <OutstandingRequirements
+          items={view.outstanding ?? []}
+          editable={!!me && (!view.holderEmail || me.email === view.holderEmail)}
+          brand={brand}
+          onSaved={() => void load()}
+        />
+      )}
 
       <section className="rounded-xl border bg-white divide-y mb-6">
         <Row label="Permit type" value={view.permitTypeName} />
@@ -289,6 +303,85 @@ export default function PermitShow() {
         </div>
       </section>
     </PageShell>
+  );
+}
+
+// OutstandingRequirements lists the required-to-approve applicant-profile fields the boater still
+// needs to satisfy (e.g. an insurance document) and lets the holder fix them inline — each renders
+// through the shared DynamicField; Save PUTs /me/profile and refetches. For an admin viewing
+// someone else's application it's read-only (editing would touch the admin's own profile).
+function OutstandingRequirements({
+  items,
+  editable,
+  brand,
+  onSaved,
+}: {
+  items: OutstandingItem[];
+  editable: boolean;
+  brand: string;
+  onSaved: () => void;
+}) {
+  const flash = useFlash();
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    await apiCall(() => api.PUT("/me/profile", { body: { values } }), {
+      flash,
+      success: "Saved — thanks. We'll review your application.",
+      errors: { 400: "Please complete the highlighted fields." },
+      onSuccess: onSaved,
+    });
+    setSaving(false);
+  }
+
+  return (
+    <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 mb-6">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-amber-800 mb-1">
+        Outstanding requirements
+      </h2>
+      <p className="text-sm text-amber-700 mb-3">
+        {editable
+          ? "A few items are needed before your permit can be approved."
+          : "The applicant still needs to provide:"}
+      </p>
+      {editable ? (
+        <div className="space-y-3">
+          {items.map((it) => (
+            <DynamicField
+              key={it.fieldKey}
+              field={
+                {
+                  key: it.fieldKey,
+                  label: it.label,
+                  type: it.type as FieldKind,
+                  required: true,
+                  config: it.config as DynField["config"],
+                } as DynField
+              }
+              value={values[it.fieldKey]}
+              onChange={(v) => setValues((s) => ({ ...s, [it.fieldKey]: v }))}
+              idPrefix="outstanding"
+            />
+          ))}
+          <button
+            onClick={() => void save()}
+            disabled={saving}
+            className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40"
+            style={{ background: brand }}
+          >
+            {saving ? "Saving…" : "Save & submit"}
+          </button>
+        </div>
+      ) : (
+        <ul className="list-disc pl-5 text-sm text-amber-800">
+          {items.map((it) => (
+            <li key={it.fieldKey}>{it.label}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -116,6 +116,23 @@ describe("PermitShow", () => {
     expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
   });
 
+  it("shows outstanding requirements on an application record", async () => {
+    mountKey("55555555-5555-5555-5555-555555555555", {
+      phase: "application",
+      applicationId: "55555555-5555-5555-5555-555555555555",
+      reference: "2026-0008",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      conditional: false,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+      outstanding: [{ fieldKey: "insurance_doc", label: "Insurance document", type: "document" }],
+    });
+    expect(await screen.findByText("Outstanding requirements")).toBeInTheDocument();
+    expect(screen.getByText("Insurance document")).toBeInTheDocument();
+  });
+
   it("renews a renewable, in-window permit then shows 'Permit # pending'", async () => {
     let renewed = false;
     server.use(
