@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -192,6 +192,52 @@ export default function PermitShow() {
               label="Coverage"
               value={`${view.insurance.effectiveDate || "—"} → ${view.insurance.expiryDate || "—"}`}
             />
+          )}
+        </section>
+      )}
+
+      {/* Review & update (application phase, the holder's own view): verify auto-filled details and
+          jump to the editors. Vessel + insurance + contact info live on dedicated self-service pages
+          (the rich, schema-driven editors), so this links out rather than re-embedding them. */}
+      {view.phase === "application" && !!me && (!view.holderEmail || me.email === view.holderEmail) && (
+        <section className="rounded-xl border bg-white p-5 mb-6">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-1">
+            Review your information
+          </h2>
+          <p className="text-sm text-slate-500 mb-3">
+            Make sure everything's correct — the harbormaster reviews these with your application.
+          </p>
+          <ul className="divide-y text-sm">
+            <li className="flex items-center justify-between gap-3 py-2">
+              <span className="min-w-0">
+                <span className="text-slate-700">
+                  Boat: <span className="font-medium">{vesselParts.join(" · ") || "—"}</span>
+                </span>
+                <span className="block text-xs">
+                  Insurance:{" "}
+                  {view.insurance ? (
+                    <span className="text-slate-500">{view.insurance.provider || "on file"}</span>
+                  ) : (
+                    <span className="text-amber-700">none on file</span>
+                  )}
+                </span>
+              </span>
+              <Link to="/account/vessels" className="shrink-0 font-medium hover:underline" style={{ color: brand }}>
+                Edit boat &amp; insurance →
+              </Link>
+            </li>
+            <li className="flex items-center justify-between gap-3 py-2">
+              <span className="text-slate-700">Your contact details</span>
+              <Link to="/account/profile" className="shrink-0 font-medium hover:underline" style={{ color: brand }}>
+                Update →
+              </Link>
+            </li>
+          </ul>
+          {!view.insurance && (
+            <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+              No insurance is on file for this boat. Open <span className="font-medium">Edit boat &amp;
+              insurance</span> to add a policy so the harbormaster can approve your permit.
+            </p>
           )}
         </section>
       )}

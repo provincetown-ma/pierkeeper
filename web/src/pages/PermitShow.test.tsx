@@ -133,6 +133,30 @@ describe("PermitShow", () => {
     expect(screen.getByText("Insurance document")).toBeInTheDocument();
   });
 
+  it("shows a Review-your-information section with an add-insurance prompt to the holder", async () => {
+    mountKey("66666666-6666-6666-6666-666666666666", {
+      phase: "application",
+      applicationId: "66666666-6666-6666-6666-666666666666",
+      reference: "2026-0009",
+      permitTypeName: "Mooring permit",
+      status: "waitlisted",
+      conditional: false,
+      vesselName: "blue boss",
+      vesselType: "Powerboat",
+      vesselLoaFt: 23,
+      holderEmail: "admin@provincetown.example", // matches the default logged-in me → holder view
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+      // no insurance → the prompt + Add insurance link
+    });
+    expect(await screen.findByText("Review your information")).toBeInTheDocument();
+    expect(screen.getByText("Edit boat & insurance →")).toBeInTheDocument();
+    expect(screen.getByText("none on file")).toBeInTheDocument();
+    expect(screen.getByText(/No insurance is on file/i)).toBeInTheDocument();
+    expect(screen.getByText("Update →")).toBeInTheDocument();
+  });
+
   it("renews a renewable, in-window permit then shows 'Permit # pending'", async () => {
     let renewed = false;
     server.use(
