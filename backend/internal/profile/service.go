@@ -28,6 +28,7 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 type ProfileField struct {
 	Key, Label, Type, Requirement string
 	Options                       []string
+	Config                        map[string]any // per-field config (e.g. document acceptedTypes/expires/multiple)
 	BuiltIn                       bool
 	Position                      int
 }
@@ -40,13 +41,7 @@ func (s *Service) GetSchema(ctx context.Context, tid uuid.UUID) (flds []ProfileF
 		if e != nil {
 			return e
 		}
-		flds = make([]ProfileField, 0, len(rows))
-		for _, r := range rows {
-			flds = append(flds, ProfileField{
-				Key: r.FieldKey, Label: r.Label, Type: r.FieldType, Requirement: r.Requirement,
-				Options: fields.DecodeOptions(r.Options), BuiltIn: r.BuiltIn, Position: int(r.Position),
-			})
-		}
+		flds = rowsToSchema(rows)
 		return nil
 	})
 	builtIns = builtInCatalog()
@@ -80,7 +75,7 @@ func (s *Service) SaveSchema(ctx context.Context, tid uuid.UUID, in []ProfileFie
 		for i, f := range prepared {
 			if e := q.InsertProfileField(ctx, gen.InsertProfileFieldParams{
 				TenantID: tid, FieldKey: f.Key, Label: f.Label, FieldType: f.Type,
-				Requirement: f.Requirement, Options: encodeOptions(f.Options),
+				Requirement: f.Requirement, Options: encodeOptions(f.Options), Config: encodeConfig(f.Config),
 				Position: int32(i), BuiltIn: f.BuiltIn,
 			}); e != nil {
 				return e
@@ -144,7 +139,11 @@ func prepareFields(in []ProfileField) ([]ProfileField, error) {
 			return nil, ErrBadRequest
 		}
 		seen[key] = true
-		custom = append(custom, ProfileField{Key: key, Label: label, Type: f.Type, Requirement: f.Requirement, Options: opts, BuiltIn: false})
+		var cfg map[string]any
+		if f.Type == "document" {
+			cfg = f.Config
+		}
+		custom = append(custom, ProfileField{Key: key, Label: label, Type: f.Type, Requirement: f.Requirement, Options: opts, Config: cfg, BuiltIn: false})
 	}
 
 	out := make([]ProfileField, 0, len(builtins)+len(custom))
@@ -175,7 +174,7 @@ func (s *Service) SeedDefaults(ctx context.Context, tid uuid.UUID) error {
 		for i, f := range builtins {
 			if err := q.InsertProfileField(ctx, gen.InsertProfileFieldParams{
 				TenantID: tid, FieldKey: f.Key, Label: f.Label, FieldType: f.Type,
-				Requirement: f.Requirement, Options: []byte("[]"), Position: int32(i), BuiltIn: true,
+				Requirement: f.Requirement, Options: []byte("[]"), Config: []byte("{}"), Position: int32(i), BuiltIn: true,
 			}); err != nil {
 				return err
 			}
@@ -325,7 +324,7 @@ func rowsToSchema(rows []gen.ListProfileFieldsRow) []ProfileField {
 	for _, r := range rows {
 		out = append(out, ProfileField{
 			Key: r.FieldKey, Label: r.Label, Type: r.FieldType, Requirement: r.Requirement,
-			Options: fields.DecodeOptions(r.Options), BuiltIn: r.BuiltIn, Position: int(r.Position),
+			Options: fields.DecodeOptions(r.Options), Config: decodeConfig(r.Config), BuiltIn: r.BuiltIn, Position: int(r.Position),
 		})
 	}
 	return out
@@ -391,10 +390,28 @@ func encodeOptions(opts []string) []byte {
 
 func validFieldType(t string) bool {
 	switch t {
-	case "text", "number", "date", "select", "boolean", "address":
+	case "text", "number", "date", "select", "boolean", "address", "document":
 		return true
 	}
 	return false
+}
+
+// encodeConfig/decodeConfig (de)serialize a profile field's per-field config jsonb (e.g. a document
+// field's accepted-types/expiry/multiple options). The column is NOT NULL DEFAULT '{}', so a nil
+// config encodes to '{}'.
+func encodeConfig(cfg map[string]any) []byte {
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	b, _ := json.Marshal(cfg)
+	return b
+}
+func decodeConfig(b []byte) map[string]any {
+	out := map[string]any{}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
 }
 
 func validRequirement(r string) bool { return fields.ValidRequirement(r) }

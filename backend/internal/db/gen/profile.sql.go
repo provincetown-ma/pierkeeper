@@ -45,8 +45,8 @@ func (q *Queries) DeleteProfileFields(ctx context.Context, tenantID uuid.UUID) e
 }
 
 const insertProfileField = `-- name: InsertProfileField :exec
-INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, options, position, built_in)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO profile_fields (tenant_id, field_key, label, field_type, requirement, options, config, position, built_in)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertProfileFieldParams struct {
@@ -56,6 +56,7 @@ type InsertProfileFieldParams struct {
 	FieldType   string    `json:"field_type"`
 	Requirement string    `json:"requirement"`
 	Options     []byte    `json:"options"`
+	Config      []byte    `json:"config"`
 	Position    int32     `json:"position"`
 	BuiltIn     bool      `json:"built_in"`
 }
@@ -68,6 +69,7 @@ func (q *Queries) InsertProfileField(ctx context.Context, arg InsertProfileField
 		arg.FieldType,
 		arg.Requirement,
 		arg.Options,
+		arg.Config,
 		arg.Position,
 		arg.BuiltIn,
 	)
@@ -75,7 +77,7 @@ func (q *Queries) InsertProfileField(ctx context.Context, arg InsertProfileField
 }
 
 const listProfileFields = `-- name: ListProfileFields :many
-SELECT id, field_key, label, field_type, requirement, options, position, built_in
+SELECT id, field_key, label, field_type, requirement, options, config, position, built_in
 FROM profile_fields ORDER BY position, created_at
 `
 
@@ -86,6 +88,7 @@ type ListProfileFieldsRow struct {
 	FieldType   string    `json:"field_type"`
 	Requirement string    `json:"requirement"`
 	Options     []byte    `json:"options"`
+	Config      []byte    `json:"config"`
 	Position    int32     `json:"position"`
 	BuiltIn     bool      `json:"built_in"`
 }
@@ -106,6 +109,7 @@ func (q *Queries) ListProfileFields(ctx context.Context) ([]ListProfileFieldsRow
 			&i.FieldType,
 			&i.Requirement,
 			&i.Options,
+			&i.Config,
 			&i.Position,
 			&i.BuiltIn,
 		); err != nil {
