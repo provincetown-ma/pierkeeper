@@ -16,12 +16,13 @@ func TestApplicantProfileE2E(t *testing.T) {
 	const apex = "harbor.app"
 
 	type pField struct {
-		Key         string   `json:"key"`
-		Label       string   `json:"label"`
-		Type        string   `json:"type"`
-		Requirement string   `json:"requirement"`
-		Options     []string `json:"options"`
-		BuiltIn     bool     `json:"builtIn"`
+		Key         string         `json:"key"`
+		Label       string         `json:"label"`
+		Type        string         `json:"type"`
+		Requirement string         `json:"requirement"`
+		Options     []string       `json:"options"`
+		Config      map[string]any `json:"config"`
+		BuiltIn     bool           `json:"builtIn"`
 	}
 	type schema struct {
 		Fields        []pField `json:"fields"`
@@ -61,6 +62,8 @@ func TestApplicantProfileE2E(t *testing.T) {
 		obj("key", "phone", "type", "text", "requirement", "required_to_submit", "builtIn", true), // requirement edited
 		obj("key", "seasonal_address", "type", "address", "requirement", "optional", "builtIn", true),
 		obj("key", "emergency_contact", "label", "Emergency contact", "type", "text", "requirement", "optional", "builtIn", false),
+		obj("key", "drivers_license", "label", "Drivers license", "type", "document", "requirement", "required_to_approve", "builtIn", false,
+			"config", obj("acceptedTypes", []any{"pdf", "png"}, "expires", true)),
 	})
 	var saved schema
 	if r := admin.put("/api/v1/admin/profile-fields", saveBody); r.StatusCode != 200 {
@@ -77,6 +80,14 @@ func TestApplicantProfileE2E(t *testing.T) {
 	}
 	if _, ok := savedByKey["emergency-contact"]; !ok {
 		t.Fatalf("custom field not saved, keys: %v", savedByKey)
+	}
+	// A custom document field saves (no 400) with its requirement + config round-tripped.
+	dl := savedByKey["drivers-license"]
+	if dl.Type != "document" || dl.Requirement != "required_to_approve" {
+		t.Fatalf("document field not saved correctly: %+v", dl)
+	}
+	if dl.Config["expires"] != true {
+		t.Fatalf("document field config not persisted: %+v", dl.Config)
 	}
 
 	// dup custom key → 400

@@ -25,6 +25,10 @@ func profileFieldToAPI(f profile.ProfileField) ProfileField {
 	if opts != nil {
 		out.Options = &opts
 	}
+	if len(f.Config) > 0 {
+		cfg := f.Config
+		out.Config = &cfg
+	}
 	return out
 }
 
@@ -48,6 +52,9 @@ func profileFieldFromInput(b ProfileFieldInput) profile.ProfileField {
 	}
 	if b.Options != nil {
 		f.Options = *b.Options
+	}
+	if b.Config != nil {
+		f.Config = *b.Config
 	}
 	return f
 }
