@@ -294,6 +294,35 @@ func (q *Queries) GetVesselForIdentity(ctx context.Context, arg GetVesselForIden
 	return i, err
 }
 
+const getVesselInsurance = `-- name: GetVesselInsurance :one
+SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date
+FROM vessels v JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
+WHERE v.id = $1
+`
+
+type GetVesselInsuranceRow struct {
+	InsuredName   string      `json:"insured_name"`
+	Provider      string      `json:"provider"`
+	PolicyNumber  string      `json:"policy_number"`
+	EffectiveDate pgtype.Date `json:"effective_date"`
+	ExpiryDate    pgtype.Date `json:"expiry_date"`
+}
+
+// The insurance policy linked to a vessel, for the permit show page. vessels + insurance_policies
+// are global (non-RLS). No rows when the vessel has no linked policy.
+func (q *Queries) GetVesselInsurance(ctx context.Context, id uuid.UUID) (GetVesselInsuranceRow, error) {
+	row := q.db.QueryRow(ctx, getVesselInsurance, id)
+	var i GetVesselInsuranceRow
+	err := row.Scan(
+		&i.InsuredName,
+		&i.Provider,
+		&i.PolicyNumber,
+		&i.EffectiveDate,
+		&i.ExpiryDate,
+	)
+	return i, err
+}
+
 const getVesselType = `-- name: GetVesselType :one
 SELECT id, name, slug, position, built_in, active, insurance_show, insurance_required
 FROM vessel_types WHERE id = $1

@@ -21,6 +21,15 @@ type PermitLocation struct {
 	Point string `json:"point"` // GeoJSON text or ""
 }
 
+// PermitInsurance is the insurance policy linked to the permit's vessel (read for the show page).
+type PermitInsurance struct {
+	InsuredName   string `json:"insuredName"`
+	Provider      string `json:"provider"`
+	PolicyNumber  string `json:"policyNumber"`
+	EffectiveDate string `json:"effectiveDate"` // YYYY-MM-DD or ""
+	ExpiryDate    string `json:"expiryDate"`    // YYYY-MM-DD or ""
+}
+
 // PermitRecord is the read-only permit-show-page record spanning the application→permit
 // lifecycle. Phase is "application" (not yet granted) or "granted" (immutable). Charges +
 // balance are composed by the handler from the billing read, keyed on PermitID/ApplicationID.
@@ -43,6 +52,12 @@ type PermitRecord struct {
 	HolderEmail    *string
 	ApprovedByName *string
 	FieldValues    map[string]any
+	// AppliedAt is the original application date/time; PriceCents/BillingPeriod are the permit
+	// type's expected cost; Insurance is the policy linked to the application's vessel (nil none).
+	AppliedAt     *time.Time
+	PriceCents    int
+	BillingPeriod string
+	Insurance     *PermitInsurance
 	// Renewal state (granted phase): whether the type is renewable, whether the holder may renew
 	// right now (window open), and the grace window length. Zero in the application phase.
 	Renewable        bool
@@ -80,7 +95,10 @@ func (s *Service) GetPermitRecord(ctx context.Context, tenantID, viewerUserID uu
 				return e
 			}
 			if a, e := q.GetApplicationForAdmin(ctx, id); e == nil {
-				return fillApplication(a, viewerUserID, isAdmin, &out)
+				if e := fillApplication(a, viewerUserID, isAdmin, &out); e != nil {
+					return e
+				}
+				return s.enrichApplicationView(ctx, q, a, &out)
 			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
@@ -93,29 +111,37 @@ func (s *Service) GetPermitRecord(ctx context.Context, tenantID, viewerUserID uu
 // grantedRow is the field-identical projection shared by the three GetPermitViewBy* rows, so
 // the fill logic lives once.
 type grantedRow struct {
-	ID               uuid.UUID
-	ApplicationID    pgtype.UUID
-	HolderUserID     uuid.UUID
-	PermitNumber     string
-	Status           string
-	PeriodStart      pgtype.Date
-	PeriodEnd        pgtype.Date
-	FieldValues      []byte
-	MooringID        pgtype.UUID
-	PermitSpotID     pgtype.UUID
-	Conditional      bool
-	CreatedAt        pgtype.Timestamptz
-	PermitTypeName   string
-	Renewable        bool
-	RenewalGraceDays int32
-	HolderEmail      *string
-	HolderName       *string
-	PermitSpotLabel  string
-	MooringLabel     string
-	MooringPointJson string
-	VesselName       *string
-	VesselType       *string
-	VesselLoaFt      *float64
+	ID                     uuid.UUID
+	ApplicationID          pgtype.UUID
+	HolderUserID           uuid.UUID
+	PermitNumber           string
+	Status                 string
+	PeriodStart            pgtype.Date
+	PeriodEnd              pgtype.Date
+	FieldValues            []byte
+	MooringID              pgtype.UUID
+	PermitSpotID           pgtype.UUID
+	Conditional            bool
+	CreatedAt              pgtype.Timestamptz
+	PermitTypeName         string
+	PriceCents             int32
+	BillingPeriod          string
+	Renewable              bool
+	RenewalGraceDays       int32
+	HolderEmail            *string
+	HolderName             *string
+	PermitSpotLabel        string
+	MooringLabel           string
+	MooringPointJson       string
+	VesselName             *string
+	VesselType             *string
+	VesselLoaFt            *float64
+	AppliedAt              pgtype.Timestamptz
+	InsuranceInsuredName   *string
+	InsuranceProvider      *string
+	InsurancePolicyNumber  *string
+	InsuranceEffectiveDate pgtype.Date
+	InsuranceExpiryDate    pgtype.Date
 }
 
 func grantedFromByID(r gen.GetPermitViewByIDRow) grantedRow {
@@ -154,6 +180,10 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 		Renewable:        r.Renewable,
 		RenewalGraceDays: int(r.RenewalGraceDays),
 		RenewableNow:     renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
+		AppliedAt:        tsStr(r.AppliedAt, r.CreatedAt),
+		PriceCents:       int(r.PriceCents),
+		BillingPeriod:    r.BillingPeriod,
+		Insurance:        insuranceFrom(r.InsuranceInsuredName, r.InsuranceProvider, r.InsurancePolicyNumber, r.InsuranceEffectiveDate, r.InsuranceExpiryDate),
 	}
 	// Best-effort "approved by": the admin actor on the grant event.
 	if rec.ApplicationID != nil {
@@ -164,6 +194,68 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 		}
 	}
 	*out = rec
+	return nil
+}
+
+// tsStr returns the first valid timestamp (the application date, falling back to the permit's
+// created_at), or nil when neither is set.
+func tsStr(primary, fallback pgtype.Timestamptz) *time.Time {
+	if primary.Valid {
+		t := primary.Time.UTC()
+		return &t
+	}
+	if fallback.Valid {
+		t := fallback.Time.UTC()
+		return &t
+	}
+	return nil
+}
+
+// insuranceFrom builds the linked-insurance view from the joined policy columns, or nil when the
+// vessel has no linked policy (all identity fields blank/absent).
+func insuranceFrom(insured, provider, policyNo *string, effective, expiry pgtype.Date) *PermitInsurance {
+	s := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	in := PermitInsurance{
+		InsuredName:   s(insured),
+		Provider:      s(provider),
+		PolicyNumber:  s(policyNo),
+		EffectiveDate: dateStr(effective),
+		ExpiryDate:    dateStr(expiry),
+	}
+	if in.InsuredName == "" && in.Provider == "" && in.PolicyNumber == "" && in.EffectiveDate == "" && in.ExpiryDate == "" {
+		return nil
+	}
+	return &in
+}
+
+// enrichApplicationView adds the application-phase cost (the permit type's price) + the insurance
+// policy linked to the application's vessel — the same enrichments the granted view JOINs in. Both
+// are best-effort (a missing type/policy just leaves them unset).
+func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a gen.GetApplicationForAdminRow, out *PermitRecord) error {
+	if gi, e := q.GetPermitTypeGrantInfo(ctx, a.PermitTypeID); e == nil {
+		out.PriceCents = int(gi.PriceCents)
+		out.BillingPeriod = gi.BillingPeriod
+	} else if !errors.Is(e, pgx.ErrNoRows) {
+		return e
+	}
+	if vid := pgUUIDPtr(a.VesselID); vid != nil {
+		if ins, e := q.GetVesselInsurance(ctx, *vid); e == nil {
+			out.Insurance = &PermitInsurance{
+				InsuredName:   ins.InsuredName,
+				Provider:      ins.Provider,
+				PolicyNumber:  ins.PolicyNumber,
+				EffectiveDate: dateStr(ins.EffectiveDate),
+				ExpiryDate:    dateStr(ins.ExpiryDate),
+			}
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+	}
 	return nil
 }
 
@@ -210,6 +302,7 @@ func fillApplication(a gen.GetApplicationForAdminRow, viewerUserID uuid.UUID, is
 		HolderName:     a.ApplicantName,
 		HolderEmail:    emptyToNil(&a.ApplicantEmail),
 		FieldValues:    decodeFieldValues(a.FieldValues),
+		AppliedAt:      tsStr(a.CreatedAt, pgtype.Timestamptz{}),
 	}
 	return nil
 }

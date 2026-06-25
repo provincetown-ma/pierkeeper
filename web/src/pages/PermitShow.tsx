@@ -5,7 +5,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { money } from "../lib/format";
+import { money, periodLabel } from "../lib/format";
 import { apiCall } from "../lib/apiCall";
 import { useFlash } from "../flash/FlashProvider";
 import { PageShell } from "../ui/PageShell";
@@ -147,6 +147,7 @@ export default function PermitShow() {
 
       <section className="rounded-xl border bg-white divide-y mb-6">
         <Row label="Permit type" value={view.permitTypeName} />
+        {view.appliedAt && <Row label="Applied" value={new Date(view.appliedAt).toLocaleString()} />}
         <Row label="Period" value={period} />
         {view.holderName && <Row label="Owner" value={view.holderName} />}
         {view.holderEmail && <Row label="Owner email" value={view.holderEmail} />}
@@ -159,6 +160,27 @@ export default function PermitShow() {
           <Row key={k} label={fieldLabels.get(k) ?? k} value={String(v)} />
         ))}
       </section>
+
+      {/* Insurance linked to the vessel on this application (provider · policy # · dates). */}
+      {view.insurance && (
+        <section className="rounded-xl border bg-white divide-y mb-6">
+          <div className="flex items-center justify-between px-4 py-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Insurance</h2>
+            {insExpired(view.insurance.expiryDate) && (
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Expired</span>
+            )}
+          </div>
+          {view.insurance.provider && <Row label="Provider" value={view.insurance.provider} />}
+          {view.insurance.insuredName && <Row label="Insured" value={view.insurance.insuredName} />}
+          {view.insurance.policyNumber && <Row label="Policy #" value={view.insurance.policyNumber} />}
+          {(view.insurance.effectiveDate || view.insurance.expiryDate) && (
+            <Row
+              label="Coverage"
+              value={`${view.insurance.effectiveDate || "—"} → ${view.insurance.expiryDate || "—"}`}
+            />
+          )}
+        </section>
+      )}
 
       {/* Correspondence with the harbormaster about this record (read + reply). Present whenever
           there's a linked application — the in-progress application itself or a granted permit's
@@ -209,6 +231,16 @@ export default function PermitShow() {
       <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Cost</h2>
         <div className="rounded-xl border bg-white">
+          {/* The permit type's price — what this permit costs. Charges (below) are raised at grant. */}
+          {view.priceCents != null && view.priceCents > 0 && (
+            <div className="flex items-baseline justify-between px-4 py-3 border-b">
+              <span className="text-sm font-medium text-slate-600">{granted ? "Permit fee" : "Estimated cost"}</span>
+              <span className="text-sm font-semibold text-slate-800">
+                {money(view.priceCents)}
+                {view.billingPeriod ? ` / ${periodLabel(view.billingPeriod)}` : ""}
+              </span>
+            </div>
+          )}
           <div className="flex items-baseline justify-between px-4 py-3 border-b">
             <span className="text-sm font-medium text-slate-600">
               {view.balanceCents > 0 ? "Balance due" : "Balance"}
@@ -258,6 +290,13 @@ export default function PermitShow() {
       </section>
     </PageShell>
   );
+}
+
+// insExpired reports whether an insurance expiry date (YYYY-MM-DD) is in the past.
+function insExpired(expiry: string | undefined): boolean {
+  if (!expiry) return false;
+  const d = new Date(expiry);
+  return !Number.isNaN(d.getTime()) && d < new Date();
 }
 
 // parsePoint extracts [lng, lat] from a GeoJSON Point string, or null.

@@ -369,6 +369,22 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 		grace := rec.RenewalGraceDays
 		out.RenewalGraceDays = &grace
 	}
+	out.AppliedAt = rec.AppliedAt
+	price := rec.PriceCents
+	out.PriceCents = &price
+	if rec.BillingPeriod != "" {
+		bp := rec.BillingPeriod
+		out.BillingPeriod = &bp
+	}
+	if rec.Insurance != nil {
+		out.Insurance = &PermitInsurance{
+			InsuredName:   rec.Insurance.InsuredName,
+			Provider:      rec.Insurance.Provider,
+			PolicyNumber:  rec.Insurance.PolicyNumber,
+			EffectiveDate: rec.Insurance.EffectiveDate,
+			ExpiryDate:    rec.Insurance.ExpiryDate,
+		}
+	}
 	for _, c := range charges {
 		out.Charges = append(out.Charges, chargeToAPI(c))
 	}

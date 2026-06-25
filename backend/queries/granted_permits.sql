@@ -160,13 +160,16 @@ WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
-       pt.name AS permit_type_name,
+       pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
-       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
+       ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
+       ins.policy_number AS insurance_policy_number,
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -174,6 +177,8 @@ LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
+LEFT JOIN vessels av ON av.id = a.vessel_id
+LEFT JOIN insurance_policies ins ON ins.id = av.insurance_policy_id
 WHERE pm.id = $1;
 
 -- name: GetPermitViewByNumber :one
@@ -182,13 +187,16 @@ WHERE pm.id = $1;
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
-       pt.name AS permit_type_name,
+       pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
-       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
+       ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
+       ins.policy_number AS insurance_policy_number,
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -196,6 +204,8 @@ LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
+LEFT JOIN vessels av ON av.id = a.vessel_id
+LEFT JOIN insurance_policies ins ON ins.id = av.insurance_policy_id
 WHERE pm.permit_number = $1 AND pm.permit_number <> '';
 
 -- name: GetPermitViewByApplicationID :one
@@ -205,13 +215,16 @@ WHERE pm.permit_number = $1 AND pm.permit_number <> '';
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
-       pt.name AS permit_type_name,
+       pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
-       a.vessel_name, a.vessel_type, a.vessel_loa_ft
+       a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
+       ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
+       ins.policy_number AS insurance_policy_number,
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -219,6 +232,8 @@ LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
+LEFT JOIN vessels av ON av.id = a.vessel_id
+LEFT JOIN insurance_policies ins ON ins.id = av.insurance_policy_id
 WHERE pm.application_id = $1
 ORDER BY pm.created_at DESC
 LIMIT 1;

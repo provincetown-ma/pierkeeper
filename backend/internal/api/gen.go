@@ -1677,6 +1677,18 @@ type PermitFieldRequirement string
 // PermitFieldType defines model for PermitField.Type.
 type PermitFieldType string
 
+// PermitInsurance defines model for PermitInsurance.
+type PermitInsurance struct {
+	// EffectiveDate YYYY-MM-DD or empty
+	EffectiveDate string `json:"effectiveDate"`
+
+	// ExpiryDate YYYY-MM-DD or empty
+	ExpiryDate   string `json:"expiryDate"`
+	InsuredName  string `json:"insuredName"`
+	PolicyNumber string `json:"policyNumber"`
+	Provider     string `json:"provider"`
+}
+
 // PermitLocation defines model for PermitLocation.
 type PermitLocation struct {
 	// Kind mooring | spot | none
@@ -1836,12 +1848,18 @@ type PermitView struct {
 	// ApplicationId the source/in-progress application id
 	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
 
+	// AppliedAt the original application date/time (RFC3339)
+	AppliedAt *time.Time `json:"appliedAt,omitempty"`
+
 	// ApprovedByName the admin who granted the permit (best-effort; granted phase only)
 	ApprovedByName *string `json:"approvedByName,omitempty"`
 
 	// BalanceCents sum of owed charge amounts
-	BalanceCents int      `json:"balanceCents"`
-	Charges      []Charge `json:"charges"`
+	BalanceCents int `json:"balanceCents"`
+
+	// BillingPeriod the permit type's billing period (one_time|seasonal|annual|…)
+	BillingPeriod *string  `json:"billingPeriod,omitempty"`
+	Charges       []Charge `json:"charges"`
 
 	// Conditional granted while the holder's required profile was incomplete
 	Conditional *bool `json:"conditional,omitempty"`
@@ -1853,8 +1871,11 @@ type PermitView struct {
 	HolderEmail *string `json:"holderEmail,omitempty"`
 
 	// HolderName the holder/applicant display name
-	HolderName *string         `json:"holderName,omitempty"`
-	Location   *PermitLocation `json:"location,omitempty"`
+	HolderName *string `json:"holderName,omitempty"`
+
+	// Insurance the insurance policy linked to the application's vessel (null when none)
+	Insurance *PermitInsurance `json:"insurance,omitempty"`
+	Location  *PermitLocation  `json:"location,omitempty"`
 
 	// PeriodEnd ISO date (YYYY-MM-DD) or null
 	PeriodEnd *string `json:"periodEnd,omitempty"`
@@ -1871,6 +1892,9 @@ type PermitView struct {
 
 	// Phase application | granted
 	Phase string `json:"phase"`
+
+	// PriceCents the permit type's price (the expected cost)
+	PriceCents *int `json:"priceCents,omitempty"`
 
 	// Reference human-readable application reference (e.g. 2026-0001), when in the application phase
 	Reference *string `json:"reference,omitempty"`

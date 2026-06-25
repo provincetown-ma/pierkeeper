@@ -41,6 +41,16 @@ const grantedView = {
   renewable: false,
   renewableNow: false,
   renewalGraceDays: 0,
+  appliedAt: "2026-01-02T15:04:05Z",
+  priceCents: 12000,
+  billingPeriod: "seasonal",
+  insurance: {
+    insuredName: "Jane B. Trust",
+    provider: "Acme Marine",
+    policyNumber: "POL-123",
+    effectiveDate: "2025-06-01",
+    expiryDate: "2027-05-31",
+  },
 };
 
 function mountKey(key: string, view: Record<string, unknown>, messages: unknown[] = []) {
@@ -69,6 +79,12 @@ describe("PermitShow", () => {
     expect(screen.getByText("Kayak rack permit")).toBeInTheDocument();
     expect(screen.getByText(/Balance due/)).toBeInTheDocument();
     expect(screen.getAllByText("$120.00").length).toBeGreaterThanOrEqual(2);
+    // applied date + insurance + permit fee (the enrichments)
+    expect(screen.getByText("Applied")).toBeInTheDocument();
+    expect(screen.getByText("Insurance")).toBeInTheDocument();
+    expect(screen.getByText("Acme Marine")).toBeInTheDocument();
+    expect(screen.getByText("POL-123")).toBeInTheDocument();
+    expect(screen.getByText("Permit fee")).toBeInTheDocument();
   });
 
   it("omits the owner email when the server didn't include it (non-holder/non-admin gating)", async () => {
