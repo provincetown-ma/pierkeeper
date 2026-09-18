@@ -65,11 +65,13 @@ func renewableNow(renewable bool, periodEnd *time.Time, graceDays int, today tim
 // Guards (→ ErrNotRenewable, handler 409): the type isn't renewable, the permit has no expiry,
 // or the renewal window is closed (today > period_end + renewal_grace_days). An unknown permit
 // (or not the caller's) → ErrNotFound (handler 404).
-func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID) error {
+func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID, host string) error {
 	today := time.Now().UTC()
 	var (
 		holderName string
 		typeName   string
+		// renewInvoiceID wraps the renewal charge (uuid.Nil for a $0 type) — emailed post-commit.
+		renewInvoiceID uuid.UUID
 	)
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		p, e := q.GetPermitForRenewal(ctx, gen.GetPermitForRenewalParams{ID: permitID, HolderUserID: holder})
@@ -107,9 +109,10 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 		}
 
 		// Raise the renewal permit_fee charge (offline; 'owed') for the new term, snapshotting the
-		// type price + GL code — same shape as the grant charge. Skip a free ($0) type.
+		// type price + GL code — same shape as the grant charge, wrapped in a fresh system
+		// invoice (emailed post-commit). Skip a free ($0) type.
 		if p.PriceCents > 0 {
-			if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+			chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 				TenantID:     tenantID,
 				HolderUserID: holder,
 				Kind:         "permit_fee",
@@ -117,7 +120,11 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 				Description:  p.PermitTypeName + " permit renewal",
 				AmountCents:  p.PriceCents,
 				GlCode:       p.GlCode,
-			}); e != nil {
+			})
+			if e != nil {
+				return e
+			}
+			if renewInvoiceID, e = invoiceForCharge(ctx, q, tenantID, holder, chargeID, p.PermitTypeName+" permit renewal"); e != nil {
 				return e
 			}
 		}
@@ -145,8 +152,12 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 	if err != nil {
 		return err
 	}
-	// Best-effort, after commit: the renewed permit's number is now pending; the HM must assign
-	// a new one (reuses the existing pending badge + assign-number flow).
+	// Best-effort, after commit: the renewal invoice email to the holder, then the HM
+	// notify — the renewed permit's number is now pending; the HM must assign a new one
+	// (reuses the existing pending badge + assign-number flow).
+	if renewInvoiceID != uuid.Nil {
+		_ = s.SendInvoiceEmail(ctx, tenantID, renewInvoiceID, host)
+	}
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil
 }

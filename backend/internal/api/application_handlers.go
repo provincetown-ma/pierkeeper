@@ -450,7 +450,7 @@ func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) 
 	if !okT || !okI || !id.IsTenantMember() {
 		return RenewPermit401Response{}, nil
 	}
-	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id)
+	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, hostFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
 		return RenewPermit404Response{}, nil

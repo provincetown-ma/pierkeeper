@@ -164,6 +164,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var applicantUserID uuid.UUID // lifted out of the tx for the post-commit email tracking record
 	var permitTypeName string     // captured for the confirmation/notify emails
 	var waitlisted bool           // resolved type's waitlist was open → app landed on the waitlist
+	var waitlistInvoiceID uuid.UUID // invoice wrapping the waitlist fee (uuid.Nil = no fee)
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// 1. resolve applicant. The seamless-created account's display_name is sourced from the
@@ -531,9 +532,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		appID = app.ID
 		applicantUserID = userID
 		waitlisted = waitlistApp
-		// A new application joining the waitlist raises the type's waitlist fee (if any).
+		// A new application joining the waitlist raises the type's waitlist fee (if any),
+		// wrapped in an invoice emailed post-commit.
 		if waitlistApp {
-			if e := s.raiseWaitlistFee(ctx, q, tenantID, appID, permitTypeID, userID); e != nil {
+			if waitlistInvoiceID, e = s.raiseWaitlistFee(ctx, q, tenantID, appID, permitTypeID, userID); e != nil {
 				return e
 			}
 		}
@@ -552,6 +554,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	if waitlisted {
 		if toEmail != "" {
 			s.sendWaitlisted(ctx, tenantID, in.Host, toEmail, created, permitTypeName, emailTo)
+		}
+		if waitlistInvoiceID != uuid.Nil {
+			_ = s.SendInvoiceEmail(ctx, tenantID, waitlistInvoiceID, in.Host) // best-effort
 		}
 	} else {
 		if toEmail != "" {
@@ -843,6 +848,9 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	// grantedPermitID is the permit minted on a granted transition; threaded to the granted
 	// status email so it can link the holder straight to their permit page.
 	var grantedPermitID uuid.UUID
+	// grantInvoiceID is the invoice wrapping the grant's permit-fee charge (uuid.Nil for
+	// a $0 type) — emailed post-commit alongside the status email.
+	var grantInvoiceID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -1124,11 +1132,12 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				}
 			}
 
-			// Raise the permit-fee charge (offline; status 'owed') for this grant. Skip
-			// entirely when the type is free ($0). The charge references the new permit;
-			// application_id is left null.
+			// Raise the permit-fee charge (offline; status 'owed') for this grant and wrap
+			// it in a fresh system invoice (one lifecycle event → one invoice → one email
+			// post-commit). Skip entirely when the type is free ($0). The charge references
+			// the new permit; application_id is left null.
 			if gi.PriceCents > 0 {
-				if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+				chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 					TenantID:     tenantID,
 					HolderUserID: app.UserID,
 					Kind:         "permit_fee",
@@ -1136,7 +1145,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					Description:  gi.Name + " permit",
 					AmountCents:  gi.PriceCents,
 					GlCode:       gi.GlCode,
-				}); e != nil {
+				})
+				if e != nil {
+					return e
+				}
+				if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, gi.Name+" permit"); e != nil {
 					return e
 				}
 			}
@@ -1155,6 +1168,9 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		return err
 	}
 	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+	if grantInvoiceID != uuid.Nil {
+		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
+	}
 	if needsNumber {
 		// Best-effort, after commit: a boater-driven grant landed without a number; the HM
 		// must assign one in Permits to finalize.
