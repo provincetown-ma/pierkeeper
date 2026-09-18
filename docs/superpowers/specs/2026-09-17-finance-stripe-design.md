@@ -68,8 +68,11 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
     sign-up at checkout — the platform's **first self-registration surface**
     (creates a normal global identity + tenant membership via the existing
     auto-join machinery; an email that already has an identity is prompted to log
-    in or reset instead). The approval-based apply flow keeps its existing
-    anonymous seamless-apply behavior — only *purchase* requires auth.
+    in or reset instead). A brand-new email registers **without inbox
+    verification** — deliberately the same stance as today's seamless apply; the
+    existing verify/claim machinery applies afterward. The approval-based apply
+    flow keeps its existing anonymous seamless-apply behavior — only *purchase*
+    requires auth.
 
 ## Architecture
 
@@ -202,7 +205,10 @@ Onboarding started → Ready to accept payments.
   uploads) to complete before payment — the permit-show "outstanding
   requirements" pattern. Balance items always belong to the signed-in account.
 - **`POST /checkout`** (`RequireTenant`+`RequireAuth`, one tenant tx):
-  re-validate everything. Each instant item
+  re-validate everything — including that **every balance item belongs to the
+  signed-in holder** (a per-origin localStorage cart can carry items added under
+  a different login on the same browser; non-owned items → 400 listing them, so
+  the web can drop them from the cart). Each instant item
   becomes a real application in **`pending_payment`** status — full submit-side
   validation plus the **approve gate** (required-to-approve fields/documents,
   profile completeness) enforced *now*, so the later auto-grant cannot fail — which
@@ -340,8 +346,10 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
 2. **Invoices** — entity + numbering + backfill, auto-generation from lifecycle
    charges, email + tracking, boater invoice page, HM manual invoices/resend/void,
    invoice-level offline record-payment (payments rows).
-3. **Online payments** — cart, `POST /checkout`, Checkout sessions on connected
-   accounts, success/expiry webhooks, convenience fee, instant-purchase permit-type
+3. **Online payments** — cart, the checkout log-in gate + inline sign-up (the
+   first self-registration endpoint, unverified-email stance per decision 10),
+   `POST /checkout`, Checkout sessions on connected accounts, success/expiry
+   webhooks + cancel teardown, convenience fee, instant-purchase permit-type
    flag + `pending_payment` + auto-grant, refunds.
 4. **Reports** — the three reports + CSV export.
 
