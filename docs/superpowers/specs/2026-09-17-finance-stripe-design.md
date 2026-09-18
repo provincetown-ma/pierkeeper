@@ -156,6 +156,11 @@ Onboarding started → Ready to accept payments.
 
 - **Auto-generation:** every lifecycle event that raises charges wraps them in an
   invoice — grant, renewal, waitlist fee. One event → one invoice → emailed.
+  **Exception — checkout-created invoices are never emailed:** an invoice created
+  by `POST /checkout` (instant-purchase items) documents a purchase being paid in
+  that same session; emailing it would double-message the boater (they get the
+  granted/receipt flow instead). Invoice email is only for charges raised outside
+  an active checkout.
 - **Manual invoices:** HM picks the boater, adds lines (description · amount · GL
   code via find-or-create combobox), optional memo → issue + email. Lines are
   `kind='manual'` charges, so they flow into reports like everything else.
@@ -181,7 +186,10 @@ Onboarding started → Ready to accept payments.
   in "Add to cart"; fields/spot/profile validated at add time) and **balance items**
   (an "Add to payment" affordance on owed invoices). Signed-in boaters mix both;
   anonymous visitors can buy instant items via the seamless-apply unclaimed-account
-  pattern (email required) but must sign in to pay existing balances.
+  pattern (email required) but must sign in to pay existing balances. A type whose
+  approve gate includes a required **document** field is effectively
+  sign-in-required for instant purchase (`POST /documents` needs auth) — the cart
+  prompts sign-in for such types instead of dead-ending at checkout.
 - **`POST /checkout`** (one tenant tx): re-validate everything. Each instant item
   becomes a real application in **`pending_payment`** status — full submit-side
   validation plus the **approve gate** (required-to-approve fields/documents,
@@ -203,21 +211,35 @@ Onboarding started → Ready to accept payments.
   with an empty permit number, flowing into the existing pending-number machinery
   (HM email + badge, assign-number endpoint). New state-machine transitions:
   `pending_payment → granted | withdrawn` only.
-- **`checkout.session.expired` / cancel:** payment → `failed`; pending applications
-  → `withdrawn` (system actor); their charges voided; spot/capacity released. The
-  cart itself is untouched client-side, so the boater can retry.
-- **Success page:** return URL carries our payment id; the page shows "processing"
-  until the payment reads `succeeded` (short poll of a boater-scoped payment-status
-  read), then clears the cart and links the receipts/permits.
+- **Teardown (`checkout.session.expired` or cancel):** payment → `failed`; pending
+  applications → `withdrawn` (system actor); their charges voided;
+  **checkout-created invoices → `void`** (pre-existing invoices behind balance
+  items stay `open` — they were owed before and still are); spot/capacity
+  released. Stripe emits **no webhook on the cancel URL** — the session would hold
+  its reservation until the ~30-min expiry — so the cancel return page calls a
+  teardown endpoint that expires the session via the Stripe API server-side; the
+  `checkout.session.expired` webhook is the idempotent backstop for abandoned
+  tabs. The cart itself is untouched client-side, so the boater can retry.
+- **Success page:** the return URL carries the Checkout Session id (an
+  unguessable bearer secret only the payer's browser holds). The page polls
+  `GET /checkout/status?session=…` (tenant-required, **no auth** — returns only
+  status + total, no PII — so the anonymous seamless-apply buyer isn't locked
+  out), shows "processing" until `succeeded`, then clears the cart. Signed-in
+  holders get links to their receipts/permits; anonymous buyers get "check your
+  email" (the granted + claim-account emails).
 
 ### Refunds
 
-- HM Refund button on a paid payment/invoice (confirm dialog). Card:
-  `CreateRefund` on the connected account → on API success the payment, its
-  charges, and invoice(s) flip to `refunded` + `refunded_at`; the `charge.refunded`
-  webhook is the idempotent confirmation (and catches dashboard-initiated refunds).
-  Offline: "Mark refunded" (record-keeping; the HM returns the money by check).
-  `refunded_by` audits the actor.
+- HM Refund button on a paid payment/invoice. **Refund scope is the whole
+  payment** (full refunds only in v1): one payment may have settled charges across
+  several invoices, so the confirm dialog lists every invoice/charge it covers
+  before the HM commits. Card: `CreateRefund` on the connected account → on API
+  success the payment, its charges, and every covered invoice flip to `refunded` +
+  `refunded_at`; the `charge.refunded` webhook is the idempotent confirmation (and
+  catches dashboard-initiated refunds). Offline: "Mark refunded" (record-keeping;
+  the HM returns the money by check). `refunded_by` audits the actor. Refunding a
+  payment **never revokes an auto-granted permit** — revoke stays the separate,
+  explicit HM action.
 
 ### Reports
 
@@ -244,7 +266,9 @@ picker, on-screen table + "Download CSV" (streamed `encoding/csv`, same query):
 - Boater (`RequireTenant`+`RequireAuth` unless noted): `GET /invoices/mine`,
   `GET /invoices/{id}` (owner-or-admin), `POST /checkout` (auth optional —
   anonymous instant purchase uses the seamless-apply pattern),
-  `GET /payments/{id}/status` (holder-scoped, for the success page).
+  `GET /checkout/status?session=…` (tenant-required, no auth — keyed by the
+  unguessable session id; status + total only) and `POST /checkout/cancel`
+  (same keying — the cancel-return teardown).
 - Webhook: `POST /api/v1/webhooks/stripe` (top-level, signature-guarded).
 - `PermitTypeInput`/`PermitType` gain `instantPurchase` + `glCodeId` (replacing
   free-text `glCode` on input; reads carry both id and resolved code text).
@@ -295,7 +319,11 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
 
 1. **Finances setup** — GL registry + migration off free-text, `GLCodeSelect`,
    finance settings (convenience fee), Stripe Connect onboarding + status +
-   `account.updated` webhook, `/admin/finances` page.
+   `account.updated` webhook, `/admin/finances` page. The plan must inventory
+   every query reading `permit_types.gl_code` (`GetPermitTypeGrantInfo`,
+   `GetPermitTypeWaitlistFee`, `ListPermitTypes`/`Create`/`Update`, the
+   `granted_permits.sql` detail read, …) — after the column drop, raise-time
+   snapshot paths join `gl_codes`; migration + query changes land together.
 2. **Invoices** — entity + numbering + backfill, auto-generation from lifecycle
    charges, email + tracking, boater invoice page, HM manual invoices/resend/void,
    invoice-level offline record-payment (payments rows).
