@@ -18,8 +18,9 @@
 
 - **Direct charges.** Every Checkout Session is created **on the tenant's connected account** (`params.SetStripeAccount(acctID)`), so the town is merchant of record and funds settle to its bank. No application fee.
 - **Who may pay:** the invoice's **holder only** (admin-initiated payment is out of scope — the HM records offline payments instead). Unknown invoice / not yours → **404** (the no-leak rule). Payable only when `status='open'` and `balanceCents > 0`, and only when the town's `charges_enabled` is true (else **409 `ErrPaymentsUnavailable`**).
-- **Convenience fee:** when `finance_settings.convenience_fee_mode='pass_through'`, session creation raises ONE `convenience_fee` charge (`owed`, attached to the same invoice, GL = the configured fee code, description `"Card processing fee"`) so **the invoice always tells the truth about what's being charged**; it is a Checkout line item like every other line. Fee math is the pure, unit-tested `ConvenienceFeeCents(subtotal, percentBp, fixedCents) = round(subtotal*bp/10000) + fixed`. Absorb mode adds nothing.
-- **One pending payment per session:** session creation inserts a `payments` row (`status='pending'`, `method='card'`, `stripe_checkout_session_id` — the partial-unique index is the webhook idempotency key, amount = owed total *including* the fee).
+- **Convenience fee:** when `finance_settings.convenience_fee_mode='pass_through'`, session creation raises ONE `convenience_fee` charge (`owed`, attached to the same invoice, **`payment_id` = the session's payment**, GL = the configured fee code, description `"Card processing fee"`) so **the invoice always tells the truth about what's being charged**; it is a Checkout line item like every other line. Fee math is the pure, unit-tested `ConvenienceFeeCents(subtotal, percentBp, fixedCents) = round(subtotal*bp/10000) + fixed`. Absorb mode adds nothing.
+  ⚠️ **Restart safety (a money bug if skipped):** a boater can start checkout, wander off without hitting the cancel URL, and start again before Stripe's ~30-minute expiry. So session creation **first voids any still-owed `convenience_fee` on the invoice**, and the subtotal is computed *after* that — otherwise the second run would charge a fee on a fee-inflated subtotal and send a stale fee line. Symmetrically, abandonment voids **only the fee charge belonging to THAT payment** (`payment_id`-scoped), so a late `checkout.session.expired` for an abandoned session can never void a newer session's fee.
+- **One pending payment per session:** session creation inserts a `payments` row (`status='pending'`, `method='card'`, `stripe_checkout_session_id` — the partial-unique index is the webhook idempotency key, amount = owed total *including* the fee). **A payment reaches its invoice through its charges** (`charges.payment_id`), never a column on `payments` — slice 3b's mixed cart can span several invoices, so a singular `payments.invoice_id` would be wrong. In the *pending* state no real line carries the payment id yet, so the two flows that need the invoice before settlement get it explicitly: the **cancel URL carries `&invoice={id}`** (our own URL; the unguessable session id plus holder-scoping is the security boundary) and the webhook reads `session.Metadata["invoiceId"]`.
 - **Settlement (`checkout.session.completed`)**: payment → `succeeded` (+`succeeded_at`, `stripe_payment_intent_id`), every owed line of the invoice → `paid` (method `card`, reference = the payment-intent id, `payment_id`), invoice status synced → `paid`. **Idempotent**: re-delivery finds the payment already `succeeded` and no-ops.
 - **Abandonment (`checkout.session.expired`, or the boater returning to the cancel URL):** payment → `failed`; **only the convenience-fee charge is voided** (the original lines stay owed — the invoice is still due); invoice status synced. The cancel-return endpoint proactively calls `ExpireCheckoutSession` (Stripe emits no webhook on cancel) and is idempotent with the webhook.
 - **Refunds are whole-payment, full-amount** (partial is future work): `CreateRefund` on the connected account → payment `refunded` (+`refunded_at`/`refunded_by`), its charges → `refunded` (+`refunded_at`), every invoice those charges belong to → `refunded`. `charge.refunded` is the idempotent confirmation **and** catches dashboard-initiated refunds. Refunding never revokes a permit (explicit, per spec). Offline payments (cash/check/other) get a record-keeping-only "mark refunded" — same ledger effect, no Stripe call.
@@ -131,7 +132,8 @@ type CheckoutRequest struct {
 	SuccessURL string
 	CancelURL  string
 	Email      string            // prefills the payer's email
-	Metadata   map[string]string // our payment id, invoice id
+	Metadata   map[string]string // {"invoiceId": …} — the payment id does NOT exist yet
+	                             // at session-create time (see Task 4 ordering)
 }
 
 // CheckoutSession is the created session: its id + the URL to send the payer to.
@@ -170,7 +172,18 @@ type FakeSession struct {
 
 `CreateCheckoutSession` mints `cs_fake%03d` + URL `https://checkout.stripe.example/pay/{id}`, stores the session, returns it. `ExpireCheckoutSession` marks `Expired` (unknown id → error). `CreateRefund` appends the intent id (unknown account → error is fine; keep it permissive). Guard everything with the existing mutex.
 
-- [ ] **Step 2.3: StripeProvider** (`stripe.go`) — real implementation. Verify against the fetched v82 module (`go doc github.com/stripe/stripe-go/v82 CheckoutSessionParams`) and adapt names if they differ:
+- [ ] **Step 2.3: StripeProvider** (`stripe.go`) — real implementation. **Accessor names verified against the vendored v82.5.1** (do NOT use `V1CheckoutSessions`/`V1Refunds` — they don't exist in this version): the aggregate exposes `p.api.CheckoutSessions` (`*checkoutsession.Client`) and `p.api.Refunds` (`*refund.Client`), and **their methods take no `ctx` argument** — ctx rides on `params.Context`, exactly like the existing `CreateAccount`:
+
+```go
+sess, err := p.api.CheckoutSessions.New(params)              // → sess.ID, sess.URL
+_, err := p.api.CheckoutSessions.Expire(sessionID, &stripe.CheckoutSessionExpireParams{ /* .Context, .SetStripeAccount(acct) */ })
+_, err := p.api.Refunds.New(&stripe.RefundParams{PaymentIntent: stripe.String(intentID) /* + .Context, .SetStripeAccount(acct) */ })
+```
+
+Everything in the params block below is verified to exist in v82.5.1
+(`CheckoutSessionParams{Mode, LineItems, SuccessURL, CancelURL, CustomerEmail}`,
+`CheckoutSessionLineItemParams`, `…PriceDataParams`, `…ProductDataParams`,
+`CheckoutSessionModePayment`, `CurrencyUSD`, `AddMetadata`, `SetStripeAccount`):
 
 ```go
 func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req CheckoutRequest) (CheckoutSession, error) {
@@ -209,7 +222,8 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 }
 ```
 
-plus `ExpireCheckoutSession` (`V1CheckoutSessions.Expire`) and `CreateRefund` (`V1Refunds.Create` with `PaymentIntent`), both `SetStripeAccount(accountID)`. **If the v82 accessor names differ** (e.g. `p.api.CheckoutSessions.New`), follow what `go doc` reports — the plan's contract is the behavior, not the method spelling.
+plus `ExpireCheckoutSession` and `CreateRefund` per the verified spellings above, both
+setting `.Context` + `.SetStripeAccount(accountID)` on the params.
 
 - [ ] **Step 2.4:** `go build ./...` clean; `go test ./internal/finance/` passes. **Commit:** `feat(finance): PaymentProvider gains Checkout + Refund (fake + stripe impls)`.
 
@@ -263,21 +277,44 @@ UPDATE charges SET status='refunded', refunded_at=now()
 WHERE payment_id=$1 AND status='paid'
 RETURNING invoice_id;
 
--- name: VoidConvenienceFeeForInvoice :exec
--- Abandoned checkout: only the fee line is cancelled; the real lines stay owed.
+-- name: VoidOwedFeeChargesForInvoice :exec
+-- Restart safety: clear any stale pass-through fee before a NEW session is priced, so a
+-- re-started checkout never charges a fee on a fee-inflated subtotal.
 UPDATE charges SET status='void'
 WHERE invoice_id=$1 AND kind='convenience_fee' AND status='owed';
 
+-- name: VoidFeeChargeForPayment :exec
+-- Abandonment teardown: void only the fee raised by THIS payment's session (never a
+-- newer session's fee), leaving the real lines owed — the invoice is still due.
+UPDATE charges SET status='void'
+WHERE payment_id=$1 AND kind='convenience_fee' AND status='owed';
+
 -- name: ListOwedChargesForInvoice :many
+-- Priced AFTER VoidOwedFeeChargesForInvoice, so no fee line can be in the subtotal.
 SELECT id, description, amount_cents FROM charges
 WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at;
 
 -- name: CreateFeeCharge :one
--- The pass-through convenience fee, attached to the invoice being paid.
-INSERT INTO charges (tenant_id, holder_user_id, kind, invoice_id, description, amount_cents, gl_code)
-VALUES ($1, $2, 'convenience_fee', $3, $4, $5, $6)
+-- The pass-through convenience fee, attached to the invoice being paid AND to the
+-- payment whose session raised it (payment_id makes the teardown precise).
+INSERT INTO charges (tenant_id, holder_user_id, kind, invoice_id, payment_id, description, amount_cents, gl_code)
+VALUES ($1, $2, 'convenience_fee', $3, $4, $5, $6, $7)
 RETURNING id;
+
+-- name: GetPaymentByIntent :one
+-- The charge.refunded webhook arrives with only the payment-intent id.
+SELECT id, holder_user_id, amount_cents, method, status
+FROM payments WHERE stripe_payment_intent_id = $1;
 ```
+
+- [ ] **Step 3.1b: `payment_id` must reach the API.** `ListChargesForInvoice`
+  (`backend/queries/invoices.sql`) does **not** select `payment_id` today, and
+  `billing.Charge` has no such field — so the HM Refund button would have no payment to
+  refund. Add `payment_id` to that query's column list, add
+  `PaymentID *uuid.UUID \`json:"paymentId"\`` to `billing.Charge` +
+  `invoiceChargesToDTO`, and add nullable `paymentId` to the `Charge` OpenAPI schema
+  (additive). The `Invoice` DTO's `PaymentID` (Task 6) is then simply the first settled
+  line's payment id.
 
 - [ ] **Step 3.2:** `make sqlc` → clean. Inspect the generated row/param structs and note the exact field names for Task 4. **Commit:** `feat(finance): card-payment + refund queries`.
 
@@ -322,33 +359,60 @@ type CheckoutStatus struct {
 func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin string) (CheckoutStart, error)
 ```
 
-Sequence (one `WithTenantTx` for the ledger work; the provider call happens INSIDE it so a
-provider failure rolls back the fee charge + pending payment):
-1. `s.provider == nil` → `ErrNotConfigured`.
-2. Connected account: `s.store.Queries().GetStripeAccountForTenant(ctx, tid)` (non-RLS) → `pgx.ErrNoRows` or `!ChargesEnabled` → `ErrPaymentsUnavailable`.
-3. In-tx: `q.GetInvoice(invoiceID)` → `pgx.ErrNoRows` → `billing.ErrInvoiceNotFound`; holder mismatch → `billing.ErrInvoiceNotFound` (no leak); `Status != "open"` → `ErrNothingOwed`.
-4. `q.ListOwedChargesForInvoice` → subtotal; `len == 0` → `ErrNothingOwed`.
-5. Settings: `q.GetFinanceSettings(tid)` (row-missing → defaults, mirroring `GetSettings`). If `pass_through` **and** a fee GL code is set: `fee := ConvenienceFeeCents(subtotal, bp, fixed)`; when `fee > 0`, resolve the code text (`q.GetGLCode`) and `q.CreateFeeCharge(... "Card processing fee" ...)`; append a line.
-6. `q.CreatePendingCardPayment(tid, holderID, subtotal+fee, sessionPlaceholder)` — **note the ordering problem:** the session id isn't known until the provider call. Resolve it by creating the payment row FIRST with the session id we get back — i.e. call the provider *before* the insert but *inside* the tx, passing `Metadata{"invoiceId":…}`; then insert with the real session id and finally `AddMetadata` isn't re-sent (metadata carries the invoice id, which is enough for the webhook; the payment is looked up by session id).
-7. Return `CheckoutStart{URL, SessionID}`.
+**Exact ordering** (one `WithTenantTx` around the ledger work; the provider call sits INSIDE
+it so a provider failure rolls the fee charge + pending payment back — note in the code that
+this deliberately holds a pgx connection across a network call, accepted for atomicity):
 
-Success/cancel URLs from the caller's `origin` (the handler builds it with the existing `webOrigin(hostFrom(ctx))`): `origin + "/checkout/return?session={CHECKOUT_SESSION_ID}"` and `origin + "/checkout/return?session=…&cancel=1"` — **use Stripe's literal `{CHECKOUT_SESSION_ID}` placeholder in the success URL** so the page can poll without us threading ids.
+1. `s.provider == nil` → `ErrNotConfigured`.
+2. Connected account: `s.store.Queries().GetStripeAccountForTenant(ctx, tid)` (non-RLS) →
+   `pgx.ErrNoRows` or `!ChargesEnabled` → `ErrPaymentsUnavailable`.
+3. In-tx: `q.GetInvoice(invoiceID)` → `pgx.ErrNoRows` → `billing.ErrInvoiceNotFound`; holder
+   mismatch → `billing.ErrInvoiceNotFound` (no leak); `Status != "open"` → `ErrNothingOwed`.
+4. **`q.VoidOwedFeeChargesForInvoice(invoiceID)`** — restart safety, BEFORE pricing.
+5. `q.ListOwedChargesForInvoice` → lines + subtotal; `len == 0` → `ErrNothingOwed`.
+6. Settings: `q.GetFinanceSettings(tid)` (row-missing → defaults, mirroring `GetSettings`).
+   `pass_through` **and** a fee GL code set → `fee := ConvenienceFeeCents(subtotal, bp, fixed)`.
+7. **Provider call** (needs the final amount, so it follows the fee math):
+   `CreateCheckoutSession{AccountID, Lines: lines + optional fee line, SuccessURL, CancelURL,
+   Email, Metadata: {"invoiceId": invoiceID.String()}}` → session id + URL.
+8. `q.CreatePendingCardPayment(tid, holderID, subtotal+fee, session.ID)` → **paymentID**.
+9. When `fee > 0`: resolve the code text (`q.GetGLCode`) and
+   `q.CreateFeeCharge(tid, holderID, invoiceID, paymentID, "Card processing fee", fee, code)`
+   — created AFTER the payment so it carries `payment_id` (the precise teardown key).
+10. Return `CheckoutStart{URL, SessionID}`.
+
+URLs are built from the caller's `origin` (handler: `webOrigin(hostFrom(ctx))`):
+- success → `origin + "/checkout/return?session={CHECKOUT_SESSION_ID}"` — **Stripe's literal
+  `{CHECKOUT_SESSION_ID}` placeholder**, which Stripe substitutes, so the page polls without
+  us threading ids.
+- cancel → `origin + "/checkout/return?cancel=1&session=" + session.ID + "&invoice=" + invoiceID`
+  — the invoice id rides along because a pending payment has no DB link to its invoice yet
+  (see the semantics note); `CancelCheckout` takes it as a parameter.
 
 - [ ] **Step 4.3: `CheckoutStatusFor`** — holder-scoped poll:
 
 ```go
 func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID, sessionID string) (CheckoutStatus, error)
 ```
-`GetPaymentBySession` → no rows → `billing.ErrInvoiceNotFound` (handler → 404); `HolderUserID != holderID` → same 404; else the status snapshot (invoice id via the payment's charges — `ListChargesForInvoice` isn't keyed by payment, so add the invoice id to the metadata path: simplest is to look up one charge by `payment_id`; if none yet (pending), return nil invoice id).
+`GetPaymentBySession` → no rows → `billing.ErrInvoiceNotFound` (handler → 404);
+`HolderUserID != holderID` → the same 404; else the status snapshot. **`InvoiceID` is
+populated only once lines carry the payment id** (i.e. after settlement, via a small
+`GetInvoiceIDForPayment :one` → `SELECT invoice_id FROM charges WHERE payment_id=$1 AND
+invoice_id IS NOT NULL LIMIT 1`; add it to `payments.sql`). While `pending` it is nil — the
+return page shows "processing…" and doesn't need it.
 
 - [ ] **Step 4.4: `CancelCheckout`** — the cancel-return teardown:
 
 ```go
 // CancelCheckout abandons an open session when the payer backs out (Stripe emits no
-// webhook for that). Idempotent with the expired-webhook path.
-func (s *Service) CancelCheckout(ctx context.Context, tid, holderID uuid.UUID, sessionID string) error
+// webhook for that). invoiceID comes from the cancel URL we built. Idempotent with the
+// expired-webhook path.
+func (s *Service) CancelCheckout(ctx context.Context, tid, holderID uuid.UUID, sessionID string, invoiceID uuid.UUID) error
 ```
-Look up the payment (holder-scoped, same 404 rule); if not `pending`, return nil (already settled/failed). Best-effort `provider.ExpireCheckoutSession(acct, sessionID)` (ignore its error — the webhook is the backstop), then the shared `failPaymentTx` helper (Task 5) so both paths do exactly the same ledger work.
+Look up the payment (holder-scoped, same 404 rule); if not `pending`, return nil (already
+settled/failed). Best-effort `provider.ExpireCheckoutSession(acct, sessionID)` (ignore its
+error — the webhook is the backstop), then call the SAME `FailCheckout` the expired webhook
+uses, so both paths do identical ledger work.
 
 - [ ] **Step 4.5:** `go build ./...`; **Commit:** `feat(finance): invoice checkout — session create, status, cancel`.
 
@@ -366,16 +430,29 @@ Look up the payment (holder-scoped, same 404 rule); if not `pending`, return nil
 // a re-delivered webhook updates 0 rows and returns nil.
 func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, sessionID, paymentIntentID string) error
 ```
-One `WithTenantTx`: `GetPaymentBySession` (no rows → nil, ack-and-ignore); `MarkPaymentSucceeded` → 0 rows → return nil (already settled); find the invoice via the fee/owed charges — resolve it from the session metadata is unavailable here, so look it up by **the invoice id stored on the payment's charges**… none exist yet. **Resolution: pass the invoice id explicitly** — the webhook reads it from `session.Metadata["invoiceId"]` (we set it at creation) and hands it to `SettleCheckout(ctx, tid, sessionID, intentID, invoiceID)`. Then `MarkPaymentChargesPaid(paymentID, invoiceID, intentID)` + `billing.SyncInvoiceStatusTx(ctx, q, invoiceID)`.
+**Final signature** (the invoice id is threaded in, because a pending payment has no DB link
+to its invoice — the webhook reads it from `session.Metadata["invoiceId"]`, which Step 4.2
+set at creation):
+
+```go
+func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, sessionID, paymentIntentID string, invoiceID uuid.UUID) error
+```
+One `WithTenantTx`: `GetPaymentBySession` (no rows → nil, ack-and-ignore);
+`MarkPaymentSucceeded(paymentID, intentID)` → **0 rows → return nil** (already settled —
+this is the idempotency gate); `MarkPaymentChargesPaid(paymentID, invoiceID, intentID)`;
+`billing.SyncInvoiceStatusTx(ctx, q, invoiceID)`.
 
 - [ ] **Step 5.2: `FailCheckout`** — shared by the expired webhook and `CancelCheckout`:
 
 ```go
-// FailCheckout marks an abandoned session's payment failed and voids ONLY its
-// convenience-fee line (the real lines stay owed — the invoice is still due).
+// FailCheckout marks an abandoned session's payment failed and voids ONLY the
+// convenience-fee line that payment raised (the real lines stay owed — the invoice is
+// still due; a newer session's fee is untouched because the void is payment-scoped).
 func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, sessionID string, invoiceID uuid.UUID) error
 ```
-`MarkPaymentFailed` (0 rows → nil), `VoidConvenienceFeeForInvoice`, `SyncInvoiceStatusTx`.
+`GetPaymentBySession` (no rows → nil), `MarkPaymentFailed(paymentID)` → **0 rows → return nil**
+(already settled/failed — idempotent), `VoidFeeChargeForPayment(paymentID)`,
+`SyncInvoiceStatusTx(invoiceID)`.
 
 - [ ] **Step 5.3: refunds** (`refunds.go`):
 
@@ -424,7 +501,18 @@ Cases (each unmarshals `event.Data.Raw` into a minimal struct, resolves the tena
   - `GET /checkout/status` (query `session`, required) — `getCheckoutStatus` → 200 `CheckoutStatus {status, amountCents, invoiceId?}`; 401; 404.
   - `POST /checkout/cancel` (body `{session}`) — `cancelCheckout` → 204; 401; 404.
   - `POST /admin/payments/{id}/refund` — `refundPayment` → 204; 401; 403; 404; **409** (not refundable).
-  Also extend the `Invoice` schema with **`payable: boolean`** (computed: status open, balance > 0, and the tenant's `charges_enabled`) so the web can show the Pay button without a second round-trip. Run `make generate`.
+  Also extend the `Invoice` schema with **two computed fields** the web needs (both must be
+  in this step's generate, not discovered later in Task 8):
+  - **`payable: boolean`** — status `open` AND `balanceCents > 0` AND the tenant's
+    `charges_enabled`. `invoiceToAPI` is a pure mapper with no service access, so thread a
+    `payable bool` (or a small `chargesEnabled` flag) into it at **all three call sites**
+    (`GetInvoice`, `ListInvoices`, `ListMyInvoices`), sourced once per request from
+    `s.finance.Status(ctx, tid).ChargesEnabled`.
+  - **`paymentId: uuid, nullable`** — the settled payment to refund, taken from the first
+    line whose `paymentId` is set (available because Step 3.1b adds `payment_id` to
+    `ListChargesForInvoice` + `billing.Charge` + the `Charge` schema). The HM Refund button
+    (Task 8.3) reads exactly this.
+  Run `make generate`.
 
 - [ ] **Step 6.3: handlers** (`checkout_handlers.go`) — mirror the established idioms (`tenancy.FromContext` + `auth.IdentityFrom` + `id.IsTenantMember()` for boater routes; `adminTenant` for the refund). Map: `finance.ErrNotConfigured`/`ErrPaymentsUnavailable`/`ErrNothingOwed` → 409, `billing.ErrInvoiceNotFound` → 404, `finance.ErrNotRefundable` → 409. Build `origin` via the existing `webOrigin(hostFrom(ctx))`.
 
@@ -440,13 +528,24 @@ Cases (each unmarshals `event.Data.Raw` into a minimal struct, resolves the tena
 
 - [ ] **Step 7.1:** `checkout_e2e_test.go` — build on `setupMapAPI` + the `glCodeID`/`completeProfile` helpers; drive the fake provider via `e.fakeStripe`. Scenarios:
   1. **Not connected → 409:** with no `tenant_stripe_accounts` row, `POST /invoices/{id}/checkout` → 409.
-  2. **Connect + enable** (`POST /admin/finance/connect`, then `e.fakeStripe.SetFlags(acct, true, true)`), grant a priced type to a holder → an open invoice exists.
+  2. **Connect + enable:** `POST /admin/finance/connect`, `e.fakeStripe.SetFlags(acct, true, true)`,
+     then **`GET /admin/finance/status`** — the status read is what PERSISTS `charges_enabled`
+     onto `tenant_stripe_accounts`, and Step 4.2 reads that DB row (skip it and scenario 3
+     409s). Then grant a priced type to a holder → an open invoice exists.
   3. **Absorb mode:** start checkout → 200 with a fake URL; the fake session's lines mirror the invoice's owed charges exactly (no fee line); a `payments` row exists `pending`/`card` with the session id; the invoice is unchanged.
   4. **Not yours / unknown → 404** (stranger client; random uuid).
   5. **Settlement:** post a signed `checkout.session.completed` (reuse `stripeSign`, `account` = the connected id, metadata `invoiceId`) → 200; payment `succeeded` with the intent id; every line `paid` with method `card`; invoice `paid`; `GET /checkout/status?session=…` as the holder → `succeeded` (stranger → 404). **Re-deliver the same event → 200 and nothing changes** (idempotency).
   6. **Pass-through fee:** set `PUT /admin/finance-settings` to `pass_through` with a fee GL code; a second priced grant → start checkout → the invoice gains ONE `convenience_fee` charge (amount = `ConvenienceFeeCents(subtotal,…)`, GL = the fee code) and the fake session's last line matches it; the payment amount = subtotal + fee.
+  6b. **Restart safety (the money bug):** with pass-through still on, start checkout on the
+     SAME invoice a second time without cancelling → the invoice still carries exactly ONE
+     owed `convenience_fee` (the first is `void`), the new fee equals
+     `ConvenienceFeeCents(originalSubtotal, …)` (NOT a fee-on-fee), and the new session's
+     lines contain exactly one fee line. Then deliver `checkout.session.expired` for the
+     FIRST (abandoned) session → 200 and the NEWER fee is still `owed`.
   7. **Abandonment:** `POST /checkout/cancel {session}` → 204; payment `failed`; the fee charge `void`; **the original lines stay `owed`** and the invoice is back to `open`; the fake session is marked expired. Then the `checkout.session.expired` webhook for the same session → 200, no further change.
-  8. **Refund:** settle another invoice, then `POST /admin/payments/{id}/refund` → 204; the fake recorded the intent; payment/charges `refunded`, invoice `refunded`. Re-refund → 409. Non-admin → 403. A `charge.refunded` webhook for the same intent → 200, no double-flip.
+  8. **Refund:** settle another invoice; read its payment id from the invoice detail's
+     line `paymentId` (or `e.superPool` — Task 8 hasn't shipped the UI yet), then
+     `POST /admin/payments/{id}/refund` → 204; the fake recorded the intent; payment/charges `refunded`, invoice `refunded`. Re-refund → 409. Non-admin → 403. A `charge.refunded` webhook for the same intent → 200, no double-flip.
   9. **Offline refund:** record an offline invoice payment (slice-2 endpoint), refund it → 204 with no fake refund recorded (record-keeping only).
 - [ ] **Step 7.2:** `go test ./internal/api/ -run 'TestCheckout|TestStripeWebhook' -timeout 900s` → PASS. Then the full backend suite. **Commit:** `test(finance): checkout/settlement/refund e2e against the fake provider`.
 
@@ -469,7 +568,7 @@ Cases (each unmarshals `event.Data.Raw` into a minimal struct, resolves the tena
 
 ### Task 9: Docs, checklist, gate
 
-- [ ] **Step 9.1: CLAUDE.md** — extend the finance section with **"Online invoice payment (slice 3a, built)"**: direct charges on the connected account, the locked semantics list (holder-only, payable conditions, fee-as-a-real-charge, idempotency keys, abandonment voids only the fee, whole-payment refunds that never revoke), the three provider methods, the webhook cases + tenant-by-account resolution, endpoints, web surfaces, and the tests. Note `payable`/`paymentId` on the `Invoice` schema.
+- [ ] **Step 9.1: CLAUDE.md** — extend the finance section with **"Online invoice payment (slice 3a, built)"**: direct charges on the connected account, the locked semantics list (holder-only, payable conditions, fee-as-a-real-charge, idempotency keys, payment-scoped abandonment teardown, restart safety, whole-payment refunds that never revoke), the three provider methods, the webhook cases + tenant-by-account resolution, endpoints, web surfaces, and the tests. Note `payable`/`paymentId` on the `Invoice` schema and `paymentId` on `Charge`. **Record three deliberate divergences/quirks** so code and spec don't silently disagree: (1) the convenience fee is raised at **session creation**, not at success as the spec says — the invoice must always state what's being charged, and abandonment voids it; (2) a payment reaches its invoice only through its charges (no `payments.invoice_id`, because slice 3b's cart can span invoices), so the cancel URL and webhook metadata carry the invoice id during the pending window; (3) `ErrNotConfigured` maps to **409** here (a per-invoice action) while `ConnectFinance` maps it to 503 — both intentional.
 - [ ] **Step 9.2: `docs/prod-launch-checklist.md`** — replace section E's placeholders with the real slice-3a staging items (test-card payment end to end, fee line, cancel restores the invoice, refund in test mode, dashboard-initiated refund follows, webhook deliveries 200 in the Stripe test dashboard) and move the "Checkout Sessions (write) + Refunds (write)" key-permission item into section B's preflight (it now blocks this push, not a later one).
 - [ ] **Step 9.3: gate** — `cd backend && go test ./... -timeout 1500s` (ignore the known ingest failure) + `pnpm --filter web test -- --run` + `pnpm --filter web build`. **Commit:** `docs(finance): CLAUDE.md + launch checklist for slice 3a`.
 
