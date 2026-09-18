@@ -36,7 +36,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	// --- ACTIVE spots-mode type: one field, two spots ---
 	var active permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
+		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
@@ -53,7 +53,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	// --- INACTIVE type (must be excluded from the apply read) ---
 	var inactive permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Retired permit", "priceCents", 100, "glCode", "9000-OLD", "active", false,
+		"name", "Retired permit", "priceCents", 100, "glCodeId", glCodeID(t, admin, "9000-OLD"), "active", false,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 	)), &inactive)
 	if inactive.ID == "" {
@@ -174,7 +174,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	// --- ACTIVE spots-mode type with a known slug: one field, two spots ---
 	var active permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
+		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
 		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
@@ -247,7 +247,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 
 	// --- flip the type INACTIVE → 404 ---
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+active.ID, obj(
-		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
+		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
 		"active", false, "billingPeriod", "monthly", "spatialMode", "none",
 		"fields", []any{}, "spots", []any{},
 	)); r.StatusCode != 200 {

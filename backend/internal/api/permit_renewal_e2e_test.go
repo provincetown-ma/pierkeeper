@@ -31,7 +31,7 @@ func TestPermitRenewalE2E(t *testing.T) {
 		} `json:"fields"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Dock slip", "priceCents", 5000, "glCode", "7200-SLIP", "active", true,
+		"name", "Dock slip", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "7200-SLIP"), "active", true,
 		"billingPeriod", "annual", "spatialMode", "none",
 		"expirationMode", "calendar_year_end", "renewable", true, "renewalGraceDays", 30,
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -162,7 +162,7 @@ func TestPermitRenewalE2E(t *testing.T) {
 		} `json:"fields"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "One-off pass", "priceCents", 0, "glCode", "7300-PASS", "active", true,
+		"name", "One-off pass", "priceCents", 0, "glCodeId", glCodeID(t, admin, "7300-PASS"), "active", true,
 		"billingPeriod", "annual", "spatialMode", "none",
 		"expirationMode", "calendar_year_end", "renewable", false, "renewalGraceDays", 0,
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},

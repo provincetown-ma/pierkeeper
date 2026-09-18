@@ -155,7 +155,7 @@ func TestConditionalGrantE2E(t *testing.T) {
 	// still counts toward capacity) and one required text field.
 	var pt permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Beach sticker", "priceCents", 5000, "glCode", "4300-BEACH", "active", true,
+		"name", "Beach sticker", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "4300-BEACH"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "fixed", "capacity", 1,
 		"fields", []any{obj("label", "Plate", "type", "text", "requirement", "required_to_submit")},
@@ -290,7 +290,7 @@ func TestConditionalGrantE2E(t *testing.T) {
 	// capacity isn't a blocker). ---
 	var pt2 permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Dinghy tag", "priceCents", 0, "glCode", "4400-DINGHY", "active", true,
+		"name", "Dinghy tag", "priceCents", 0, "glCodeId", glCodeID(t, admin, "4400-DINGHY"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0,
 		"fields", []any{obj("label", "Color", "type", "text", "requirement", "optional")},

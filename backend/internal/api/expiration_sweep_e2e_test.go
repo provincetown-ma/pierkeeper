@@ -346,7 +346,7 @@ func TestExpirationSweepE2E(t *testing.T) {
 			} `json:"fields"`
 		}
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Sticker EXP", "priceCents", 0, "glCode", "9100-EXP", "active", true,
+			"name", "Sticker EXP", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9100-EXP"), "active", true,
 			"billingPeriod", "annual", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -425,7 +425,7 @@ func TestRunExpirationSweepEndpointE2E(t *testing.T) {
 		} `json:"fields"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Sweep Now", "priceCents", 0, "glCode", "9200-SW", "active", true,
+		"name", "Sweep Now", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9200-SW"), "active", true,
 		"billingPeriod", "annual", "spatialMode", "none", "waitlistMode", "none",
 		"capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},

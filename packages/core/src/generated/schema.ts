@@ -2367,8 +2367,13 @@ export interface components {
             description?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
-            /** @description GL accounting code */
+            /** @description GL accounting code (resolved from the registry entry) */
             glCode: string;
+            /**
+             * Format: uuid
+             * @description the GL registry entry this type bills to
+             */
+            glCodeId: string;
             active: boolean;
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
@@ -2458,7 +2463,11 @@ export interface components {
             slug?: string;
             description?: string;
             priceCents: number;
-            glCode: string;
+            /**
+             * Format: uuid
+             * @description a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
+             */
+            glCodeId: string;
             active?: boolean;
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";

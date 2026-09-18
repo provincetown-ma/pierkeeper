@@ -29,7 +29,7 @@ func TestPermitExpiryAtGrantE2E(t *testing.T) {
 	mkType := func(name, gl, expMode string, intervalMonths int) string {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", name, "priceCents", 0, "glCode", gl, "active", true,
+			"name", name, "priceCents", 0, "glCodeId", glCodeID(t, admin, gl), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"expirationMode", expMode, "expirationIntervalMonths", intervalMonths,
 		)), &pt)

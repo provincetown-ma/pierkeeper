@@ -52,8 +52,12 @@ func seedSwingScene(t *testing.T, superDSN string) swingScene {
 	exec(`INSERT INTO moorings (tenant_id, geom, reserved_radius_m, status) VALUES ($1,
 		ST_GeomFromText('POINT(-70.180 41.050)',4326), 20, 'available')`, sc.tid)
 	// built-in mooring permit type
-	exec(`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		VALUES ($1,'Mooring permit','mooring-permit','',0,'4000-MOORING',true,'seasonal','mooring')`, sc.tid)
+	exec(`WITH g AS (
+		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
+		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		)
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		SELECT $1,'Mooring permit','mooring-permit','',0,g.id,true,'seasonal','mooring' FROM g`, sc.tid)
 
 	// global identities + memberships; vessels are identity-owned (global).
 	mkMember := func(email string) (identityID, memberID uuid.UUID) {

@@ -47,7 +47,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	// --- none-mode type with one required text field ---
 	var noneType permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Beach sticker", "priceCents", 5000, "glCode", "4300-BEACH", "active", true,
+		"name", "Beach sticker", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "4300-BEACH"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"fields", []any{obj("label", "License plate", "type", "text", "requirement", "required_to_submit")},
 	)), &noneType)
@@ -59,7 +59,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	// --- spots-mode type with two spots ---
 	var spotsType permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
+		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots",
 		"spots", []any{
 			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),

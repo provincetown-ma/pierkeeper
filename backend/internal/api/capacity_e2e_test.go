@@ -39,7 +39,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	mkNoneType := func(name, gl, waitlistMode, capacityMode string, capacity int) permitType {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", name, "priceCents", 0, "glCode", gl, "active", true,
+			"name", name, "priceCents", 0, "glCodeId", glCodeID(t, admin, gl), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", waitlistMode, "capacityMode", capacityMode, "capacity", capacity,
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -144,7 +144,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	t.Run("inventory_spots_waitlists_when_full", func(t *testing.T) {
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Rack spots", "priceCents", 0, "glCode", "8004-RACK", "active", true,
+			"name", "Rack spots", "priceCents", 0, "glCodeId", glCodeID(t, admin, "8004-RACK"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "spots",
 			"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
 			"spots", []any{
@@ -191,7 +191,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	t.Run("inventory_spots_sold_out_when_none", func(t *testing.T) {
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Single rack", "priceCents", 0, "glCode", "8005-ONE", "active", true,
+			"name", "Single rack", "priceCents", 0, "glCodeId", glCodeID(t, admin, "8005-ONE"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "spots",
 			"waitlistMode", "none", "capacityMode", "inventory", "capacity", 0,
 			"spots", []any{obj("label", "Only", "geom", point(-70.183, 42.051))},

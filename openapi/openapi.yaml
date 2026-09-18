@@ -1872,14 +1872,15 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, slug, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
+      required: [id, name, slug, priceCents, glCode, glCodeId, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         slug: { type: string, description: "URL slug, unique per municipality (for deep linking)" }
         description: { type: string }
         priceCents: { type: integer, description: "price in cents, USD, per billing period" }
-        glCode: { type: string, description: "GL accounting code" }
+        glCode: { type: string, description: "GL accounting code (resolved from the registry entry)" }
+        glCodeId: { type: string, format: uuid, description: "the GL registry entry this type bills to" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots, mooring] }
@@ -1927,13 +1928,13 @@ components:
               label: { type: string }
     PermitTypeInput:
       type: object
-      required: [name, priceCents, glCode, billingPeriod, spatialMode]
+      required: [name, priceCents, glCodeId, billingPeriod, spatialMode]
       properties:
         name: { type: string }
         slug: { type: string, description: "optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality." }
         description: { type: string }
         priceCents: { type: integer }
-        glCode: { type: string }
+        glCodeId: { type: string, format: uuid, description: "a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots, mooring] }

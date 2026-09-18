@@ -80,7 +80,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	t.Run("revoke_frees_slot", func(t *testing.T) {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Sticker R1", "priceCents", 0, "glCode", "9000-R1", "active", true,
+			"name", "Sticker R1", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9000-R1"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "none", "capacityMode", "fixed", "capacity", 1,
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -149,7 +149,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	t.Run("revoke_auto_offers_next", func(t *testing.T) {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Sticker AO", "priceCents", 0, "glCode", "9001-AO", "active", true,
+			"name", "Sticker AO", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9001-AO"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
 			"waitlistAutoOffer", true,
@@ -178,7 +178,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	t.Run("revoke_no_auto_offer", func(t *testing.T) {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Sticker NA", "priceCents", 0, "glCode", "9002-NA", "active", true,
+			"name", "Sticker NA", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9002-NA"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 1,
 			"waitlistAutoOffer", false,
@@ -207,7 +207,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	t.Run("revoke_voids_owed_charges", func(t *testing.T) {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Priced PR", "priceCents", 5000, "glCode", "9009-PR", "active", true,
+			"name", "Priced PR", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "9009-PR"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", "none",
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -247,7 +247,7 @@ func TestRevokePermitE2E(t *testing.T) {
 	t.Run("grant_waitlisted_spots_auto_assign", func(t *testing.T) {
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", "Rack auto", "priceCents", 0, "glCode", "9003-RACK", "active", true,
+			"name", "Rack auto", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9003-RACK"), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "spots",
 			"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
 			"spots", []any{

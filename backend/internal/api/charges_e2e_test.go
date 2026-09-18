@@ -31,7 +31,7 @@ func TestChargesE2E(t *testing.T) {
 	mkType := func(name, gl string, price int) permitType {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", name, "priceCents", price, "glCode", gl, "active", true,
+			"name", name, "priceCents", price, "glCodeId", glCodeID(t, admin, gl), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
 		)), &pt)
@@ -127,7 +127,7 @@ func TestChargesE2E(t *testing.T) {
 	// catalog API only (no raw UPDATE).
 	var wl permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Waitlist permit", "priceCents", 0, "glCode", "7202-WAIT", "active", true,
+		"name", "Waitlist permit", "priceCents", 0, "glCodeId", glCodeID(t, admin, "7202-WAIT"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 5000,
 		"waitlistMode", "always",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -180,7 +180,7 @@ func TestChargesE2E(t *testing.T) {
 	// --- 4. decline-to-stay does NOT raise a second waitlist fee ---
 	var wl2 permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Waitlist permit 2", "priceCents", 0, "glCode", "7203-WAIT2", "active", true,
+		"name", "Waitlist permit 2", "priceCents", 0, "glCodeId", glCodeID(t, admin, "7203-WAIT2"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 4000,
 		"waitlistMode", "always",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},

@@ -9,6 +9,23 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
 
+// glCodeID find-or-creates a GL registry entry via the admin API and returns its id —
+// the fixture path for every permit-type-creating e2e test since glCode became an FK
+// into the per-tenant gl_codes registry (migration 0061). The client must be a
+// logged-in admin at the target tenant's host.
+func glCodeID(t *testing.T, c *client, code string) string {
+	t.Helper()
+	r := c.post("/api/v1/admin/gl-codes", obj("code", code))
+	if r.StatusCode != 200 {
+		t.Fatalf("create gl code %q: status %d", code, r.StatusCode)
+	}
+	var out struct {
+		Id string `json:"id"`
+	}
+	decode(t, r, &out)
+	return out.Id
+}
+
 // TestPermitTypeBuilderE2E exercises the permit-type builder: create with typed fields
 // + placed spots, read them back, update (replace) the sets, validation failures, and
 // the admin guard.
@@ -28,7 +45,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 
 	// --- create a "Kayak rack" permit type: monthly, two fields, two spots ---
 	body := obj(
-		"name", "Kayak rack", "priceCents", 12000, "glCode", "4200-KAYAK", "active", true,
+		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
 		"billingPeriod", "monthly", "spatialMode", "spots", "waitlistFeeCents", 5000,
 		"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 10, "waitlistAutoOffer", true,
 		"expirationMode", "interval", "expirationIntervalMonths", 24, "renewable", true, "renewalGraceDays", 30,
@@ -89,7 +106,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 
 	// --- update: switch to a single field, drop spots by changing mode to none ---
 	upd := obj(
-		"name", "Kayak rack", "priceCents", 15000, "glCode", "4200-KAYAK", "active", true,
+		"name", "Kayak rack", "priceCents", 15000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 7500,
 		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0, "waitlistAutoOffer", false,
 		"expirationMode", "calendar_year_end", "expirationIntervalMonths", 0, "renewable", false, "renewalGraceDays", 0,
@@ -162,42 +179,45 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 
 	// --- validation failures -> 400 ---
 	bad := func(b any) int { return admin.post("/api/v1/admin/permit-types", b).StatusCode }
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "", "billingPeriod", "one_time", "spatialMode", "none")); c != 400 {
-		t.Fatalf("missing glCode expected 400, got %d", c)
+	if c := bad(obj("name", "X", "priceCents", 100, "billingPeriod", "one_time", "spatialMode", "none")); c != 400 {
+		t.Fatalf("missing glCodeId expected 400, got %d", c)
 	}
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "area")); c != 400 {
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", uuid.NewString(), "billingPeriod", "one_time", "spatialMode", "none")); c != 400 {
+		t.Fatalf("unknown glCodeId expected 400, got %d", c)
+	}
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "area")); c != 400 {
 		t.Fatalf("area mode without areaGeom expected 400, got %d", c)
 	}
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"fields", []any{obj("label", "Pick", "type", "select")})); c != 400 {
 		t.Fatalf("select without options expected 400, got %d", c)
 	}
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"waitlistFeeCents", -1)); c != 400 {
 		t.Fatalf("negative waitlistFeeCents expected 400, got %d", c)
 	}
 	// when_full requires a real capacity (fixed/inventory), not unlimited.
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"waitlistMode", "when_full", "capacityMode", "unlimited")); c != 400 {
 		t.Fatalf("when_full+unlimited expected 400, got %d", c)
 	}
 	// inventory capacity only makes sense for a spots type.
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"capacityMode", "inventory")); c != 400 {
 		t.Fatalf("inventory on non-spots type expected 400, got %d", c)
 	}
 	// fixed capacity must be >= 1.
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"capacityMode", "fixed", "capacity", 0)); c != 400 {
 		t.Fatalf("fixed+capacity:0 expected 400, got %d", c)
 	}
 	// interval expiration mode requires a positive interval (>= 1 month).
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"expirationMode", "interval", "expirationIntervalMonths", 0)); c != 400 {
 		t.Fatalf("interval mode with 0 months expected 400, got %d", c)
 	}
 	// negative grace days rejected.
-	if c := bad(obj("name", "X", "priceCents", 100, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none",
+	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"renewalGraceDays", -1)); c != 400 {
 		t.Fatalf("negative renewalGraceDays expected 400, got %d", c)
 	}
@@ -243,7 +263,7 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 	}
 
 	base := func(extra ...any) map[string]any {
-		kv := []any{"priceCents", 0, "glCode", "G", "billingPeriod", "one_time", "spatialMode", "none"}
+		kv := []any{"priceCents", 0, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none"}
 		return obj(append(kv, extra...)...)
 	}
 	type ptResp struct {
@@ -331,7 +351,9 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 	}
 	var glDock ptResp
 	// 'downtown-dock' is taken in ptown but free in gloucester -> must succeed.
-	decode(t, gl.post("/api/v1/admin/permit-types", base("name", "Dock slip", "slug", "downtown-dock")), &glDock)
+	// Gloucester must reference ITS OWN registry entry — the ptown id baked into base()
+	// is RLS-invisible here (obj() lets the later duplicate key win).
+	decode(t, gl.post("/api/v1/admin/permit-types", base("name", "Dock slip", "slug", "downtown-dock", "glCodeId", glCodeID(t, gl, "G"))), &glDock)
 	if glDock.Id == "" || glDock.Slug != "downtown-dock" {
 		t.Fatalf("cross-tenant same slug should succeed: %+v", glDock)
 	}
@@ -367,7 +389,7 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 
 	var created ptAgg
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCode", "4200-KAYAK",
+		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
 		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
 		"spots", []any{
@@ -447,7 +469,7 @@ func TestMooringTypeBuilderE2E(t *testing.T) {
 	// --- edit the built-in mooring type: change name + price, mode stays 'mooring' ---
 	upd := obj(
 		"name", "Seasonal mooring", "priceCents", 25000,
-		"glCode", "4000-MOORING", "active", true, "billingPeriod", "seasonal",
+		"glCodeId", glCodeID(t, admin, "4000-MOORING"), "active", true, "billingPeriod", "seasonal",
 		"spatialMode", "mooring",
 	)
 	var edited ptResp
@@ -462,7 +484,7 @@ func TestMooringTypeBuilderE2E(t *testing.T) {
 
 	// --- creating a NEW mooring type → 400 (only one built-in per tenant) ---
 	if c := admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Another mooring", "priceCents", 100, "glCode", "G", "active", true,
+		"name", "Another mooring", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "mooring",
 	)).StatusCode; c != 400 {
 		t.Fatalf("create mooring type expected 400, got %d", c)

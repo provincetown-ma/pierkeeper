@@ -108,9 +108,14 @@ func setupAPI(t *testing.T) *env {
 		// platform_admins row). No password yet — claimed via the apex set-password flow.
 		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
-		// seeds it only for tenants present at migrate time; mirrors platform.Create).
-		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		 SELECT id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring' FROM tenants`,
+		// seeds it only for tenants present at migrate time; mirrors platform.Create). The GL
+		// code is a registry entry first (0061), referenced by id.
+		`INSERT INTO gl_codes (tenant_id, code, description)
+		 SELECT id, '4000-MOORING', 'Mooring fees' FROM tenants
+		 ON CONFLICT (tenant_id, code) DO NOTHING`,
+		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		 SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
+		 FROM tenants t JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'`,
 	} {
 		if _, err := superPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)

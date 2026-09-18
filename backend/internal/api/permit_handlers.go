@@ -17,7 +17,7 @@ import (
 func permitTypeToAPI(p permits.PermitType) PermitType {
 	desc := p.Description
 	out := PermitType{
-		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode,
+		Id: p.ID, Name: p.Name, Slug: p.Slug, Description: &desc, PriceCents: p.PriceCents, GlCode: p.GLCode, GlCodeId: p.GLCodeID,
 		Active: p.Active, BillingPeriod: PermitTypeBillingPeriod(p.BillingPeriod),
 		SpatialMode:              PermitTypeSpatialMode(p.SpatialMode),
 		WaitlistFeeCents:         &p.WaitlistFeeCents,
@@ -62,7 +62,7 @@ func permitFieldToAPI(f permits.Field) PermitField {
 // buildPermitInput validates a PermitTypeInput and converts it to a service CreateInput.
 // ok=false means the input is invalid (handler returns 400).
 func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
-	if b.Name == "" || b.GlCode == "" || b.PriceCents < 0 {
+	if b.Name == "" || b.GlCodeId == uuid.Nil || b.PriceCents < 0 {
 		return permits.CreateInput{}, false
 	}
 	waitlistFee := 0
@@ -191,7 +191,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		slug = *b.Slug
 	}
 	return permits.CreateInput{
-		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), GLCode: b.GlCode, PriceCents: b.PriceCents,
+		Name: b.Name, Slug: slug, Description: strOrEmpty(b.Description), GLCodeID: b.GlCodeId, PriceCents: b.PriceCents,
 		WaitlistFeeCents: waitlistFee,
 		Active:           active, BillingPeriod: string(b.BillingPeriod), SpatialMode: string(b.SpatialMode),
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
@@ -329,7 +329,7 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 	}
 	id, err := s.permits.Create(ctx, tid, in)
 	switch {
-	case errors.Is(err, permits.ErrInvalidSlug):
+	case errors.Is(err, permits.ErrInvalidSlug), errors.Is(err, permits.ErrGLCodeUnknown):
 		return CreatePermitType400Response{}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return CreatePermitType409Response{}, nil
@@ -354,7 +354,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	}
 	// The builder always sends the full permit type, so update every field + replace
 	// the field/spot sets (core columns still go through COALESCE in the query).
-	name, desc, gl, price := in.Name, in.Description, in.GLCode, in.PriceCents
+	name, desc, gl, price := in.Name, in.Description, in.GLCodeID, in.PriceCents
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
 	waitlistFee := in.WaitlistFeeCents
 	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
@@ -367,14 +367,14 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		slug = req.Body.Slug
 	}
 	err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
-		Name: &name, Slug: slug, Description: &desc, GLCode: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
+		Name: &name, Slug: slug, Description: &desc, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		Fields: &fields, Spots: &spots,
 	})
 	switch {
-	case errors.Is(err, permits.ErrInvalidSlug):
+	case errors.Is(err, permits.ErrInvalidSlug), errors.Is(err, permits.ErrGLCodeUnknown):
 		return UpdatePermitType400Response{}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return UpdatePermitType409Response{}, nil

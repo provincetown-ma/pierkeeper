@@ -1745,10 +1745,13 @@ type PermitType struct {
 	ExpirationMode PermitTypeExpirationMode `json:"expirationMode"`
 	Fields         []PermitField            `json:"fields"`
 
-	// GlCode GL accounting code
-	GlCode string             `json:"glCode"`
-	Id     openapi_types.UUID `json:"id"`
-	Name   string             `json:"name"`
+	// GlCode GL accounting code (resolved from the registry entry)
+	GlCode string `json:"glCode"`
+
+	// GlCodeId the GL registry entry this type bills to
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
 
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
@@ -1814,9 +1817,11 @@ type PermitTypeInput struct {
 	// ExpirationMode how a granted permit expires (default billing_period = unchanged behavior)
 	ExpirationMode *PermitTypeInputExpirationMode `json:"expirationMode,omitempty"`
 	Fields         *[]PermitField                 `json:"fields,omitempty"`
-	GlCode         string                         `json:"glCode"`
-	Name           string                         `json:"name"`
-	PriceCents     int                            `json:"priceCents"`
+
+	// GlCodeId a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
+	GlCodeId   openapi_types.UUID `json:"glCodeId"`
+	Name       string             `json:"name"`
+	PriceCents int                `json:"priceCents"`
 
 	// Renewable whether permits of this type can renew (default false)
 	Renewable *bool `json:"renewable,omitempty"`

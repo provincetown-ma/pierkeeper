@@ -16,9 +16,15 @@ ON CONFLICT (hostname) DO NOTHING;
 
 -- Built-in Mooring permit type (idempotent). Required so the mooring apply flow works
 -- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
-FROM tenants t WHERE t.slug='ptown'
+INSERT INTO gl_codes (tenant_id, code, description)
+SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t WHERE t.slug='ptown'
+ON CONFLICT (tenant_id, code) DO NOTHING;
+
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
+FROM tenants t
+JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
+WHERE t.slug='ptown'
   AND NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
 
 -- Built-in vessel types + field schemas (idempotent). Mirrors internal/vessels

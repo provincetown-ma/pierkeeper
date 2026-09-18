@@ -15,9 +15,15 @@ ON CONFLICT (hostname) DO NOTHING;
 -- Built-in Mooring permit type per tenant (idempotent). New tenants created via the
 -- platform console get this automatically; this covers the directly-seeded demo tenants
 -- so the mooring apply flow (permit_applications.permit_type_id NOT NULL) works in dev.
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring'
+-- The GL code is a registry entry first (migration 0061), referenced by id.
+INSERT INTO gl_codes (tenant_id, code, description)
+SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t
+ON CONFLICT (tenant_id, code) DO NOTHING;
+
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
 FROM tenants t
+JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
 WHERE NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
 
 -- ---------------------------------------------------------------------------

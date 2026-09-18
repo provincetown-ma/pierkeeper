@@ -334,8 +334,11 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 		t.Fatalf("migrate init: %v", err)
 	}
 
-	// Up to latest (0027 creates charges + adds permit_types.waitlist_fee_cents).
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+	// Up to exactly 0027 (creates charges + adds permit_types.waitlist_fee_cents), so
+	// Steps(-1) below rolls back 0027 itself — m.Up() would silently retarget this test
+	// at whatever migration happens to be last (and 0061 drops the gl_code column this
+	// seed still uses at the 0027-era schema).
+	if err := m.Migrate(27); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("migrate up: %v", err)
 	}
 
