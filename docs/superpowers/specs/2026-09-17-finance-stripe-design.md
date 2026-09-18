@@ -62,6 +62,14 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
    returns to the boater's card); offline payments get a record-keeping "mark
    refunded". Refunds appear in reports as negative lines under the same GL codes.
    Partial refunds are future work.
+10. **Purchase requires an account.** Anyone can browse, fill an instant-purchase
+    form, and build a cart anonymously (seamless start), but checkout begins with
+    log in / create account. Account creation is an inline email + password
+    sign-up at checkout — the platform's **first self-registration surface**
+    (creates a normal global identity + tenant membership via the existing
+    auto-join machinery; an email that already has an identity is prompted to log
+    in or reset instead). The approval-based apply flow keeps its existing
+    anonymous seamless-apply behavior — only *purchase* requires auth.
 
 ## Architecture
 
@@ -185,13 +193,16 @@ Onboarding started → Ready to accept payments.
 - **Cart (web):** `CartProvider`, localStorage-persisted per origin, nav badge. Two
   item kinds: **instant-purchase permits** (the Apply form for an instant type ends
   in "Add to cart"; fields/spot/profile validated at add time) and **balance items**
-  (an "Add to payment" affordance on owed invoices). Signed-in boaters mix both;
-  anonymous visitors can buy instant items via the seamless-apply unclaimed-account
-  pattern (email required) but must sign in to pay existing balances. A type whose
-  approve gate includes a required **document** field is effectively
-  sign-in-required for instant purchase (`POST /documents` needs auth) — the cart
-  prompts sign-in for such types instead of dead-ending at checkout.
-- **`POST /checkout`** (one tenant tx): re-validate everything. Each instant item
+  (an "Add to payment" affordance on owed invoices). Cart-building is
+  anonymous-friendly — a visitor fills an instant type's form and adds it without
+  an account (required-to-submit fields validated at add time) — but the checkout
+  page gates on **log in / create account** (decision 10; the cart lives in
+  localStorage, so it survives the detour). Once signed in, checkout surfaces any
+  missing **approve-gate** items (required-to-approve profile fields, document
+  uploads) to complete before payment — the permit-show "outstanding
+  requirements" pattern. Balance items always belong to the signed-in account.
+- **`POST /checkout`** (`RequireTenant`+`RequireAuth`, one tenant tx):
+  re-validate everything. Each instant item
   becomes a real application in **`pending_payment`** status — full submit-side
   validation plus the **approve gate** (required-to-approve fields/documents,
   profile completeness) enforced *now*, so the later auto-grant cannot fail — which
@@ -221,13 +232,10 @@ Onboarding started → Ready to accept payments.
   teardown endpoint that expires the session via the Stripe API server-side; the
   `checkout.session.expired` webhook is the idempotent backstop for abandoned
   tabs. The cart itself is untouched client-side, so the boater can retry.
-- **Success page:** the return URL carries the Checkout Session id (an
-  unguessable bearer secret only the payer's browser holds). The page polls
-  `GET /checkout/status?session=…` (tenant-required, **no auth** — returns only
-  status + total, no PII — so the anonymous seamless-apply buyer isn't locked
-  out), shows "processing" until `succeeded`, then clears the cart. Signed-in
-  holders get links to their receipts/permits; anonymous buyers get "check your
-  email" (the granted + claim-account emails).
+- **Success page:** the return URL carries the Checkout Session id. The page
+  polls `GET /checkout/status?session=…` (holder-scoped — every buyer is signed
+  in, decision 10), shows "processing" until `succeeded`, then clears the cart
+  and links the receipts/permits.
 
 ### Refunds
 
@@ -264,12 +272,12 @@ picker, on-screen table + "Download CSV" (streamed `encoding/csv`, same query):
   `POST /admin/invoices/{id}/{resend,void,record-payment}`;
   `POST /admin/payments/{id}/refund`;
   `GET /admin/reports/{gl-summary,transactions,owed}` (`?from&to&format=csv`).
-- Boater (`RequireTenant`+`RequireAuth` unless noted): `GET /invoices/mine`,
-  `GET /invoices/{id}` (owner-or-admin), `POST /checkout` (auth optional —
-  anonymous instant purchase uses the seamless-apply pattern),
-  `GET /checkout/status?session=…` (tenant-required, no auth — keyed by the
-  unguessable session id; status + total only) and `POST /checkout/cancel`
-  (same keying — the cancel-return teardown).
+- Boater (`RequireTenant`+`RequireAuth`): `GET /invoices/mine`,
+  `GET /invoices/{id}` (owner-or-admin), `POST /checkout`,
+  `GET /checkout/status?session=…` and `POST /checkout/cancel` (both
+  holder-scoped — purchase requires an account, decision 10; the checkout page
+  offers inline account creation, a new auth endpoint of the register-or-login
+  shape whose exact form the slice-3 plan settles).
 - Webhook: `POST /api/v1/webhooks/stripe` (top-level, signature-guarded).
 - `PermitTypeInput`/`PermitType` gain `instantPurchase` + `glCodeId` (replacing
   free-text `glCode` on input; reads carry both id and resolved code text).
@@ -288,7 +296,10 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
   Instant purchase (hidden for the mooring type; flagged as ineffective until the
   type has a price and the town's Stripe is connected).
 - **Cart + `/checkout` page** (review items, fee line, total, Pay button) +
-  `/checkout/success`.
+  `/checkout/success`; the cancel URL returns to `/checkout`. For a signed-out
+  visitor the page shows the log-in / create-account step (inline email +
+  password sign-up) before the order review; missing approve-gate items render
+  as an inline complete-before-paying section.
 - **`/invoices/:id`** boater invoice page; the balance section on "My permits &
   applications" links each charge to its invoice.
 - **HM console:** the Payments tab gains invoices (list, manual create, resend,
@@ -311,8 +322,9 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
 - Pure unit tests: convenience-fee math, invoice reference formatting, report CSV
   row building.
 - Web (Vitest+RTL+MSW): Finances page, GLCodeSelect (find + create paths), builder
-  instant-purchase setting, cart add/remove + checkout redirect, invoice page (pay
-  button gating), reports render + CSV link.
+  instant-purchase setting, cart add/remove + checkout redirect, the checkout
+  log-in/create-account gate (signed-out → sign-up form; cart intact after),
+  invoice page (pay button gating), reports render + CSV link.
 - Manual sandbox smoke (Stripe CLI `listen --forward-connect-to`) once available;
   not part of the automated gate.
 
