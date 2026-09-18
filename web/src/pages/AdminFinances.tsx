@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { components } from "@harbor/core";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { useFormErrors, FieldError } from "../lib/formErrors";
+import { PageShell } from "../ui/PageShell";
+import { Button } from "../ui/Button";
+import { GLCodeSelect } from "../ui/GLCodeSelect";
+
+type GLCode = components["schemas"]["GLCode"];
+type FinanceStatus = components["schemas"]["FinanceStatus"];
+type FinanceSettings = components["schemas"]["FinanceSettings"];
+
+// bp/cents <-> display units for the convenience-fee form.
+const bpToPercent = (bp: number) => String(bp / 100);
+const percentToBp = (v: string) => Math.round(parseFloat(v || "0") * 100);
+const centsToDollarStr = (c: number) => (c / 100).toFixed(2);
+const dollarStrToCents = (v: string) => Math.round(parseFloat(v || "0") * 100);
+
+// The Finances setup page: Stripe Connect onboarding status, the GL-code registry,
+// and the convenience-fee policy. (Reports join this page in a later slice.)
+export default function AdminFinances() {
+  usePageTitle("Finances");
+  const flash = useFlash();
+  const fe = useFormErrors();
+
+  const [status, setStatus] = useState<FinanceStatus | null>(null);
+  const [codes, setCodes] = useState<GLCode[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+
+  // Add-row state (GL registry).
+  const [newCode, setNewCode] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+
+  // Convenience-fee form state (display units).
+  const [feeMode, setFeeMode] = useState<"absorb" | "pass_through">("absorb");
+  const [feePercent, setFeePercent] = useState(bpToPercent(290));
+  const [feeFixed, setFeeFixed] = useState(centsToDollarStr(30));
+  const [feeGlCodeId, setFeeGlCodeId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [st, gl, fs] = await Promise.all([
+      api.GET("/admin/finance/status"),
+      api.GET("/admin/gl-codes"),
+      api.GET("/admin/finance-settings"),
+    ]);
+    if (!st.response.ok || !gl.response.ok || !fs.response.ok) {
+      setLoadError(true);
+      setLoaded(true);
+      return;
+    }
+    setStatus(st.data ?? null);
+    setCodes(gl.data ?? []);
+    const s = fs.data as FinanceSettings | undefined;
+    if (s) {
+      setFeeMode(s.convenienceFeeMode);
+      setFeePercent(bpToPercent(s.convenienceFeePercentBp));
+      setFeeFixed(centsToDollarStr(s.convenienceFeeFixedCents));
+      setFeeGlCodeId(s.convenienceFeeGlCodeId ?? null);
+    }
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function connect() {
+    setConnecting(true);
+    const { data, response } = await api.POST("/admin/finance/connect", {});
+    setConnecting(false);
+    if (response.status === 503) {
+      flash.error("Online payments aren't configured on the server yet.");
+      return;
+    }
+    if (!response.ok || !data?.url) {
+      flash.error("Couldn't start Stripe onboarding. Please try again.");
+      return;
+    }
+    window.location.assign(data.url);
+  }
+
+  // The combobox's inline create (shared with the fee form below).
+  const createGLCode = useCallback(
+    async (code: string): Promise<GLCode | null> => {
+      const { data, response } = await api.POST("/admin/gl-codes", { body: { code } });
+      if (!response.ok || !data) {
+        flash.error("Couldn't create that GL code.");
+        return null;
+      }
+      setCodes((prev) => (prev.some((c) => c.id === data.id) ? prev : [...prev, data].sort((a, b) => a.code.localeCompare(b.code))));
+      return data;
+    },
+    [flash],
+  );
+
+  async function addCode(e: FormEvent) {
+    e.preventDefault();
+    fe.clearField("newCode");
+    if (!newCode.trim()) {
+      fe.setFieldError("newCode", "Enter a code.");
+      return;
+    }
+    await apiCall(() => api.POST("/admin/gl-codes", { body: { code: newCode.trim(), description: newDesc.trim() || undefined } }), {
+      flash,
+      success: "GL code added.",
+      errors: { 400: "Enter a valid code." },
+      onSuccess: () => {
+        setNewCode("");
+        setNewDesc("");
+        void load();
+      },
+    });
+  }
+
+  async function updateCode(id: string, body: { code?: string; description?: string; active?: boolean }) {
+    await apiCall(() => api.PUT("/admin/gl-codes/{id}", { params: { path: { id } }, body }), {
+      flash,
+      errors: { 409: "That code already exists.", 400: "Enter a valid code." },
+      onSuccess: () => void load(),
+    });
+  }
+
+  async function saveFee(e: FormEvent) {
+    e.preventDefault();
+    fe.clearField("feeGlCode");
+    const percentBp = percentToBp(feePercent);
+    const fixedCents = dollarStrToCents(feeFixed);
+    if (feeMode === "pass_through" && !feeGlCodeId) {
+      fe.setFieldError("feeGlCode", "Pass-through needs a GL code for the fee.");
+      flash.error("Pass-through needs a GL code for the fee.");
+      return;
+    }
+    if (Number.isNaN(percentBp) || percentBp < 0 || Number.isNaN(fixedCents) || fixedCents < 0) {
+      flash.error("Enter a valid fee (0 or more).");
+      return;
+    }
+    await apiCall(
+      () =>
+        api.PUT("/admin/finance-settings", {
+          body: {
+            convenienceFeeMode: feeMode,
+            convenienceFeePercentBp: percentBp,
+            convenienceFeeFixedCents: fixedCents,
+            convenienceFeeGlCodeId: feeMode === "pass_through" ? feeGlCodeId : null,
+          },
+        }),
+      {
+        flash,
+        success: "Convenience fee saved.",
+        errors: { 400: "Pass-through needs a GL code for the fee." },
+      },
+    );
+  }
+
+  const statusLine = (st: FinanceStatus) => {
+    if (!st.configured)
+      return <p className="text-sm text-slate-500">Online payments aren't configured on the server yet. Set the Stripe keys to enable card payments.</p>;
+    if (!st.connected)
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">
+            Connect the municipality's bank account so boaters can pay online. Stripe collects the bank
+            details and identity information; funds settle directly to the town's account.
+          </p>
+          <Button type="button" onClick={() => void connect()} disabled={connecting}>
+            {connecting ? "Starting…" : "Connect bank account"}
+          </Button>
+        </div>
+      );
+    if (!st.chargesEnabled)
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-amber-700">Onboarding started — finish setting up with Stripe to accept payments.</p>
+          <Button type="button" onClick={() => void connect()} disabled={connecting}>
+            {connecting ? "Starting…" : "Resume onboarding"}
+          </Button>
+        </div>
+      );
+    return <p className="text-sm text-emerald-700 font-medium">Ready to accept payments ✓</p>;
+  };
+
+  return (
+    <PageShell
+      title="Finances"
+      subtitle="Online payments, the GL-code registry your revenue reports group by, and the card convenience fee."
+      backLink={{ to: "/", label: "Back to map" }}
+      maxWidth="max-w-3xl"
+    >
+      {!loaded ? (
+        <p className="text-slate-400 text-sm">Loading…</p>
+      ) : loadError ? (
+        <p className="text-slate-400 text-sm">Couldn't load the finance settings. Please try again.</p>
+      ) : (
+        <div className="space-y-6">
+          <section className="rounded-xl border bg-white p-5 space-y-3">
+            <h2 className="font-semibold text-slate-800">Online payments</h2>
+            {status && statusLine(status)}
+          </section>
+
+          <section className="rounded-xl border bg-white p-5 space-y-4">
+            <h2 className="font-semibold text-slate-800">GL codes</h2>
+            <p className="text-sm text-slate-500">
+              The accounting codes revenue is booked to. Permit types and fees pick from this list; renaming a
+              code here updates every permit type that uses it (past charges keep the code they were billed under).
+            </p>
+            {codes.length === 0 ? (
+              <p className="text-sm text-slate-400">No GL codes yet.</p>
+            ) : (
+              <ul className="divide-y">
+                {codes.map((c) => (
+                  <li key={c.id} className="py-2 flex items-center gap-3">
+                    <span className={`font-mono text-sm w-40 shrink-0 ${c.active ? "text-slate-800" : "text-slate-400 line-through"}`}>{c.code}</span>
+                    <input
+                      className="flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm"
+                      defaultValue={c.description}
+                      placeholder="Description"
+                      aria-label={`Description for ${c.code}`}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v !== c.description) void updateCode(c.id, { description: v });
+                      }}
+                    />
+                    <label className="flex items-center gap-1.5 text-sm text-slate-600">
+                      <input
+                        type="checkbox"
+                        aria-label={`Active — ${c.code}`}
+                        checked={c.active}
+                        onChange={(e) => void updateCode(c.id, { active: e.target.checked })}
+                      />
+                      Active
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form onSubmit={addCode} className="flex items-start gap-2 pt-2 border-t">
+              <div className="w-40 shrink-0">
+                <input
+                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm font-mono"
+                  placeholder="New code"
+                  value={newCode}
+                  onChange={(e) => {
+                    fe.clearField("newCode");
+                    setNewCode(e.target.value);
+                  }}
+                />
+                <FieldError msg={fe.errors.newCode} />
+              </div>
+              <input
+                className="flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                placeholder="Description (optional)"
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+              />
+              <Button type="submit">Add</Button>
+            </form>
+          </section>
+
+          <section className="rounded-xl border bg-white p-5 space-y-4">
+            <h2 className="font-semibold text-slate-800">Convenience fee</h2>
+            <p className="text-sm text-slate-500">
+              Card payments cost the town a processing fee. Absorb it, or pass it through to the payer as a
+              line item at online checkout (paying by check or cash never carries the fee).
+            </p>
+            <form onSubmit={saveFee} className="space-y-4">
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "absorb"} onChange={() => setFeeMode("absorb")} />
+                <span>
+                  <span className="font-medium">The municipality absorbs it</span> — boaters pay face value.
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "pass_through"} onChange={() => setFeeMode("pass_through")} />
+                <span>
+                  <span className="font-medium">Pass it through to the payer</span> — an extra checkout line item.
+                </span>
+              </label>
+              {feeMode === "pass_through" && (
+                <div className="grid grid-cols-2 gap-4 pl-6">
+                  <label className="block">
+                    <span className="block text-sm text-slate-600 mb-1">Fee percent (%)</span>
+                    <input
+                      aria-label="Fee percent"
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      inputMode="decimal"
+                      value={feePercent}
+                      onChange={(e) => setFeePercent(e.target.value)}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-sm text-slate-600 mb-1">Fee fixed part ($)</span>
+                    <input
+                      aria-label="Fee fixed part"
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      inputMode="decimal"
+                      value={feeFixed}
+                      onChange={(e) => setFeeFixed(e.target.value)}
+                    />
+                  </label>
+                  <div className="col-span-2">
+                    <span className="block text-sm text-slate-600 mb-1">Fee GL code</span>
+                    <GLCodeSelect
+                      id="fin-feeGlCode"
+                      codes={codes}
+                      value={feeGlCodeId}
+                      onChange={(id) => {
+                        fe.clearField("feeGlCode");
+                        setFeeGlCodeId(id);
+                      }}
+                      onCreate={createGLCode}
+                      error={fe.errors.feeGlCode}
+                    />
+                    <FieldError msg={fe.errors.feeGlCode} />
+                  </div>
+                </div>
+              )}
+              <Button type="submit">Save convenience fee</Button>
+            </form>
+          </section>
+        </div>
+      )}
+    </PageShell>
+  );
+}
