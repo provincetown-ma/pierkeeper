@@ -1,0 +1,117 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { components } from "@harbor/core";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
+import { money } from "../lib/format";
+import { PageShell } from "../ui/PageShell";
+import { ChargeStatusBadge } from "./MyApplications";
+
+type Invoice = components["schemas"]["Invoice"];
+
+// InvoiceStatusBadge colors the invoice-level status (distinct from the per-line
+// ChargeStatusBadge): open=amber, paid=green, void=slate strikethrough, refunded=violet.
+function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
+  const styles: Record<string, string> = {
+    open: "bg-amber-100 text-amber-800",
+    paid: "bg-green-100 text-green-800",
+    void: "bg-slate-100 text-slate-500 line-through",
+    refunded: "bg-violet-100 text-violet-800",
+  };
+  const labels: Record<string, string> = { open: "Open", paid: "Paid", void: "Void", refunded: "Refunded" };
+  return (
+    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${styles[status] ?? styles.open}`}>
+      {labels[status] ?? status}
+    </span>
+  );
+}
+
+// The boater's read-only invoice document: reference, lines, total, and how to pay
+// (slice 2 = pay by mail/in person; a Pay-online button arrives with slice 3).
+export default function InvoiceShow() {
+  usePageTitle("Invoice");
+  const { id } = useParams<{ id: string }>();
+  const brand = useBrand();
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    void api.GET("/invoices/{id}", { params: { path: { id } } }).then(({ data, response }) => {
+      if (!response.ok || !data) {
+        setNotFound(true);
+      } else {
+        setInvoice(data);
+      }
+      setLoaded(true);
+    });
+  }, [id]);
+
+  const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
+
+  return (
+    <PageShell
+      title={invoice ? `Invoice ${invoice.reference}` : "Invoice"}
+      backLink={{ to: "/applications", label: "Back to my permits & applications" }}
+      maxWidth="max-w-2xl"
+    >
+      {!loaded ? (
+        <p className="text-slate-400 text-sm">Loading…</p>
+      ) : notFound || !invoice ? (
+        <div className="rounded-xl border bg-white p-6 text-sm text-slate-600 space-y-2">
+          <p>We couldn't find that invoice — it may belong to another account.</p>
+          <Link className="underline" style={{ color: brand }} to="/applications">
+            My permits &amp; applications
+          </Link>
+        </div>
+      ) : (
+        <div className="rounded-xl border bg-white overflow-hidden">
+          <div className="px-6 py-4 text-white" style={{ backgroundColor: brand }}>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-lg font-semibold">Invoice {invoice.reference}</div>
+                <div className="text-sm opacity-90">Issued {new Date(invoice.issuedAt).toLocaleDateString()}</div>
+              </div>
+              <InvoiceStatusBadge status={invoice.status} />
+            </div>
+          </div>
+          <div className="p-6 space-y-4">
+            {invoice.memo && <p className="text-sm text-slate-600">{invoice.memo}</p>}
+            <ul className="divide-y">
+              {lines.map((c) => (
+                <li key={c.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                  <span className="text-slate-800">{c.description}</span>
+                  <span className="flex items-center gap-2">
+                    <ChargeStatusBadge status={c.status} />
+                    <span className="font-medium tabular-nums">{money(c.amountCents)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-between border-t pt-3 text-sm">
+              <span className="font-semibold text-slate-800">Total</span>
+              <span className="font-semibold tabular-nums">{money(invoice.totalCents)}</span>
+            </div>
+            {invoice.status === "void" ? (
+              <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
+            ) : invoice.balanceCents > 0 ? (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
+                <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
+                <p>
+                  Pay by check or cash directly to the harbormaster's office; they'll mark this
+                  invoice paid.
+                </p>
+              </div>
+            ) : (
+              <p className="rounded-lg bg-green-50 border border-green-200 p-4 text-sm text-green-800">
+                Settled{invoice.paidAt ? ` on ${new Date(invoice.paidAt).toLocaleDateString()}` : ""} — no payment is due.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </PageShell>
+  );
+}
