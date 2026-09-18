@@ -8,6 +8,7 @@
     "dev:web": "pnpm --filter web dev"
   },
   "devDependencies": {
-    "openapi-typescript": "^7.4.0"
+    "openapi-typescript": "^7.4.0",
+    "railway": "^3.11.0"
   }
 }

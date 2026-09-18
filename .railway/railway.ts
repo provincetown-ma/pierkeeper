@@ -1,0 +1,54 @@
+import { defineRailway, github, preserve, project, service } from "railway/iac";
+
+// This repository manages ONLY the `web` service (the Go API + embedded SPA).
+// harbor-db, buckets, and volumes stay dashboard-managed — see
+// https://docs.railway.com/infrastructure-as-code#multi-repo-projects
+export const partial = "web";
+
+export default defineRailway((ctx) => {
+  // Promotion flow: the staging environment deploys the `staging` branch; every
+  // other environment (production) deploys `master`.
+  const branch = ctx.isEnvironment("staging") ? "staging" : "master";
+
+  const web = service("web", {
+    source: github("arelplane/harbormaster", { branch }),
+    // The multi-stage Dockerfile builds the SPA, embeds it, and produces the
+    // static /server + /migrate binaries on a debian-slim + gdal runtime.
+    build: {
+      builder: "DOCKERFILE",
+      dockerfilePath: "backend/Dockerfile",
+      // Every push to the connected branch rebuilds — Railway's monorepo
+      // auto-detection once stored "/web/**", silently skipping backend pushes.
+      watchPatterns: ["**"],
+      buildCommand: null, // stale Railpack leftover; the Dockerfile owns the build
+    },
+    deploy: {
+      preDeployCommand: ["/migrate"], // applies embedded migrations before start
+      startCommand: "/server",
+      restartPolicyType: "ON_FAILURE",
+    },
+    // Values live only in Railway (secrets never in git — CLAUDE.md convention #16);
+    // preserve() keeps each environment's stored value untouched.
+    env: {
+      ACCESS_KEY_ID: preserve(),
+      ALLOWED_ORIGINS: preserve(),
+      APP_DATABASE_URL: preserve(),
+      BUCKET: preserve(),
+      DATABASE_URL: preserve(),
+      EMAIL_FROM: preserve(),
+      ENDPOINT: preserve(),
+      ENVIRONMENT: preserve(),
+      HARBOR_APP_DB_PASSWORD: preserve(),
+      PLATFORM_HOST: preserve(),
+      POSTMARK_API_TOKEN: preserve(),
+      POSTMARK_WEBHOOK_SECRET: preserve(),
+      REGION: preserve(),
+      SECRET_ACCESS_KEY: preserve(),
+      STRIPE_SECRET_KEY: preserve(),
+      STRIPE_WEBHOOK_SECRET: preserve(),
+    },
+  });
+  return project("Harbor Master", {
+    resources: [web],
+  });
+});

@@ -2156,8 +2156,9 @@ own bucket with its own credentials) used to validate changes before pushing `ma
   staging never emails real people; claim/reset links print to the staging deploy logs
   (`railway logs` / dashboard, environment staging).
 - **DB access:** TCP proxy `altaria.proxy.rlwy.net:32689` → staging `harbor-db:5432`
-  (password = the env's `DATABASE_URL`). The staging DB shares prod's passwords (a
-  fork artifact) — rotate if staging access ever widens.
+  (password = the env's `DATABASE_URL`). Staging's postgres + harbor_app passwords were
+  **rotated on 2026-09-18** (no longer shared with prod); current values live only in the
+  staging env's variables.
 - **Caveat:** connecting a branch via the API can fan a deploy out to BOTH
   environments' services; after any source/branch change, check `railway deployment
   list` in each environment and cancel strays (this bit us on setup day — an
@@ -2170,13 +2171,20 @@ own bucket with its own credentials) used to validate changes before pushing `ma
   `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
   **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
   those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
-  HTTPS). The Go binaries are static (`CGO_ENABLED=0`). `railway.json` (repo root) sets
-  builder=DOCKERFILE, `preDeployCommand=/migrate`, `startCommand=/server`, and
-  **`watchPatterns:["**"]`** — Railway auto-detected this monorepo with a `/web/**` watch,
-  which silently skipped backend-only pushes; `["**"]` makes every push to the connected
-  branch rebuild. (`railway.json` is config-as-code, but a service's *stored* watch gates
-  the skip decision until one matching build runs, so the first switch needs a push that
-  touches the old pattern — here a `web/` change — after which `railway.json` is authoritative.)
+  HTTPS). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
+  **Infrastructure as Code: `.railway/railway.ts`** (migrated from the deprecated
+  `railway.json` on 2026-09-18; the `railway` npm package is a root devDep so
+  `railway config plan` can evaluate it): a `partial = "web"` managing ONLY the `web`
+  service — builder DOCKERFILE + `dockerfilePath backend/Dockerfile`,
+  `watchPatterns ["**"]` (Railway's monorepo auto-detect once stored `/web/**`, silently
+  skipping backend-only pushes), `preDeploy /migrate`, `start /server`, the **branch per
+  environment** (`staging` env → `staging` branch, else `master`), and every env var as
+  `preserve()` (values live only in Railway — NEVER let a plan delete them: an IaC service
+  that omits `env`/`source` CLAIMS them, and the first migration dry-run planned "16 to
+  destroy"; always `railway config plan` and read the destroy count before `apply`).
+  Config changes: edit the file → `railway config plan` (per environment via
+  `railway link --environment …`) → `railway config apply` for BOTH `production` and
+  `staging`.
 - **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
   PostGIS). **`PGDATA=/var/lib/postgresql/data/pgdata`** — a subdir of the mounted
   volume, because Postgres refuses to `initdb` into a non-empty volume root
