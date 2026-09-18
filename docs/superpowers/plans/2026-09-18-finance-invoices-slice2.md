@@ -4,7 +4,7 @@
 
 **Goal:** Invoices as a first-class entity: per-tenant numbered, auto-generated whenever lifecycle charges arise, emailed (tracked + branded) with a view link, a boater invoice page, and HM manual invoices / resend / void / invoice-level offline payment (the `payments` table's first use).
 
-**Architecture:** The invoice domain extends **`internal/billing`** (the money ledger: charges = lines, invoices = grouping, payments = settlement) — `billing` stays dependency-light (db/gen only). Invoice **emails** stay in **`internal/applications`** (the only package with the tracked-mail chokepoint `sendRendered`); `applications` newly imports `billing` for the tx-scoped `CreateInvoiceTx` helper (no cycle: billing never imports applications). Migration 0063 adds `invoices` + `payments`, evolves `charges` (invoice/payment links, `manual`+`convenience_fee` kinds, `refunded` status — the full spec data-model in one migration so slice 3 adds none), and backfills existing owed charges into per-holder invoices.
+**Architecture:** The invoice domain extends **`internal/billing`** (the money ledger: charges = lines, invoices = grouping, payments = settlement) — `billing` stays dependency-light (db/gen only). Invoice **emails** stay in **`internal/applications`** (the only package with the tracked-mail chokepoint `sendRendered`); `applications` newly imports `billing` for the tx-scoped `CreateInvoiceTx` helper (no cycle: billing never imports applications). Migration 0063 adds `invoices` + `payments`, evolves `charges` (invoice/payment links, `manual`+`convenience_fee` kinds, `refunded` status — the full charges/payments data-model in one migration; slice 3 still needs its own small migration for `permit_applications.status += pending_payment`), and backfills existing owed charges into per-holder invoices.
 
 **Tech Stack:** Go (chi, pgx, sqlc, oapi-codegen), PostgreSQL RLS, Postmark email tracking (existing), React+Vite+TS, Vitest+RTL+MSW.
 
@@ -56,7 +56,7 @@
 
 **Files:** create the migration pair + `backend/internal/db/migrate_invoices_test.go`; append 0063 to `backend/sqlc.yaml` `schema:`.
 
-- [ ] **Step 1.1: failing migration test.** Same shape as `migrate_gl_codes_test.go` (reuses `newMigrator` from `migrate_messages_test.go`; package `db_test`). Scenario: migrate to 62 → seed a tenant, identity+user, a permit type (CTE gl_codes pattern), and THREE charges for the user: two `owed` (should backfill into ONE invoice), one `paid` (must stay un-invoiced). Migrate to 63 → assert: `invoices` + `payments` exist with RLS forced; the two owed charges share one `invoice_id`; that invoice has `invoice_number = 1`, `status='open'`, `holder_user_id` = the user; the paid charge's `invoice_id` IS NULL; charges CHECK now accepts `kind='manual'` and `status='refunded'` (insert probes); `UNIQUE(tenant_id, invoice_number)` exists (duplicate insert errors). Migrate down to 62 → charges lose the new columns, tables dropped, kind/status CHECKs narrowed (probe rejects `manual` — the down must rewrite/void nothing since no rows carry new values in this test; assert a `manual` insert now fails).
+- [ ] **Step 1.1: failing migration test.** Same shape as `migrate_gl_codes_test.go` (reuses `newMigrator` from `migrate_messages_test.go`; package `db_test`). Scenario: migrate to 62 → seed a tenant, identity+user, a permit type (CTE gl_codes pattern), and THREE charges for the user: two `owed` (should backfill into ONE invoice), one `paid` (must stay un-invoiced). Migrate to 63 → assert: `invoices` + `payments` exist with RLS forced; the two owed charges share one `invoice_id`; that invoice has `invoice_number = 1`, `status='open'`, `holder_user_id` = the user; the paid charge's `invoice_id` IS NULL; charges CHECK now accepts `kind='manual'` and `status='refunded'` (insert probes — **DELETE the probe rows after asserting**, so the down migration exercises a clean narrowing); `UNIQUE(tenant_id, invoice_number)` exists (duplicate insert errors). Migrate down to 62 → charges lose the new columns, tables dropped, kind/status CHECKs narrowed (assert a `manual` insert now fails).
 
 Run: `cd backend && go test ./internal/db/ -run TestMigration0063 -timeout 300s` → FAIL (`no migration found for version 63`).
 
@@ -249,7 +249,7 @@ WHERE invoice_id=$1 AND status='owed';
 - [ ] **Step 2.2:** In `backend/queries/charges.sql`:
   - `RecordChargePayment` gains `payment_id`: `UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by), payment_id=sqlc.narg(payment_id) WHERE id=$1 AND status='owed';`
   - New: `-- name: GetChargeForPayment :one` → `SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1;`
-  - `VoidOwedChargesForPermit` and `VoidOwedWaitlistChargesForApplication` become `:many` RETURNING `invoice_id` so callers can sync invoice statuses: e.g. `UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed' RETURNING invoice_id;` (same for the waitlist variant). ⚠️ Their gen signatures change from `:exec` — the two call sites (`applications/revoke.go:45`, `applications/service.go` withdraw/reject path) are updated in Task 5.
+  - `VoidOwedChargesForPermit` and `VoidOwedWaitlistChargesForApplication` become `:many` RETURNING `invoice_id` so callers can sync invoice statuses: e.g. `UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed' RETURNING invoice_id;` (same for the waitlist variant). ⚠️ Their gen signatures change from `:exec` — **FOUR call sites** are updated in Task 5: `applications/revoke.go:45` (permit variant) and the waitlist variant's three callers — `service.go:648` (Withdraw), `service.go:853` (reject path), `waitlist.go:435` (decline-offer teardown). Every one of them applies the invoice-status sync, not just a compile fix.
   - The three charge list queries (`ListChargesForTenant`, `ListChargesByHolder`, `ListChargesForPermitRecord`) each add `invoice_id` to their column list (after `application_id`).
 
 - [ ] **Step 2.3:** `make sqlc` (PATH note: `export PATH="$(go env GOPATH)/bin:$PATH"`). Expected: clean gen; compile breaks in billing/applications until Tasks 3–5.
@@ -438,7 +438,9 @@ func syncInvoiceStatusTx(ctx context.Context, q *gen.Queries, invoiceID uuid.UUI
 ```yaml
     Invoice:
       type: object
-      required: [id, reference, status, memo, issuedAt, totalCents, balanceCents, holderUserId, holderEmail]
+      required: [id, reference, status, memo, issuedAt, totalCents, balanceCents]
+      # holderUserId/holderEmail/holderName are optional: ListInvoicesByHolder doesn't
+      # join the holder (it's the caller), so /invoices/mine items omit them.
       properties:
         id: { type: string, format: uuid }
         reference: { type: string, example: "2026-0042", description: "Human-readable per-tenant invoice number" }
@@ -514,7 +516,7 @@ func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error
 func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, method, reference string, adminID uuid.UUID) error
 ```
 
-  And upgrade the existing per-charge `RecordPayment` (`service.go:125`): inside the tx, `GetChargeForPayment` first (unknown → no-op as today? — keep the guarded-update semantics: if status != 'owed' return nil), `CreatePayment` for the single charge amount, pass the payment id into `RecordChargePayment`, then `syncInvoiceStatusTx(ctx, q, chargeInvoiceID)`. Same for `Void` (per-charge): after `VoidCharge`, sync via the charge's invoice (load via `GetChargeForPayment` before voiding).
+  And upgrade the existing per-charge `RecordPayment` (`service.go:125`): inside the tx, `GetChargeForPayment` first — **map `pgx.ErrNoRows` → return nil AND treat `status != 'owed'` as return nil**, preserving today's silent-no-op/204 semantics (the guarded `:exec` UPDATE never erred on unknown ids; don't turn that into a 500). Then `CreatePayment` for the single charge amount, pass the payment id into `RecordChargePayment`, then `syncInvoiceStatusTx(ctx, q, chargeInvoiceID)`. Same for `Void` (per-charge): load via `GetChargeForPayment` first (same nil-on-missing rule), `VoidCharge`, then sync via the charge's invoice.
 
 - [ ] **Step 4.3: handlers** (`backend/internal/api/invoice_handlers.go`). Mapper `invoiceToAPI(billing.Invoice, includeCharges bool) Invoice` (reuses `chargeToAPI`; add `InvoiceId` mapping there too). Handlers follow the established idioms:
   - `ListMyInvoices`: `tenancy.FromContext` + `auth.IdentityFrom` + `id.IsTenantMember()` (the `GetMyCharges` pattern, `billing_handlers.go:92`) → `s.billing.ListMyInvoices(ctx, t.ID, id.MembershipID)`.
@@ -586,7 +588,7 @@ s.sendRendered(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+
   - Grant a priced permit type → exactly ONE invoice exists for the holder; its line is the permit_fee charge; `GET /invoices/mine` (as the boater) shows reference `2026-0001`, balance = price; the captured mail to the boater includes subject prefix `Invoice 2026-0001` and HTML containing `/invoices/` + the id; `email_messages` gained a `kind='invoice'` row (query via superPool).
   - `GET /invoices/{id}` as the holder → 200 with charges; as another boater → 404; as admin → 200; unknown id → 404.
   - Renewal (reuse the renewal e2e fixture pattern from `permit_renewal_e2e_test.go`) → a SECOND invoice, number 2.
-  - Waitlist join with a waitlist fee → invoice + email; withdrawing the app voids the fee AND flips that invoice to `void`.
+  - Waitlist join with a waitlist fee → invoice + email; withdrawing the app voids the fee AND flips that invoice to `void`. A second waitlisted app whose **offer is declined (leave)** exercises the `waitlist.go:435` teardown: fee voided + its invoice `void` too.
   - Manual invoice: admin `POST /admin/invoices` with two lines (one created via `glCodeID(t, admin, "6000-MISC")`) → 200 with `totalCents` = sum, lines carry the snapshotted gl code text; boater sees it in `/invoices/mine`; invalid: empty lines → 400, zero amount → 400, unknown glCodeId → 400, non-admin → 403.
   - `record-payment` (invoice-level, `method=check`, reference) → 204; detail shows status `paid`, `paidAt` set, every line paid with method check; a `payments` row exists with `amount_cents` = former balance and `status='succeeded'`; second call → 409 (`ErrNoOwedLines`).
   - `void` on an invoice with a paid line → 409; on an open one → 204 + lines void + status void.
@@ -603,7 +605,7 @@ s.sendRendered(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+
 - [ ] **Step 6.1: failing test** (`InvoiceShow.test.tsx`, MSW+RTL): renders reference heading ("Invoice 2026-0042"), municipality-branded header, line rows with amounts, "Total due" amber when balance>0, the pay-by-mail card, `paid` invoice shows "Paid" badge + paid date and NO pay instructions; 404 → not-found state with a link to `/applications`.
 - [ ] **Step 6.2: the page.** `/invoices/:id`, `usePageTitle("Invoice")`, `RequireAuth`; fetch `GET /invoices/{id}`; document layout (PageShell `maxWidth="max-w-2xl"`): brand-colored header band (`useBrand`), reference + issued date + status badge (local `InvoiceStatusBadge`: open=amber "Open", paid=green, void=slate strikethrough, refunded=violet), memo when present, a lines list (description · `ChargeStatusBadge` · amount) using the shared `money()` formatter, a total row, then: balance>0 → amber "Balance due $X — pay by check or cash directly to the harbormaster; they'll mark it paid." (a "Pay online" button lands in slice 3); paid → green settled line. Back link `/applications`.
 - [ ] **Step 6.3: wiring.** `App.tsx` route (`RequireAuth`, next to `/permits/:key`); `webui/embed.go` routeTable `{[]string{"invoices", ":id"}, "Invoice", "…"}` (mirror the `/permits/:key` entry's description shape).
-- [ ] **Step 6.4: MyApplications linkage.** `ChargeLines`' `linkify` target prefers the invoice: `c.invoiceId ? `/invoices/${c.invoiceId}` : (existing fallback)`; also render the invoice reference is NOT available on Charge — keep the link label as-is. Extend `MyApplications.test.tsx`'s charge fixtures with `invoiceId` and assert the link href.
+- [ ] **Step 6.4: MyApplications linkage.** `ChargeLines`' `linkify` target prefers the invoice: `c.invoiceId ? `/invoices/${c.invoiceId}` : (existing fallback)`. (The invoice *reference* is not on the `Charge` shape — keep the existing link label.) Extend `MyApplications.test.tsx`'s charge fixtures with `invoiceId` and assert the link href.
 - [ ] **Step 6.5:** `pnpm --filter web test -- --run` → PASS. Commit — `feat(finance): boater invoice page (/invoices/:id) + charge→invoice links`.
 
 ---
