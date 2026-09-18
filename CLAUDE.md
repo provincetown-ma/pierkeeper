@@ -2206,6 +2206,8 @@ in TWO environments: **production** (deploys the `master` branch) and **staging*
 A full duplicate of production (its own `web`, its own empty `harbor-db` + volume, its
 own bucket with its own credentials) used to validate changes before pushing `master`.
 **Promotion flow: push `staging` → validate there → push `master` → prod.**
+The per-slice validation items live in **`docs/prod-launch-checklist.md`** — every finance
+slice adds its checklist entries there in the same change (convention #12 applies).
 
 - **No production data, ever.** The staging DB was migrated from scratch and seeded only
   with `backend/seed/prod_ptown.sql` (ptown demo tenant) + a staging-only admin
