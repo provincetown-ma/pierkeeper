@@ -71,7 +71,8 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
   `billing` composes today; lifecycle hooks that raise charges gain "and wrap them in
   an invoice".
 - **`PaymentProvider` interface** (as the roadmap planned): `CreateAccount`,
-  `CreateAccountLink`, `GetAccount`, `CreateCheckoutSession`, `CreateRefund`,
+  `CreateAccountLink`, `GetAccount`, `CreateCheckoutSession`,
+  `ExpireCheckoutSession` (the cancel-return teardown), `CreateRefund`,
   `VerifyWebhook`. Implementations: `StripeProvider` (stripe-go) and a `FakeProvider`
   for all automated tests. No test ever calls Stripe.
 - **Config:** `STRIPE_SECRET_KEY` (accepts `sk_` or restricted `rk_` keys) +
