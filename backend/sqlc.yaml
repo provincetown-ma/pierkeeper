@@ -63,6 +63,7 @@ sql:
       - "migrations/0060_field_requirement_unify.up.sql"
       - "migrations/0061_gl_codes.up.sql"
       - "migrations/0062_finance_settings.up.sql"
+      - "migrations/0063_invoices_payments.up.sql"
     queries: "queries"
     gen:
       go:
