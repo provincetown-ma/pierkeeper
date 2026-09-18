@@ -11,6 +11,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
+import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
@@ -19,6 +20,7 @@ import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
 
 type PermitTypeInput = components["schemas"]["PermitTypeInput"];
+type GLCode = components["schemas"]["GLCode"];
 
 type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean" | "document";
@@ -42,7 +44,7 @@ type Draft = {
   description: string;
   priceDollars: string;
   waitlistFeeDollars: string;
-  glCode: string;
+  glCodeId: string | null; // a gl_codes registry entry (picked/created via GLCodeSelect)
   active: boolean;
   billingPeriod: string;
   spatialMode: SpatialMode;
@@ -79,7 +81,7 @@ const waitlistLabel = (m: WaitlistMode) =>
 
 function blankDraft(): Draft {
   return {
-    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCode: "", active: true,
+    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: true,
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
     expirationMode: "billing_period", expirationInterval: "1", expirationIntervalUnit: "years", renewable: false, renewalGraceDays: "0",
@@ -91,7 +93,7 @@ function toDraft(p: PermitType): Draft {
   return {
     id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: centsToDollars(p.priceCents),
     waitlistFeeDollars: centsToDollars(p.waitlistFeeCents ?? 0),
-    glCode: p.glCode, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
+    glCodeId: p.glCodeId, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
     capacityMode: p.capacityMode,
     capacity: (p.capacity > 0 ? p.capacity : 1).toString(),
@@ -113,6 +115,7 @@ export default function AdminPermitTypes() {
   const { key: routeSlug, returnToList } = useListDetail("/admin/permit-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<PermitType[]>([]);
+  const [glCodes, setGlCodes] = useState<GLCode[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [center, setCenter] = useState({ lng: -70.5, lat: 42.3, zoom: 13 });
@@ -124,7 +127,20 @@ export default function AdminPermitTypes() {
     const { data } = await api.GET("/admin/permit-types");
     setList(data ?? []);
     setListLoaded(true);
+    const gl = await api.GET("/admin/gl-codes");
+    setGlCodes(gl.data ?? []);
   }, []);
+  // The combobox's inline create: find-or-create the registry entry, refresh the list.
+  const createGLCode = useCallback(async (code: string): Promise<GLCode | null> => {
+    const { data, response } = await api.POST("/admin/gl-codes", { body: { code } });
+    if (!response.ok || !data) {
+      flash.error("Couldn't create that GL code.");
+      return null;
+    }
+    setGlCodes((prev) => (prev.some((c) => c.id === data.id) ? prev : [...prev, data].sort((a, b) => a.code.localeCompare(b.code))));
+    return data;
+  }, [flash]);
+
   useEffect(() => {
     void load();
     void api.GET("/map").then(({ data }) => {
@@ -213,7 +229,7 @@ export default function AdminPermitTypes() {
     const errs: Record<string, string> = {};
     const priceCents = dollarsToCents(draft.priceDollars);
     if (!draft.name.trim()) errs.name = "Name is required.";
-    if (!draft.glCode.trim()) errs.glCode = "GL code is required.";
+    if (!draft.glCodeId) errs.glCode = "GL code is required.";
     if (Number.isNaN(priceCents) || priceCents < 0) errs.priceDollars = "Enter a valid price (0 or more).";
 
     const waitlistFeeCents = dollarsToCents(draft.waitlistFeeDollars || "0");
@@ -283,7 +299,7 @@ export default function AdminPermitTypes() {
       description: draft.description.trim(),
       priceCents,
       waitlistFeeCents,
-      glCode: draft.glCode.trim(),
+      glCodeId: draft.glCodeId ?? "", // validated non-null above; "" would 400 server-side
       active: draft.active,
       billingPeriod: draft.billingPeriod as PermitTypeInput["billingPeriod"],
       spatialMode: draft.spatialMode,
@@ -452,15 +468,18 @@ export default function AdminPermitTypes() {
                   {PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </label>
-              <TextField
-                label="GL code"
-                id="pt-glCode"
-                required
-                value={draft.glCode}
-                onChange={(e) => { fe.clearField("glCode"); up({ glCode: e.target.value }); }}
-                placeholder="4200-KAYAK"
-                error={fe.errors.glCode}
-              />
+              <label className="block">
+                <span className="block text-sm text-slate-600 mb-1">GL code *</span>
+                <GLCodeSelect
+                  id="pt-glCode"
+                  codes={glCodes}
+                  value={draft.glCodeId}
+                  onChange={(id) => { fe.clearField("glCode"); up({ glCodeId: id }); }}
+                  onCreate={createGLCode}
+                  error={fe.errors.glCode}
+                />
+                <FieldError msg={fe.errors.glCode} />
+              </label>
               <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
                 <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
               </label>
