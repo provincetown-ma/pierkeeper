@@ -18,6 +18,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -94,7 +95,15 @@ func main() {
 	}
 	ingestsvc := ingest.NewService(store, blob)
 
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), cfg.PostmarkWebhookSecret)
+	// Finance: the GL registry + settings work without Stripe; a configured secret key
+	// (sk_ or restricted rk_) enables Connect onboarding + online payments.
+	var paymentProvider finance.PaymentProvider
+	if cfg.StripeSecretKey != "" {
+		paymentProvider = finance.NewStripeProvider(cfg.StripeSecretKey)
+	}
+	financesvc := finance.NewService(store, paymentProvider)
+
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 

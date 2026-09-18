@@ -1,0 +1,174 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// ---- service <-> API mapping ----
+
+func glToAPI(g finance.GLCode) GLCode {
+	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active}
+}
+
+// ListGLCodes returns the municipality's GL-code registry (admin).
+func (s *Server) ListGLCodes(ctx context.Context, _ ListGLCodesRequestObject) (ListGLCodesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.finance.ListGLCodes(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GLCode, 0, len(rows))
+	for _, g := range rows {
+		out = append(out, glToAPI(g))
+	}
+	return ListGLCodes200JSONResponse(out), nil
+}
+
+// CreateGLCode find-or-creates a registry entry (the combobox's create path — an
+// existing code returns the existing row, so creation is always safe to retry).
+func (s *Server) CreateGLCode(ctx context.Context, req CreateGLCodeRequestObject) (CreateGLCodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	g, err := s.finance.UpsertGLCode(ctx, tid, req.Body.Code, strOrEmpty(req.Body.Description))
+	if errors.Is(err, finance.ErrBadRequest) {
+		return CreateGLCode400Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return CreateGLCode200JSONResponse(glToAPI(g)), nil
+}
+
+// UpdateGLCode edits a registry entry (rename propagates to permit types via the FK;
+// past charges keep their snapshotted code text).
+func (s *Server) UpdateGLCode(ctx context.Context, req UpdateGLCodeRequestObject) (UpdateGLCodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	g, err := s.finance.UpdateGLCode(ctx, tid, req.Id, req.Body.Code, req.Body.Description, req.Body.Active)
+	switch {
+	case errors.Is(err, finance.ErrBadRequest):
+		return UpdateGLCode400Response{}, nil
+	case errors.Is(err, finance.ErrNotFound):
+		return UpdateGLCode404Response{}, nil
+	case errors.Is(err, finance.ErrDuplicateCode):
+		return UpdateGLCode409Response{}, nil
+	case err != nil:
+		return nil, err
+	}
+	return UpdateGLCode200JSONResponse(glToAPI(g)), nil
+}
+
+// ---- finance settings ----
+
+func settingsToAPI(fs finance.FinanceSettings) FinanceSettings {
+	out := FinanceSettings{
+		ConvenienceFeeMode:       FinanceSettingsConvenienceFeeMode(fs.Mode),
+		ConvenienceFeePercentBp:  fs.PercentBp,
+		ConvenienceFeeFixedCents: fs.FixedCents,
+		ConvenienceFeeGlCode:     fs.GLCode,
+	}
+	if fs.GLCodeID != nil {
+		id := *fs.GLCodeID
+		out.ConvenienceFeeGlCodeId = &id
+	}
+	return out
+}
+
+func (s *Server) GetFinanceSettings(ctx context.Context, _ GetFinanceSettingsRequestObject) (GetFinanceSettingsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	fs, err := s.finance.GetSettings(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	return GetFinanceSettings200JSONResponse(settingsToAPI(fs)), nil
+}
+
+func (s *Server) SaveFinanceSettings(ctx context.Context, req SaveFinanceSettingsRequestObject) (SaveFinanceSettingsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	in := finance.FinanceSettings{
+		Mode:       string(req.Body.ConvenienceFeeMode),
+		PercentBp:  req.Body.ConvenienceFeePercentBp,
+		FixedCents: req.Body.ConvenienceFeeFixedCents,
+	}
+	if req.Body.ConvenienceFeeGlCodeId != nil {
+		id := uuid.UUID(*req.Body.ConvenienceFeeGlCodeId)
+		in.GLCodeID = &id
+	}
+	fs, err := s.finance.SaveSettings(ctx, tid, in)
+	if errors.Is(err, finance.ErrBadRequest) {
+		return SaveFinanceSettings400Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return SaveFinanceSettings200JSONResponse(settingsToAPI(fs)), nil
+}
+
+// ---- Stripe Connect onboarding ----
+
+// webOrigin builds an absolute origin for the Stripe onboarding redirect URLs. Dev
+// hosts (localhost / *.localhost, with or without a port) are plain http; everything
+// else https — mirrors how the auth/application email links treat hosts.
+func webOrigin(host string) string {
+	h := host
+	if i := strings.Index(h, ":"); i >= 0 {
+		h = h[:i]
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return "http://" + host
+	}
+	return "https://" + host
+}
+
+func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequestObject) (GetFinanceStatusResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	st, err := s.finance.Status(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	return GetFinanceStatus200JSONResponse(FinanceStatus{
+		Configured: st.Configured, Connected: st.Connected,
+		ChargesEnabled: st.ChargesEnabled, DetailsSubmitted: st.DetailsSubmitted,
+	}), nil
+}
+
+func (s *Server) ConnectFinance(ctx context.Context, _ ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	origin := webOrigin(hostFrom(ctx))
+	url, err := s.finance.Connect(ctx, t.ID, t.Name,
+		origin+"/admin/finances?connect=refresh",
+		origin+"/admin/finances?connect=return")
+	if errors.Is(err, finance.ErrNotConfigured) {
+		return ConnectFinance503Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ConnectFinance200JSONResponse(ConnectResponse{Url: url}), nil
+}

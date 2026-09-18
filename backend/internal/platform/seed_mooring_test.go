@@ -334,7 +334,10 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 		t.Fatalf("migrate init: %v", err)
 	}
 
-	// Up to latest (0027 creates charges + adds permit_types.waitlist_fee_cents).
+	// Up to LATEST. NB: despite the test's name, m.Up() + Steps(-1) exercises the down of
+	// whatever migration is currently last, with a full money FK chain (tenant → identity/
+	// user → permit type → permit → charge) seeded — the seeds below track the CURRENT
+	// schema (identities exist only from 0045, gl_code_id from 0061).
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("migrate up: %v", err)
 	}
@@ -357,8 +360,12 @@ func TestMigration0027DownIsReversible(t *testing.T) {
 		t.Fatalf("seed user: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO permit_types (tenant_id,name,slug,price_cents,gl_code,spatial_mode)
-		 VALUES ($1,'Mooring permit','mooring-permit',0,'4000-MOORING','mooring') RETURNING id`, tid).Scan(&ptid); err != nil {
+		`WITH g AS (
+		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
+		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		 )
+		 INSERT INTO permit_types (tenant_id,name,slug,price_cents,gl_code_id,spatial_mode)
+		 SELECT $1,'Mooring permit','mooring-permit',0,g.id,'mooring' FROM g RETURNING id`, tid).Scan(&ptid); err != nil {
 		t.Fatalf("seed permit type: %v", err)
 	}
 	if err := superPool.QueryRow(ctx,

@@ -35,7 +35,7 @@ func TestPermitHMAssignedFieldE2E(t *testing.T) {
 	// field ("Sticker color"). The builder must round-trip hmAssigned.
 	var pt permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Beach sticker", "priceCents", 0, "glCode", "4300-BEACH", "active", true,
+		"name", "Beach sticker", "priceCents", 0, "glCodeId", glCodeID(t, admin, "4300-BEACH"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"fields", []any{
 			obj("label", "License plate", "type", "text", "requirement", "required_to_submit"),

@@ -45,8 +45,12 @@ func TestProfileSeedAndSchema(t *testing.T) {
 	// A permit type + a conditional active permit for this user, to assert ProfileComplete clears it.
 	var ptID uuid.UUID
 	if err := superPool.QueryRow(ctx,
-		`INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code,active,billing_period,spatial_mode)
-		 VALUES ($1,'Kayak rack','kayak-rack','',0,'4100','t','annual','none') RETURNING id`, tid).Scan(&ptID); err != nil {
+		`WITH g AS (
+		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4100')
+		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		 )
+		 INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
+		 SELECT $1,'Kayak rack','kayak-rack','',0,g.id,'t','annual','none' FROM g RETURNING id`, tid).Scan(&ptID); err != nil {
 		t.Fatalf("seed permit type: %v", err)
 	}
 	if _, err := superPool.Exec(ctx,

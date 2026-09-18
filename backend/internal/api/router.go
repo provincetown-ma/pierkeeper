@@ -66,6 +66,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
 		r.Post("/webhooks/postmark", server.handlePostmarkWebhook)
 
+		// Stripe Connect events — resolved by connected-account id, NOT tenant host, so it
+		// also sits outside the tenant groups. Signature-guarded; hand-mounted (not in spec).
+		r.Post("/webhooks/stripe", server.handleStripeWebhook)
+
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {
@@ -220,6 +224,16 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/moorings", si.CreateMooring)
 			r.Put("/admin/moorings/{id}", si.UpdateMooring)
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
+
+			// Finance setup: GL-code registry + convenience-fee settings + Stripe
+			// Connect onboarding (tenant admins).
+			r.Get("/admin/gl-codes", si.ListGLCodes)
+			r.Post("/admin/gl-codes", si.CreateGLCode)
+			r.Put("/admin/gl-codes/{id}", si.UpdateGLCode)
+			r.Get("/admin/finance-settings", si.GetFinanceSettings)
+			r.Put("/admin/finance-settings", si.SaveFinanceSettings)
+			r.Get("/admin/finance/status", si.GetFinanceStatus)
+			r.Post("/admin/finance/connect", si.ConnectFinance)
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)

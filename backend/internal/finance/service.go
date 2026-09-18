@@ -1,0 +1,112 @@
+// Package finance holds the money-configuration side of the platform: the GL-code
+// registry (the strict list every charge's accounting code comes from), per-tenant
+// finance settings (convenience fee), and Stripe Connect onboarding. Payment
+// collection itself (checkout, webhook-driven settlement) builds on this in later
+// slices. GL codes + settings are tenant-scoped (RLS → WithTenantTx); the Stripe
+// account link table is a non-RLS platform table (webhook resolution — see 0062).
+package finance
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+)
+
+var (
+	// ErrBadRequest covers invalid registry/settings input (empty code, bad enum, …).
+	ErrBadRequest = errors.New("invalid finance input")
+	// ErrDuplicateCode is a rename collision with another registry entry (→ 409).
+	ErrDuplicateCode = errors.New("gl code already in use")
+	// ErrNotFound: unknown registry id (→ 404).
+	ErrNotFound = errors.New("gl code not found")
+	// ErrNotConfigured: the server has no Stripe keys (→ 503 on connect).
+	ErrNotConfigured = errors.New("payments not configured")
+)
+
+type Service struct {
+	store    *db.Store
+	provider PaymentProvider // nil ⇒ online payments not configured
+}
+
+func NewService(store *db.Store, provider PaymentProvider) *Service {
+	return &Service{store: store, provider: provider}
+}
+
+// GLCode is one registry entry.
+type GLCode struct {
+	ID          uuid.UUID `json:"id"`
+	Code        string    `json:"code"`
+	Description string    `json:"description"`
+	Active      bool      `json:"active"`
+}
+
+// ListGLCodes returns the whole registry, ordered by code.
+func (s *Service) ListGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, error) {
+	out := []GLCode{}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListGLCodes(ctx)
+		if e != nil {
+			return e
+		}
+		for _, r := range rows {
+			out = append(out, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// UpsertGLCode find-or-creates an entry: an existing code returns the existing row
+// (reactivated; description updated only when non-empty). The find-or-create combobox
+// and SeedMooringType both go through this.
+func (s *Service) UpsertGLCode(ctx context.Context, tid uuid.UUID, code, description string) (GLCode, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return GLCode{}, ErrBadRequest
+	}
+	var out GLCode
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.UpsertGLCode(ctx, gen.UpsertGLCodeParams{TenantID: tid, Code: code, Description: strings.TrimSpace(description)})
+		if e != nil {
+			return e
+		}
+		out = GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active}
+		return nil
+	})
+	return out, err
+}
+
+// UpdateGLCode partially edits an entry. Renaming propagates to the permit types that
+// reference it (FK); past charges keep their snapshotted text.
+func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, description *string, active *bool) (GLCode, error) {
+	if code != nil {
+		c := strings.TrimSpace(*code)
+		if c == "" {
+			return GLCode{}, ErrBadRequest
+		}
+		code = &c
+	}
+	var out GLCode
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		r, e := q.UpdateGLCode(ctx, gen.UpdateGLCodeParams{ID: id, Code: code, Description: description, Active: active})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		out = GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active}
+		return nil
+	})
+	if pgerr.IsUniqueViolation(err) {
+		return GLCode{}, ErrDuplicateCode
+	}
+	return out, err
+}

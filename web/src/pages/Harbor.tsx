@@ -41,6 +41,7 @@ const ADMIN_NAV_GROUPS: { heading: string; links: NavLink[] }[] = [
     heading: "Setup",
     links: [
       { to: "/admin/harbor", label: "Harbor Settings" },
+      { to: "/admin/finances", label: "Finances" },
       { to: "/admin/permit-types", label: "Permit types" },
       { to: "/admin/vessel-types", label: "Vessel types" },
       { to: "/admin/profile-fields", label: "Applicant fields" },

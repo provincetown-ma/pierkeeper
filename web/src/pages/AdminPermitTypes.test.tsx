@@ -12,6 +12,7 @@ const aPermitType = {
   description: "",
   priceCents: 12000,
   glCode: "4200-KAYAK",
+  glCodeId: "gl-1",
   active: true,
   billingPeriod: "annual",
   spatialMode: "none",
@@ -33,6 +34,17 @@ const aPermitType = {
 // reports no unhandled requests.
 const mapHandler = http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} }));
 
+// The GL-code registry the GLCodeSelect combobox loads + its find-or-create POST.
+const glHandlers = [
+  http.get("*/api/v1/admin/gl-codes", () =>
+    HttpResponse.json([{ id: "gl-1", code: "4200-KAYAK", description: "Kayak fees", active: true }]),
+  ),
+  http.post("*/api/v1/admin/gl-codes", async ({ request }) => {
+    const body = (await request.json()) as { code: string };
+    return HttpResponse.json({ id: "gl-new", code: body.code, description: "", active: true });
+  }),
+];
+
 // Mount both the list and detail routes so cross-route navigation (row-click open,
 // save → return-to-list) works in a single render.
 const detailRoutes = [
@@ -40,10 +52,12 @@ const detailRoutes = [
   { path: "/admin/permit-types/:slug", element: <AdminPermitTypes /> },
 ];
 
-// Fill the three required identity inputs with valid values.
+// Fill the three required identity inputs with valid values. The GL code goes through
+// the find-or-create combobox: type an unknown code, click its Create row.
 async function fillRequired(user: ReturnType<typeof renderWithProviders>["user"]) {
   await user.type(document.getElementById("pt-name") as HTMLInputElement, "Dock slip");
   await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "4300-DOCK");
+  await user.click(await screen.findByRole("button", { name: /create "4300-DOCK"/i }));
   await user.type(document.getElementById("pt-priceDollars") as HTMLInputElement, "150");
 }
 
@@ -55,6 +69,7 @@ describe("AdminPermitTypes", () => {
         HttpResponse.json(aPermitType),
       ),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -71,12 +86,15 @@ describe("AdminPermitTypes", () => {
   });
 
   it("returns to the list and flashes success when a permit type saves", async () => {
+    let postedGL: string | undefined;
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
-      http.post("*/api/v1/admin/permit-types", () =>
-        HttpResponse.json({ ...aPermitType, id: "2", slug: "dock-slip" }, { status: 200 }),
-      ),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        postedGL = ((await request.json()) as { glCodeId?: string }).glCodeId;
+        return HttpResponse.json({ ...aPermitType, id: "2", slug: "dock-slip" }, { status: 200 });
+      }),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -91,6 +109,9 @@ describe("AdminPermitTypes", () => {
     // Success flash.
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
 
+    // The body carried the registry id the combobox's Create row minted.
+    expect(postedGL).toBe("gl-new");
+
     // Editor closed, list view shown: the "New permit type" button reappears and
     // the form (the Name input) is gone.
     expect(await screen.findByRole("button", { name: /new permit type/i })).toBeInTheDocument();
@@ -101,6 +122,7 @@ describe("AdminPermitTypes", () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -141,6 +163,7 @@ describe("AdminPermitTypes", () => {
         HttpResponse.json(mooringType),
       ),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -175,6 +198,7 @@ describe("AdminPermitTypes", () => {
         return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
       }),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -209,6 +233,7 @@ describe("AdminPermitTypes", () => {
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
       http.post("*/api/v1/admin/permit-types", () => new HttpResponse(null, { status: 409 })),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -239,6 +264,7 @@ describe("AdminPermitTypes", () => {
         return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
       }),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {
@@ -281,6 +307,7 @@ describe("AdminPermitTypes", () => {
         return HttpResponse.json({ ...aPermitType, id: "9", slug: "dock-slip" }, { status: 200 });
       }),
       mapHandler,
+      ...glHandlers,
     );
 
     const { user } = renderWithProviders(<></>, {

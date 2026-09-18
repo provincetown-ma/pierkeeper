@@ -151,6 +151,24 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for FinanceSettingsConvenienceFeeMode.
+const (
+	Absorb      FinanceSettingsConvenienceFeeMode = "absorb"
+	PassThrough FinanceSettingsConvenienceFeeMode = "pass_through"
+)
+
+// Valid indicates whether the value is a known member of the FinanceSettingsConvenienceFeeMode enum.
+func (e FinanceSettingsConvenienceFeeMode) Valid() bool {
+	switch e {
+	case Absorb:
+		return true
+	case PassThrough:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IngestJobStatus.
 const (
 	Failed    IngestJobStatus = "failed"
@@ -1172,6 +1190,12 @@ type Charge struct {
 	Status string `json:"status"`
 }
 
+// ConnectResponse defines model for ConnectResponse.
+type ConnectResponse struct {
+	// Url the Stripe-hosted onboarding URL to redirect the admin to
+	Url string `json:"url"`
+}
+
 // CreateAdminRequest defines model for CreateAdminRequest.
 type CreateAdminRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -1276,6 +1300,61 @@ type EmailRecord struct {
 // EmailRequest defines model for EmailRequest.
 type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
+}
+
+// FinanceSettings defines model for FinanceSettings.
+type FinanceSettings struct {
+	// ConvenienceFeeFixedCents pass-through fee fixed part in cents (30 = $0.30)
+	ConvenienceFeeFixedCents int `json:"convenienceFeeFixedCents"`
+
+	// ConvenienceFeeGlCode resolved fee GL code text (read-only)
+	ConvenienceFeeGlCode *string `json:"convenienceFeeGlCode,omitempty"`
+
+	// ConvenienceFeeGlCodeId the GL registry entry the fee line bills to (required for pass_through)
+	ConvenienceFeeGlCodeId *openapi_types.UUID `json:"convenienceFeeGlCodeId,omitempty"`
+
+	// ConvenienceFeeMode who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item
+	ConvenienceFeeMode FinanceSettingsConvenienceFeeMode `json:"convenienceFeeMode"`
+
+	// ConvenienceFeePercentBp pass-through fee percent in basis points (290 = 2.9%)
+	ConvenienceFeePercentBp int `json:"convenienceFeePercentBp"`
+}
+
+// FinanceSettingsConvenienceFeeMode who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item
+type FinanceSettingsConvenienceFeeMode string
+
+// FinanceStatus defines model for FinanceStatus.
+type FinanceStatus struct {
+	// ChargesEnabled Stripe onboarding complete — the account can accept payments
+	ChargesEnabled bool `json:"chargesEnabled"`
+
+	// Configured the server has Stripe keys
+	Configured bool `json:"configured"`
+
+	// Connected a Stripe connected account exists for this municipality
+	Connected        bool `json:"connected"`
+	DetailsSubmitted bool `json:"detailsSubmitted"`
+}
+
+// GLCode defines model for GLCode.
+type GLCode struct {
+	Active      bool               `json:"active"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Id          openapi_types.UUID `json:"id"`
+}
+
+// GLCodeInput defines model for GLCodeInput.
+type GLCodeInput struct {
+	Code        string  `json:"code"`
+	Description *string `json:"description,omitempty"`
+}
+
+// GLCodeUpdate defines model for GLCodeUpdate.
+type GLCodeUpdate struct {
+	Active      *bool   `json:"active,omitempty"`
+	Code        *string `json:"code,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
 // HandoffRequest defines model for HandoffRequest.
@@ -1745,10 +1824,13 @@ type PermitType struct {
 	ExpirationMode PermitTypeExpirationMode `json:"expirationMode"`
 	Fields         []PermitField            `json:"fields"`
 
-	// GlCode GL accounting code
-	GlCode string             `json:"glCode"`
-	Id     openapi_types.UUID `json:"id"`
-	Name   string             `json:"name"`
+	// GlCode GL accounting code (resolved from the registry entry)
+	GlCode string `json:"glCode"`
+
+	// GlCodeId the GL registry entry this type bills to
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
 
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
@@ -1814,9 +1896,11 @@ type PermitTypeInput struct {
 	// ExpirationMode how a granted permit expires (default billing_period = unchanged behavior)
 	ExpirationMode *PermitTypeInputExpirationMode `json:"expirationMode,omitempty"`
 	Fields         *[]PermitField                 `json:"fields,omitempty"`
-	GlCode         string                         `json:"glCode"`
-	Name           string                         `json:"name"`
-	PriceCents     int                            `json:"priceCents"`
+
+	// GlCodeId a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
+	GlCodeId   openapi_types.UUID `json:"glCodeId"`
+	Name       string             `json:"name"`
+	PriceCents int                `json:"priceCents"`
 
 	// Renewable whether permits of this type can renew (default false)
 	Renewable *bool `json:"renewable,omitempty"`
@@ -2391,6 +2475,15 @@ type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 // UploadDepthSurveyMultipartRequestBody defines body for UploadDepthSurvey for multipart/form-data ContentType.
 type UploadDepthSurveyMultipartRequestBody UploadDepthSurveyMultipartBody
 
+// SaveFinanceSettingsJSONRequestBody defines body for SaveFinanceSettings for application/json ContentType.
+type SaveFinanceSettingsJSONRequestBody = FinanceSettings
+
+// CreateGLCodeJSONRequestBody defines body for CreateGLCode for application/json ContentType.
+type CreateGLCodeJSONRequestBody = GLCodeInput
+
+// UpdateGLCodeJSONRequestBody defines body for UpdateGLCode for application/json ContentType.
+type UpdateGLCodeJSONRequestBody = GLCodeUpdate
+
 // PutHarborSettingsJSONRequestBody defines body for PutHarborSettings for application/json ContentType.
 type PutHarborSettingsJSONRequestBody = SettingsInput
 
@@ -2564,6 +2657,27 @@ type ServerInterface interface {
 	// Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
 	// (POST /admin/depth-survey)
 	UploadDepthSurvey(w http.ResponseWriter, r *http.Request)
+	// The municipality's finance settings — convenience fee (admin)
+	// (GET /admin/finance-settings)
+	GetFinanceSettings(w http.ResponseWriter, r *http.Request)
+	// Save the municipality's finance settings (admin)
+	// (PUT /admin/finance-settings)
+	SaveFinanceSettings(w http.ResponseWriter, r *http.Request)
+	// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+	// (POST /admin/finance/connect)
+	ConnectFinance(w http.ResponseWriter, r *http.Request)
+	// Stripe Connect status for this municipality (admin)
+	// (GET /admin/finance/status)
+	GetFinanceStatus(w http.ResponseWriter, r *http.Request)
+	// The municipality's GL-code registry (admin)
+	// (GET /admin/gl-codes)
+	ListGLCodes(w http.ResponseWriter, r *http.Request)
+	// Find-or-create a GL code in the registry (admin)
+	// (POST /admin/gl-codes)
+	CreateGLCode(w http.ResponseWriter, r *http.Request)
+	// Edit a GL registry entry (rename propagates to permit types) (admin)
+	// (PUT /admin/gl-codes/{id})
+	UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(w http.ResponseWriter, r *http.Request)
@@ -3005,6 +3119,48 @@ func (_ Unimplemented) GetDepthSurvey(w http.ResponseWriter, r *http.Request) {
 // Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
 // (POST /admin/depth-survey)
 func (_ Unimplemented) UploadDepthSurvey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The municipality's finance settings — convenience fee (admin)
+// (GET /admin/finance-settings)
+func (_ Unimplemented) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save the municipality's finance settings (admin)
+// (PUT /admin/finance-settings)
+func (_ Unimplemented) SaveFinanceSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+// (POST /admin/finance/connect)
+func (_ Unimplemented) ConnectFinance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Stripe Connect status for this municipality (admin)
+// (GET /admin/finance/status)
+func (_ Unimplemented) GetFinanceStatus(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The municipality's GL-code registry (admin)
+// (GET /admin/gl-codes)
+func (_ Unimplemented) ListGLCodes(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Find-or-create a GL code in the registry (admin)
+// (POST /admin/gl-codes)
+func (_ Unimplemented) CreateGLCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Edit a GL registry entry (rename propagates to permit types) (admin)
+// (PUT /admin/gl-codes/{id})
+func (_ Unimplemented) UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4065,6 +4221,116 @@ func (siw *ServerInterfaceWrapper) UploadDepthSurvey(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UploadDepthSurvey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFinanceSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFinanceSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveFinanceSettings operation middleware
+func (siw *ServerInterfaceWrapper) SaveFinanceSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveFinanceSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectFinance operation middleware
+func (siw *ServerInterfaceWrapper) ConnectFinance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectFinance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFinanceStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetFinanceStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFinanceStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGLCodes operation middleware
+func (siw *ServerInterfaceWrapper) ListGLCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGLCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGLCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateGLCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGLCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateGLCode operation middleware
+func (siw *ServerInterfaceWrapper) UpdateGLCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateGLCode(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6557,6 +6823,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/depth-survey", wrapper.UploadDepthSurvey)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/finance-settings", wrapper.GetFinanceSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/finance-settings", wrapper.SaveFinanceSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/finance/connect", wrapper.ConnectFinance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/finance/status", wrapper.GetFinanceStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/gl-codes", wrapper.ListGLCodes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/gl-codes", wrapper.CreateGLCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/gl-codes/{id}", wrapper.UpdateGLCode)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/harbor/settings", wrapper.PutHarborSettings)
 	})
 	r.Group(func(r chi.Router) {
@@ -7637,6 +7924,317 @@ type UploadDepthSurvey413Response struct {
 
 func (response UploadDepthSurvey413Response) VisitUploadDepthSurveyResponse(w http.ResponseWriter) error {
 	w.WriteHeader(413)
+	return nil
+}
+
+type GetFinanceSettingsRequestObject struct {
+}
+
+type GetFinanceSettingsResponseObject interface {
+	VisitGetFinanceSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetFinanceSettings200JSONResponse FinanceSettings
+
+func (response GetFinanceSettings200JSONResponse) VisitGetFinanceSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceSettings401Response struct {
+}
+
+func (response GetFinanceSettings401Response) VisitGetFinanceSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetFinanceSettings403Response struct {
+}
+
+func (response GetFinanceSettings403Response) VisitGetFinanceSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SaveFinanceSettingsRequestObject struct {
+	Body *SaveFinanceSettingsJSONRequestBody
+}
+
+type SaveFinanceSettingsResponseObject interface {
+	VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error
+}
+
+type SaveFinanceSettings200JSONResponse FinanceSettings
+
+func (response SaveFinanceSettings200JSONResponse) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveFinanceSettings400Response struct {
+}
+
+func (response SaveFinanceSettings400Response) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type SaveFinanceSettings401Response struct {
+}
+
+func (response SaveFinanceSettings401Response) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveFinanceSettings403Response struct {
+}
+
+func (response SaveFinanceSettings403Response) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ConnectFinanceRequestObject struct {
+}
+
+type ConnectFinanceResponseObject interface {
+	VisitConnectFinanceResponse(w http.ResponseWriter) error
+}
+
+type ConnectFinance200JSONResponse ConnectResponse
+
+func (response ConnectFinance200JSONResponse) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectFinance401Response struct {
+}
+
+func (response ConnectFinance401Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectFinance403Response struct {
+}
+
+func (response ConnectFinance403Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ConnectFinance503Response struct {
+}
+
+func (response ConnectFinance503Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
+type GetFinanceStatusRequestObject struct {
+}
+
+type GetFinanceStatusResponseObject interface {
+	VisitGetFinanceStatusResponse(w http.ResponseWriter) error
+}
+
+type GetFinanceStatus200JSONResponse FinanceStatus
+
+func (response GetFinanceStatus200JSONResponse) VisitGetFinanceStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFinanceStatus401Response struct {
+}
+
+func (response GetFinanceStatus401Response) VisitGetFinanceStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetFinanceStatus403Response struct {
+}
+
+func (response GetFinanceStatus403Response) VisitGetFinanceStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListGLCodesRequestObject struct {
+}
+
+type ListGLCodesResponseObject interface {
+	VisitListGLCodesResponse(w http.ResponseWriter) error
+}
+
+type ListGLCodes200JSONResponse []GLCode
+
+func (response ListGLCodes200JSONResponse) VisitListGLCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGLCodes401Response struct {
+}
+
+func (response ListGLCodes401Response) VisitListGLCodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListGLCodes403Response struct {
+}
+
+func (response ListGLCodes403Response) VisitListGLCodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateGLCodeRequestObject struct {
+	Body *CreateGLCodeJSONRequestBody
+}
+
+type CreateGLCodeResponseObject interface {
+	VisitCreateGLCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateGLCode200JSONResponse GLCode
+
+func (response CreateGLCode200JSONResponse) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGLCode400Response struct {
+}
+
+func (response CreateGLCode400Response) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateGLCode401Response struct {
+}
+
+func (response CreateGLCode401Response) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateGLCode403Response struct {
+}
+
+func (response CreateGLCode403Response) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateGLCodeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateGLCodeJSONRequestBody
+}
+
+type UpdateGLCodeResponseObject interface {
+	VisitUpdateGLCodeResponse(w http.ResponseWriter) error
+}
+
+type UpdateGLCode200JSONResponse GLCode
+
+func (response UpdateGLCode200JSONResponse) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateGLCode400Response struct {
+}
+
+func (response UpdateGLCode400Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type UpdateGLCode401Response struct {
+}
+
+func (response UpdateGLCode401Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateGLCode403Response struct {
+}
+
+func (response UpdateGLCode403Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateGLCode404Response struct {
+}
+
+func (response UpdateGLCode404Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateGLCode409Response struct {
+}
+
+func (response UpdateGLCode409Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -11804,6 +12402,27 @@ type StrictServerInterface interface {
 	// Ingest a bathymetry GeoTIFF as the tenant's depth survey (admin)
 	// (POST /admin/depth-survey)
 	UploadDepthSurvey(ctx context.Context, request UploadDepthSurveyRequestObject) (UploadDepthSurveyResponseObject, error)
+	// The municipality's finance settings — convenience fee (admin)
+	// (GET /admin/finance-settings)
+	GetFinanceSettings(ctx context.Context, request GetFinanceSettingsRequestObject) (GetFinanceSettingsResponseObject, error)
+	// Save the municipality's finance settings (admin)
+	// (PUT /admin/finance-settings)
+	SaveFinanceSettings(ctx context.Context, request SaveFinanceSettingsRequestObject) (SaveFinanceSettingsResponseObject, error)
+	// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+	// (POST /admin/finance/connect)
+	ConnectFinance(ctx context.Context, request ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error)
+	// Stripe Connect status for this municipality (admin)
+	// (GET /admin/finance/status)
+	GetFinanceStatus(ctx context.Context, request GetFinanceStatusRequestObject) (GetFinanceStatusResponseObject, error)
+	// The municipality's GL-code registry (admin)
+	// (GET /admin/gl-codes)
+	ListGLCodes(ctx context.Context, request ListGLCodesRequestObject) (ListGLCodesResponseObject, error)
+	// Find-or-create a GL code in the registry (admin)
+	// (POST /admin/gl-codes)
+	CreateGLCode(ctx context.Context, request CreateGLCodeRequestObject) (CreateGLCodeResponseObject, error)
+	// Edit a GL registry entry (rename propagates to permit types) (admin)
+	// (PUT /admin/gl-codes/{id})
+	UpdateGLCode(ctx context.Context, request UpdateGLCodeRequestObject) (UpdateGLCodeResponseObject, error)
 
 	// (PUT /admin/harbor/settings)
 	PutHarborSettings(ctx context.Context, request PutHarborSettingsRequestObject) (PutHarborSettingsResponseObject, error)
@@ -12704,6 +13323,197 @@ func (sh *strictHandler) UploadDepthSurvey(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UploadDepthSurveyResponseObject); ok {
 		if err := validResponse.VisitUploadDepthSurveyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFinanceSettings operation middleware
+func (sh *strictHandler) GetFinanceSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetFinanceSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetFinanceSettings(ctx, request.(GetFinanceSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFinanceSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFinanceSettingsResponseObject); ok {
+		if err := validResponse.VisitGetFinanceSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveFinanceSettings operation middleware
+func (sh *strictHandler) SaveFinanceSettings(w http.ResponseWriter, r *http.Request) {
+	var request SaveFinanceSettingsRequestObject
+
+	var body SaveFinanceSettingsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveFinanceSettings(ctx, request.(SaveFinanceSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveFinanceSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveFinanceSettingsResponseObject); ok {
+		if err := validResponse.VisitSaveFinanceSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectFinance operation middleware
+func (sh *strictHandler) ConnectFinance(w http.ResponseWriter, r *http.Request) {
+	var request ConnectFinanceRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConnectFinance(ctx, request.(ConnectFinanceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectFinance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectFinanceResponseObject); ok {
+		if err := validResponse.VisitConnectFinanceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFinanceStatus operation middleware
+func (sh *strictHandler) GetFinanceStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetFinanceStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetFinanceStatus(ctx, request.(GetFinanceStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFinanceStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFinanceStatusResponseObject); ok {
+		if err := validResponse.VisitGetFinanceStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGLCodes operation middleware
+func (sh *strictHandler) ListGLCodes(w http.ResponseWriter, r *http.Request) {
+	var request ListGLCodesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListGLCodes(ctx, request.(ListGLCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGLCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGLCodesResponseObject); ok {
+		if err := validResponse.VisitListGLCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGLCode operation middleware
+func (sh *strictHandler) CreateGLCode(w http.ResponseWriter, r *http.Request) {
+	var request CreateGLCodeRequestObject
+
+	var body CreateGLCodeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateGLCode(ctx, request.(CreateGLCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGLCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGLCodeResponseObject); ok {
+		if err := validResponse.VisitCreateGLCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateGLCode operation middleware
+func (sh *strictHandler) UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateGLCodeRequestObject
+
+	request.Id = id
+
+	var body UpdateGLCodeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateGLCode(ctx, request.(UpdateGLCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateGLCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateGLCodeResponseObject); ok {
+		if err := validResponse.VisitUpdateGLCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

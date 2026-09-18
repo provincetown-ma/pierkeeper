@@ -29,7 +29,7 @@ func TestPendingPermitNumberE2E(t *testing.T) {
 		} `json:"fields"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "priceCents", 0, "glCode", "7100-RACK", "active", true,
+		"name", "Kayak rack", "priceCents", 0, "glCodeId", glCodeID(t, admin, "7100-RACK"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "always", "capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},

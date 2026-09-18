@@ -750,6 +750,71 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
 
+  /admin/gl-codes:
+    get:
+      operationId: listGLCodes
+      summary: The municipality's GL-code registry (admin)
+      responses:
+        "200": { description: gl codes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/GLCode" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createGLCode
+      summary: Find-or-create a GL code in the registry (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GLCodeInput" } } } }
+      responses:
+        "200": { description: the (existing or new) registry entry, content: { application/json: { schema: { $ref: "#/components/schemas/GLCode" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/gl-codes/{id}:
+    put:
+      operationId: updateGLCode
+      summary: Edit a GL registry entry (rename propagates to permit types) (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GLCodeUpdate" } } } }
+      responses:
+        "200": { description: updated entry, content: { application/json: { schema: { $ref: "#/components/schemas/GLCode" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown id }
+        "409": { description: code already in use }
+  /admin/finance-settings:
+    get:
+      operationId: getFinanceSettings
+      summary: The municipality's finance settings — convenience fee (admin)
+      responses:
+        "200": { description: finance settings, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    put:
+      operationId: saveFinanceSettings
+      summary: Save the municipality's finance settings (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
+      responses:
+        "200": { description: saved settings, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
+        "400": { description: invalid input (pass_through requires a GL code) }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/finance/status:
+    get:
+      operationId: getFinanceStatus
+      summary: Stripe Connect status for this municipality (admin)
+      responses:
+        "200": { description: connection status, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceStatus" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/finance/connect:
+    post:
+      operationId: connectFinance
+      summary: Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+      responses:
+        "200": { description: onboarding link, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "503": { description: payments not configured on the server }
   /admin/permit-types:
     get:
       operationId: listPermitTypes
@@ -1840,6 +1905,48 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, nullable: true }
         expiryDate: { type: string, nullable: true }
+    GLCode:
+      type: object
+      required: [id, code, description, active]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        description: { type: string }
+        active: { type: boolean }
+    GLCodeInput:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+        description: { type: string }
+    GLCodeUpdate:
+      type: object
+      properties:
+        code: { type: string }
+        description: { type: string }
+        active: { type: boolean }
+    FinanceSettings:
+      type: object
+      required: [convenienceFeeMode, convenienceFeePercentBp, convenienceFeeFixedCents]
+      properties:
+        convenienceFeeMode: { type: string, enum: [absorb, pass_through], description: "who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item" }
+        convenienceFeePercentBp: { type: integer, description: "pass-through fee percent in basis points (290 = 2.9%)" }
+        convenienceFeeFixedCents: { type: integer, description: "pass-through fee fixed part in cents (30 = $0.30)" }
+        convenienceFeeGlCodeId: { type: string, format: uuid, nullable: true, description: "the GL registry entry the fee line bills to (required for pass_through)" }
+        convenienceFeeGlCode: { type: string, nullable: true, description: "resolved fee GL code text (read-only)" }
+    FinanceStatus:
+      type: object
+      required: [configured, connected, chargesEnabled, detailsSubmitted]
+      properties:
+        configured: { type: boolean, description: "the server has Stripe keys" }
+        connected: { type: boolean, description: "a Stripe connected account exists for this municipality" }
+        chargesEnabled: { type: boolean, description: "Stripe onboarding complete — the account can accept payments" }
+        detailsSubmitted: { type: boolean }
+    ConnectResponse:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: "the Stripe-hosted onboarding URL to redirect the admin to" }
     PermitField:
       type: object
       required: [label, type]
@@ -1872,14 +1979,15 @@ components:
         geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
     PermitType:
       type: object
-      required: [id, name, slug, priceCents, glCode, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
+      required: [id, name, slug, priceCents, glCode, glCodeId, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         slug: { type: string, description: "URL slug, unique per municipality (for deep linking)" }
         description: { type: string }
         priceCents: { type: integer, description: "price in cents, USD, per billing period" }
-        glCode: { type: string, description: "GL accounting code" }
+        glCode: { type: string, description: "GL accounting code (resolved from the registry entry)" }
+        glCodeId: { type: string, format: uuid, description: "the GL registry entry this type bills to" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots, mooring] }
@@ -1927,13 +2035,13 @@ components:
               label: { type: string }
     PermitTypeInput:
       type: object
-      required: [name, priceCents, glCode, billingPeriod, spatialMode]
+      required: [name, priceCents, glCodeId, billingPeriod, spatialMode]
       properties:
         name: { type: string }
         slug: { type: string, description: "optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality." }
         description: { type: string }
         priceCents: { type: integer }
-        glCode: { type: string }
+        glCodeId: { type: string, format: uuid, description: "a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
         spatialMode: { type: string, enum: [none, area, spots, mooring] }

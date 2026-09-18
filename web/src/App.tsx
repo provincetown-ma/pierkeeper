@@ -21,6 +21,7 @@ import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
+import AdminFinances from "./pages/AdminFinances";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
@@ -140,6 +141,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminProfileFields />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/finances"
+            element={
+              <RequireAdmin>
+                <AdminFinances />
               </RequireAdmin>
             }
           />

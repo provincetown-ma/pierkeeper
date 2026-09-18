@@ -65,8 +65,12 @@ func setup(t *testing.T) *fixture {
 	// Mooring applications reference the tenant's built-in Mooring permit type (the migration
 	// seeds it for tenants that exist at migrate time; this fixture's tenant is inserted after,
 	// so seed it explicitly — mirrors what platform.Create does for new tenants).
-	_, e := pool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		VALUES ($1, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid)
+	_, e := pool.Exec(ctx, `WITH g AS (
+		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
+		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		)
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring' FROM g`, tid)
 	must(e)
 	must(pool.QueryRow(ctx, fmt.Sprintf(`INSERT INTO harbor_settings (tenant_id) VALUES ('%s') RETURNING tenant_id`, tid)).Scan(new(uuid.UUID)))
 	_, e = pool.Exec(ctx, fmt.Sprintf(`INSERT INTO harbors (tenant_id, name, geom) VALUES ('%s', 'Main', ST_Multi(ST_GeomFromText('POLYGON((-70.190 42.040,-70.170 42.040,-70.170 42.060,-70.190 42.060,-70.190 42.040))',4326)))`, tid))

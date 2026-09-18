@@ -887,6 +887,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/gl-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The municipality's GL-code registry (admin) */
+        get: operations["listGLCodes"];
+        put?: never;
+        /** Find-or-create a GL code in the registry (admin) */
+        post: operations["createGLCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gl-codes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit a GL registry entry (rename propagates to permit types) (admin) */
+        put: operations["updateGLCode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/finance-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The municipality's finance settings — convenience fee (admin) */
+        get: operations["getFinanceSettings"];
+        /** Save the municipality's finance settings (admin) */
+        put: operations["saveFinanceSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/finance/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stripe Connect status for this municipality (admin) */
+        get: operations["getFinanceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/finance/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin) */
+        post: operations["connectFinance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permit-types": {
         parameters: {
             query?: never;
@@ -2311,6 +2398,53 @@ export interface components {
             effectiveDate?: string | null;
             expiryDate?: string | null;
         };
+        GLCode: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            description: string;
+            active: boolean;
+        };
+        GLCodeInput: {
+            code: string;
+            description?: string;
+        };
+        GLCodeUpdate: {
+            code?: string;
+            description?: string;
+            active?: boolean;
+        };
+        FinanceSettings: {
+            /**
+             * @description who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item
+             * @enum {string}
+             */
+            convenienceFeeMode: "absorb" | "pass_through";
+            /** @description pass-through fee percent in basis points (290 = 2.9%) */
+            convenienceFeePercentBp: number;
+            /** @description pass-through fee fixed part in cents (30 = $0.30) */
+            convenienceFeeFixedCents: number;
+            /**
+             * Format: uuid
+             * @description the GL registry entry the fee line bills to (required for pass_through)
+             */
+            convenienceFeeGlCodeId?: string | null;
+            /** @description resolved fee GL code text (read-only) */
+            convenienceFeeGlCode?: string | null;
+        };
+        FinanceStatus: {
+            /** @description the server has Stripe keys */
+            configured: boolean;
+            /** @description a Stripe connected account exists for this municipality */
+            connected: boolean;
+            /** @description Stripe onboarding complete — the account can accept payments */
+            chargesEnabled: boolean;
+            detailsSubmitted: boolean;
+        };
+        ConnectResponse: {
+            /** @description the Stripe-hosted onboarding URL to redirect the admin to */
+            url: string;
+        };
         PermitField: {
             /** Format: uuid */
             id?: string;
@@ -2367,8 +2501,13 @@ export interface components {
             description?: string;
             /** @description price in cents, USD, per billing period */
             priceCents: number;
-            /** @description GL accounting code */
+            /** @description GL accounting code (resolved from the registry entry) */
             glCode: string;
+            /**
+             * Format: uuid
+             * @description the GL registry entry this type bills to
+             */
+            glCodeId: string;
             active: boolean;
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
@@ -2458,7 +2597,11 @@ export interface components {
             slug?: string;
             description?: string;
             priceCents: number;
-            glCode: string;
+            /**
+             * Format: uuid
+             * @description a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
+             */
+            glCodeId: string;
             active?: boolean;
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
@@ -5477,6 +5620,300 @@ export interface operations {
         responses: {
             /** @description deleted */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listGLCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description gl codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GLCode"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createGLCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GLCodeInput"];
+            };
+        };
+        responses: {
+            /** @description the (existing or new) registry entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GLCode"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateGLCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GLCodeUpdate"];
+            };
+        };
+        responses: {
+            /** @description updated entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GLCode"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unknown id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code already in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getFinanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description finance settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceSettings"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saveFinanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinanceSettings"];
+            };
+        };
+        responses: {
+            /** @description saved settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceSettings"];
+                };
+            };
+            /** @description invalid input (pass_through requires a GL code) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getFinanceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description connection status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceStatus"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectFinance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description onboarding link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description payments not configured on the server */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

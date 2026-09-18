@@ -284,11 +284,12 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 
 const getPermitForRenewal = `-- name: GetPermitForRenewal :one
 SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
-       pt.name AS permit_type_name, pt.price_cents, pt.gl_code, pt.billing_period,
+       pt.name AS permit_type_name, pt.price_cents, g.code AS gl_code, pt.billing_period,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
        i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
+JOIN gl_codes g ON g.id = pt.gl_code_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE pm.id = $1 AND pm.holder_user_id = $2

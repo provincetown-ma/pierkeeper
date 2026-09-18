@@ -36,7 +36,7 @@ func TestAvailabilityE2E(t *testing.T) {
 	mkNoneType := func(name, gl, waitlistMode, capacityMode string, capacity int) permitType {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", name, "priceCents", 0, "glCode", gl, "active", true,
+			"name", name, "priceCents", 0, "glCodeId", glCodeID(t, admin, gl), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", waitlistMode, "capacityMode", capacityMode, "capacity", capacity,
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -90,7 +90,7 @@ func TestAvailabilityE2E(t *testing.T) {
 	// An inventory spots type: 2 spots, none granted (open), when_full policy.
 	var spotsType permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Avail inventory", "priceCents", 0, "glCode", "9005-INV", "active", true,
+		"name", "Avail inventory", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9005-INV"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "spots",
 		"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
 		"spots", []any{

@@ -32,6 +32,9 @@ var (
 	// ErrTypeInUse is returned when deleting a permit type that still has permits or
 	// applications (both are RESTRICT FKs). The HM should deactivate it instead.
 	ErrTypeInUse = errors.New("permit type is in use by permits or applications")
+	// ErrGLCodeUnknown is returned when the supplied gl_code_id isn't in this
+	// municipality's GL registry (RLS makes a cross-tenant id invisible too) → 400.
+	ErrGLCodeUnknown = errors.New("unknown GL code")
 )
 
 type Service struct{ store *db.Store }
@@ -64,7 +67,8 @@ type PermitType struct {
 	Slug              string    `json:"slug"`
 	Description       string    `json:"description"`
 	PriceCents        int       `json:"priceCents"`
-	GLCode            string    `json:"glCode"`
+	GLCodeID          uuid.UUID `json:"glCodeId"`
+	GLCode            string    `json:"glCode"` // resolved registry code text (read-only)
 	Active            bool      `json:"active"`
 	BillingPeriod     string    `json:"billingPeriod"`
 	SpatialMode       string    `json:"spatialMode"`
@@ -107,8 +111,9 @@ type SpotInput struct {
 }
 
 type CreateInput struct {
-	Name, Description, GLCode  string
-	Slug                       string // optional; empty → derived from Name
+	Name, Description          string
+	GLCodeID                   uuid.UUID // a gl_codes registry entry (must exist in this tenant)
+	Slug                       string    // optional; empty → derived from Name
 	PriceCents                 int
 	WaitlistFeeCents           int
 	Active                     bool
@@ -126,8 +131,9 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
-	Name, Description, GLCode  *string
-	Slug                       *string // non-nil = set the slug
+	Name, Description          *string
+	GLCodeID                   *uuid.UUID // non-nil = repoint at another registry entry
+	Slug                       *string    // non-nil = set the slug
 	PriceCents                 *int
 	WaitlistFeeCents           *int
 	Active                     *bool
@@ -183,7 +189,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 			}
 			pt := PermitType{
 				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
-				GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
+				GLCodeID: r.GlCodeID, GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
 				WaitlistFeeCents: int(r.WaitlistFeeCents),
 				WaitlistMode:     r.WaitlistMode, CapacityMode: r.CapacityMode,
@@ -423,9 +429,17 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 		if n > 0 {
 			return nil
 		}
+		// The built-in type's GL code is itself a registry entry (find-or-create, so
+		// re-seeding or a pre-existing '4000-MOORING' row is fine).
+		gl, err := q.UpsertGLCode(ctx, gen.UpsertGLCodeParams{
+			TenantID: tid, Code: "4000-MOORING", Description: "Mooring fees",
+		})
+		if err != nil {
+			return err
+		}
 		_, err = q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
 			TenantID: tid, Name: "Mooring permit", Slug: "mooring-permit", Description: "", PriceCents: 0,
-			GlCode: "4000-MOORING", Active: true, BillingPeriod: "seasonal",
+			GlCodeID: gl.ID, Active: true, BillingPeriod: "seasonal",
 			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
 			ExpirationMode: "billing_period",
 			AreaGeom:       nil,
@@ -447,9 +461,16 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 	}
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		// The FK target must be a registry entry visible under this tenant's RLS.
+		if _, e := q.GetGLCode(ctx, in.GLCodeID); e != nil {
+			if errors.Is(e, pgx.ErrNoRows) {
+				return ErrGLCodeUnknown
+			}
+			return e
+		}
 		newID, e := q.CreatePermitType(ctx, gen.CreatePermitTypeParams{
 			TenantID: tid, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: int32(in.PriceCents),
-			GlCode: in.GLCode, Active: in.Active, BillingPeriod: in.BillingPeriod,
+			GlCodeID: in.GLCodeID, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
 			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
 			CapacityMode: defaultStr(in.CapacityMode, "unlimited"),
@@ -514,13 +535,25 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}
 		sl = &s
 	}
+	glID := pgtype.UUID{} // sqlc.narg(gl_code_id) — invalid = leave unchanged
+	if in.GLCodeID != nil {
+		glID = pgtype.UUID{Bytes: *in.GLCodeID, Valid: true}
+	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if in.GLCodeID != nil {
+			if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
+				if errors.Is(e, pgx.ErrNoRows) {
+					return ErrGLCodeUnknown
+				}
+				return e
+			}
+		}
 		mode := ""
 		if in.SpatialMode != nil {
 			mode = *in.SpatialMode
 		}
 		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
-			ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCode: in.GLCode,
+			ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCodeID: glID,
 			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
 			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
 			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,

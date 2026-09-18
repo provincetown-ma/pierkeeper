@@ -22,6 +22,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -108,9 +109,14 @@ func setupAPI(t *testing.T) *env {
 		// platform_admins row). No password yet — claimed via the apex set-password flow.
 		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,
 		// Built-in Mooring permit type for these post-migration test tenants (the migration
-		// seeds it only for tenants present at migrate time; mirrors platform.Create).
-		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		 SELECT id, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring' FROM tenants`,
+		// seeds it only for tenants present at migrate time; mirrors platform.Create). The GL
+		// code is a registry entry first (0061), referenced by id.
+		`INSERT INTO gl_codes (tenant_id, code, description)
+		 SELECT id, '4000-MOORING', 'Mooring fees' FROM tenants
+		 ON CONFLICT (tenant_id, code) DO NOTHING`,
+		`INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		 SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
+		 FROM tenants t JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'`,
 	} {
 		if _, err := superPool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("seed: %v", err)
@@ -136,7 +142,7 @@ func setupAPI(t *testing.T) *env {
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), "test-webhook-secret")
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret")
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil)
 

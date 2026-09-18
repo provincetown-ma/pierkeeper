@@ -33,7 +33,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	mkType := func(name, gl, waitlistMode string) permitType {
 		var pt permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
-			"name", name, "priceCents", 5000, "glCode", gl, "active", true,
+			"name", name, "priceCents", 5000, "glCodeId", glCodeID(t, admin, gl), "active", true,
 			"billingPeriod", "seasonal", "spatialMode", "none",
 			"waitlistMode", waitlistMode, "capacityMode", "unlimited",
 			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -115,7 +115,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 	// HM sets type A back to waitlistMode='none' (full-type PUT) → a NEW application for it
 	// now routes normally ('submitted').
 	if r := admin.put("/api/v1/admin/permit-types/"+typeA.ID, obj(
-		"name", "Waitlisted permit", "priceCents", 5000, "glCode", "7000-WAIT", "active", true,
+		"name", "Waitlisted permit", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "7000-WAIT"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "none", "capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
@@ -161,7 +161,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 
 	// Non-admin (the boater) cannot write the catalog → 403.
 	if r := user.put("/api/v1/admin/permit-types/"+typeA.ID, obj(
-		"name", "x", "priceCents", 0, "glCode", "x", "active", true,
+		"name", "x", "priceCents", 0, "glCodeId", glCodeID(t, admin, "x"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistMode", "always",
 	)); r.StatusCode != 403 {
 		t.Fatalf("non-admin catalog write want 403, got %d", r.StatusCode)
@@ -219,7 +219,7 @@ func TestWaitlistOfferCycleE2E(t *testing.T) {
 		} `json:"fields"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack", "priceCents", 5000, "glCode", "7100-RACK", "active", true,
+		"name", "Kayak rack", "priceCents", 5000, "glCodeId", glCodeID(t, admin, "7100-RACK"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none",
 		"waitlistMode", "always", "capacityMode", "unlimited",
 		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},

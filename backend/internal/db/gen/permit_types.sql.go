@@ -34,7 +34,7 @@ func (q *Queries) CountMooringTypes(ctx context.Context) (int64, error) {
 }
 
 const createPermitType = `-- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
@@ -53,7 +53,7 @@ type CreatePermitTypeParams struct {
 	Slug                     string    `json:"slug"`
 	Description              string    `json:"description"`
 	PriceCents               int32     `json:"price_cents"`
-	GlCode                   string    `json:"gl_code"`
+	GlCodeID                 uuid.UUID `json:"gl_code_id"`
 	Active                   bool      `json:"active"`
 	BillingPeriod            string    `json:"billing_period"`
 	SpatialMode              string    `json:"spatial_mode"`
@@ -76,7 +76,7 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 		arg.Slug,
 		arg.Description,
 		arg.PriceCents,
-		arg.GlCode,
+		arg.GlCodeID,
 		arg.Active,
 		arg.BillingPeriod,
 		arg.SpatialMode,
@@ -124,12 +124,14 @@ func (q *Queries) DeletePermitTypeFields(ctx context.Context, permitTypeID uuid.
 }
 
 const getPermitTypeBySlug = `-- name: GetPermitTypeBySlug :one
-SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
-       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
-       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
-       created_at
-FROM permit_types WHERE slug = $1
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+       pt.active, pt.billing_period, pt.spatial_mode,
+       COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
+       pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.created_at
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.slug = $1
 `
 
 type GetPermitTypeBySlugRow struct {
@@ -138,6 +140,7 @@ type GetPermitTypeBySlugRow struct {
 	Slug                     string             `json:"slug"`
 	Description              string             `json:"description"`
 	PriceCents               int32              `json:"price_cents"`
+	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
 	GlCode                   string             `json:"gl_code"`
 	Active                   bool               `json:"active"`
 	BillingPeriod            string             `json:"billing_period"`
@@ -165,6 +168,7 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 		&i.Slug,
 		&i.Description,
 		&i.PriceCents,
+		&i.GlCodeID,
 		&i.GlCode,
 		&i.Active,
 		&i.BillingPeriod,
@@ -324,12 +328,14 @@ func (q *Queries) ListPermitTypeFields(ctx context.Context) ([]ListPermitTypeFie
 
 const listPermitTypes = `-- name: ListPermitTypes :many
 
-SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
-       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
-       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
-       created_at
-FROM permit_types ORDER BY created_at
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+       pt.active, pt.billing_period, pt.spatial_mode,
+       COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
+       pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.created_at
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+ORDER BY pt.created_at
 `
 
 type ListPermitTypesRow struct {
@@ -338,6 +344,7 @@ type ListPermitTypesRow struct {
 	Slug                     string             `json:"slug"`
 	Description              string             `json:"description"`
 	PriceCents               int32              `json:"price_cents"`
+	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
 	GlCode                   string             `json:"gl_code"`
 	Active                   bool               `json:"active"`
 	BillingPeriod            string             `json:"billing_period"`
@@ -359,6 +366,8 @@ type ListPermitTypesRow struct {
 // A permit type = the core row (price + GL code + frequency + spatial mode) plus a set
 // of typed fields and, for spatial_mode='spots', a set of placed spots. Create/update
 // replace the fields/spots set atomically in one transaction.
+// gl_code is resolved from the registry (inner join keeps it NOT NULL, and the alias keeps
+// the generated field name GlCode stable for consumers).
 func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, error) {
 	rows, err := q.db.Query(ctx, listPermitTypes)
 	if err != nil {
@@ -374,6 +383,7 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.Slug,
 			&i.Description,
 			&i.PriceCents,
+			&i.GlCodeID,
 			&i.GlCode,
 			&i.Active,
 			&i.BillingPeriod,
@@ -426,7 +436,7 @@ UPDATE permit_types SET
   slug           = COALESCE($3, slug),
   description    = COALESCE($4, description),
   price_cents    = COALESCE($5, price_cents),
-  gl_code        = COALESCE($6, gl_code),
+  gl_code_id     = COALESCE($6, gl_code_id),
   active         = COALESCE($7, active),
   billing_period = COALESCE($8, billing_period),
   spatial_mode   = COALESCE($9, spatial_mode),
@@ -445,25 +455,25 @@ WHERE id = $1
 `
 
 type UpdatePermitTypeParams struct {
-	ID                       uuid.UUID `json:"id"`
-	Name                     *string   `json:"name"`
-	Slug                     *string   `json:"slug"`
-	Description              *string   `json:"description"`
-	PriceCents               *int32    `json:"price_cents"`
-	GlCode                   *string   `json:"gl_code"`
-	Active                   *bool     `json:"active"`
-	BillingPeriod            *string   `json:"billing_period"`
-	SpatialMode              *string   `json:"spatial_mode"`
-	WaitlistFeeCents         *int32    `json:"waitlist_fee_cents"`
-	WaitlistMode             *string   `json:"waitlist_mode"`
-	CapacityMode             *string   `json:"capacity_mode"`
-	Capacity                 *int32    `json:"capacity"`
-	WaitlistAutoOffer        *bool     `json:"waitlist_auto_offer"`
-	ExpirationMode           *string   `json:"expiration_mode"`
-	ExpirationIntervalMonths *int32    `json:"expiration_interval_months"`
-	Renewable                *bool     `json:"renewable"`
-	RenewalGraceDays         *int32    `json:"renewal_grace_days"`
-	AreaGeom                 *string   `json:"area_geom"`
+	ID                       uuid.UUID   `json:"id"`
+	Name                     *string     `json:"name"`
+	Slug                     *string     `json:"slug"`
+	Description              *string     `json:"description"`
+	PriceCents               *int32      `json:"price_cents"`
+	GlCodeID                 pgtype.UUID `json:"gl_code_id"`
+	Active                   *bool       `json:"active"`
+	BillingPeriod            *string     `json:"billing_period"`
+	SpatialMode              *string     `json:"spatial_mode"`
+	WaitlistFeeCents         *int32      `json:"waitlist_fee_cents"`
+	WaitlistMode             *string     `json:"waitlist_mode"`
+	CapacityMode             *string     `json:"capacity_mode"`
+	Capacity                 *int32      `json:"capacity"`
+	WaitlistAutoOffer        *bool       `json:"waitlist_auto_offer"`
+	ExpirationMode           *string     `json:"expiration_mode"`
+	ExpirationIntervalMonths *int32      `json:"expiration_interval_months"`
+	Renewable                *bool       `json:"renewable"`
+	RenewalGraceDays         *int32      `json:"renewal_grace_days"`
+	AreaGeom                 *string     `json:"area_geom"`
 }
 
 func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypeParams) error {
@@ -473,7 +483,7 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.Slug,
 		arg.Description,
 		arg.PriceCents,
-		arg.GlCode,
+		arg.GlCodeID,
 		arg.Active,
 		arg.BillingPeriod,
 		arg.SpatialMode,

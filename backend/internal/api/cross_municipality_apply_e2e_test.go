@@ -22,8 +22,12 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 	// A "general permit" (no spatial selection) at provincetown.
 	var ptownType string
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code,active,billing_period,spatial_mode)
-		 VALUES ($1,'General permit','general','',0,'5000','t','annual','none') RETURNING id`, e.tenantID).Scan(&ptownType); err != nil {
+		`WITH g AS (
+		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'5000')
+		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		 )
+		 INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
+		 SELECT $1,'General permit','general','',0,g.id,'t','annual','none' FROM g RETURNING id`, e.tenantID).Scan(&ptownType); err != nil {
 		t.Fatalf("seed ptown type: %v", err)
 	}
 
@@ -40,8 +44,12 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 		t.Fatalf("seed gloucester domain: %v", err)
 	}
 	if err := e.superPool.QueryRow(ctx,
-		`INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code,active,billing_period,spatial_mode)
-		 VALUES ($1,'Gloucester permit','glou-permit','',0,'5000','t','annual','none') RETURNING id`, gtid).Scan(&glouType); err != nil {
+		`WITH g AS (
+		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'5000')
+		   ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		 )
+		 INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
+		 SELECT $1,'Gloucester permit','glou-permit','',0,g.id,'t','annual','none' FROM g RETURNING id`, gtid).Scan(&glouType); err != nil {
 		t.Fatalf("seed gloucester type: %v", err)
 	}
 	if _, err := e.superPool.Exec(ctx,

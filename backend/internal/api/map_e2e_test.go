@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -41,6 +42,7 @@ type mapEnv struct {
 	superPool  *pgxpool.Pool
 	store      *db.Store
 	mail       *captureMailer
+	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -65,8 +67,12 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	}
 	// Built-in Mooring permit type for this post-migration test tenant (mirrors platform.Create;
 	// mooring applications reference it via the now-NOT-NULL permit_type_id).
-	if _, err := superPool.Exec(ctx, `INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode)
-		VALUES ($1, 'Mooring permit', 'mooring-permit', '', 0, '4000-MOORING', true, 'seasonal', 'mooring')`, tid); err != nil {
+	if _, err := superPool.Exec(ctx, `WITH g AS (
+		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
+		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
+		)
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring' FROM g`, tid); err != nil {
 		t.Fatal(err)
 	}
 	hash, err := auth.Hash("adminpassword12")
@@ -113,7 +119,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 		t.Fatal(err)
 	}
 	ingestsvc := ingest.NewService(store, blob)
-	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), "test-webhook-secret")
+	fakeStripe := finance.NewFakeProvider()
+	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), finance.NewService(store, fakeStripe), "test-webhook-secret", "stripe-test-secret")
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)
@@ -134,7 +141,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

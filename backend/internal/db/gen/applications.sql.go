@@ -504,9 +504,10 @@ func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpo
 }
 
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
-SELECT spatial_mode, billing_period, price_cents, gl_code, name,
-       expiration_mode, expiration_interval_months
-FROM permit_types WHERE id = $1
+SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
+       pt.expiration_mode, pt.expiration_interval_months
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1
 `
 
 type GetPermitTypeGrantInfoRow struct {
