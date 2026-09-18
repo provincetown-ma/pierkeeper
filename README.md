@@ -104,6 +104,10 @@ Then open the two demo tenants — same code, different data and branding:
   `stripe listen --forward-connect-to localhost:8080/api/v1/webhooks/stripe --forward-to localhost:8080/api/v1/webhooks/stripe`
   (the CLI prints the `whsec_…` to use). The live webhook endpoint must listen to events
   on **Connected accounts**.
+- **Invoices** are generated automatically whenever fees arise (grant, renewal, waitlist)
+  and emailed with a "View invoice" link; the harbormaster can also create ad-hoc
+  invoices, resend, void, or record offline payments from the console's Payments tab.
+  On staging, invoice emails land in the service logs (LogMailer), not inboxes.
 - **First super-admin** is a global identity flagged `is_platform_admin`, created directly
   in the DB, then claims a password at the apex:
   ```sql
