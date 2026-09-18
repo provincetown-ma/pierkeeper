@@ -48,8 +48,8 @@
 **Blast-radius inventory for the `gl_code` swap** (verified by grep; all must compile/pass after Task 3):
 - Queries: `permit_types.sql` (ListPermitTypes L7, GetPermitTypeBySlug L16, CreatePermitType L28, UpdatePermitType L46), `charges.sql` (GetPermitTypeWaitlistFee L29 — the `charges` table's own `gl_code` snapshot column is UNTOUCHED), `applications.sql` (GetPermitTypeGrantInfo L25), `granted_permits.sql` (GetPermitForRenewal L72).
 - Go that reads the generated `GlCode` field off those rows (`applications/service.go:1126`, `applications/renewal.go:119`, `applications/waitlist.go:34,339`) — **no edits needed** thanks to the `AS gl_code` alias.
-- Raw SQL inserts of permit_types in tests/seeds: `backend/seed/seed.sql:18`, `backend/seed/prod_ptown.sql:19`, `internal/api/auth_e2e_test.go:112` (the shared e2e env seed), `internal/platform/seed_mooring_test.go:265,360,370,472,649,757,766`, `internal/db/migrate_messages_test.go:86,145`, `internal/profile/service_db_test.go:48`, `internal/applications/service_test.go:68`, `internal/applications/swing_circle_e2e_test.go:55`.
-- JSON `"glCode"` bodies in api e2e tests (switch to `"glCodeId"` via a helper): `permit_types_e2e_test.go`, `charges_e2e_test.go`, `revoke_e2e_test.go`, `waitlist_e2e_test.go`, `apply_permit_types_e2e_test.go`, `capacity_e2e_test.go`, `permit_renewal_e2e_test.go`, `permit_apply_e2e_test.go`, `expiration_sweep_e2e_test.go`, `cross_municipality_apply_e2e_test.go`, `availability_e2e_test.go`, `applicant_profile_phase2_e2e_test.go`, `permit_view_e2e_test.go`, `permit_hm_assigned_e2e_test.go`, `permit_expiry_grant_e2e_test.go`, `pending_permit_number_e2e_test.go`, `map_e2e_test.go`.
+- Raw SQL inserts of permit_types in tests/seeds: `backend/seed/seed.sql:18`, `backend/seed/prod_ptown.sql:19`, `internal/api/auth_e2e_test.go:112` (the shared e2e env seed), `internal/api/cross_municipality_apply_e2e_test.go:25,43`, `internal/api/map_e2e_test.go:68`, `internal/platform/seed_mooring_test.go:265,360,472,649,757,766` (⚠️ :370 there is a `charges` insert — untouched), `internal/db/migrate_messages_test.go:86,145`, `internal/profile/service_db_test.go:48`, `internal/applications/service_test.go:68`, `internal/applications/swing_circle_e2e_test.go:55`.
+- JSON `"glCode"` bodies in api e2e tests (switch to `"glCodeId"` via a helper): `permit_types_e2e_test.go`, `charges_e2e_test.go`, `revoke_e2e_test.go`, `waitlist_e2e_test.go`, `apply_permit_types_e2e_test.go`, `capacity_e2e_test.go`, `permit_renewal_e2e_test.go`, `permit_apply_e2e_test.go`, `expiration_sweep_e2e_test.go`, `availability_e2e_test.go`, `applicant_profile_phase2_e2e_test.go`, `permit_view_e2e_test.go`, `permit_hm_assigned_e2e_test.go`, `permit_expiry_grant_e2e_test.go`, `pending_permit_number_e2e_test.go`.
 - Web: `AdminPermitTypes.tsx` (11 hits) + `AdminPermitTypes.test.tsx`. (`AdminConsole.tsx`/`MyApplications.tsx`/`PermitShow.test.tsx` reference the **Charge**.glCode snapshot — unchanged.)
 - Migration `0025`'s mooring seed keeps its `gl_code` INSERT — it runs *before* 0061 on a fresh DB. Do NOT edit shipped migrations.
 
@@ -192,9 +192,14 @@ CREATE POLICY tenant_isolation ON gl_codes
     USING      (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
     WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true)::uuid);
 
--- Seed the registry from every distinct free-text code in use.
+-- Seed the registry from every distinct free-text code in use: permit types AND any
+-- charge-only codes (a snapshot whose permit type was since deleted/renamed), so the
+-- registry starts as the complete picture of codes the tenant has ever billed to.
 INSERT INTO gl_codes (tenant_id, code)
 SELECT DISTINCT tenant_id, gl_code FROM permit_types WHERE gl_code <> ''
+ON CONFLICT (tenant_id, code) DO NOTHING;
+INSERT INTO gl_codes (tenant_id, code)
+SELECT DISTINCT tenant_id, gl_code FROM charges WHERE gl_code <> ''
 ON CONFLICT (tenant_id, code) DO NOTHING;
 
 -- Defensive: any permit type with an empty code (the API always required one, but be safe)
@@ -376,7 +381,7 @@ FROM tenants t JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
 
 - [ ] **Step 3.6: the shared e2e env seed.** `backend/internal/api/auth_e2e_test.go:112` — replace the raw mooring-type INSERT with the two-statement version from Step 3.5 (same `SELECT id ... FROM tenants` shape).
 
-- [ ] **Step 3.7: raw-SQL test inserts.** For every file in the inventory that does `INSERT INTO permit_types (... gl_code ...)` (`platform/seed_mooring_test.go` ×7, `db/migrate_messages_test.go` ×2, `profile/service_db_test.go`, `applications/service_test.go`, `applications/swing_circle_e2e_test.go`): insert a `gl_codes` row first (or `ON CONFLICT DO NOTHING` reuse) and swap the column to `gl_code_id`, e.g.
+- [ ] **Step 3.7: raw-SQL test inserts.** For every file in the inventory that does `INSERT INTO permit_types (... gl_code ...)` (`platform/seed_mooring_test.go` ×6 — its :370 hit is a `charges` insert, leave it; `api/cross_municipality_apply_e2e_test.go` ×2; `api/map_e2e_test.go` ×1; `db/migrate_messages_test.go` ×2; `profile/service_db_test.go`; `applications/service_test.go`; `applications/swing_circle_e2e_test.go`): insert a `gl_codes` row first (or `ON CONFLICT DO NOTHING` reuse) and swap the column to `gl_code_id`, e.g.
 
 ```sql
 WITH g AS (
@@ -413,7 +418,7 @@ func glCodeID(t *testing.T, c *client, code string) string {
 ```
 
   (Adjust `c.post`/`obj` to the exact helper names in that file.) Then sweep every `"glCode", "..."` body pair in the inventoried api e2e files to `"glCodeId", glCodeID(t, adminClient, "...")`. The `permit_types_e2e_test.go:165` missing-code assertion becomes: omit `glCodeId` entirely → 400; add a sibling assertion that a random `uuid.NewString()` glCodeId → 400 (`ErrGLCodeUnknown`).
-  NOTE: this step depends on the `/admin/gl-codes` endpoint from Task 4 — implement Tasks 3 and 4 as one commit train and run the full suite at Task 4's end (Step 4.7 is the gate for both).
+  NOTE: this step depends on the `/admin/gl-codes` endpoint from Task 4 — implement Tasks 3 and 4 as one commit train and run the full suite at Task 4's end (Step 4.6 is the gate for both; Step 3.9's `go build` gate doesn't compile test files, so the helper referencing the not-yet-mounted endpoint is fine in between).
 
 - [ ] **Step 3.9: Compile check** — `cd backend && go build ./...`. Expected: clean (tests may still reference the not-yet-existing endpoint; that's Task 4).
 
@@ -612,7 +617,7 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 }
 ```
 
-  (Check the exact generated row type names after `make sqlc` — `gen.GlCode` vs per-query row structs — and adapt `glToDTO`.)
+  (⚠️ sqlc emits **per-query row structs** here — `gen.ListGLCodesRow`, `gen.UpsertGLCodeRow`, `gen.UpdateGLCodeRow`, `gen.GetGLCodeRow` — because the queries select a column subset. `glToDTO(r gen.GlCode)` as sketched won't compile; write the small per-row conversions (or a tiny generic over the shared fields) instead.)
 
 - [ ] **Step 4.3: handlers.** `backend/internal/api/finance_handlers.go` — follow `permit_handlers.go`'s idioms exactly (tenant via `tenancy.FromContext`, sentinel→status mapping):
 
@@ -1211,7 +1216,10 @@ export function GLCodeSelect(props: {
   const matches = props.codes.filter(
     (c) => c.active && (c.code.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)),
   );
-  const exact = props.codes.find((c) => c.code.toLowerCase() === q);
+  // Exact-match check runs over the VISIBLE matches (active only): typing an inactive
+  // code exactly therefore shows the Create row, and the server upsert reactivates it —
+  // never a dead end.
+  const exact = matches.find((c) => c.code.toLowerCase() === q);
 
   async function create() {
     if (busy || !text.trim()) return;
