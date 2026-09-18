@@ -61,6 +61,7 @@ sql:
       - "migrations/0057_email_tracking.up.sql"
       - "migrations/0059_documents.up.sql"
       - "migrations/0060_field_requirement_unify.up.sql"
+      - "migrations/0061_gl_codes.up.sql"
     queries: "queries"
     gen:
       go:
