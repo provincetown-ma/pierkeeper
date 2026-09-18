@@ -114,6 +114,15 @@ type EmailMessage struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
+type FinanceSetting struct {
+	TenantID                 uuid.UUID          `json:"tenant_id"`
+	ConvenienceFeeMode       string             `json:"convenience_fee_mode"`
+	ConvenienceFeePercentBp  int32              `json:"convenience_fee_percent_bp"`
+	ConvenienceFeeFixedCents int32              `json:"convenience_fee_fixed_cents"`
+	ConvenienceFeeGlCodeID   pgtype.UUID        `json:"convenience_fee_gl_code_id"`
+	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+}
+
 type GlCode struct {
 	ID          uuid.UUID          `json:"id"`
 	TenantID    uuid.UUID          `json:"tenant_id"`
@@ -402,6 +411,15 @@ type TenantDomain struct {
 	Hostname  string             `json:"hostname"`
 	IsPrimary bool               `json:"is_primary"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type TenantStripeAccount struct {
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	StripeAccountID  string             `json:"stripe_account_id"`
+	ChargesEnabled   bool               `json:"charges_enabled"`
+	DetailsSubmitted bool               `json:"details_submitted"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type User struct {

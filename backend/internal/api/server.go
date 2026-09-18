@@ -12,6 +12,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -35,18 +36,22 @@ type Server struct {
 	profile   *profile.Service
 	ingest    *ingest.Service
 	documents *documents.Service
+	finance   *finance.Service
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
 	tileCache *tileCache
 	// postmarkWebhookSecret guards POST /api/v1/webhooks/postmark (basic-auth password). Empty ⇒
 	// the endpoint rejects everything (tracking ingest disabled). See email_webhook_handler.go.
 	postmarkWebhookSecret string
+	// stripeWebhookSecret verifies POST /api/v1/webhooks/stripe signatures. Empty ⇒ the
+	// endpoint rejects everything (payments not configured). See stripe_webhook_handler.go.
+	stripeWebhookSecret string
 }
 
-func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, postmarkWebhookSecret string) *Server {
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string) *Server {
 	// 128 MB byte-budgeted LRU of rendered raster tiles (depth + sonar). Sized to keep a panning
 	// session's neighborhood hot across zooms (heavy sonar RGBA tiles are ~tens of KB each).
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

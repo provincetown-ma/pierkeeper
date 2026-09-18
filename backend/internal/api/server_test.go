@@ -17,6 +17,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -83,7 +84,7 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
-	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), "test-webhook-secret"), resolver, sessions, store, nil)
+	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret"), resolver, sessions, store, nil)
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)

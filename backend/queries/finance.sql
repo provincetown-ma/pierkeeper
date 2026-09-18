@@ -23,3 +23,21 @@ RETURNING id, code, description, active, created_at;
 
 -- name: GetGLCode :one
 SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1;
+
+-- Finance settings (tenant-scoped, RLS — one row per tenant, upsert like harbor_settings).
+
+-- name: GetFinanceSettings :one
+SELECT fs.convenience_fee_mode, fs.convenience_fee_percent_bp, fs.convenience_fee_fixed_cents,
+       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code
+FROM finance_settings fs LEFT JOIN gl_codes g ON g.id = fs.convenience_fee_gl_code_id
+WHERE fs.tenant_id = $1;
+
+-- name: UpsertFinanceSettings :exec
+INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id, updated_at)
+VALUES ($1, $2, $3, $4, sqlc.narg(convenience_fee_gl_code_id), now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  convenience_fee_mode        = EXCLUDED.convenience_fee_mode,
+  convenience_fee_percent_bp  = EXCLUDED.convenience_fee_percent_bp,
+  convenience_fee_fixed_cents = EXCLUDED.convenience_fee_fixed_cents,
+  convenience_fee_gl_code_id  = EXCLUDED.convenience_fee_gl_code_id,
+  updated_at = now();

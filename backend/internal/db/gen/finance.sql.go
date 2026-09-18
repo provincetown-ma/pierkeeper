@@ -12,6 +12,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getFinanceSettings = `-- name: GetFinanceSettings :one
+
+SELECT fs.convenience_fee_mode, fs.convenience_fee_percent_bp, fs.convenience_fee_fixed_cents,
+       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code
+FROM finance_settings fs LEFT JOIN gl_codes g ON g.id = fs.convenience_fee_gl_code_id
+WHERE fs.tenant_id = $1
+`
+
+type GetFinanceSettingsRow struct {
+	ConvenienceFeeMode       string      `json:"convenience_fee_mode"`
+	ConvenienceFeePercentBp  int32       `json:"convenience_fee_percent_bp"`
+	ConvenienceFeeFixedCents int32       `json:"convenience_fee_fixed_cents"`
+	ConvenienceFeeGlCodeID   pgtype.UUID `json:"convenience_fee_gl_code_id"`
+	ConvenienceFeeGlCode     *string     `json:"convenience_fee_gl_code"`
+}
+
+// Finance settings (tenant-scoped, RLS — one row per tenant, upsert like harbor_settings).
+func (q *Queries) GetFinanceSettings(ctx context.Context, tenantID uuid.UUID) (GetFinanceSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getFinanceSettings, tenantID)
+	var i GetFinanceSettingsRow
+	err := row.Scan(
+		&i.ConvenienceFeeMode,
+		&i.ConvenienceFeePercentBp,
+		&i.ConvenienceFeeFixedCents,
+		&i.ConvenienceFeeGlCodeID,
+		&i.ConvenienceFeeGlCode,
+	)
+	return i, err
+}
+
 const getGLCode = `-- name: GetGLCode :one
 SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1
 `
@@ -117,6 +147,36 @@ func (q *Queries) UpdateGLCode(ctx context.Context, arg UpdateGLCodeParams) (Upd
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const upsertFinanceSettings = `-- name: UpsertFinanceSettings :exec
+INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (tenant_id) DO UPDATE SET
+  convenience_fee_mode        = EXCLUDED.convenience_fee_mode,
+  convenience_fee_percent_bp  = EXCLUDED.convenience_fee_percent_bp,
+  convenience_fee_fixed_cents = EXCLUDED.convenience_fee_fixed_cents,
+  convenience_fee_gl_code_id  = EXCLUDED.convenience_fee_gl_code_id,
+  updated_at = now()
+`
+
+type UpsertFinanceSettingsParams struct {
+	TenantID                 uuid.UUID   `json:"tenant_id"`
+	ConvenienceFeeMode       string      `json:"convenience_fee_mode"`
+	ConvenienceFeePercentBp  int32       `json:"convenience_fee_percent_bp"`
+	ConvenienceFeeFixedCents int32       `json:"convenience_fee_fixed_cents"`
+	ConvenienceFeeGlCodeID   pgtype.UUID `json:"convenience_fee_gl_code_id"`
+}
+
+func (q *Queries) UpsertFinanceSettings(ctx context.Context, arg UpsertFinanceSettingsParams) error {
+	_, err := q.db.Exec(ctx, upsertFinanceSettings,
+		arg.TenantID,
+		arg.ConvenienceFeeMode,
+		arg.ConvenienceFeePercentBp,
+		arg.ConvenienceFeeFixedCents,
+		arg.ConvenienceFeeGlCodeID,
+	)
+	return err
 }
 
 const upsertGLCode = `-- name: UpsertGLCode :one
