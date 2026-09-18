@@ -28,6 +28,10 @@ func chargeToAPI(c billing.Charge) Charge {
 		id := openapi_types.UUID(*c.ApplicationID)
 		out.ApplicationId = &id
 	}
+	if c.InvoiceID != nil {
+		id := openapi_types.UUID(*c.InvoiceID)
+		out.InvoiceId = &id
+	}
 	return out
 }
 

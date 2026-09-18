@@ -43,6 +43,7 @@ type Charge = {
   description: string;
   amountCents: number;
   glCode: string;
+  invoiceId?: string | null;
   status: string;
   method?: string;
   reference?: string;
@@ -335,7 +336,7 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
   return (
     <ul className="mt-2 rounded-lg border bg-slate-50 divide-y">
       {charges.map((c) => {
-        const target = linkify ? (c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null) : null;
+        const target = linkify ? (c.invoiceId ? `/invoices/${c.invoiceId}` : c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null) : null;
         const body = (
           <>
             <div className="flex items-center justify-between gap-3">

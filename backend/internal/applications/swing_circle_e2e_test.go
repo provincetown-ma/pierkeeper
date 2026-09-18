@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
@@ -108,7 +109,7 @@ func TestSwingCircleApplyGrantE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := seedSwingScene(t, superDSN)
-	svc := applications.NewService(sc.store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" })
+	svc := applications.NewService(sc.store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(sc.store))
 
 	// Meters-per-degree-latitude at lat 41.05 (matches the spatial radius test).
 	const mlat = 111054.84518809509
@@ -276,7 +277,7 @@ func TestGrantMooringFromUnderReviewE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := seedSwingScene(t, superDSN)
-	svc := applications.NewService(sc.store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" })
+	svc := applications.NewService(sc.store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(sc.store))
 
 	validPoint := swingPt(-70.182, 41.045)
 	subPoint := validPoint

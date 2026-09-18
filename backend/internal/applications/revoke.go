@@ -41,8 +41,13 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 		}
 
 		// A revoked permit carries no outstanding balance — void any still-owed charges on it
-		// (e.g. its permit_fee). Already-paid charges stand (refunds are out of scope).
-		if e := q.VoidOwedChargesForPermit(ctx, pgUUID(&permitID)); e != nil {
+		// (e.g. its permit_fee) and sync their invoices. Already-paid charges stand
+		// (refunds are out of scope).
+		voided, e := q.VoidOwedChargesForPermit(ctx, pgUUID(&permitID))
+		if e != nil {
+			return e
+		}
+		if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 			return e
 		}
 

@@ -13,18 +13,20 @@ import (
 )
 
 // raiseWaitlistFee creates the offline waitlist-fee charge (status 'owed') for an application
-// joining a permit type's waitlist, if the type charges one (waitlist_fee_cents > 0). It runs
-// inside the caller's tx (q is tx-scoped) so the charge is atomic with the waitlist flip. The
-// charge references the application; permit_id is left null. No-op when the fee is 0.
-func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, appID, permitTypeID, holderID uuid.UUID) error {
+// joining a permit type's waitlist, if the type charges one (waitlist_fee_cents > 0), and wraps
+// it in a fresh system invoice. It runs inside the caller's tx (q is tx-scoped) so charge +
+// invoice are atomic with the waitlist flip. The charge references the application; permit_id
+// is left null. Returns the invoice id (uuid.Nil when the fee is 0 — no charge, no invoice)
+// so the caller emails it post-commit.
+func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, appID, permitTypeID, holderID uuid.UUID) (uuid.UUID, error) {
 	fee, e := q.GetPermitTypeWaitlistFee(ctx, permitTypeID)
 	if e != nil {
-		return e
+		return uuid.Nil, e
 	}
 	if fee.WaitlistFeeCents <= 0 {
-		return nil
+		return uuid.Nil, nil
 	}
-	_, e = q.CreateCharge(ctx, gen.CreateChargeParams{
+	chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 		TenantID:      tid,
 		HolderUserID:  holderID,
 		Kind:          "waitlist_fee",
@@ -33,18 +35,21 @@ func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, app
 		AmountCents:   fee.WaitlistFeeCents,
 		GlCode:        fee.GlCode,
 	})
-	return e
+	if e != nil {
+		return uuid.Nil, e
+	}
+	return invoiceForCharge(ctx, q, tid, holderID, chargeID, fee.Name+" waitlist fee")
 }
 
 // Waitlist (HM) moves a submitted/under_review application onto the permit type's waitlist
 // and opens the type's waitlist flag (so subsequent NEW applications auto-waitlist — B1).
 // waitlisted_at is (re)stamped now() so the app joins the back of the line. There is NO
 // retroactive sweep of other submitted apps — only this one moves.
-// host conforms to the adminAppTransition fn signature; Waitlist never grants, so it's
-// unused (no granted permit link).
+// host feeds the waitlist-fee invoice email's view link (Waitlist never grants, so
+// there's no permit link).
 func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
-	_ = host
 	var toEmail, typeName string
+	var feeInvoiceID uuid.UUID // invoice wrapping the waitlist fee (uuid.Nil = no fee)
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -63,8 +68,9 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 		if e := q.OpenWaitlistForApplication(ctx, appID); e != nil {
 			return e
 		}
-		// First entry onto the waitlist raises the type's waitlist fee (if any).
-		if e := s.raiseWaitlistFee(ctx, q, tenantID, appID, app.PermitTypeID, app.UserID); e != nil {
+		// First entry onto the waitlist raises the type's waitlist fee (if any), wrapped
+		// in an invoice emailed post-commit.
+		if feeInvoiceID, e = s.raiseWaitlistFee(ctx, q, tenantID, appID, app.PermitTypeID, app.UserID); e != nil {
 			return e
 		}
 		from := app.Status
@@ -77,6 +83,9 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 		return err
 	}
 	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
+	if feeInvoiceID != uuid.Nil {
+		_ = s.SendInvoiceEmail(ctx, tenantID, feeInvoiceID, host) // best-effort
+	}
 	return nil
 }
 
@@ -266,6 +275,7 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
 	var toEmail, typeName, holderName string
 	var grantedPermitID uuid.UUID
+	var grantInvoiceID uuid.UUID // invoice wrapping the grant's permit fee (uuid.Nil = $0)
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -331,13 +341,18 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 			return e
 		}
 		grantedPermitID = permitID
-		// Raise the permit-fee charge (offline; status 'owed') for this grant; skip when free.
+		// Raise the permit-fee charge (offline; status 'owed') for this grant, wrapped in
+		// a fresh system invoice (emailed post-commit); skip when free.
 		if gi.PriceCents > 0 {
-			if _, e := q.CreateCharge(ctx, gen.CreateChargeParams{
+			chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 				TenantID: tenantID, HolderUserID: app.UserID, Kind: "permit_fee",
 				PermitID: pgUUID(&permitID), Description: gi.Name + " permit",
 				AmountCents: gi.PriceCents, GlCode: gi.GlCode,
-			}); e != nil {
+			})
+			if e != nil {
+				return e
+			}
+			if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, gi.Name+" permit"); e != nil {
 				return e
 			}
 		}
@@ -354,6 +369,9 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 		return err
 	}
 	s.sendStatus(ctx, tenantID, toEmail, StatusGranted, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+	if grantInvoiceID != uuid.Nil {
+		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort
+	}
 	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil
@@ -429,10 +447,15 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: to}); e != nil {
 			return e
 		}
-		// Declining to leave (stay=false → withdrawn) voids any still-owed waitlist fee;
-		// declining-to-stay keeps the application waitlisted, so its fee stays owed.
+		// Declining to leave (stay=false → withdrawn) voids any still-owed waitlist fee
+		// (+ invoice sync); declining-to-stay keeps the application waitlisted, so its
+		// fee stays owed.
 		if !stay {
-			if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+			voided, e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID))
+			if e != nil {
+				return e
+			}
+			if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 				return e
 			}
 		}

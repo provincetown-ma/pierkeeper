@@ -1151,6 +1151,96 @@ paths:
         "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/PendingCount" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /invoices/mine:
+    get:
+      operationId: listMyInvoices
+      summary: The authenticated holder's invoices
+      responses:
+        "200":
+          description: invoices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoices]
+                properties:
+                  invoices: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+        "401": { description: unauth }
+  /invoices/{id}:
+    get:
+      operationId: getInvoice
+      summary: One invoice with its line items (holder or admin; anything else 404 — no leak)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
+        "401": { description: unauth }
+        "404": { description: unknown, or not yours }
+  /admin/invoices:
+    get:
+      operationId: listInvoices
+      summary: Every invoice for the municipality (admin)
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, paid, void, refunded] } }
+      responses:
+        "200": { description: invoices, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invoice" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createInvoice
+      summary: Create + email a manual/ad-hoc invoice (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateInvoiceRequest" } } } }
+      responses:
+        "200": { description: the created invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
+        "400": { description: invalid input }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/invoices/{id}/resend:
+    post:
+      operationId: resendInvoice
+      summary: Re-send the invoice email to the holder (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: sent }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown invoice }
+  /admin/invoices/{id}/void:
+    post:
+      operationId: voidInvoice
+      summary: Void an invoice's owed lines (admin; paid lines block — refund instead)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: voided }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown invoice }
+        "409": { description: invoice has paid lines }
+  /admin/invoices/{id}/record-payment:
+    post:
+      operationId: recordInvoicePayment
+      summary: Record one offline payment settling every owed line (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: { type: string, enum: [cash, check, other] }
+                reference: { type: string, description: "check number etc." }
+      responses:
+        "204": { description: recorded }
+        "400": { description: invalid method }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown invoice }
+        "409": { description: nothing owed on this invoice }
   /charges/mine:
     get:
       operationId: getMyCharges
@@ -2182,6 +2272,36 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, description: "YYYY-MM-DD or empty" }
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
+    Invoice:
+      type: object
+      required: [id, reference, status, memo, issuedAt, totalCents, balanceCents]
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, example: "2026-0042", description: "Human-readable per-tenant invoice number" }
+        status: { type: string, enum: [open, paid, void, refunded] }
+        memo: { type: string }
+        issuedAt: { type: string, format: date-time }
+        paidAt: { type: string, format: date-time, nullable: true }
+        totalCents: { type: integer, description: "sum of non-void lines" }
+        balanceCents: { type: integer, description: "sum of owed lines" }
+        holderUserId: { type: string, format: uuid, description: "omitted on the holder's own list read" }
+        holderEmail: { type: string }
+        holderName: { type: string, nullable: true }
+        charges: { type: array, items: { $ref: "#/components/schemas/Charge" }, description: "line items (detail reads)" }
+    InvoiceLineInput:
+      type: object
+      required: [description, amountCents, glCodeId]
+      properties:
+        description: { type: string }
+        amountCents: { type: integer }
+        glCodeId: { type: string, format: uuid }
+    CreateInvoiceRequest:
+      type: object
+      required: [holderUserId, lines]
+      properties:
+        holderUserId: { type: string, format: uuid }
+        memo: { type: string }
+        lines: { type: array, items: { $ref: "#/components/schemas/InvoiceLineInput" }, minItems: 1 }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]
@@ -2197,6 +2317,7 @@ components:
         paidAt: { type: string, format: date-time, nullable: true }
         permitId: { type: string, format: uuid, nullable: true }
         applicationId: { type: string, format: uuid, nullable: true }
+        invoiceId: { type: string, format: uuid, nullable: true }
         createdAt: { type: string, format: date-time }
     Application:
       type: object

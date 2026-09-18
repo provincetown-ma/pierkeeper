@@ -22,6 +22,7 @@ import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
 import AdminFinances from "./pages/AdminFinances";
+import InvoiceShow from "./pages/InvoiceShow";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
@@ -150,6 +151,14 @@ export default function App() {
               <RequireAdmin>
                 <AdminFinances />
               </RequireAdmin>
+            }
+          />
+          <Route
+            path="/invoices/:id"
+            element={
+              <RequireAuth>
+                <InvoiceShow />
+              </RequireAuth>
             }
           />
           <Route

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 )
 
 // TestExpirationSweepE2E exercises slice 3a: the daily permit-expiration sweep drives mooring
@@ -26,7 +27,7 @@ func TestExpirationSweepE2E(t *testing.T) {
 
 	// A service handle to drive ProcessExpirations with an injected `today`. mail is unused
 	// (best-effort sends are no-ops against the LogMailer-equivalent; we assert on DB state).
-	svc := applications.NewService(e.store, e.mail, func(host string) string { return "http://" + host + "/reset" })
+	svc := applications.NewService(e.store, e.mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(e.store))
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

@@ -43,3 +43,15 @@ func TestIsUniqueViolation(t *testing.T) {
 		})
 	}
 }
+
+func TestIsForeignKeyViolation(t *testing.T) {
+	if !IsForeignKeyViolation(&pgconn.PgError{Code: "23503"}) {
+		t.Error("23503 should be a foreign-key violation")
+	}
+	if IsForeignKeyViolation(&pgconn.PgError{Code: "23505"}) {
+		t.Error("23505 is a unique violation, not FK")
+	}
+	if IsForeignKeyViolation(errors.New("x")) || IsForeignKeyViolation(nil) {
+		t.Error("plain/nil errors are not FK violations")
+	}
+}

@@ -357,4 +357,31 @@ describe("MyApplications — clickable records (follow-up)", () => {
     const charge = await screen.findByText("Dock slip permit");
     expect(charge.closest("a")).toHaveAttribute("href", "/permits/p9");
   });
+
+  it("prefers the invoice link when a charge carries invoiceId", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json(noPermits)),
+      http.get("*/api/v1/charges/mine", () =>
+        HttpResponse.json({
+          charges: [
+            {
+              id: "c2",
+              kind: "manual",
+              description: "Dock repair fee",
+              amountCents: 4000,
+              glCode: "6000-MISC",
+              status: "owed",
+              invoiceId: "inv-7",
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+          balanceCents: 4000,
+        }),
+      ),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    const charge = await screen.findByText("Dock repair fee");
+    expect(charge.closest("a")).toHaveAttribute("href", "/invoices/inv-7");
+  });
 });

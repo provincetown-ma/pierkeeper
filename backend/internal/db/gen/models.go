@@ -45,6 +45,9 @@ type Charge struct {
 	PaidAt        pgtype.Timestamptz `json:"paid_at"`
 	RecordedBy    pgtype.UUID        `json:"recorded_by"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	InvoiceID     pgtype.UUID        `json:"invoice_id"`
+	PaymentID     pgtype.UUID        `json:"payment_id"`
+	RefundedAt    pgtype.Timestamptz `json:"refunded_at"`
 }
 
 type DepthRasterTile struct {
@@ -202,6 +205,19 @@ type InsurancePolicy struct {
 	IdentityID    uuid.UUID          `json:"identity_id"`
 }
 
+type Invoice struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	InvoiceNumber   int32              `json:"invoice_number"`
+	HolderUserID    uuid.UUID          `json:"holder_user_id"`
+	Status          string             `json:"status"`
+	Memo            string             `json:"memo"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	IssuedAt        pgtype.Timestamptz `json:"issued_at"`
+	PaidAt          pgtype.Timestamptz `json:"paid_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type Mooring struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
@@ -224,6 +240,23 @@ type MooringField struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type Payment struct {
+	ID                      uuid.UUID          `json:"id"`
+	TenantID                uuid.UUID          `json:"tenant_id"`
+	HolderUserID            uuid.UUID          `json:"holder_user_id"`
+	AmountCents             int32              `json:"amount_cents"`
+	Method                  string             `json:"method"`
+	Status                  string             `json:"status"`
+	StripeCheckoutSessionID *string            `json:"stripe_checkout_session_id"`
+	StripePaymentIntentID   *string            `json:"stripe_payment_intent_id"`
+	Reference               string             `json:"reference"`
+	RecordedBy              pgtype.UUID        `json:"recorded_by"`
+	RefundedBy              pgtype.UUID        `json:"refunded_by"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	SucceededAt             pgtype.Timestamptz `json:"succeeded_at"`
+	RefundedAt              pgtype.Timestamptz `json:"refunded_at"`
 }
 
 type Permit struct {

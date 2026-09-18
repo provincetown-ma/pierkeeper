@@ -207,9 +207,10 @@ make generate                    # regenerate Go + TS from the OpenAPI spec
 ## Testing
 
 ```bash
-cd backend && go test ./... -timeout 300s      # unit + integration
+cd backend && go test ./... -timeout 1500s     # unit + integration
 # Integration tests use internal/testutil: testcontainers by default, or an
-# external DB when HARBOR_TEST_DATABASE_URL is set.
+# external DB when HARBOR_TEST_DATABASE_URL is set. The api package alone runs
+# 10+ minutes of container-backed e2e — don't trim the timeout.
 ```
 
 The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:
@@ -2081,6 +2082,73 @@ registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onbo
   idempotent replay + ack-and-ignore); `finance/connect_test.go` (nil provider →
   `ErrNotConfigured`); web `AdminFinances.test.tsx` + the updated `AdminPermitTypes.test.tsx`
   (combobox create path asserted into the save body).
+
+## Invoices (finance slice 2, built; `internal/billing` + `internal/applications`)
+
+Invoices are the presentment layer over the charges ledger: **charges stay the atomic
+money rows; an invoice's line items ARE its charges** (`charges.invoice_id`); the new
+**`payments`** table records settlement events (slice 2 = offline cash/check/other,
+status `succeeded`; card via Stripe Checkout is slice 3). Layering: **`billing` owns the
+invoice/payment domain** (imports only db/gen — `CreateInvoiceTx` + `SyncInvoiceStatusTx`
+are tx-scoped package funcs callers run inside their own `WithTenantTx`); **`applications`
+owns the invoice EMAIL** (`SendInvoiceEmail` — it has the tracked-mail chokepoint) and now
+takes a `*billing.Service` in `NewService`.
+
+- **Migration 0063:** `invoices` (tenant-scoped RLS; `invoice_number` per-tenant monotonic
+  MAX+1 with `UNIQUE(tenant_id, invoice_number)` backstop — the `application_number`
+  pattern; status `open|paid|void|refunded`; `created_by_user_id` NULL = system) +
+  `payments` (RLS; method `card|cash|check|other`, status `pending|succeeded|failed|
+  refunded`, partial-unique `stripe_checkout_session_id`, `recorded_by`/`refunded_by`) +
+  charges evolution (`invoice_id`, `payment_id`, `refunded_at`; kind CHECK += `manual`,
+  `convenience_fee`; status CHECK += `refunded` — slice 3 writes those last two) + a
+  **backfill** wrapping every pre-existing OWED un-invoiced charge into one open invoice
+  per (tenant, holder). Slice 3 still needs its own migration for
+  `permit_applications.status += pending_payment`.
+- **Locked semantics:** reference = `"{issued_year}-{NNNN}"` (`billing.InvoiceReference`;
+  display-only, UUID routes). Stored status derives from lines via the pure
+  `invoiceStatusFor` (all-void → void; no owed + ≥1 settled → paid; else open) applied by
+  `SyncInvoiceStatusTx` after every line mutation — including the four VOID paths
+  (revoke `VoidOwedChargesForPermit` + the waitlist-fee voids on withdraw/reject/
+  decline-offer-leave; those queries are now `:many RETURNING invoice_id`).
+  **One lifecycle event → one invoice → one email:** grant (`transition`), renewal
+  (`RenewPermit`, which gained a `host` param), waitlist join (`raiseWaitlistFee`, now
+  returning the invoice id to both callers), and the freed-mooring accept each wrap their
+  single charge via `invoiceForCharge` (`applications/invoices.go`) in-tx and post-commit
+  send the invoice email (best-effort). $0 event → no charge → no invoice → no email.
+- **Email:** kind `invoice`, `Track:true` (billing evidence in the email-activity audit),
+  body = line paragraphs + "Total due" + pay-by-mail sentence, CTA **"View invoice"** →
+  `/invoices/{id}`. `email_messages` has NO invoice FK — the audit row links via the first
+  line's application/permit id (documented limitation).
+- **Rules:** VOID requires zero paid lines (`ErrInvoiceHasPayments` → 409) and voids the
+  owed lines; **invoice-level record-payment** (method cash/check/other) requires ≥1 owed
+  line (`ErrNoOwedLines` → 409), mints ONE `payments` row (amount = owed total,
+  `succeeded`), stamps every owed line paid (+`payment_id`) → invoice `paid` (+`paid_at`).
+  The **per-charge** record-payment/void (existing endpoints) now also mint a
+  single-charge payments row / sync the charge's invoice — unknown/settled charges stay
+  the historical silent-204 no-op. Manual invoices (`kind='manual'` lines) validate each
+  line (description, amount > 0, registry `glCodeId` resolved under RLS → 400) and
+  snapshot the GL code text.
+- **Endpoints:** boater `GET /invoices/mine` + `GET /invoices/{id}` (**holder-or-admin;
+  anything else 404 — the permit-show no-leak rule**); admin `GET /admin/invoices`
+  (`?status=`), `POST /admin/invoices` (manual, creates + emails),
+  `POST /admin/invoices/{id}/{resend,void,record-payment}`. `Charge` DTO/schema gained
+  nullable `invoiceId`.
+- **Web:** **`/invoices/:id`** (`InvoiceShow.tsx`, "Invoice", `RequireAuth`; webui
+  routeTable entry) — the branded invoice document (lines + `ChargeStatusBadge`, total,
+  amber balance-due + pay-by-mail card, green settled, void note; exported
+  `InvoiceStatusBadge`). `MyApplications`'s `ChargeLines` links a charge to its invoice
+  first (`invoiceId` → `/invoices/{id}`). The console **Payments tab** renders
+  **`InvoicesView`** (`pages/AdminInvoices.tsx`) above the charges: list + status filter,
+  per-open-invoice Record payment (method+reference)/Void (confirm)/Resend, and the "New
+  invoice" form (boater picker from `/admin/harbor/users`, memo, dynamic GL-coded lines
+  via `GLCodeSelect`).
+- **Tests:** migration 0063 up/down + backfill (`migrate_invoices_test.go`); pure
+  reference/status unit tests (`billing/invoices_test.go`); the full lifecycle e2e
+  (`invoices_e2e_test.go`: grant/renewal/waitlist auto-invoice + tracked email +
+  `email_messages` row, 404 scoping, manual + validation, invoice payment → payments row →
+  409 re-pay, void rules, resend, per-charge upgrade settling its invoice, decline-offer
+  teardown); web `InvoiceShow.test.tsx` + `AdminInvoices.test.tsx` + the MyApplications
+  invoice-link case.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
