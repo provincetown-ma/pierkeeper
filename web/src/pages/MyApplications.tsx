@@ -43,6 +43,7 @@ type Charge = {
   description: string;
   amountCents: number;
   glCode: string;
+  invoiceId?: string | null;
   status: string;
   method?: string;
   reference?: string;

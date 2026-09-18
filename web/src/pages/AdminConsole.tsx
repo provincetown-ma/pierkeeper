@@ -9,6 +9,7 @@ import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { StatusBadge, ChargeStatusBadge } from "./MyApplications";
 import { PermitsRegistry } from "./AdminPermits";
+import { InvoicesView } from "./AdminInvoices";
 
 // The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
 // awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
@@ -234,7 +235,12 @@ export default function AdminConsole() {
         {tab === "waitlists" && (
           <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
         )}
-        {tab === "payments" && <ChargesView brand={brand} />}
+        {tab === "payments" && (
+          <div className="space-y-8">
+            <InvoicesView brand={brand} />
+            <ChargesView brand={brand} />
+          </div>
+        )}
       </div>
     </PageShell>
   );

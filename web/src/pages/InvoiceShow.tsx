@@ -12,7 +12,7 @@ type Invoice = components["schemas"]["Invoice"];
 
 // InvoiceStatusBadge colors the invoice-level status (distinct from the per-line
 // ChargeStatusBadge): open=amber, paid=green, void=slate strikethrough, refunded=violet.
-function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
+export function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
   const styles: Record<string, string> = {
     open: "bg-amber-100 text-amber-800",
     paid: "bg-green-100 text-green-800",
