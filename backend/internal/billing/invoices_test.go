@@ -1,0 +1,33 @@
+package billing
+
+import (
+	"testing"
+	"time"
+)
+
+func TestInvoiceReference(t *testing.T) {
+	at := time.Date(2026, 9, 18, 12, 0, 0, 0, time.UTC)
+	if got := InvoiceReference(at, 42); got != "2026-0042" {
+		t.Fatalf("InvoiceReference = %q, want 2026-0042", got)
+	}
+}
+
+func TestInvoiceStatusFor(t *testing.T) {
+	cases := []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"any owed -> open", []string{"owed", "paid"}, "open"},
+		{"all paid -> paid", []string{"paid", "paid"}, "paid"},
+		{"paid+void -> paid", []string{"paid", "void"}, "paid"},
+		{"refunded counts as settled", []string{"refunded", "paid"}, "paid"},
+		{"all void -> void", []string{"void", "void"}, "void"},
+		{"no lines -> open", []string{}, "open"},
+	}
+	for _, c := range cases {
+		if got := invoiceStatusFor(c.lines); got != c.want {
+			t.Fatalf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}

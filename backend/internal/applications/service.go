@@ -644,8 +644,12 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusWithdrawn}); e != nil {
 			return e
 		}
-		// Withdrawing voids any still-owed waitlist fee for this application.
-		if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+		// Withdrawing voids any still-owed waitlist fee for this application (+ invoice sync).
+		voided, e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID))
+		if e != nil {
+			return e
+		}
+		if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 			return e
 		}
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
@@ -850,7 +854,11 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 
 		// Leaving toward rejected voids any still-owed waitlist fee for this application.
 		if to == StatusRejected {
-			if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+			voided, e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID))
+			if e != nil {
+				return e
+			}
+			if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 				return e
 			}
 		}

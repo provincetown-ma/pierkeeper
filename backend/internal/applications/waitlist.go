@@ -429,10 +429,15 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: to}); e != nil {
 			return e
 		}
-		// Declining to leave (stay=false → withdrawn) voids any still-owed waitlist fee;
-		// declining-to-stay keeps the application waitlisted, so its fee stays owed.
+		// Declining to leave (stay=false → withdrawn) voids any still-owed waitlist fee
+		// (+ invoice sync); declining-to-stay keeps the application waitlisted, so its
+		// fee stays owed.
 		if !stay {
-			if e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID)); e != nil {
+			voided, e := q.VoidOwedWaitlistChargesForApplication(ctx, pgUUID(&appID))
+			if e != nil {
+				return e
+			}
+			if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 				return e
 			}
 		}

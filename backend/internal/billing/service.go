@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
@@ -37,6 +38,7 @@ type Charge struct {
 	PaidAt        *time.Time `json:"paidAt"`
 	PermitID      *uuid.UUID `json:"permitId"`
 	ApplicationID *uuid.UUID `json:"applicationId"`
+	InvoiceID     *uuid.UUID `json:"invoiceId"`
 	CreatedAt     time.Time  `json:"createdAt"`
 }
 
@@ -53,7 +55,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, status *string) ([]Ch
 			out = append(out, Charge{
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
-				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
+				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}
@@ -75,7 +77,7 @@ func (s *Service) ListMine(ctx context.Context, tid, holder uuid.UUID) ([]Charge
 			out = append(out, Charge{
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
-				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
+				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}
@@ -110,7 +112,7 @@ func (s *Service) ListForPermitRecord(ctx context.Context, tid uuid.UUID, permit
 			out = append(out, Charge{
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
-				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
+				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}
@@ -119,9 +121,10 @@ func (s *Service) ListForPermitRecord(ctx context.Context, tid uuid.UUID, permit
 	return out, balance, err
 }
 
-// RecordPayment marks an owed charge as paid offline (cash/check/other), stamping the
-// method, an optional reference, paid_at=now(), and the recording admin. The update is
-// guarded to status='owed', so re-recording a paid/void charge is a safe no-op.
+// RecordPayment marks an owed charge as paid offline (cash/check/other): a
+// single-charge payments row, the stamped charge (+payment_id), and the charge's
+// invoice synced. Unknown or already-settled charges stay a silent no-op (the
+// endpoint's historical 204 semantics — never a 500 on a stale click).
 func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, reference string, adminID uuid.UUID) error {
 	switch method {
 	case "cash", "check", "other":
@@ -129,17 +132,55 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 		return ErrInvalidMethod
 	}
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
-			ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+		c, e := q.GetChargeForPayment(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil // unknown id: preserve the guarded-update no-op
+		}
+		if e != nil {
+			return e
+		}
+		if c.Status != "owed" {
+			return nil
+		}
+		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
+			TenantID: tid, HolderUserID: c.HolderUserID, AmountCents: c.AmountCents,
+			Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
 		})
+		if e != nil {
+			return e
+		}
+		if e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
+			ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID), PaymentID: pgUUID(&payID),
+		}); e != nil {
+			return e
+		}
+		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 	})
 }
 
-// Void cancels an owed charge (guarded to status='owed').
+// Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
 func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.VoidCharge(ctx, id)
+		c, e := q.GetChargeForPayment(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if e := q.VoidCharge(ctx, id); e != nil {
+			return e
+		}
+		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 	})
+}
+
+// uuidOr unwraps a nullable pg uuid to uuid.Nil when absent.
+func uuidOr(u pgtype.UUID) uuid.UUID {
+	if !u.Valid {
+		return uuid.Nil
+	}
+	return uuid.UUID(u.Bytes)
 }
 
 // --- helpers ---
