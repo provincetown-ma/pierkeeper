@@ -95,6 +95,15 @@ Then open the two demo tenants — same code, different data and branding:
   (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click
   tracking** so the harbormaster can audit delivery (a dispute trail); Postmark posts events
   to `POST /api/v1/webhooks/postmark`, guarded by `POSTMARK_WEBHOOK_SECRET` (prod only).
+- **Online payments (Stripe Connect)** are enabled by `STRIPE_SECRET_KEY` (an `sk_` or
+  restricted `rk_` key with Connect Accounts + Account Links write) and
+  `STRIPE_WEBHOOK_SECRET` (the `whsec_…` signing secret for
+  `POST /api/v1/webhooks/stripe`). Leave both unset in dev and the Finances page simply
+  reports payments as not configured — everything offline still works. For local Stripe
+  testing use the sandbox key plus the Stripe CLI:
+  `stripe listen --forward-connect-to localhost:8080/api/v1/webhooks/stripe --forward-to localhost:8080/api/v1/webhooks/stripe`
+  (the CLI prints the `whsec_…` to use). The live webhook endpoint must listen to events
+  on **Connected accounts**.
 - **First super-admin** is a global identity flagged `is_platform_admin`, created directly
   in the DB, then claims a password at the apex:
   ```sql

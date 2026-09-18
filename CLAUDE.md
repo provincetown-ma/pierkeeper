@@ -1459,7 +1459,11 @@ as every other type — see "Applications / lifecycle". Payments/waitlist are la
 Code lives in `internal/permits` (the catalog; future invoicing = a separate billing concern).
 
 - **Tables** (tenant-scoped, RLS forced — migration 0024):
-  - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0), gl_code,
+  - `permit_types` (was `products`): `name, description, price_cents int CHECK(>=0),
+    gl_code_id` (**an FK into the `gl_codes` registry since migration 0061** — the old
+    free-text `gl_code` column is gone; reads JOIN the registry and expose both `glCodeId`
+    + the resolved `glCode` text, writes take `glCodeId`; see "Finance — GL registry +
+    Stripe Connect"),
     active` **plus** `slug text` (migration 0031; `UNIQUE(tenant_id, slug)` — a URL slug for
     deep linking, mirroring the tenant slug; 0031 backfills it from the name — dedup loop on
     collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
@@ -2002,6 +2006,82 @@ then it's **finalized** (locked).
   their filename on reload; vessel-document usage-links for the HM; per-file expiry on multi-file
   fields; expiry-driven "document expired" badges.)*
 
+## Finance — GL registry + Stripe Connect (Slice 1 of the finance module, built; `internal/finance`)
+
+The finances-setup foundation of the Stripe billing module (spec:
+`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`; slices 2–4 — invoices, online
+payments/cart/instant purchase, reports — are future work). Delivered: the strict GL-code
+registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onboarding.
+
+- **`gl_codes` registry (migration 0061; tenant-scoped, RLS forced):** `code, description,
+  active`, `UNIQUE(tenant_id, code)` — the strict list every accounting code comes from.
+  0061 seeded it from all distinct free-text codes (permit types AND charge-only snapshots),
+  swapped `permit_types.gl_code` (text) → **`gl_code_id` FK NOT NULL**, and dropped the text
+  column. **The snapshot rule is unchanged:** charges still carry `gl_code` TEXT copied at
+  raise time (stable history) — every raise-time read (`GetPermitTypeGrantInfo`,
+  `GetPermitTypeWaitlistFee`, `GetPermitForRenewal`) JOINs `gl_codes` and aliases
+  `g.code AS gl_code`, so the generated row field names (and all consumers) stayed put.
+  Renaming a registry code propagates to the permit types referencing it; past charges keep
+  their snapshotted text. Endpoints (`auth.RequireAdmin`): `GET/POST /admin/gl-codes`
+  (POST is a **find-or-create upsert** — an existing code returns the existing row,
+  reactivated, description updated only when non-empty; empty → 400) and
+  `PUT /admin/gl-codes/{id}` (partial: code/description/active; rename collision → 409,
+  unknown → 404). No delete — deactivate instead (FKs reference entries). A permit-type
+  create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
+  RLS-scoped `GetGLCode` pre-check in the same tx).
+- **`finance_settings` (migration 0062; tenant-scoped, RLS forced, one row per tenant):**
+  `convenience_fee_mode` (`absorb`|`pass_through`), `convenience_fee_percent_bp` (default
+  290 = 2.9%), `convenience_fee_fixed_cents` (default 30), `convenience_fee_gl_code_id`
+  (nullable FK). `GET/PUT /admin/finance-settings` (admin): GET returns the defaults when no
+  row exists; PUT validates (bad enum / negatives → 400; **`pass_through` requires an
+  existing registry `glCodeId`** → 400) and upserts, echoing the resolved fee GL text. The
+  fee itself is charged at online checkout — slice 3.
+- **`tenant_stripe_accounts` (migration 0062; NON-RLS platform table, mirrors
+  `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE, charges_enabled,
+  details_submitted` — non-RLS because the Stripe webhook resolves a connected-account id to
+  a tenant before any tenant context exists. Only ever read via `store.Queries()`.
+- **`internal/finance`:** `Service{store, provider}` + the **`PaymentProvider`** interface
+  (`CreateAccount`/`CreateAccountLink`/`GetAccount` — grows with `CreateCheckoutSession`/
+  `ExpireCheckoutSession`/`CreateRefund` in slice 3). Implementations: `StripeProvider`
+  (stripe-go v82; the key may be `sk_` or a restricted `rk_` with Connect Accounts +
+  Account Links write) and **`FakeProvider`** — every automated test uses the fake; no test
+  calls Stripe (sandbox smoke is manual).
+- **Connect onboarding (the passthrough money flow — decision: direct charges, municipality
+  = merchant of record):** admin `POST /admin/finance/connect` creates the tenant's
+  **Express connected account** once (name = municipality) + returns a fresh Stripe-hosted
+  Account-Link onboarding URL (refresh/return → `/admin/finances?connect=…`); 503 when the
+  server has no Stripe keys. `GET /admin/finance/status` → `{configured, connected,
+  chargesEnabled, detailsSubmitted}`, refreshing the stored flags from Stripe best-effort.
+- **Webhook `POST /api/v1/webhooks/stripe`** (`stripe_webhook_handler.go`, hand-mounted at
+  the top level like Postmark's; CSRF-exempt via the `/webhooks/` prefix):
+  **signature-verified** with `STRIPE_WEBHOOK_SECRET` (empty ⇒ 503; bad signature ⇒ 401),
+  handles `account.updated` (flags → `tenant_stripe_accounts` by account id), 200-acks
+  everything else verified (unknown accounts/types — no retry storms). **The Stripe endpoint
+  must listen to events on CONNECTED accounts** (direct charges + account.updated fire
+  there, not on the platform account). Prod endpoint: `https://harbormaster.boats/api/v1/webhooks/stripe`.
+- **Config:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` (both already set on the Railway
+  `web` service; unset ⇒ payments features report not-configured and everything offline
+  still works — the LogMailer pattern). Local sandbox: the sk_test key + the Stripe CLI's
+  `stripe listen --forward-connect-to localhost:8080/api/v1/webhooks/stripe --forward-to
+  <same>` signing secret.
+- **Web:** **`/admin/finances`** ("Finances", Setup nav group) — Stripe connection status/CTA
+  (Connect → redirect to Stripe; Resume; "Ready to accept payments"), the GL registry
+  (inline add row, blur-to-save description, Active toggle), and the convenience-fee form
+  (absorb vs pass-through; %/$ inputs stored as bp/cents; fee GL via the combobox). The
+  shared **`GLCodeSelect`** (`web/src/ui/GLCodeSelect.tsx`) is the **find-or-create
+  combobox** over the registry (type-to-filter; no exact active match → a `Create "X"` row
+  that POSTs and selects; typing an inactive code exactly offers Create, and the upsert
+  reactivates it). The **permit-type builder** uses it in place of the old free-text GL
+  input (drafts carry `glCodeId`).
+- **Tests:** migrations 0061/0062 up/down (`migrate_gl_codes_test.go`,
+  `migrate_finance_test.go`); the registry/settings/connect e2e (`finance_e2e_test.go`:
+  find-or-create identity, rename propagation onto permit types, 409/404/400/403, settings
+  defaults + validation + round-trip, connect-once + status refresh via the fake); the
+  signed-payload webhook e2e (`stripe_webhook_e2e_test.go`: 503/401/200 + ingest +
+  idempotent replay + ack-and-ignore); `finance/connect_test.go` (nil provider →
+  `ErrNotConfigured`); web `AdminFinances.test.tsx` + the updated `AdminPermitTypes.test.tsx`
+  (combobox create path asserted into the save body).
+
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
 The money ledger: a per-tenant list of what each boater **owes/paid**. Offline-only (no
@@ -2149,8 +2229,12 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
     builder above (`products` → `permit_types`).
-  - **Stripe Connect onboarding** — per-municipality connected (Express) accounts so
-    funds settle directly to the municipality; platform takes an application fee.
+  - ~~**Stripe Connect onboarding** — per-municipality connected (Express) accounts so
+    funds settle directly to the municipality.~~ **Done** (finance slice 1) — see
+    "Finance — GL registry + Stripe Connect" above. Zero application fee (software is
+    billed separately; the platform is a pure passthrough). Remaining finance slices per
+    `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: **invoices** (slice 2),
+    **online payments/cart/instant purchase/refunds** (slice 3), **reports** (slice 4).
   - **Invoices + line items + payment status** behind a `PaymentProvider` interface;
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a
