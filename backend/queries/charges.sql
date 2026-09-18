@@ -4,26 +4,28 @@ VALUES ($1, $2, $3, sqlc.narg(permit_id), sqlc.narg(application_id), $4, $5, $6)
 RETURNING id;
 
 -- name: ListChargesForTenant :many
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
 ORDER BY created_at DESC;
 
 -- name: ListChargesByHolder :many
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE holder_user_id = $1
 ORDER BY created_at DESC;
 
 -- name: RecordChargePayment :exec
-UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by)
+UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by), payment_id=sqlc.narg(payment_id)
 WHERE id=$1 AND status='owed';
 
 -- name: VoidCharge :exec
 UPDATE charges SET status='void' WHERE id=$1 AND status='owed';
 
--- name: VoidOwedWaitlistChargesForApplication :exec
-UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee' AND status='owed';
+-- name: VoidOwedWaitlistChargesForApplication :many
+-- Returns the voided charges' invoice ids so the caller can sync invoice statuses.
+UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee' AND status='owed'
+RETURNING invoice_id;
 
 -- name: GetPermitTypeWaitlistFee :one
 SELECT pt.waitlist_fee_cents, g.code AS gl_code, pt.name
@@ -34,13 +36,17 @@ WHERE pt.id = $1;
 -- All charges for a permit record (the read-only show page), matched by the permit id OR its
 -- source application id: the grant/renewal fee links by permit_id, while an earlier waitlist fee
 -- links by application_id. The application phase passes permit_id=NULL.
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
 ORDER BY created_at DESC;
 
--- name: VoidOwedChargesForPermit :exec
+-- name: VoidOwedChargesForPermit :many
 -- Void any still-owed charge tied to a permit (e.g. its permit_fee) — used when the permit is
 -- revoked, so a cancelled permit carries no outstanding balance. Already-paid charges stand.
-UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed';
+UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed'
+RETURNING invoice_id;
+
+-- name: GetChargeForPayment :one
+SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1;

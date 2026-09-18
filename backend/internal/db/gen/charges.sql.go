@@ -45,6 +45,31 @@ func (q *Queries) CreateCharge(ctx context.Context, arg CreateChargeParams) (uui
 	return id, err
 }
 
+const getChargeForPayment = `-- name: GetChargeForPayment :one
+SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1
+`
+
+type GetChargeForPaymentRow struct {
+	ID           uuid.UUID   `json:"id"`
+	HolderUserID uuid.UUID   `json:"holder_user_id"`
+	AmountCents  int32       `json:"amount_cents"`
+	InvoiceID    pgtype.UUID `json:"invoice_id"`
+	Status       string      `json:"status"`
+}
+
+func (q *Queries) GetChargeForPayment(ctx context.Context, id uuid.UUID) (GetChargeForPaymentRow, error) {
+	row := q.db.QueryRow(ctx, getChargeForPayment, id)
+	var i GetChargeForPaymentRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.AmountCents,
+		&i.InvoiceID,
+		&i.Status,
+	)
+	return i, err
+}
+
 const getPermitTypeWaitlistFee = `-- name: GetPermitTypeWaitlistFee :one
 SELECT pt.waitlist_fee_cents, g.code AS gl_code, pt.name
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
@@ -65,7 +90,7 @@ func (q *Queries) GetPermitTypeWaitlistFee(ctx context.Context, id uuid.UUID) (G
 }
 
 const listChargesByHolder = `-- name: ListChargesByHolder :many
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE holder_user_id = $1
 ORDER BY created_at DESC
@@ -77,6 +102,7 @@ type ListChargesByHolderRow struct {
 	Kind          string             `json:"kind"`
 	PermitID      pgtype.UUID        `json:"permit_id"`
 	ApplicationID pgtype.UUID        `json:"application_id"`
+	InvoiceID     pgtype.UUID        `json:"invoice_id"`
 	Description   string             `json:"description"`
 	AmountCents   int32              `json:"amount_cents"`
 	GlCode        string             `json:"gl_code"`
@@ -102,6 +128,7 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.Kind,
 			&i.PermitID,
 			&i.ApplicationID,
+			&i.InvoiceID,
 			&i.Description,
 			&i.AmountCents,
 			&i.GlCode,
@@ -122,7 +149,7 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 }
 
 const listChargesForPermitRecord = `-- name: ListChargesForPermitRecord :many
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE ($1::uuid IS NOT NULL AND permit_id = $1)
    OR ($2::uuid IS NOT NULL AND application_id = $2)
@@ -140,6 +167,7 @@ type ListChargesForPermitRecordRow struct {
 	Kind          string             `json:"kind"`
 	PermitID      pgtype.UUID        `json:"permit_id"`
 	ApplicationID pgtype.UUID        `json:"application_id"`
+	InvoiceID     pgtype.UUID        `json:"invoice_id"`
 	Description   string             `json:"description"`
 	AmountCents   int32              `json:"amount_cents"`
 	GlCode        string             `json:"gl_code"`
@@ -168,6 +196,7 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 			&i.Kind,
 			&i.PermitID,
 			&i.ApplicationID,
+			&i.InvoiceID,
 			&i.Description,
 			&i.AmountCents,
 			&i.GlCode,
@@ -188,7 +217,7 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 }
 
 const listChargesForTenant = `-- name: ListChargesForTenant :many
-SELECT id, holder_user_id, kind, permit_id, application_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges
 WHERE ($1::text IS NULL OR status = $1)
 ORDER BY created_at DESC
@@ -200,6 +229,7 @@ type ListChargesForTenantRow struct {
 	Kind          string             `json:"kind"`
 	PermitID      pgtype.UUID        `json:"permit_id"`
 	ApplicationID pgtype.UUID        `json:"application_id"`
+	InvoiceID     pgtype.UUID        `json:"invoice_id"`
 	Description   string             `json:"description"`
 	AmountCents   int32              `json:"amount_cents"`
 	GlCode        string             `json:"gl_code"`
@@ -225,6 +255,7 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 			&i.Kind,
 			&i.PermitID,
 			&i.ApplicationID,
+			&i.InvoiceID,
 			&i.Description,
 			&i.AmountCents,
 			&i.GlCode,
@@ -245,7 +276,7 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 }
 
 const recordChargePayment = `-- name: RecordChargePayment :exec
-UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=$4
+UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=$4, payment_id=$5
 WHERE id=$1 AND status='owed'
 `
 
@@ -254,6 +285,7 @@ type RecordChargePaymentParams struct {
 	Method     string      `json:"method"`
 	Reference  string      `json:"reference"`
 	RecordedBy pgtype.UUID `json:"recorded_by"`
+	PaymentID  pgtype.UUID `json:"payment_id"`
 }
 
 func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePaymentParams) error {
@@ -262,6 +294,7 @@ func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePayme
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
+		arg.PaymentID,
 	)
 	return err
 }
@@ -275,22 +308,55 @@ func (q *Queries) VoidCharge(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const voidOwedChargesForPermit = `-- name: VoidOwedChargesForPermit :exec
+const voidOwedChargesForPermit = `-- name: VoidOwedChargesForPermit :many
 UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed'
+RETURNING invoice_id
 `
 
 // Void any still-owed charge tied to a permit (e.g. its permit_fee) — used when the permit is
 // revoked, so a cancelled permit carries no outstanding balance. Already-paid charges stand.
-func (q *Queries) VoidOwedChargesForPermit(ctx context.Context, permitID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, voidOwedChargesForPermit, permitID)
-	return err
+func (q *Queries) VoidOwedChargesForPermit(ctx context.Context, permitID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, voidOwedChargesForPermit, permitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const voidOwedWaitlistChargesForApplication = `-- name: VoidOwedWaitlistChargesForApplication :exec
+const voidOwedWaitlistChargesForApplication = `-- name: VoidOwedWaitlistChargesForApplication :many
 UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee' AND status='owed'
+RETURNING invoice_id
 `
 
-func (q *Queries) VoidOwedWaitlistChargesForApplication(ctx context.Context, applicationID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, voidOwedWaitlistChargesForApplication, applicationID)
-	return err
+// Returns the voided charges' invoice ids so the caller can sync invoice statuses.
+func (q *Queries) VoidOwedWaitlistChargesForApplication(ctx context.Context, applicationID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, voidOwedWaitlistChargesForApplication, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

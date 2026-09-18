@@ -1,0 +1,67 @@
+-- Invoices + payments (tenant-scoped, RLS — run via WithTenantTx).
+
+-- name: NextInvoiceNumber :one
+-- Per-tenant monotonic (RLS scopes the MAX). UNIQUE(tenant_id, invoice_number) is the
+-- backstop against a low-volume race — the applicationReference pattern.
+SELECT COALESCE(MAX(invoice_number), 0) + 1 FROM invoices;
+
+-- name: CreateInvoice :one
+INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, memo, created_by_user_id)
+VALUES ($1, $2, $3, $4, sqlc.narg(created_by_user_id))
+RETURNING id, invoice_number, issued_at;
+
+-- name: AttachChargeToInvoice :exec
+UPDATE charges SET invoice_id = $2 WHERE id = $1;
+
+-- name: GetInvoice :one
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
+       i.issued_at, i.paid_at,
+       u.email AS holder_email, ident.display_name AS holder_name
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE i.id = $1;
+
+-- name: ListInvoicesForTenant :many
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
+       u.email AS holder_email, ident.display_name AS holder_name,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status))
+ORDER BY i.created_at DESC;
+
+-- name: ListInvoicesByHolder :many
+SELECT i.id, i.invoice_number, i.status, i.memo, i.issued_at, i.paid_at,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
+       COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
+FROM invoices i
+WHERE i.holder_user_id = $1
+ORDER BY i.created_at DESC;
+
+-- name: ListChargesForInvoice :many
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description,
+       amount_cents, gl_code, status, method, reference, paid_at, created_at
+FROM charges WHERE invoice_id = $1 ORDER BY created_at;
+
+-- name: SetInvoiceStatus :exec
+-- paid_at is stamped when entering 'paid' and cleared when leaving it.
+UPDATE invoices SET status = $2,
+  paid_at = CASE WHEN $2::text = 'paid' THEN COALESCE(paid_at, now()) ELSE NULL END
+WHERE id = $1;
+
+-- name: VoidInvoiceCharges :exec
+UPDATE charges SET status='void' WHERE invoice_id=$1 AND status='owed';
+
+-- name: CreatePayment :one
+-- Slice 2 writes offline records: method cash/check/other, status 'succeeded'.
+INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, reference, recorded_by, succeeded_at)
+VALUES ($1, $2, $3, $4, 'succeeded', $5, sqlc.narg(recorded_by), now())
+RETURNING id;
+
+-- name: MarkInvoiceChargesPaid :exec
+UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
+  recorded_by=sqlc.narg(recorded_by), payment_id=$4
+WHERE invoice_id=$1 AND status='owed';
