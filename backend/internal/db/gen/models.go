@@ -114,6 +114,15 @@ type EmailMessage struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
+type GlCode struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Harbor struct {
 	ID        uuid.UUID          `json:"id"`
 	TenantID  uuid.UUID          `json:"tenant_id"`
@@ -280,7 +289,6 @@ type PermitType struct {
 	Name                     string             `json:"name"`
 	Description              string             `json:"description"`
 	PriceCents               int32              `json:"price_cents"`
-	GlCode                   string             `json:"gl_code"`
 	Active                   bool               `json:"active"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	BillingPeriod            string             `json:"billing_period"`
@@ -296,6 +304,7 @@ type PermitType struct {
 	ExpirationIntervalMonths int32              `json:"expiration_interval_months"`
 	Renewable                bool               `json:"renewable"`
 	RenewalGraceDays         int32              `json:"renewal_grace_days"`
+	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
 }
 
 type PermitTypeField struct {

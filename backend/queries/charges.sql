@@ -26,7 +26,9 @@ UPDATE charges SET status='void' WHERE id=$1 AND status='owed';
 UPDATE charges SET status='void' WHERE application_id=$1 AND kind='waitlist_fee' AND status='owed';
 
 -- name: GetPermitTypeWaitlistFee :one
-SELECT waitlist_fee_cents, gl_code, name FROM permit_types WHERE id=$1;
+SELECT pt.waitlist_fee_cents, g.code AS gl_code, pt.name
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1;
 
 -- name: ListChargesForPermitRecord :many
 -- All charges for a permit record (the read-only show page), matched by the permit id OR its

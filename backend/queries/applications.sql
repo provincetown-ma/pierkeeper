@@ -22,9 +22,10 @@ FROM permit_types WHERE id = $1;
 -- The spatial/billing/expiration facts needed when granting an application of this type
 -- (RLS-scoped). billing_period drives pricing; expiration_mode/expiration_interval_months
 -- drive the granted permit's period_end (expiry) via permitExpiry.
-SELECT spatial_mode, billing_period, price_cents, gl_code, name,
-       expiration_mode, expiration_interval_months
-FROM permit_types WHERE id = $1;
+SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
+       pt.expiration_mode, pt.expiration_interval_months
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1;
 
 -- name: ListFieldsForPermitType :many
 SELECT id, label, field_type, requirement, options, config, hm_assigned FROM permit_type_fields

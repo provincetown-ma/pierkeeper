@@ -4,28 +4,34 @@
 -- replace the fields/spots set atomically in one transaction.
 
 -- name: ListPermitTypes :many
-SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
-       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
-       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
-       created_at
-FROM permit_types ORDER BY created_at;
+-- gl_code is resolved from the registry (inner join keeps it NOT NULL, and the alias keeps
+-- the generated field name GlCode stable for consumers).
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+       pt.active, pt.billing_period, pt.spatial_mode,
+       COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
+       pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.created_at
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+ORDER BY pt.created_at;
 
 -- name: GetPermitTypeBySlug :one
 -- RLS scopes this to the current tenant (run inside WithTenantTx); mirrors GetTenantBySlug.
-SELECT id, name, slug, description, price_cents, gl_code, active, billing_period, spatial_mode,
-       COALESCE(ST_AsGeoJSON(area_geom)::text, '') AS area_geom_json,
-       waitlist_fee_cents, waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
-       expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
-       created_at
-FROM permit_types WHERE slug = $1;
+SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g.code AS gl_code,
+       pt.active, pt.billing_period, pt.spatial_mode,
+       COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
+       pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
+       pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.created_at
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.slug = $1;
 
 -- name: CountMooringTypes :one
 -- RLS scopes this to the current tenant; used to seed exactly one built-in Mooring type.
 SELECT COUNT(*) FROM permit_types WHERE spatial_mode = 'mooring';
 
 -- name: CreatePermitType :one
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code, active,
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active,
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
@@ -43,7 +49,7 @@ UPDATE permit_types SET
   slug           = COALESCE(sqlc.narg(slug), slug),
   description    = COALESCE(sqlc.narg(description), description),
   price_cents    = COALESCE(sqlc.narg(price_cents), price_cents),
-  gl_code        = COALESCE(sqlc.narg(gl_code), gl_code),
+  gl_code_id     = COALESCE(sqlc.narg(gl_code_id), gl_code_id),
   active         = COALESCE(sqlc.narg(active), active),
   billing_period = COALESCE(sqlc.narg(billing_period), billing_period),
   spatial_mode   = COALESCE(sqlc.narg(spatial_mode), spatial_mode),

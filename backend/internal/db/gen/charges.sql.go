@@ -46,7 +46,9 @@ func (q *Queries) CreateCharge(ctx context.Context, arg CreateChargeParams) (uui
 }
 
 const getPermitTypeWaitlistFee = `-- name: GetPermitTypeWaitlistFee :one
-SELECT waitlist_fee_cents, gl_code, name FROM permit_types WHERE id=$1
+SELECT pt.waitlist_fee_cents, g.code AS gl_code, pt.name
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1
 `
 
 type GetPermitTypeWaitlistFeeRow struct {
