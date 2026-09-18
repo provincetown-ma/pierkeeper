@@ -2129,7 +2129,39 @@ the boater sees their charges + outstanding balance.
 ## Deployment (Railway)
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
-for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS service.
+for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS service,
+in TWO environments: **production** (deploys the `master` branch) and **staging**
+(deploys the `staging` branch — see "Staging environment" below).
+
+### Staging environment (Railway env `staging`, since 2026-09-18)
+
+A full duplicate of production (its own `web`, its own empty `harbor-db` + volume, its
+own bucket with its own credentials) used to validate changes before pushing `master`.
+**Promotion flow: push `staging` → validate there → push `master` → prod.**
+
+- **No production data, ever.** The staging DB was migrated from scratch and seeded only
+  with `backend/seed/prod_ptown.sql` (ptown demo tenant) + a staging-only admin
+  identity. Prod identities/credentials don't exist there, so no real user can log into
+  staging with their production password (fresh accounts only).
+- **Hosts:** apex/`PLATFORM_HOST` = `web-staging-9cb1.up.railway.app` (the generated
+  Railway domain — always routable); tenant = `provincetown-staging.harbormaster.boats`
+  (custom domain on the staging service; needs the CNAME + `_railway-verify` TXT in DNS
+  — exact-match beats prod's `*.harbormaster.boats` wildcard once verified).
+- **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is the sandbox `sk_test_…`;
+  `STRIPE_WEBHOOK_SECRET` is from a dedicated test-mode webhook endpoint
+  (`we_1UH1BgFQEk3MzCyUIU4iPI0N`, Connected-accounts events, pointed at
+  `https://web-staging-9cb1.up.railway.app/api/v1/webhooks/stripe`). Connect onboarding
+  on staging creates TEST Express accounts (fake bank/SSN data per Stripe test docs).
+- **Email OFF:** `POSTMARK_API_TOKEN`/`POSTMARK_WEBHOOK_SECRET` are empty → LogMailer —
+  staging never emails real people; claim/reset links print to the staging deploy logs
+  (`railway logs` / dashboard, environment staging).
+- **DB access:** TCP proxy `altaria.proxy.rlwy.net:32689` → staging `harbor-db:5432`
+  (password = the env's `DATABASE_URL`). The staging DB shares prod's passwords (a
+  fork artifact) — rotate if staging access ever widens.
+- **Caveat:** connecting a branch via the API can fan a deploy out to BOTH
+  environments' services; after any source/branch change, check `railway deployment
+  list` in each environment and cancel strays (this bit us on setup day — an
+  accidental prod build of the staging branch was canceled before it went live).
 
 - **Build:** `backend/Dockerfile` is multi-stage — `node` builds the SPA
   (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
