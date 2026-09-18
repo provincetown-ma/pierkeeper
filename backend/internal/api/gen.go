@@ -84,19 +84,19 @@ func (e ApplyPermitTypeCapacityMode) Valid() bool {
 
 // Defines values for ApplyPermitTypeState.
 const (
-	Closed   ApplyPermitTypeState = "closed"
-	Open     ApplyPermitTypeState = "open"
-	Waitlist ApplyPermitTypeState = "waitlist"
+	ApplyPermitTypeStateClosed   ApplyPermitTypeState = "closed"
+	ApplyPermitTypeStateOpen     ApplyPermitTypeState = "open"
+	ApplyPermitTypeStateWaitlist ApplyPermitTypeState = "waitlist"
 )
 
 // Valid indicates whether the value is a known member of the ApplyPermitTypeState enum.
 func (e ApplyPermitTypeState) Valid() bool {
 	switch e {
-	case Closed:
+	case ApplyPermitTypeStateClosed:
 		return true
-	case Open:
+	case ApplyPermitTypeStateOpen:
 		return true
-	case Waitlist:
+	case ApplyPermitTypeStateWaitlist:
 		return true
 	default:
 		return false
@@ -187,6 +187,30 @@ func (e IngestJobStatus) Valid() bool {
 	case Running:
 		return true
 	case Succeeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvoiceStatus.
+const (
+	InvoiceStatusOpen     InvoiceStatus = "open"
+	InvoiceStatusPaid     InvoiceStatus = "paid"
+	InvoiceStatusRefunded InvoiceStatus = "refunded"
+	InvoiceStatusVoid     InvoiceStatus = "void"
+)
+
+// Valid indicates whether the value is a known member of the InvoiceStatus enum.
+func (e InvoiceStatus) Valid() bool {
+	switch e {
+	case InvoiceStatusOpen:
+		return true
+	case InvoiceStatusPaid:
+		return true
+	case InvoiceStatusRefunded:
+		return true
+	case InvoiceStatusVoid:
 		return true
 	default:
 		return false
@@ -850,6 +874,51 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 	}
 }
 
+// Defines values for ListInvoicesParamsStatus.
+const (
+	Open     ListInvoicesParamsStatus = "open"
+	Paid     ListInvoicesParamsStatus = "paid"
+	Refunded ListInvoicesParamsStatus = "refunded"
+	Void     ListInvoicesParamsStatus = "void"
+)
+
+// Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
+func (e ListInvoicesParamsStatus) Valid() bool {
+	switch e {
+	case Open:
+		return true
+	case Paid:
+		return true
+	case Refunded:
+		return true
+	case Void:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecordInvoicePaymentJSONBodyMethod.
+const (
+	Cash  RecordInvoicePaymentJSONBodyMethod = "cash"
+	Check RecordInvoicePaymentJSONBodyMethod = "check"
+	Other RecordInvoicePaymentJSONBodyMethod = "other"
+)
+
+// Valid indicates whether the value is a known member of the RecordInvoicePaymentJSONBodyMethod enum.
+func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
+	switch e {
+	case Cash:
+		return true
+	case Check:
+		return true
+	case Other:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListAdminsParamsRole.
 const (
 	Admin ListAdminsParamsRole = "admin"
@@ -1180,6 +1249,7 @@ type Charge struct {
 	Description   string              `json:"description"`
 	GlCode        string              `json:"glCode"`
 	Id            openapi_types.UUID  `json:"id"`
+	InvoiceId     *openapi_types.UUID `json:"invoiceId,omitempty"`
 	Kind          string              `json:"kind"`
 	Method        *string             `json:"method,omitempty"`
 	PaidAt        *time.Time          `json:"paidAt,omitempty"`
@@ -1203,6 +1273,13 @@ type CreateAdminRequest struct {
 
 	// TenantSlug required when called by a super-admin at the apex
 	TenantSlug *string `json:"tenantSlug,omitempty"`
+}
+
+// CreateInvoiceRequest defines model for CreateInvoiceRequest.
+type CreateInvoiceRequest struct {
+	HolderUserId openapi_types.UUID `json:"holderUserId"`
+	Lines        []InvoiceLineInput `json:"lines"`
+	Memo         *string            `json:"memo,omitempty"`
 }
 
 // CreateMunicipalityRequest defines model for CreateMunicipalityRequest.
@@ -1457,6 +1534,41 @@ type InsurancePolicyInput struct {
 	InsuredName   string  `json:"insuredName"`
 	PolicyNumber  *string `json:"policyNumber,omitempty"`
 	Provider      *string `json:"provider,omitempty"`
+}
+
+// Invoice defines model for Invoice.
+type Invoice struct {
+	// BalanceCents sum of owed lines
+	BalanceCents int `json:"balanceCents"`
+
+	// Charges line items (detail reads)
+	Charges     *[]Charge `json:"charges,omitempty"`
+	HolderEmail *string   `json:"holderEmail,omitempty"`
+	HolderName  *string   `json:"holderName,omitempty"`
+
+	// HolderUserId omitted on the holder's own list read
+	HolderUserId *openapi_types.UUID `json:"holderUserId,omitempty"`
+	Id           openapi_types.UUID  `json:"id"`
+	IssuedAt     time.Time           `json:"issuedAt"`
+	Memo         string              `json:"memo"`
+	PaidAt       *time.Time          `json:"paidAt,omitempty"`
+
+	// Reference Human-readable per-tenant invoice number
+	Reference string        `json:"reference"`
+	Status    InvoiceStatus `json:"status"`
+
+	// TotalCents sum of non-void lines
+	TotalCents int `json:"totalCents"`
+}
+
+// InvoiceStatus defines model for Invoice.Status.
+type InvoiceStatus string
+
+// InvoiceLineInput defines model for InvoiceLineInput.
+type InvoiceLineInput struct {
+	AmountCents int                `json:"amountCents"`
+	Description string             `json:"description"`
+	GlCodeId    openapi_types.UUID `json:"glCodeId"`
 }
 
 // KnownMunicipality defines model for KnownMunicipality.
@@ -2392,6 +2504,25 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// ListInvoicesParams defines parameters for ListInvoices.
+type ListInvoicesParams struct {
+	Status *ListInvoicesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// ListInvoicesParamsStatus defines parameters for ListInvoices.
+type ListInvoicesParamsStatus string
+
+// RecordInvoicePaymentJSONBody defines parameters for RecordInvoicePayment.
+type RecordInvoicePaymentJSONBody struct {
+	Method RecordInvoicePaymentJSONBodyMethod `json:"method"`
+
+	// Reference check number etc.
+	Reference *string `json:"reference,omitempty"`
+}
+
+// RecordInvoicePaymentJSONBodyMethod defines parameters for RecordInvoicePayment.
+type RecordInvoicePaymentJSONBodyMethod string
+
 // AssignPermitNumberJSONBody defines parameters for AssignPermitNumber.
 type AssignPermitNumberJSONBody struct {
 	// PermitNumber the permit number to assign (non-empty)
@@ -2492,6 +2623,12 @@ type CreateHarborJSONRequestBody = HarborInput
 
 // UpdateHarborJSONRequestBody defines body for UpdateHarbor for application/json ContentType.
 type UpdateHarborJSONRequestBody = HarborUpdate
+
+// CreateInvoiceJSONRequestBody defines body for CreateInvoice for application/json ContentType.
+type CreateInvoiceJSONRequestBody = CreateInvoiceRequest
+
+// RecordInvoicePaymentJSONRequestBody defines body for RecordInvoicePayment for application/json ContentType.
+type RecordInvoicePaymentJSONRequestBody RecordInvoicePaymentJSONBody
 
 // CreateMooringFieldJSONRequestBody defines body for CreateMooringField for application/json ContentType.
 type CreateMooringFieldJSONRequestBody = AreaInput
@@ -2696,6 +2833,21 @@ type ServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Every invoice for the municipality (admin)
+	// (GET /admin/invoices)
+	ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams)
+	// Create + email a manual/ad-hoc invoice (admin)
+	// (POST /admin/invoices)
+	CreateInvoice(w http.ResponseWriter, r *http.Request)
+	// Record one offline payment settling every owed line (admin)
+	// (POST /admin/invoices/{id}/record-payment)
+	RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Re-send the invoice email to the holder (admin)
+	// (POST /admin/invoices/{id}/resend)
+	ResendInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Void an invoice's owed lines (admin; paid lines block — refund instead)
+	// (POST /admin/invoices/{id}/void)
+	VoidInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(w http.ResponseWriter, r *http.Request)
@@ -2954,6 +3106,12 @@ type ServerInterface interface {
 	// Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The authenticated holder's invoices
+	// (GET /invoices/mine)
+	ListMyInvoices(w http.ResponseWriter, r *http.Request)
+	// One invoice with its line items (holder or admin; anything else 404 — no leak)
+	// (GET /invoices/{id})
+	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
@@ -3195,6 +3353,36 @@ func (_ Unimplemented) DeleteHarbor(w http.ResponseWriter, r *http.Request, id o
 // Rename a harbor and/or replace its boundary (admin)
 // (PUT /admin/harbors/{id})
 func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every invoice for the municipality (admin)
+// (GET /admin/invoices)
+func (_ Unimplemented) ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Create + email a manual/ad-hoc invoice (admin)
+// (POST /admin/invoices)
+func (_ Unimplemented) CreateInvoice(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Record one offline payment settling every owed line (admin)
+// (POST /admin/invoices/{id}/record-payment)
+func (_ Unimplemented) RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Re-send the invoice email to the holder (admin)
+// (POST /admin/invoices/{id}/resend)
+func (_ Unimplemented) ResendInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Void an invoice's owed lines (admin; paid lines block — refund instead)
+// (POST /admin/invoices/{id}/void)
+func (_ Unimplemented) VoidInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3689,6 +3877,18 @@ func (_ Unimplemented) DeleteInsurance(w http.ResponseWriter, r *http.Request, i
 // Update one of the authenticated user's insurance policies
 // (PUT /insurance-policies/{id})
 func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The authenticated holder's invoices
+// (GET /invoices/mine)
+func (_ Unimplemented) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One invoice with its line items (holder or admin; anything else 404 — no leak)
+// (GET /invoices/{id})
+func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4439,6 +4639,131 @@ func (siw *ServerInterfaceWrapper) UpdateHarbor(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateHarbor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInvoices operation middleware
+func (siw *ServerInterfaceWrapper) ListInvoices(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInvoicesParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInvoices(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateInvoice operation middleware
+func (siw *ServerInterfaceWrapper) CreateInvoice(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInvoice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordInvoicePayment operation middleware
+func (siw *ServerInterfaceWrapper) RecordInvoicePayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordInvoicePayment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResendInvoice operation middleware
+func (siw *ServerInterfaceWrapper) ResendInvoice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResendInvoice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VoidInvoice operation middleware
+func (siw *ServerInterfaceWrapper) VoidInvoice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VoidInvoice(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6225,6 +6550,46 @@ func (siw *ServerInterfaceWrapper) UpdateInsurance(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyInvoices operation middleware
+func (siw *ServerInterfaceWrapper) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyInvoices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInvoice operation middleware
+func (siw *ServerInterfaceWrapper) GetInvoice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInvoice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMap operation middleware
 func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request) {
 
@@ -6862,6 +7227,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/harbors/{id}", wrapper.UpdateHarbor)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/invoices", wrapper.ListInvoices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices", wrapper.CreateInvoice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/{id}/record-payment", wrapper.RecordInvoicePayment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/{id}/resend", wrapper.ResendInvoice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/{id}/void", wrapper.VoidInvoice)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/mooring-fields", wrapper.ListMooringFields)
 	})
 	r.Group(func(r chi.Router) {
@@ -7118,6 +7498,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/insurance-policies/{id}", wrapper.UpdateInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/invoices/mine", wrapper.ListMyInvoices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/invoices/{id}", wrapper.GetInvoice)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
@@ -8452,6 +8838,235 @@ type UpdateHarbor403Response struct {
 
 func (response UpdateHarbor403Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type ListInvoicesRequestObject struct {
+	Params ListInvoicesParams
+}
+
+type ListInvoicesResponseObject interface {
+	VisitListInvoicesResponse(w http.ResponseWriter) error
+}
+
+type ListInvoices200JSONResponse []Invoice
+
+func (response ListInvoices200JSONResponse) VisitListInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInvoices401Response struct {
+}
+
+func (response ListInvoices401Response) VisitListInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListInvoices403Response struct {
+}
+
+func (response ListInvoices403Response) VisitListInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateInvoiceRequestObject struct {
+	Body *CreateInvoiceJSONRequestBody
+}
+
+type CreateInvoiceResponseObject interface {
+	VisitCreateInvoiceResponse(w http.ResponseWriter) error
+}
+
+type CreateInvoice200JSONResponse Invoice
+
+func (response CreateInvoice200JSONResponse) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInvoice400Response struct {
+}
+
+func (response CreateInvoice400Response) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type CreateInvoice401Response struct {
+}
+
+func (response CreateInvoice401Response) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateInvoice403Response struct {
+}
+
+func (response CreateInvoice403Response) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordInvoicePaymentRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RecordInvoicePaymentJSONRequestBody
+}
+
+type RecordInvoicePaymentResponseObject interface {
+	VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error
+}
+
+type RecordInvoicePayment204Response struct {
+}
+
+func (response RecordInvoicePayment204Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RecordInvoicePayment400Response struct {
+}
+
+func (response RecordInvoicePayment400Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type RecordInvoicePayment401Response struct {
+}
+
+func (response RecordInvoicePayment401Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordInvoicePayment403Response struct {
+}
+
+func (response RecordInvoicePayment403Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordInvoicePayment404Response struct {
+}
+
+func (response RecordInvoicePayment404Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RecordInvoicePayment409Response struct {
+}
+
+func (response RecordInvoicePayment409Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type ResendInvoiceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ResendInvoiceResponseObject interface {
+	VisitResendInvoiceResponse(w http.ResponseWriter) error
+}
+
+type ResendInvoice204Response struct {
+}
+
+func (response ResendInvoice204Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ResendInvoice401Response struct {
+}
+
+func (response ResendInvoice401Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ResendInvoice403Response struct {
+}
+
+func (response ResendInvoice403Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ResendInvoice404Response struct {
+}
+
+func (response ResendInvoice404Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type VoidInvoiceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type VoidInvoiceResponseObject interface {
+	VisitVoidInvoiceResponse(w http.ResponseWriter) error
+}
+
+type VoidInvoice204Response struct {
+}
+
+func (response VoidInvoice204Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type VoidInvoice401Response struct {
+}
+
+func (response VoidInvoice401Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type VoidInvoice403Response struct {
+}
+
+func (response VoidInvoice403Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type VoidInvoice404Response struct {
+}
+
+func (response VoidInvoice404Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type VoidInvoice409Response struct {
+}
+
+func (response VoidInvoice409Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -11664,6 +12279,75 @@ func (response UpdateInsurance404Response) VisitUpdateInsuranceResponse(w http.R
 	return nil
 }
 
+type ListMyInvoicesRequestObject struct {
+}
+
+type ListMyInvoicesResponseObject interface {
+	VisitListMyInvoicesResponse(w http.ResponseWriter) error
+}
+
+type ListMyInvoices200JSONResponse struct {
+	Invoices []Invoice `json:"invoices"`
+}
+
+func (response ListMyInvoices200JSONResponse) VisitListMyInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyInvoices401Response struct {
+}
+
+func (response ListMyInvoices401Response) VisitListMyInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetInvoiceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetInvoiceResponseObject interface {
+	VisitGetInvoiceResponse(w http.ResponseWriter) error
+}
+
+type GetInvoice200JSONResponse Invoice
+
+func (response GetInvoice200JSONResponse) VisitGetInvoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvoice401Response struct {
+}
+
+func (response GetInvoice401Response) VisitGetInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetInvoice404Response struct {
+}
+
+func (response GetInvoice404Response) VisitGetInvoiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMapRequestObject struct {
 }
 
@@ -12441,6 +13125,21 @@ type StrictServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
+	// Every invoice for the municipality (admin)
+	// (GET /admin/invoices)
+	ListInvoices(ctx context.Context, request ListInvoicesRequestObject) (ListInvoicesResponseObject, error)
+	// Create + email a manual/ad-hoc invoice (admin)
+	// (POST /admin/invoices)
+	CreateInvoice(ctx context.Context, request CreateInvoiceRequestObject) (CreateInvoiceResponseObject, error)
+	// Record one offline payment settling every owed line (admin)
+	// (POST /admin/invoices/{id}/record-payment)
+	RecordInvoicePayment(ctx context.Context, request RecordInvoicePaymentRequestObject) (RecordInvoicePaymentResponseObject, error)
+	// Re-send the invoice email to the holder (admin)
+	// (POST /admin/invoices/{id}/resend)
+	ResendInvoice(ctx context.Context, request ResendInvoiceRequestObject) (ResendInvoiceResponseObject, error)
+	// Void an invoice's owed lines (admin; paid lines block — refund instead)
+	// (POST /admin/invoices/{id}/void)
+	VoidInvoice(ctx context.Context, request VoidInvoiceRequestObject) (VoidInvoiceResponseObject, error)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(ctx context.Context, request ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error)
@@ -12699,6 +13398,12 @@ type StrictServerInterface interface {
 	// Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(ctx context.Context, request UpdateInsuranceRequestObject) (UpdateInsuranceResponseObject, error)
+	// The authenticated holder's invoices
+	// (GET /invoices/mine)
+	ListMyInvoices(ctx context.Context, request ListMyInvoicesRequestObject) (ListMyInvoicesResponseObject, error)
+	// One invoice with its line items (holder or admin; anything else 404 — no leak)
+	// (GET /invoices/{id})
+	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
@@ -13683,6 +14388,148 @@ func (sh *strictHandler) UpdateHarbor(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateHarborResponseObject); ok {
 		if err := validResponse.VisitUpdateHarborResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListInvoices operation middleware
+func (sh *strictHandler) ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams) {
+	var request ListInvoicesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInvoices(ctx, request.(ListInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListInvoicesResponseObject); ok {
+		if err := validResponse.VisitListInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateInvoice operation middleware
+func (sh *strictHandler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
+	var request CreateInvoiceRequestObject
+
+	var body CreateInvoiceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInvoice(ctx, request.(CreateInvoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInvoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateInvoiceResponseObject); ok {
+		if err := validResponse.VisitCreateInvoiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordInvoicePayment operation middleware
+func (sh *strictHandler) RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RecordInvoicePaymentRequestObject
+
+	request.Id = id
+
+	var body RecordInvoicePaymentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordInvoicePayment(ctx, request.(RecordInvoicePaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordInvoicePayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordInvoicePaymentResponseObject); ok {
+		if err := validResponse.VisitRecordInvoicePaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResendInvoice operation middleware
+func (sh *strictHandler) ResendInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ResendInvoiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResendInvoice(ctx, request.(ResendInvoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResendInvoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResendInvoiceResponseObject); ok {
+		if err := validResponse.VisitResendInvoiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VoidInvoice operation middleware
+func (sh *strictHandler) VoidInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request VoidInvoiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VoidInvoice(ctx, request.(VoidInvoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VoidInvoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VoidInvoiceResponseObject); ok {
+		if err := validResponse.VisitVoidInvoiceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -16061,6 +16908,56 @@ func (sh *strictHandler) UpdateInsurance(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateInsuranceResponseObject); ok {
 		if err := validResponse.VisitUpdateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyInvoices operation middleware
+func (sh *strictHandler) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
+	var request ListMyInvoicesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyInvoices(ctx, request.(ListMyInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyInvoicesResponseObject); ok {
+		if err := validResponse.VisitListMyInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInvoice operation middleware
+func (sh *strictHandler) GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetInvoiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInvoice(ctx, request.(GetInvoiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInvoice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInvoiceResponseObject); ok {
+		if err := validResponse.VisitGetInvoiceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

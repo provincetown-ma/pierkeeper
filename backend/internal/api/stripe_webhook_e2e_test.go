@@ -82,7 +82,7 @@ func TestStripeWebhookE2E(t *testing.T) {
 	const secret = "whsec_e2e_test"
 	newHandler := func(webhookSecret string) http.Handler {
 		srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store),
-			applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }),
+			applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)),
 			platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)),
 			permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store),
 			testIngestService(t, store), testDocumentsService(t, store),

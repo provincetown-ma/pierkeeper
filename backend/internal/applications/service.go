@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
@@ -95,15 +96,18 @@ type ErrInvalidPlacement struct{ Reasons []string }
 func (e ErrInvalidPlacement) Error() string { return fmt.Sprintf("invalid placement: %v", e.Reasons) }
 
 // Service owns the application lifecycle. Email is best-effort; ResetLink builds the
-// claim URL for new unclaimed applicants.
+// claim URL for new unclaimed applicants. billing provides invoice detail reads for
+// the invoice email (finance slice 2); the tx-scoped invoice CREATE goes through
+// billing.CreateInvoiceTx inside this package's own transactions.
 type Service struct {
 	store     *db.Store
 	mailer    auth.Mailer
 	resetLink func(host string) string
+	billing   *billing.Service
 }
 
-func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string) string) *Service {
-	return &Service{store: store, mailer: mailer, resetLink: resetLink}
+func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string) string, billingsvc *billing.Service) *Service {
+	return &Service{store: store, mailer: mailer, resetLink: resetLink, billing: billingsvc}
 }
 
 type SubmitInput struct {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
@@ -88,7 +89,7 @@ func setup(t *testing.T) *fixture {
 	t.Cleanup(appPool.Close)
 	store := db.NewStore(appPool)
 	mailer := &capMailer{}
-	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" })
+	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
 	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, mooringField: cb, adminID: adminID, superPool: pool}
 }
 

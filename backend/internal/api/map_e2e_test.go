@@ -120,7 +120,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	}
 	ingestsvc := ingest.NewService(store, blob)
 	fakeStripe := finance.NewFakeProvider()
-	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), finance.NewService(store, fakeStripe), "test-webhook-secret", "stripe-test-secret")
+	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), finance.NewService(store, fakeStripe), "test-webhook-secret", "stripe-test-secret")
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

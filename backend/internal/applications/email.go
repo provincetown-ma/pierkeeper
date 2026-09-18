@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -99,6 +100,58 @@ func (s *Service) applicationLink(host string, applicationID *uuid.UUID) string 
 		return s.applicationsLink(host)
 	}
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + applicationID.String()
+}
+
+// invoiceLink points at the boater invoice page for one invoice, mirroring permitLink.
+func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
+}
+
+// SendInvoiceEmail loads an invoice + its lines and emails the holder the invoice
+// document (kind "invoice", tracked — it's billing evidence). Called post-commit by
+// every auto-generating lifecycle flow AND by the admin resend endpoint. Slice 2 has
+// no online payment, so the copy points at pay-by-mail; the CTA opens the invoice
+// page. NOTE: email_messages has no invoice FK — the audit row links via the first
+// line's application/permit id when present (documented limitation).
+// Unknown id → billing.ErrInvoiceNotFound (the resend endpoint's 404).
+func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, host string) error {
+	inv, err := s.billing.GetInvoiceDetail(ctx, tenantID, invoiceID)
+	if err != nil {
+		return err
+	}
+	brand := s.brandForTenant(ctx, tenantID)
+	body := []string{fmt.Sprintf("Invoice %s from %s.", inv.Reference, brand.Name)}
+	for _, c := range inv.Charges {
+		if c.Status == "void" {
+			continue
+		}
+		body = append(body, fmt.Sprintf("%s — $%.2f", c.Description, float64(c.AmountCents)/100))
+	}
+	if inv.BalanceCents > 0 {
+		body = append(body,
+			fmt.Sprintf("Total due: $%.2f.", float64(inv.BalanceCents)/100),
+			"You can pay by check or cash directly to the harbormaster's office; they'll mark it paid.")
+	} else {
+		body = append(body, "This invoice is settled — no payment is due.")
+	}
+	m := email.Message{
+		Brand:     brand,
+		Preheader: "Invoice " + inv.Reference,
+		Heading:   "Invoice " + inv.Reference,
+		Body:      body,
+		Button:    &email.Button{Text: "View invoice", URL: s.invoiceLink(host, inv.ID)},
+	}
+	meta := emailMeta{Kind: "invoice", RecipientUserID: &inv.HolderUserID}
+	for _, c := range inv.Charges {
+		if c.ApplicationID != nil && meta.ApplicationID == nil {
+			meta.ApplicationID = c.ApplicationID
+		}
+		if c.PermitID != nil && meta.PermitID == nil {
+			meta.PermitID = c.PermitID
+		}
+	}
+	s.sendRendered(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta)
+	return nil
 }
 
 // sendStatus emails the applicant a status update. host + permitID are threaded only for

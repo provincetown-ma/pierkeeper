@@ -74,7 +74,7 @@ func main() {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
 
-	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" })
+	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" }, billing.NewService(store))
 	permitsvc := permits.NewService(store)
 	vesselsvc := vessels.NewService(store)
 	billingsvc := billing.NewService(store)
