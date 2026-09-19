@@ -6,6 +6,8 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
+import { Button } from "../ui/Button";
+import { useFlash } from "../flash/FlashProvider";
 import { ChargeStatusBadge } from "./MyApplications";
 
 type Invoice = components["schemas"]["Invoice"];
@@ -33,9 +35,11 @@ export default function InvoiceShow() {
   usePageTitle("Invoice");
   const { id } = useParams<{ id: string }>();
   const brand = useBrand();
+  const flash = useFlash();
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -50,6 +54,24 @@ export default function InvoiceShow() {
   }, [id]);
 
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
+
+  // Pay online: the server opens a Stripe Checkout session ON the municipality's
+  // connected account and hands back where to send the payer.
+  async function payOnline() {
+    if (!id) return;
+    setPaying(true);
+    const { data, response } = await api.POST("/invoices/{id}/checkout", { params: { path: { id } } });
+    setPaying(false);
+    if (response.status === 409) {
+      flash.error("Online payments aren't set up for this harbor yet — pay by check or cash.");
+      return;
+    }
+    if (!response.ok || !data?.url) {
+      flash.error("Couldn't start the payment. Please try again.");
+      return;
+    }
+    window.location.assign(data.url);
+  }
 
   return (
     <PageShell
@@ -97,12 +119,20 @@ export default function InvoiceShow() {
             {invoice.status === "void" ? (
               <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
             ) : invoice.balanceCents > 0 ? (
-              <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
-                <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
-                <p>
-                  Pay by check or cash directly to the harbormaster's office; they'll mark this
-                  invoice paid.
-                </p>
+              <div className="space-y-3">
+                {invoice.payable && (
+                  <Button type="button" className="w-full" onClick={() => void payOnline()} disabled={paying}>
+                    {paying ? "Starting…" : `Pay ${money(invoice.balanceCents)} online`}
+                  </Button>
+                )}
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
+                  <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
+                  <p>
+                    {invoice.payable
+                      ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office and they'll mark this invoice paid."
+                      : "Pay by check or cash directly to the harbormaster's office; they'll mark this invoice paid."}
+                  </p>
+                </div>
               </div>
             ) : (
               <p className="rounded-lg bg-green-50 border border-green-200 p-4 text-sm text-green-800">

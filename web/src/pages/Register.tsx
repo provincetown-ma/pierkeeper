@@ -1,17 +1,22 @@
 import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
+import { safeNext } from "../auth/safeNext";
 
 export default function Register() {
   usePageTitle("Create account");
   const { register } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
+  // A guard-driven detour (e.g. RequireAuth → /login?next=/invoices/x → "create account")
+  // must land back where the boater was headed, not on the map.
+  const [params] = useSearchParams();
+  const next = safeNext(params.get("next"));
   const [email, setEmail] = useState("");
   const [displayName, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +29,7 @@ export default function Register() {
     setExists(false);
     const { ok, status } = await register(email, password, displayName || undefined);
     setBusy(false);
-    if (ok) nav("/");
+    if (ok) nav(next);
     else if (status === 409) setExists(true);
     else flash.error("Could not create account. Check your details and try again.");
   }
@@ -34,7 +39,7 @@ export default function Register() {
       {exists && (
         <Notice kind="info">
           An account with that email already exists here.{" "}
-          <Link to="/login" className="underline font-medium">Sign in instead</Link>.
+          <Link to={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="underline font-medium">Sign in instead</Link>.
         </Notice>
       )}
       <form onSubmit={onSubmit}>
