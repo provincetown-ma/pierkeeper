@@ -106,6 +106,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/charges/mine", si.GetMyCharges)
 			r.Get("/invoices/mine", si.ListMyInvoices)
 			r.Get("/invoices/{id}", si.GetInvoice)
+			// Online payment: open a hosted Checkout session, poll it, tear it down.
+			r.Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
+			r.Get("/checkout/status", si.GetCheckoutStatus)
+			r.Post("/checkout/cancel", si.CancelCheckout)
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
 			r.Post("/applications/{id}/accept", si.AcceptProposal)
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
@@ -154,6 +158,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/invoices/{id}/resend", si.ResendInvoice)
 			r.Post("/admin/invoices/{id}/void", si.VoidInvoice)
 			r.Post("/admin/invoices/{id}/record-payment", si.RecordInvoicePayment)
+			r.Post("/admin/payments/{id}/refund", si.RefundPayment)
 			r.Post("/admin/applications/{id}/start-review", si.StartReviewApplication)
 			r.Post("/admin/applications/{id}/approve", si.ApproveApplication)
 			r.Post("/admin/applications/{id}/reject", si.RejectApplication)

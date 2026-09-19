@@ -151,6 +151,30 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for CheckoutStatusStatus.
+const (
+	CheckoutStatusStatusFailed    CheckoutStatusStatus = "failed"
+	CheckoutStatusStatusPending   CheckoutStatusStatus = "pending"
+	CheckoutStatusStatusRefunded  CheckoutStatusStatus = "refunded"
+	CheckoutStatusStatusSucceeded CheckoutStatusStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the CheckoutStatusStatus enum.
+func (e CheckoutStatusStatus) Valid() bool {
+	switch e {
+	case CheckoutStatusStatusFailed:
+		return true
+	case CheckoutStatusStatusPending:
+		return true
+	case CheckoutStatusStatusRefunded:
+		return true
+	case CheckoutStatusStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FinanceSettingsConvenienceFeeMode.
 const (
 	Absorb      FinanceSettingsConvenienceFeeMode = "absorb"
@@ -171,22 +195,22 @@ func (e FinanceSettingsConvenienceFeeMode) Valid() bool {
 
 // Defines values for IngestJobStatus.
 const (
-	Failed    IngestJobStatus = "failed"
-	Pending   IngestJobStatus = "pending"
-	Running   IngestJobStatus = "running"
-	Succeeded IngestJobStatus = "succeeded"
+	IngestJobStatusFailed    IngestJobStatus = "failed"
+	IngestJobStatusPending   IngestJobStatus = "pending"
+	IngestJobStatusRunning   IngestJobStatus = "running"
+	IngestJobStatusSucceeded IngestJobStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the IngestJobStatus enum.
 func (e IngestJobStatus) Valid() bool {
 	switch e {
-	case Failed:
+	case IngestJobStatusFailed:
 		return true
-	case Pending:
+	case IngestJobStatusPending:
 		return true
-	case Running:
+	case IngestJobStatusRunning:
 		return true
-	case Succeeded:
+	case IngestJobStatusSucceeded:
 		return true
 	default:
 		return false
@@ -1253,12 +1277,35 @@ type Charge struct {
 	Kind          string              `json:"kind"`
 	Method        *string             `json:"method,omitempty"`
 	PaidAt        *time.Time          `json:"paidAt,omitempty"`
-	PermitId      *openapi_types.UUID `json:"permitId,omitempty"`
-	Reference     *string             `json:"reference,omitempty"`
+
+	// PaymentId set once the line is settled
+	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
+	PermitId  *openapi_types.UUID `json:"permitId,omitempty"`
+	Reference *string             `json:"reference,omitempty"`
 
 	// Status owed | paid | void
 	Status string `json:"status"`
 }
+
+// CheckoutStart defines model for CheckoutStart.
+type CheckoutStart struct {
+	SessionId string `json:"sessionId"`
+
+	// Url the Stripe-hosted page to redirect the payer to
+	Url string `json:"url"`
+}
+
+// CheckoutStatus defines model for CheckoutStatus.
+type CheckoutStatus struct {
+	AmountCents int `json:"amountCents"`
+
+	// InvoiceId set once the payment settles
+	InvoiceId *openapi_types.UUID  `json:"invoiceId,omitempty"`
+	Status    CheckoutStatusStatus `json:"status"`
+}
+
+// CheckoutStatusStatus defines model for CheckoutStatus.Status.
+type CheckoutStatusStatus string
 
 // ConnectResponse defines model for ConnectResponse.
 type ConnectResponse struct {
@@ -1552,6 +1599,12 @@ type Invoice struct {
 	IssuedAt     time.Time           `json:"issuedAt"`
 	Memo         string              `json:"memo"`
 	PaidAt       *time.Time          `json:"paidAt,omitempty"`
+
+	// Payable open, has a balance, and this municipality can accept cards
+	Payable *bool `json:"payable,omitempty"`
+
+	// PaymentId the settled payment to refund, when any
+	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
 
 	// Reference Human-readable per-tenant invoice number
 	Reference string        `json:"reference"`
@@ -2562,6 +2615,16 @@ type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// CancelCheckoutJSONBody defines parameters for CancelCheckout.
+type CancelCheckoutJSONBody struct {
+	InvoiceId openapi_types.UUID `json:"invoiceId"`
+}
+
+// GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
+type GetCheckoutStatusParams struct {
+	Session string `form:"session" json:"session"`
+}
+
 // GetDepthAtParams defines parameters for GetDepthAt.
 type GetDepthAtParams struct {
 	// Lng Longitude (WGS84).
@@ -2720,6 +2783,9 @@ type SetPasswordJSONRequestBody = SetPasswordRequest
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = TokenRequest
 
+// CancelCheckoutJSONRequestBody defines body for CancelCheckout for application/json ContentType.
+type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
+
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
@@ -2872,6 +2938,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+	// (POST /admin/payments/{id}/refund)
+	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// List the municipality's permit types (admin)
 	// (GET /admin/permit-types)
 	ListPermitTypes(w http.ResponseWriter, r *http.Request)
@@ -3091,6 +3160,12 @@ type ServerInterface interface {
 	// The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(w http.ResponseWriter, r *http.Request)
+	// Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
+	// (POST /checkout/cancel)
+	CancelCheckout(w http.ResponseWriter, r *http.Request)
+	// Poll a checkout session's payment status (holder)
+	// (GET /checkout/status)
+	GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams)
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -3112,6 +3187,9 @@ type ServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+	// (POST /invoices/{id}/checkout)
+	StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
@@ -3423,6 +3501,12 @@ func (_ Unimplemented) DeleteMooring(w http.ResponseWriter, r *http.Request, id 
 
 // (PUT /admin/moorings/{id})
 func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+// (POST /admin/payments/{id}/refund)
+func (_ Unimplemented) RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3850,6 +3934,18 @@ func (_ Unimplemented) GetMyCharges(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
+// (POST /checkout/cancel)
+func (_ Unimplemented) CancelCheckout(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Poll a checkout session's payment status (holder)
+// (GET /checkout/status)
+func (_ Unimplemented) GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Liveness check (no tenant required)
 // (GET /health)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -3889,6 +3985,12 @@ func (_ Unimplemented) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
 // One invoice with its line items (holder or admin; anything else 404 — no leak)
 // (GET /invoices/{id})
 func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+// (POST /invoices/{id}/checkout)
+func (_ Unimplemented) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4924,6 +5026,32 @@ func (siw *ServerInterfaceWrapper) UpdateMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMooring(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefundPayment operation middleware
+func (siw *ServerInterfaceWrapper) RefundPayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefundPayment(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6456,6 +6584,53 @@ func (siw *ServerInterfaceWrapper) GetMyCharges(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// CancelCheckout operation middleware
+func (siw *ServerInterfaceWrapper) CancelCheckout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelCheckout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCheckoutStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetCheckoutStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCheckoutStatusParams
+
+	// ------------- Required query parameter "session" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "session", r.URL.Query(), &params.Session, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCheckoutStatus(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -6581,6 +6756,32 @@ func (siw *ServerInterfaceWrapper) GetInvoice(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetInvoice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartInvoiceCheckout operation middleware
+func (siw *ServerInterfaceWrapper) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartInvoiceCheckout(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7266,6 +7467,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/payments/{id}/refund", wrapper.RefundPayment)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permit-types", wrapper.ListPermitTypes)
 	})
 	r.Group(func(r chi.Router) {
@@ -7485,6 +7689,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/charges/mine", wrapper.GetMyCharges)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/checkout/cancel", wrapper.CancelCheckout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/checkout/status", wrapper.GetCheckoutStatus)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/health", wrapper.GetHealth)
 	})
 	r.Group(func(r chi.Router) {
@@ -7504,6 +7714,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/invoices/{id}", wrapper.GetInvoice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/invoices/{id}/checkout", wrapper.StartInvoiceCheckout)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
@@ -9219,6 +9432,62 @@ type UpdateMooring204Response struct {
 
 func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type RefundPaymentRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RefundPaymentResponseObject interface {
+	VisitRefundPaymentResponse(w http.ResponseWriter) error
+}
+
+type RefundPayment204Response struct {
+}
+
+func (response RefundPayment204Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RefundPayment401Response struct {
+}
+
+func (response RefundPayment401Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RefundPayment403Response struct {
+}
+
+func (response RefundPayment403Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RefundPayment404Response struct {
+}
+
+func (response RefundPayment404Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RefundPayment409Response struct {
+}
+
+func (response RefundPayment409Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type RefundPayment503Response struct {
+}
+
+func (response RefundPayment503Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
 	return nil
 }
 
@@ -12096,6 +12365,76 @@ func (response GetMyCharges401Response) VisitGetMyChargesResponse(w http.Respons
 	return nil
 }
 
+type CancelCheckoutRequestObject struct {
+	Body *CancelCheckoutJSONRequestBody
+}
+
+type CancelCheckoutResponseObject interface {
+	VisitCancelCheckoutResponse(w http.ResponseWriter) error
+}
+
+type CancelCheckout204Response struct {
+}
+
+func (response CancelCheckout204Response) VisitCancelCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelCheckout401Response struct {
+}
+
+func (response CancelCheckout401Response) VisitCancelCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CancelCheckout404Response struct {
+}
+
+func (response CancelCheckout404Response) VisitCancelCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetCheckoutStatusRequestObject struct {
+	Params GetCheckoutStatusParams
+}
+
+type GetCheckoutStatusResponseObject interface {
+	VisitGetCheckoutStatusResponse(w http.ResponseWriter) error
+}
+
+type GetCheckoutStatus200JSONResponse CheckoutStatus
+
+func (response GetCheckoutStatus200JSONResponse) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCheckoutStatus401Response struct {
+}
+
+func (response GetCheckoutStatus401Response) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetCheckoutStatus404Response struct {
+}
+
+func (response GetCheckoutStatus404Response) VisitGetCheckoutStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -12345,6 +12684,52 @@ type GetInvoice404Response struct {
 
 func (response GetInvoice404Response) VisitGetInvoiceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
+	return nil
+}
+
+type StartInvoiceCheckoutRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type StartInvoiceCheckoutResponseObject interface {
+	VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error
+}
+
+type StartInvoiceCheckout200JSONResponse CheckoutStart
+
+func (response StartInvoiceCheckout200JSONResponse) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartInvoiceCheckout401Response struct {
+}
+
+func (response StartInvoiceCheckout401Response) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type StartInvoiceCheckout404Response struct {
+}
+
+func (response StartInvoiceCheckout404Response) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type StartInvoiceCheckout409Response struct {
+}
+
+func (response StartInvoiceCheckout409Response) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -13164,6 +13549,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
+	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+	// (POST /admin/payments/{id}/refund)
+	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
 	// List the municipality's permit types (admin)
 	// (GET /admin/permit-types)
 	ListPermitTypes(ctx context.Context, request ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error)
@@ -13383,6 +13771,12 @@ type StrictServerInterface interface {
 	// The authenticated user's charges + outstanding balance
 	// (GET /charges/mine)
 	GetMyCharges(ctx context.Context, request GetMyChargesRequestObject) (GetMyChargesResponseObject, error)
+	// Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
+	// (POST /checkout/cancel)
+	CancelCheckout(ctx context.Context, request CancelCheckoutRequestObject) (CancelCheckoutResponseObject, error)
+	// Poll a checkout session's payment status (holder)
+	// (GET /checkout/status)
+	GetCheckoutStatus(ctx context.Context, request GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error)
 	// Liveness check (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -13404,6 +13798,9 @@ type StrictServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
+	// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+	// (POST /invoices/{id}/checkout)
+	StartInvoiceCheckout(ctx context.Context, request StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
@@ -14758,6 +15155,32 @@ func (sh *strictHandler) UpdateMooring(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMooringResponseObject); ok {
 		if err := validResponse.VisitUpdateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefundPayment operation middleware
+func (sh *strictHandler) RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RefundPaymentRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RefundPayment(ctx, request.(RefundPaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefundPayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefundPaymentResponseObject); ok {
+		if err := validResponse.VisitRefundPaymentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -16777,6 +17200,63 @@ func (sh *strictHandler) GetMyCharges(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CancelCheckout operation middleware
+func (sh *strictHandler) CancelCheckout(w http.ResponseWriter, r *http.Request) {
+	var request CancelCheckoutRequestObject
+
+	var body CancelCheckoutJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelCheckout(ctx, request.(CancelCheckoutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelCheckout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelCheckoutResponseObject); ok {
+		if err := validResponse.VisitCancelCheckoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCheckoutStatus operation middleware
+func (sh *strictHandler) GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams) {
+	var request GetCheckoutStatusRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCheckoutStatus(ctx, request.(GetCheckoutStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCheckoutStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCheckoutStatusResponseObject); ok {
+		if err := validResponse.VisitGetCheckoutStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -16958,6 +17438,32 @@ func (sh *strictHandler) GetInvoice(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetInvoiceResponseObject); ok {
 		if err := validResponse.VisitGetInvoiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartInvoiceCheckout operation middleware
+func (sh *strictHandler) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request StartInvoiceCheckoutRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartInvoiceCheckout(ctx, request.(StartInvoiceCheckoutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartInvoiceCheckout")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartInvoiceCheckoutResponseObject); ok {
+		if err := validResponse.VisitStartInvoiceCheckoutResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
