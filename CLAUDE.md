@@ -2083,6 +2083,78 @@ registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onbo
   `ErrNotConfigured`); web `AdminFinances.test.tsx` + the updated `AdminPermitTypes.test.tsx`
   (combobox create path asserted into the save body).
 
+## Online invoice payment (finance slice 3a, built; `internal/finance`)
+
+A boater pays an outstanding invoice by card through **Stripe Checkout hosted on the
+municipality's own connected account** (a *direct charge*: the town is merchant of record,
+its balance pays the Stripe fee, funds settle to its bank — the platform never touches the
+money). **No migration** — 0063 already shipped the `payments` Stripe columns, the
+`convenience_fee` kind and the `refunded` statuses. Slice 3b (cart, instant-purchase types,
+`pending_payment` applications, auto-grant) is a separate plan.
+
+- **`PaymentProvider` grew three methods** — `CreateCheckoutSession`,
+  `ExpireCheckoutSession`, `CreateRefund` — implemented by `StripeProvider` (stripe-go
+  v82: `api.CheckoutSessions.New/Expire`, `api.Refunds.New`; the methods take **no ctx**,
+  it rides on `params.Context`, and every call sets `params.SetStripeAccount(acct)`) and by
+  `FakeProvider`, which records sessions/refunds so **every automated test drives the full
+  money loop without Stripe**.
+- **Who can pay:** the invoice's **holder only** (an HM records offline payments instead).
+  Unknown invoice or not yours → **404**, the no-leak rule. Payable iff `status='open'`,
+  `balanceCents > 0`, and the tenant's `charges_enabled` — surfaced as **`Invoice.payable`**
+  so the web shows the button without a second round-trip; **`Invoice.paymentId`** (the
+  first settled line's payment) drives the HM refund action, and `Charge.paymentId` is the
+  line-level source.
+- **Convenience fee is a real invoice line.** In `pass_through` mode session creation raises
+  ONE `convenience_fee` charge on the invoice (GL = the configured fee code, description
+  "Card processing fee", **`payment_id` = that session's payment**) so the invoice always
+  states what's being charged. Math is the pure `ConvenienceFeeCents` (bp + fixed, half-up).
+  ⚠️ **Restart safety:** creation FIRST voids any still-owed fee on the invoice, then prices
+  the subtotal — otherwise a re-started checkout would charge a fee on a fee-inflated
+  subtotal. Abandonment voids only the fee **belonging to that payment**, so a late
+  `checkout.session.expired` for an abandoned session can't void a newer session's fee.
+  (This diverges from the spec's "fee raised at success time" — deliberately, so the
+  invoice never lies about the amount.)
+- **A payment reaches its invoice through its charges** (`charges.payment_id`); there is NO
+  `payments.invoice_id`, because slice 3b's cart payment can span several invoices. During
+  the *pending* window nothing links them, so the two flows that need it get it explicitly:
+  the **session metadata** carries `invoiceId` (the webhook reads it) and the **cancel URL**
+  carries `?invoice=` (Stripe substitutes `{CHECKOUT_SESSION_ID}` into SUCCESS urls only).
+  `CancelCheckout` resolves the holder's newest pending payment from that invoice.
+- **Idempotency everywhere:** the pending `payments` row is keyed by
+  `stripe_checkout_session_id` (partial-unique), and settle/fail/refund all run through
+  status-guarded `:execrows` updates that return 0 rows on re-delivery and no-op.
+- **Webhook** (`/api/v1/webhooks/stripe`) grew three cases —
+  `checkout.session.completed` → settle (lines paid by card, invoice synced),
+  `checkout.session.expired` → fail + fee void, `charge.refunded` → the idempotent refund
+  confirmation **and** the path that catches refunds issued from the Stripe dashboard. Each
+  resolves the tenant from `event.Account` via the non-RLS `GetTenantForStripeAccount`
+  (its first consumer); unknown account/session → 200 ack, our own persistence failure →
+  500 so Stripe retries.
+- **Refunds are whole-payment, full-amount.** Card → `CreateRefund` on the connected
+  account **before** any ledger write (never claim a refund that didn't happen); offline
+  (cash/check/other) → record-keeping only. Either way: payment `refunded`, its paid
+  charges `refunded`, each affected invoice `refunded` (the one status never derived from
+  lines — `invoiceStatusFor` won't produce it). **A refund NEVER revokes a permit** — that
+  stays an explicit HM action.
+- **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{url, sessionId}`; 409 when
+  nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
+  poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
+  (404 unknown / 409 not refundable / 503 unconfigured). Note `ErrNotConfigured` maps to
+  **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.
+- **Web:** `InvoiceShow` gains a **Pay online** button when `payable` (pay-by-mail copy
+  stays visible either way); **`/checkout/return`** (`CheckoutReturn.tsx`, "Payment",
+  `RequireAuth`) is the success/cancel landing — polls status every 1.5s up to ~30s, and on
+  `?cancel=1&invoice=` posts the teardown; the console Payments tab's invoice rows gain
+  **Refund** (confirm dialog spells out card-vs-offline and that no permit is revoked).
+  `Register` now honors `?next=` via the shared `web/src/auth/safeNext.ts` (extracted from
+  `Login`), so a guard-driven detour survives the "create account" door.
+- **Tests:** `finance/fee_test.go` (pure math); `api/checkout_e2e_test.go` — the full loop
+  against the fake: connected-account session creation, absorb vs pass-through lines, the
+  **restart double-fee guard**, settlement + re-delivery idempotency, cancel restoring the
+  ORIGINAL balance, card refund (verifies the intent reached Stripe), offline refund
+  (verifies Stripe was NOT called), 404/403 scoping; web `CheckoutReturn.test.tsx`,
+  `InvoiceShow` pay-online cases, `AdminInvoices` refund case.
+
 ## Invoices (finance slice 2, built; `internal/billing` + `internal/applications`)
 
 Invoices are the presentment layer over the charges ledger: **charges stay the atomic

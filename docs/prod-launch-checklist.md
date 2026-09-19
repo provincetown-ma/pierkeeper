@@ -83,30 +83,49 @@ Human validation (Arel), on staging:
 - [ ] **Connect platform profile completed in the LIVE dashboard** (Stripe requires the
       platform questionnaire/branding before live Express accounts can be created —
       the first real "Connect bank account" click fails politely until then).
-- [ ] **Restricted key permissions** (`rk_live…`): Connect **Accounts (write)** +
-      **Account Links (write)** now; **Checkout Sessions (write)** + **Refunds (write)**
-      before the slice-3 push. If the first Connect click 403s, broaden the key.
+- [ ] **Restricted key permissions** (`rk_live…`) — **now required for the next push**,
+      which includes slice 3a: Connect **Accounts (write)**, **Account Links (write)**,
+      **Checkout Sessions (write)**, **Refunds (write)**. A 403 from Stripe on Connect or
+      Pay-online means the key is too narrow.
 - [ ] Decide who at the town completes Express onboarding (real EIN + bank details) and
       when — that action creates the real connected account.
 
-## E. Slice 3 (online payments) — staging validation items
+## E. Slice 3a (online invoice payment) — staging validation
 
-Added with the slice-3 build; validate on staging (test mode) before its prod push:
+All of this is test mode on the sandbox account; card `4242 4242 4242 4242`, any future
+expiry/CVC. **Section A's Stripe onboarding must be done first** — without it invoices
+aren't payable (that's the correct behavior, and worth confirming).
 
-- [ ] Instant-purchase permit type: builder flag → Apply page shows purchase; checkout
-      requires sign-in; the full cart → Stripe test Checkout (card `4242 4242 4242 4242`)
-      → success page → permit auto-issued (pending number) → HM notified.
-- [ ] Split cart: instant item + an owed invoice paid in ONE test payment; both settle;
-      reporting rows carry separate GL codes (verifiable in slice 4).
-- [ ] Convenience fee: pass-through adds the fee line at checkout with its GL code;
-      absorb mode doesn't.
-- [ ] Abandon/cancel: backing out of Checkout releases the reserved spot/capacity and
-      voids the pending charges/invoice.
-- [ ] Refund: HM refunds a test card payment → money returns in Stripe test mode; charges/
-      invoice/payment flip refunded; `charge.refunded` webhook idempotency (refund from the
-      Stripe dashboard too, confirm our ledger follows).
-- [ ] Webhook signature: unsigned POST → 401; staging webhook deliveries visible in the
-      Stripe test dashboard with 200s.
+- [ ] **Before onboarding:** open an unpaid invoice → there is NO "Pay online" button, only
+      the pay-by-mail card. (If you already onboarded, skip.)
+- [ ] **Pay an invoice:** grant something priced → open `/invoices/{id}` → **Pay online** →
+      Stripe's hosted page shows the invoice's lines → pay with the test card → you land on
+      "Payment received" → the invoice reads **paid**, every line `paid` by card.
+- [ ] **Convenience fee (pass-through):** set pass-through + a fee GL code on
+      `/admin/finances`, then start a payment on a fresh invoice → the invoice gains ONE
+      "Card processing fee" line and Stripe shows it as its own line item. **Restart check:**
+      back out, start again → still exactly ONE fee line, same amount (never a fee on a fee).
+- [ ] **Cancel:** start a payment, hit Stripe's back/cancel → "Payment canceled", the
+      invoice is **open again at its original balance** (the fee line is gone, the real
+      lines still owed), nothing charged.
+- [ ] **Refund (card):** console → Payments tab → a paid invoice → **Refund** → confirm →
+      the invoice reads refunded, and the Stripe test dashboard shows the refund on the
+      connected account.
+- [ ] **Refund (offline):** record a check payment on another invoice, refund it → ledger
+      flips, no Stripe refund appears (record-keeping only).
+- [ ] **Dashboard-initiated refund:** refund a test payment directly in the Stripe
+      dashboard → our invoice follows to refunded (the `charge.refunded` webhook).
+- [ ] **Webhook health:** Stripe test dashboard → the staging endpoint shows 200s for
+      `checkout.session.completed` / `charge.refunded`; an unsigned POST to
+      `/api/v1/webhooks/stripe` → 401.
+- [ ] **Register detour:** signed out, open an invoice link → login prompt → "create
+      account" → after registering you land on the invoice, not the map.
+
+## E2. Slice 3b (cart + instant purchase) — future, not yet built
+
+- [ ] Instant-purchase permit type end to end (cart → checkout → permit auto-issued).
+- [ ] Mixed cart (instant item + owed invoice) settles in ONE payment with separate GL codes.
+- [ ] Abandoning a cart releases the reserved spot/capacity.
 
 ## F. Post-launch (first real money)
 
