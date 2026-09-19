@@ -226,6 +226,23 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
       onSuccess: onChange,
     });
   }
+  async function refund() {
+    if (!invoice.paymentId) return;
+    if (
+      !window.confirm(
+        `Refund ${money(invoice.totalCents)} for invoice ${invoice.reference}? ` +
+          `A card payment goes back to the payer automatically; an offline payment is recorded only ` +
+          `(you return the money yourself). This does NOT revoke any permit.`,
+      )
+    )
+      return;
+    await apiCall(() => api.POST("/admin/payments/{id}/refund", { params: { path: { id: invoice.paymentId as string } } }), {
+      flash,
+      success: "Refund recorded.",
+      errors: { 409: "That payment isn't refundable.", 503: "Online payments aren't configured." },
+      onSuccess: onChange,
+    });
+  }
   async function resend() {
     await apiCall(() => api.POST("/admin/invoices/{id}/resend", { params: { path: { id: invoice.id } } }), {
       flash,
@@ -275,6 +292,11 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
               Void
             </button>
           </>
+        )}
+        {invoice.status === "paid" && invoice.paymentId && (
+          <button type="button" className="text-sm text-red-700 underline" onClick={() => void refund()}>
+            Refund
+          </button>
         )}
         <button type="button" className="text-sm text-slate-500 underline" onClick={() => void resend()}>
           Resend email

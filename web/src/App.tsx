@@ -23,6 +23,7 @@ import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
 import AdminFinances from "./pages/AdminFinances";
 import InvoiceShow from "./pages/InvoiceShow";
+import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
@@ -158,6 +159,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <InvoiceShow />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/checkout/return"
+            element={
+              <RequireAuth>
+                <CheckoutReturn />
               </RequireAuth>
             }
           />

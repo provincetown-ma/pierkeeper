@@ -6,6 +6,7 @@ import { AuthShell } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
+import { safeNext } from "../auth/safeNext";
 
 export default function Login() {
   usePageTitle("Sign in");
@@ -56,8 +57,4 @@ export default function Login() {
   );
 }
 
-// safeNext accepts only a same-app relative path (starts with a single "/"), guarding against
-// open redirects and protocol-relative ("//evil.com") targets; anything else → home.
-function safeNext(raw: string | null): string {
-  return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
-}
+

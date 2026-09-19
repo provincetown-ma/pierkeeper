@@ -115,4 +115,29 @@ describe("AdminInvoices (InvoicesView)", () => {
       lines: [{ description: "Cleat replacement", amountCents: 2500, glCodeId: "gl-1" }],
     });
   });
+
+  it("refunds a paid invoice after confirmation", async () => {
+    const refunded: string[] = [];
+    const paid = { ...openInvoice, id: "inv-2", reference: "2026-0043", status: "paid", balanceCents: 0, paymentId: "pay-7" };
+    server.use(
+      http.get("*/api/v1/admin/invoices", () => HttpResponse.json([paid])),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json(glList)),
+      http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json(users)),
+      http.post("*/api/v1/admin/payments/:id/refund", ({ params }) => {
+        refunded.push(params.id as string);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const confirmSpy = window.confirm;
+    window.confirm = () => true;
+    try {
+      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+      await screen.findByText("2026-0043");
+      await user.click(screen.getByRole("button", { name: /^refund$/i }));
+      await waitFor(() => expect(refunded).toEqual(["pay-7"]));
+      expect(await screen.findByText("Refund recorded.")).toBeInTheDocument();
+    } finally {
+      window.confirm = confirmSpy;
+    }
+  });
 });

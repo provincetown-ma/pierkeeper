@@ -52,6 +52,61 @@ func (p *StripeProvider) CreateAccountLink(ctx context.Context, accountID, refre
 	return link.URL, nil
 }
 
+// CreateCheckoutSession opens a hosted payment page ON the connected account
+// (SetStripeAccount = a direct charge: the town is merchant of record, its balance pays
+// the Stripe fee, funds settle to its bank). v82's client methods take no ctx — it rides
+// on params.Context, as in CreateAccount above.
+func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req CheckoutRequest) (CheckoutSession, error) {
+	items := make([]*stripe.CheckoutSessionLineItemParams, 0, len(req.Lines))
+	for _, l := range req.Lines {
+		items = append(items, &stripe.CheckoutSessionLineItemParams{
+			Quantity: stripe.Int64(1),
+			PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{
+				Currency:   stripe.String(string(stripe.CurrencyUSD)),
+				UnitAmount: stripe.Int64(int64(l.AmountCents)),
+				ProductData: &stripe.CheckoutSessionLineItemPriceDataProductDataParams{
+					Name: stripe.String(l.Description),
+				},
+			},
+		})
+	}
+	params := &stripe.CheckoutSessionParams{
+		Mode:       stripe.String(string(stripe.CheckoutSessionModePayment)),
+		LineItems:  items,
+		SuccessURL: stripe.String(req.SuccessURL),
+		CancelURL:  stripe.String(req.CancelURL),
+	}
+	if req.Email != "" {
+		params.CustomerEmail = stripe.String(req.Email)
+	}
+	for k, v := range req.Metadata {
+		params.AddMetadata(k, v)
+	}
+	params.Context = ctx
+	params.SetStripeAccount(req.AccountID)
+	sess, err := p.api.CheckoutSessions.New(params)
+	if err != nil {
+		return CheckoutSession{}, err
+	}
+	return CheckoutSession{ID: sess.ID, URL: sess.URL}, nil
+}
+
+func (p *StripeProvider) ExpireCheckoutSession(ctx context.Context, accountID, sessionID string) error {
+	params := &stripe.CheckoutSessionExpireParams{}
+	params.Context = ctx
+	params.SetStripeAccount(accountID)
+	_, err := p.api.CheckoutSessions.Expire(sessionID, params)
+	return err
+}
+
+func (p *StripeProvider) CreateRefund(ctx context.Context, accountID, paymentIntentID string) error {
+	params := &stripe.RefundParams{PaymentIntent: stripe.String(paymentIntentID)}
+	params.Context = ctx
+	params.SetStripeAccount(accountID)
+	_, err := p.api.Refunds.New(params)
+	return err
+}
+
 func (p *StripeProvider) GetAccount(ctx context.Context, accountID string) (Account, error) {
 	params := &stripe.AccountParams{}
 	params.Context = ctx

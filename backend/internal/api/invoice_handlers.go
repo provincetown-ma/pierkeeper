@@ -13,11 +13,25 @@ import (
 
 // ---- service <-> API mapping ----
 
-func invoiceToAPI(inv billing.Invoice, includeHolder bool) Invoice {
+// invoiceToAPI maps an invoice for the wire. cardsEnabled is the tenant's Stripe
+// readiness, threaded in by the caller (the mapper has no service access) so the web can
+// decide whether to offer "Pay online" without a second round-trip.
+func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice {
+	payable := inv.Status == "open" && inv.BalanceCents > 0 && cardsEnabled
 	out := Invoice{
 		Id: inv.ID, Reference: inv.Reference, Status: InvoiceStatus(inv.Status), Memo: inv.Memo,
 		IssuedAt: inv.IssuedAt, PaidAt: inv.PaidAt,
 		TotalCents: inv.TotalCents, BalanceCents: inv.BalanceCents,
+		Payable: &payable,
+	}
+	// The payment to refund: the first settled line carries it (a pending payment has no
+	// invoice link at all, by design — see the finance section of CLAUDE.md).
+	for _, c := range inv.Charges {
+		if c.PaymentID != nil {
+			pid := *c.PaymentID
+			out.PaymentId = &pid
+			break
+		}
 	}
 	if includeHolder {
 		holderID := inv.HolderUserID
@@ -49,9 +63,10 @@ func (s *Server) ListMyInvoices(ctx context.Context, _ ListMyInvoicesRequestObje
 	if err != nil {
 		return nil, err
 	}
+	cards := s.cardsEnabled(ctx, t.ID)
 	out := make([]Invoice, 0, len(rows))
 	for _, inv := range rows {
-		out = append(out, invoiceToAPI(inv, false))
+		out = append(out, invoiceToAPI(inv, false, cards))
 	}
 	return ListMyInvoices200JSONResponse{Invoices: out}, nil
 }
@@ -73,7 +88,7 @@ func (s *Server) GetInvoice(ctx context.Context, req GetInvoiceRequestObject) (G
 	if !id.IsAdminHere() && inv.HolderUserID != id.MembershipID {
 		return GetInvoice404Response{}, nil // not yours: indistinguishable from unknown
 	}
-	return GetInvoice200JSONResponse(invoiceToAPI(inv, true)), nil
+	return GetInvoice200JSONResponse(invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID))), nil
 }
 
 // ListInvoices returns every invoice for the municipality (admin).
@@ -91,9 +106,10 @@ func (s *Server) ListInvoices(ctx context.Context, req ListInvoicesRequestObject
 	if err != nil {
 		return nil, err
 	}
+	cards := s.cardsEnabled(ctx, tid)
 	out := make([]Invoice, 0, len(rows))
 	for _, inv := range rows {
-		out = append(out, invoiceToAPI(inv, true))
+		out = append(out, invoiceToAPI(inv, true, cards))
 	}
 	return ListInvoices200JSONResponse(out), nil
 }
@@ -120,7 +136,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	}
 	// Best-effort invoice email (the resend endpoint covers a failed send).
 	_ = s.apps.SendInvoiceEmail(ctx, tid, inv.ID, hostFrom(ctx))
-	return CreateInvoice200JSONResponse(invoiceToAPI(inv, true)), nil
+	return CreateInvoice200JSONResponse(invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid))), nil
 }
 
 // ResendInvoice re-sends the invoice email to the holder (admin).
@@ -176,4 +192,12 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 		return nil, err
 	}
 	return RecordInvoicePayment204Response{}, nil
+}
+
+// cardsEnabled reports whether this municipality can accept cards right now (Stripe keys
+// configured AND its connected account finished onboarding). Best-effort: any error reads
+// as "no", which only ever hides the Pay-online button.
+func (s *Server) cardsEnabled(ctx context.Context, tid uuid.UUID) bool {
+	st, err := s.finance.Status(ctx, tid)
+	return err == nil && st.Configured && st.ChargesEnabled
 }

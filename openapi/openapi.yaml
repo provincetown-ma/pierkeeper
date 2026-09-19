@@ -1176,6 +1176,57 @@ paths:
         "200": { description: invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
+  /invoices/{id}/checkout:
+    post:
+      operationId: startInvoiceCheckout
+      summary: Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: where to send the payer, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
+        "401": { description: unauth }
+        "404": { description: unknown, or not yours }
+        "409": { description: nothing owed, or this municipality can't accept cards yet }
+  /checkout/status:
+    get:
+      operationId: getCheckoutStatus
+      summary: Poll a checkout session's payment status (holder)
+      parameters:
+        - { name: session, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: payment status, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStatus" } } } }
+        "401": { description: unauth }
+        "404": { description: unknown session, or not yours }
+  /checkout/cancel:
+    post:
+      operationId: cancelCheckout
+      summary: Tear down an abandoned checkout (Stripe sends no webhook on cancel) (holder)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invoiceId]
+              properties:
+                invoiceId: { type: string, format: uuid }
+      responses:
+        "204": { description: torn down (or nothing was pending) }
+        "401": { description: unauth }
+        "404": { description: unknown, or not yours }
+  /admin/payments/{id}/refund:
+    post:
+      operationId: refundPayment
+      summary: Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: refunded }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown payment }
+        "409": { description: not refundable }
+        "503": { description: payments not configured on the server }
   /admin/invoices:
     get:
       operationId: listInvoices
@@ -2272,6 +2323,19 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, description: "YYYY-MM-DD or empty" }
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
+    CheckoutStart:
+      type: object
+      required: [url, sessionId]
+      properties:
+        url: { type: string, description: "the Stripe-hosted page to redirect the payer to" }
+        sessionId: { type: string }
+    CheckoutStatus:
+      type: object
+      required: [status, amountCents]
+      properties:
+        status: { type: string, enum: [pending, succeeded, failed, refunded] }
+        amountCents: { type: integer }
+        invoiceId: { type: string, format: uuid, nullable: true, description: "set once the payment settles" }
     Invoice:
       type: object
       required: [id, reference, status, memo, issuedAt, totalCents, balanceCents]
@@ -2284,6 +2348,8 @@ components:
         paidAt: { type: string, format: date-time, nullable: true }
         totalCents: { type: integer, description: "sum of non-void lines" }
         balanceCents: { type: integer, description: "sum of owed lines" }
+        payable: { type: boolean, description: "open, has a balance, and this municipality can accept cards" }
+        paymentId: { type: string, format: uuid, nullable: true, description: "the settled payment to refund, when any" }
         holderUserId: { type: string, format: uuid, description: "omitted on the holder's own list read" }
         holderEmail: { type: string }
         holderName: { type: string, nullable: true }
@@ -2318,6 +2384,7 @@ components:
         permitId: { type: string, format: uuid, nullable: true }
         applicationId: { type: string, format: uuid, nullable: true }
         invoiceId: { type: string, format: uuid, nullable: true }
+        paymentId: { type: string, format: uuid, nullable: true, description: "set once the line is settled" }
         createdAt: { type: string, format: date-time }
     Application:
       type: object
