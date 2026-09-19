@@ -42,7 +42,8 @@ WHERE i.holder_user_id = $1
 ORDER BY i.created_at DESC;
 
 -- name: ListChargesForInvoice :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description,
+-- payment_id rides along so the HM's refund action knows which payment to reverse.
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, payment_id, description,
        amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges WHERE invoice_id = $1 ORDER BY created_at;
 

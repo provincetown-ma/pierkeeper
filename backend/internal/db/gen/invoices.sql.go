@@ -131,7 +131,7 @@ func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (GetInvoiceRow, 
 }
 
 const listChargesForInvoice = `-- name: ListChargesForInvoice :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description,
+SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, payment_id, description,
        amount_cents, gl_code, status, method, reference, paid_at, created_at
 FROM charges WHERE invoice_id = $1 ORDER BY created_at
 `
@@ -143,6 +143,7 @@ type ListChargesForInvoiceRow struct {
 	PermitID      pgtype.UUID        `json:"permit_id"`
 	ApplicationID pgtype.UUID        `json:"application_id"`
 	InvoiceID     pgtype.UUID        `json:"invoice_id"`
+	PaymentID     pgtype.UUID        `json:"payment_id"`
 	Description   string             `json:"description"`
 	AmountCents   int32              `json:"amount_cents"`
 	GlCode        string             `json:"gl_code"`
@@ -153,6 +154,7 @@ type ListChargesForInvoiceRow struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+// payment_id rides along so the HM's refund action knows which payment to reverse.
 func (q *Queries) ListChargesForInvoice(ctx context.Context, invoiceID pgtype.UUID) ([]ListChargesForInvoiceRow, error) {
 	rows, err := q.db.Query(ctx, listChargesForInvoice, invoiceID)
 	if err != nil {
@@ -169,6 +171,7 @@ func (q *Queries) ListChargesForInvoice(ctx context.Context, invoiceID pgtype.UU
 			&i.PermitID,
 			&i.ApplicationID,
 			&i.InvoiceID,
+			&i.PaymentID,
 			&i.Description,
 			&i.AmountCents,
 			&i.GlCode,
