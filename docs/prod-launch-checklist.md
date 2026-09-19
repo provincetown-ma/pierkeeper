@@ -5,7 +5,18 @@ finance push to production. **Keep this current: every slice adds its items here
 same change that builds them** (CLAUDE.md convention #12 applies to this file too).
 
 Promotion flow (documented in CLAUDE.md → Deployment): push `staging` → validate below →
-push `master` → verify prod. Staging: apex `https://web-staging-9cb1.up.railway.app`,
+push `master` → verify prod.
+
+**Two Stripe accounts are in play** — don't mix them up:
+| Environment | Account | Key |
+|---|---|---|
+| staging (+ all local/CLI test work) | `acct_1UGhDCFQEk3MzCyU` — "HMDB Inc. sandbox" | `sk_test_…CFQEk3MzCyU…` |
+| production | `acct_1UGhD02ZgohEHDKG` — "HMDB Inc." | `rk_live_…02ZgohEHDKG…` |
+
+The Stripe CLI is logged into the **main/live** account, so CLI commands aimed at the
+sandbox must pass `--api-key <sandbox sk_test>` (or `stripe login` into the sandbox).
+Staging's Connect webhook `we_1UH1BgFQEk3MzCyUIU4iPI0N` is **verified** (enabled,
+connect-scoped, all four events, secret on Railway staging). Staging: apex `https://web-staging-9cb1.up.railway.app`,
 tenant `https://provincetown-staging.harbormaster.boats`. Staging email lands in the
 staging service logs (LogMailer), never inboxes.
 
@@ -23,7 +34,8 @@ Human validation (Arel), on staging:
       test onboarding (fake data: SSN `000-00-0000`, routing `110000000`, account
       `000123456789`) → back on the page, status reaches **"Ready to accept payments"**
       (the `account.updated` test webhook must flip it — this proves the staging webhook
-      end to end).
+      end to end; the endpoint itself is verified connect-scoped, so a failure here is in
+      our handler or the secret, not the Stripe config).
 - [ ] **Invoices**: price a permit type → apply as a test boater → grant → invoice appears
       on "My permits & applications" and at `/invoices/{id}`; the tracked invoice email is
       in the staging logs with a working "View invoice" link.
@@ -45,12 +57,20 @@ Human validation (Arel), on staging:
 
 - [ ] `curl https://harbormaster.boats/api/v1/health` → 200; tenant host loads.
 - [ ] **Live Stripe webhook config**: the endpoint at
-      `https://harbormaster.boats/api/v1/webhooks/stripe` must be set to
-      **"Listen to events on Connected accounts"** with `account.updated`,
+      `https://harbormaster.boats/api/v1/webhooks/stripe` must listen to
+      **events on Connected accounts** with `account.updated`,
       `checkout.session.completed`, `checkout.session.expired`, `charge.refunded`.
       (Created manually in the dashboard — NOT yet verified. `STRIPE_WEBHOOK_SECRET` on
       Railway must match its signing secret.) Unsigned POST to the endpoint → 401 proves
       the secret is loaded.
+      **How to verify Connect-scoping via the API** (learned the hard way on staging):
+      retrieve the endpoint and check that **`application` is a `ca_…` id** — that is the
+      marker of a connected-accounts endpoint. There is NO `connect` field on the
+      retrieved object (it's create-only and not echoed back), so don't look for one:
+      ```bash
+      curl -s https://api.stripe.com/v1/webhook_endpoints/<we_id> -u "$KEY:" \
+        | python3 -c "import json,sys; d=json.load(sys.stdin); print('connect-scoped:', bool(d.get('application')), '|', d['status'], '|', d['url'])"
+      ```
 - [ ] `/admin/finances` on the prod tenant: GL registry shows codes seeded from real
       permit types; convenience-fee defaults present.
 - [ ] Invoice backfill sanity: `SELECT count(*) FROM invoices` matches the number of
