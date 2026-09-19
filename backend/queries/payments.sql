@@ -74,3 +74,12 @@ RETURNING id;
 -- Resolves a settled payment back to its invoice (nothing links them while pending).
 SELECT invoice_id FROM charges
 WHERE payment_id = $1 AND invoice_id IS NOT NULL LIMIT 1;
+
+-- name: GetPendingPaymentForHolder :one
+-- The cancel-return page knows the INVOICE (the session id can't be baked into a cancel
+-- URL — it doesn't exist until after the session is created, and Stripe only substitutes
+-- {CHECKOUT_SESSION_ID} into success URLs). A holder has at most one live checkout at a
+-- time, so the newest pending payment is the one being abandoned.
+SELECT id, stripe_checkout_session_id FROM payments
+WHERE holder_user_id = $1 AND status = 'pending'
+ORDER BY created_at DESC LIMIT 1;

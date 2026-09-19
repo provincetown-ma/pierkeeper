@@ -39,7 +39,10 @@ type Charge struct {
 	PermitID      *uuid.UUID `json:"permitId"`
 	ApplicationID *uuid.UUID `json:"applicationId"`
 	InvoiceID     *uuid.UUID `json:"invoiceId"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	// PaymentID is set once a line has been settled — it identifies the payment the
+	// HM refunds (a payment has no direct invoice link while it is still pending).
+	PaymentID *uuid.UUID `json:"paymentId"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // List returns every charge for the tenant, optionally filtered by status (nil = all).

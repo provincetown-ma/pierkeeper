@@ -170,6 +170,28 @@ func (q *Queries) GetPaymentForRefund(ctx context.Context, id uuid.UUID) (GetPay
 	return i, err
 }
 
+const getPendingPaymentForHolder = `-- name: GetPendingPaymentForHolder :one
+SELECT id, stripe_checkout_session_id FROM payments
+WHERE holder_user_id = $1 AND status = 'pending'
+ORDER BY created_at DESC LIMIT 1
+`
+
+type GetPendingPaymentForHolderRow struct {
+	ID                      uuid.UUID `json:"id"`
+	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+}
+
+// The cancel-return page knows the INVOICE (the session id can't be baked into a cancel
+// URL — it doesn't exist until after the session is created, and Stripe only substitutes
+// {CHECKOUT_SESSION_ID} into success URLs). A holder has at most one live checkout at a
+// time, so the newest pending payment is the one being abandoned.
+func (q *Queries) GetPendingPaymentForHolder(ctx context.Context, holderUserID uuid.UUID) (GetPendingPaymentForHolderRow, error) {
+	row := q.db.QueryRow(ctx, getPendingPaymentForHolder, holderUserID)
+	var i GetPendingPaymentForHolderRow
+	err := row.Scan(&i.ID, &i.StripeCheckoutSessionID)
+	return i, err
+}
+
 const listOwedChargesForInvoice = `-- name: ListOwedChargesForInvoice :many
 SELECT id, description, amount_cents FROM charges
 WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at

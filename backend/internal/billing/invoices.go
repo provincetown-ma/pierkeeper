@@ -145,7 +145,7 @@ func invoiceChargesToDTO(rows []gen.ListChargesForInvoiceRow) ([]Charge, int, in
 			ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 			GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 			PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
-			InvoiceID: uuidPtr(r.InvoiceID), CreatedAt: r.CreatedAt.Time,
+			InvoiceID: uuidPtr(r.InvoiceID), PaymentID: uuidPtr(r.PaymentID), CreatedAt: r.CreatedAt.Time,
 		})
 	}
 	return out, total, balance
