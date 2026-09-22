@@ -66,9 +66,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
 		r.Post("/webhooks/postmark", server.handlePostmarkWebhook)
 
-		// Stripe Connect events — resolved by connected-account id, NOT tenant host, so it
-		// also sits outside the tenant groups. Signature-guarded; hand-mounted (not in spec).
+		// Stripe payment snapshots and Accounts v2 thin events use separate signed
+		// destinations. Both resolve account id → tenant, independent of the request host.
 		r.Post("/webhooks/stripe", server.handleStripeWebhook)
+		r.Post("/webhooks/stripe-v2", server.handleStripeV2Webhook)
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
@@ -107,7 +108,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/invoices/mine", si.ListMyInvoices)
 			r.Get("/invoices/{id}", si.GetInvoice)
 			// Online payment: open a hosted Checkout session, poll it, tear it down.
-			r.Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
+			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
 			r.Get("/checkout/status", si.GetCheckoutStatus)
 			r.Post("/checkout/cancel", si.CancelCheckout)
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
@@ -246,7 +247,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/finance-settings", si.GetFinanceSettings)
 			r.Put("/admin/finance-settings", si.SaveFinanceSettings)
 			r.Get("/admin/finance/status", si.GetFinanceStatus)
-			r.Post("/admin/finance/connect", si.ConnectFinance)
+			r.With(noStore).Post("/admin/finance/connect", si.ConnectFinance)
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)
@@ -270,4 +271,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.NotFound(webui.Handler().ServeHTTP)
 
 	return r
+}
+
+// noStore prevents embedded Stripe session credentials from entering HTTP caches.
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }

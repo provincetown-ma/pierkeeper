@@ -17,6 +17,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 )
@@ -161,9 +162,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	var appID uuid.UUID
 	var created bool
 	var toEmail string
-	var applicantUserID uuid.UUID // lifted out of the tx for the post-commit email tracking record
-	var permitTypeName string     // captured for the confirmation/notify emails
-	var waitlisted bool           // resolved type's waitlist was open → app landed on the waitlist
+	var applicantUserID uuid.UUID   // lifted out of the tx for the post-commit email tracking record
+	var permitTypeName string       // captured for the confirmation/notify emails
+	var waitlisted bool             // resolved type's waitlist was open → app landed on the waitlist
 	var waitlistInvoiceID uuid.UUID // invoice wrapping the waitlist fee (uuid.Nil = no fee)
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
@@ -624,7 +625,7 @@ type QueueApplication struct {
 // Withdraw lets the applicant cancel a not-yet-approved application; a claim_existing
 // target is released back to available.
 func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplication(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrBadRequest
@@ -666,6 +667,7 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
 		})
 	})
+	return checkoutTransitionError(err)
 }
 
 func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]Application, error) {
@@ -777,7 +779,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		})
 	})
 	if err != nil {
-		return err
+		return checkoutTransitionError(err)
 	}
 	_ = host
 	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
@@ -1165,7 +1167,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		})
 	})
 	if err != nil {
-		return err
+		return checkoutTransitionError(err)
 	}
 	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
 	if grantInvoiceID != uuid.Nil {
@@ -1177,6 +1179,15 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	}
 	return nil
+}
+
+// checkoutTransitionError maps the database's stale-session guard onto the existing
+// lifecycle 409. The entire lifecycle transaction has already rolled back at this point.
+func checkoutTransitionError(err error) error {
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return ErrIllegalTransition
+	}
+	return err
 }
 
 func ptrOrNil(s string) *string {

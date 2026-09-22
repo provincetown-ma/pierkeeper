@@ -3,124 +3,373 @@ package finance
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 var (
-	// ErrPaymentNotFound: unknown payment id in this tenant (→ 404).
 	ErrPaymentNotFound = errors.New("payment not found")
-	// ErrNotRefundable: the payment isn't in a refundable state, or a card payment has
-	// no intent to reverse (→ 409). Partial refunds are out of scope.
-	ErrNotRefundable = errors.New("payment is not refundable")
+	ErrNotRefundable   = errors.New("payment is not refundable")
+	// ErrRefundFailed means Stripe authoritatively rejected/canceled this attempt.
+	// The paid ledger remains intact and another admin request can safely try again.
+	ErrRefundFailed                 = errors.New("refund failed")
+	ErrRefundReconciliationRequired = errors.New("refund requires reconciliation")
 )
 
-// RefundPayment fully refunds one payment (whole-payment only in this slice). A CARD
-// payment is reversed at Stripe on the connected account — the money really goes back to
-// the payer's card; an OFFLINE payment (cash/check/other) is record-keeping only, since
-// the HM returns the money themselves. Either way the ledger flips: payment → refunded,
-// its paid charges → refunded, and every invoice they belong to → refunded.
-//
-// Refunding NEVER revokes a permit — that stays a separate, explicit HM action.
+type preparedRefund struct {
+	paymentID, attemptID uuid.UUID
+	intent, accountID    string
+	amountCents          int
+	shouldCall           bool
+}
+
+// RefundEvent is a verified Stripe refund snapshot. Tenant identity is deliberately
+// absent: it comes only from the signed event's connected-account id.
+type RefundEvent struct {
+	ID              string
+	PaymentIntentID string
+	Status          string
+	AmountCents     int
+	Currency        string
+	PaymentID       uuid.UUID
+	AttemptID       uuid.UUID
+}
+
+// RefundPayment records a durable card-refund attempt before calling Stripe. The
+// attempt UUID is its idempotency key, so an ambiguous response retries one refund.
+// The paid ledger changes only after an authoritative succeeded provider status.
 func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uuid.UUID) error {
-	// Load first: the Stripe call must happen BEFORE the ledger flip, so we never claim a
-	// refund that didn't happen.
-	var method, status, intent string
+	var method string
+	var prepared preparedRefund
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPaymentForRefund(ctx, paymentID)
-		if errors.Is(e, pgx.ErrNoRows) {
+		p, err := q.GetPaymentForRefund(ctx, paymentID)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPaymentNotFound
 		}
-		if e != nil {
-			return e
+		if err != nil {
+			return err
 		}
-		method, status = p.Method, p.Status
-		if p.StripePaymentIntentID != nil {
-			intent = *p.StripePaymentIntentID
+		if p.Status != "succeeded" {
+			return ErrNotRefundable
+		}
+		method = p.Method
+		if method != "card" {
+			return nil
+		}
+		if s.provider == nil {
+			return ErrNotConfigured
+		}
+		if p.StripePaymentIntentID == nil || *p.StripePaymentIntentID == "" {
+			return ErrNotRefundable
+		}
+		refunded, err := q.SucceededPaymentRefundTotal(ctx, paymentID)
+		if err != nil {
+			return err
+		}
+		if refunded > 0 && refunded < int64(p.AmountCents) {
+			return ErrNotRefundable // app supports whole refunds, not a remaining-balance refund
+		}
+		prepared = preparedRefund{
+			paymentID: paymentID, intent: *p.StripePaymentIntentID,
+			amountCents: int(p.AmountCents), shouldCall: true,
+		}
+		if p.CheckoutAccountID != nil {
+			prepared.accountID = *p.CheckoutAccountID
+		}
+		live, err := q.GetLivePaymentRefund(ctx, paymentID)
+		switch {
+		case err == nil:
+			prepared.attemptID = live.ID
+			if live.StripeRefundID != nil {
+				prepared.shouldCall = false
+			} else if time.Since(live.CreatedAt.Time) >= 24*time.Hour {
+				return ErrRefundReconciliationRequired
+			}
+		case errors.Is(err, pgx.ErrNoRows):
+			created, createErr := q.CreatePaymentRefundAttempt(ctx, gen.CreatePaymentRefundAttemptParams{
+				TenantID: tid, PaymentID: paymentID, AmountCents: p.AmountCents,
+				Currency: "usd", RequestedBy: pgUUIDv(adminID),
+			})
+			if createErr != nil {
+				return createErr
+			}
+			prepared.attemptID = created.ID
+		default:
+			return err
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if status != "succeeded" {
-		return ErrNotRefundable
+	if method != "card" {
+		return s.applyRefund(ctx, tid, paymentID, &adminID)
 	}
-	if method == "card" {
-		if s.provider == nil {
-			return ErrNotConfigured
-		}
-		if intent == "" {
-			return ErrNotRefundable // nothing at Stripe to reverse
-		}
-		acct, e := s.connectedAccount(ctx, tid)
-		if e != nil {
-			return e
-		}
-		if e := s.provider.CreateRefund(ctx, acct, intent); e != nil {
-			return e
+	if prepared.accountID == "" {
+		prepared.accountID, err = s.accountID(ctx, tid)
+		if err != nil {
+			return err
 		}
 	}
-	return s.applyRefund(ctx, tid, paymentID, &adminID)
-}
-
-// HandleChargeRefunded ingests Stripe's charge.refunded: the idempotent confirmation of
-// our own refund AND the path that catches refunds issued straight from the Stripe
-// dashboard, so the town's books follow either way. Actor is nil (not our admin).
-func (s *Service) HandleChargeRefunded(ctx context.Context, tid uuid.UUID, paymentIntentID string) error {
-	var paymentID uuid.UUID
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPaymentByIntent(ctx, strPtr(paymentIntentID))
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // not ours: ack and ignore
-		}
-		if e != nil {
-			return e
-		}
-		paymentID = p.ID
+	if !prepared.shouldCall {
 		return nil
+	}
+	result, err := s.provider.CreateRefund(ctx, RefundRequest{
+		AccountID: prepared.accountID, PaymentIntentID: prepared.intent,
+		PaymentID: paymentID.String(), AttemptID: prepared.attemptID.String(),
+		IdempotencyKey: "hm-refund:" + prepared.attemptID.String(), AmountCents: prepared.amountCents,
 	})
-	if err != nil || paymentID == uuid.Nil {
+	if err != nil {
+		if !refundMayExist(err) {
+			if failErr := s.failRefundAttempt(ctx, tid, prepared); failErr != nil {
+				return failErr
+			}
+			return fmt.Errorf("%w: %v", ErrRefundFailed, err)
+		}
 		return err
 	}
-	return s.applyRefund(ctx, tid, paymentID, nil)
+	status, err := s.recordRefundResult(ctx, tid, prepared, result)
+	if err != nil {
+		return err
+	}
+	if status == "failed" || status == "canceled" {
+		return ErrRefundFailed
+	}
+	return nil
 }
 
-// applyRefund is the shared ledger flip, idempotent via the 'succeeded'-guarded update.
-// 'refunded' is the one invoice status never derived from lines (invoiceStatusFor won't
-// produce it), so it is written explicitly here.
+// HandleRefundEvent ingests refund.created/refund.updated/refund.failed. It resolves by payment
+// intent inside the account-derived tenant, verifies the amount/currency, then correlates
+// by immutable Stripe refund id or our attempt metadata. A delayed failure for attempt
+// A therefore cannot undo a later successful attempt B.
+func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event RefundEvent) error {
+	if event.ID == "" || event.PaymentIntentID == "" || event.AmountCents <= 0 || event.Currency != "usd" || !validRefundStatus(event.Status) {
+		return nil
+	}
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		payment, err := q.GetPaymentByIntentForRefund(ctx, strPtr(event.PaymentIntentID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if payment.Method != "card" || event.AmountCents > int(payment.AmountCents) {
+			return nil // malformed or unrelated refund
+		}
+		if event.PaymentID != uuid.Nil && event.PaymentID != payment.ID {
+			event.AttemptID = uuid.Nil // inconsistent hint: do not bind it, still record money
+		}
+
+		attemptID, found, err := findRefundAttemptForEvent(ctx, q, payment.ID, event)
+		if err != nil {
+			return err
+		}
+		if !found {
+			// Metadata is only a correlation hint. Once account, intent, amount, and
+			// currency are verified, an unknown hint is recorded as a dashboard row.
+			created, createErr := q.CreateDashboardRefundAttempt(ctx, gen.CreateDashboardRefundAttemptParams{
+				TenantID: tid, PaymentID: payment.ID, StripeRefundID: strPtr(event.ID),
+				AmountCents: int32(event.AmountCents), Currency: event.Currency, Status: event.Status,
+			})
+			if createErr != nil {
+				return createErr
+			}
+			return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
+		}
+		if attemptID == uuid.Nil {
+			return nil // known conflict/stale event; do not create a dashboard attempt
+		}
+		updated, err := q.SetPaymentRefundResult(ctx, gen.SetPaymentRefundResultParams{
+			ID: attemptID, StripeRefundID: strPtr(event.ID), Status: event.Status,
+			AmountCents: int32(event.AmountCents), Currency: event.Currency,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // immutable provider id did not match this attempt
+		}
+		if err != nil {
+			return err
+		}
+		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+	})
+}
+
+// HandleChargeRefunded accepts identified refund data extracted from a charge snapshot.
+// The empty-id compatibility path cannot invent coverage or resurrect a failed attempt.
+func (s *Service) HandleChargeRefunded(ctx context.Context, tid uuid.UUID, paymentIntentID, refundID string, amountCents int, currency string) error {
+	if refundID != "" {
+		return s.HandleRefundEvent(ctx, tid, RefundEvent{
+			ID: refundID, PaymentIntentID: paymentIntentID, Status: "succeeded",
+			AmountCents: amountCents, Currency: currency,
+		})
+	}
+	// Never invent successful coverage from an ID-less charge snapshot: charge.refunded
+	// can arrive before refund.created, and a synthetic full row would hide a later
+	// component failure. The subscribed refund events are the durable authority.
+	return nil
+}
+
+func findRefundAttemptForEvent(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, event RefundEvent) (uuid.UUID, bool, error) {
+	byStripe, err := q.GetPaymentRefundByStripeID(ctx, strPtr(event.ID))
+	if err == nil {
+		if byStripe.PaymentID != paymentID {
+			return uuid.Nil, true, nil
+		}
+		return byStripe.ID, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, err
+	}
+	if event.AttemptID != uuid.Nil {
+		byID, lookupErr := q.GetPaymentRefundByID(ctx, event.AttemptID)
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
+			return uuid.Nil, false, nil
+		}
+		if lookupErr != nil {
+			return uuid.Nil, false, lookupErr
+		}
+		if byID.PaymentID != paymentID || byID.AmountCents != int32(event.AmountCents) || byID.Currency != event.Currency ||
+			(byID.StripeRefundID != nil && *byID.StripeRefundID != event.ID) {
+			return uuid.Nil, false, nil
+		}
+		return byID.ID, true, nil
+	}
+	return uuid.Nil, false, nil
+}
+
+func (s *Service) recordRefundResult(ctx context.Context, tid uuid.UUID, prepared preparedRefund, result Refund) (string, error) {
+	if result.ID == "" || !validRefundStatus(result.Status) || result.AmountCents != prepared.amountCents || result.Currency != "usd" {
+		return "", fmt.Errorf("invalid refund response: id=%q status=%q amount=%d currency=%q", result.ID, result.Status, result.AmountCents, result.Currency)
+	}
+	var storedStatus string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		payment, err := q.GetPaymentForRefund(ctx, prepared.paymentID)
+		if err != nil {
+			return err
+		}
+		if payment.StripePaymentIntentID == nil || *payment.StripePaymentIntentID != prepared.intent {
+			return ErrNotRefundable
+		}
+		attempt, err := q.GetPaymentRefundByID(ctx, prepared.attemptID)
+		if err != nil {
+			return err
+		}
+		if attempt.PaymentID != payment.ID {
+			return ErrNotRefundable
+		}
+		updated, err := q.SetPaymentRefundResult(ctx, gen.SetPaymentRefundResultParams{
+			ID: attempt.ID, StripeRefundID: strPtr(result.ID), Status: result.Status,
+			AmountCents: int32(result.AmountCents), Currency: result.Currency,
+		})
+		if err != nil {
+			return err
+		}
+		storedStatus = updated.Status
+		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+	})
+	return storedStatus, err
+}
+
+func validRefundStatus(status string) bool {
+	switch status {
+	case "pending", "requires_action", "succeeded", "failed", "canceled":
+		return true
+	default:
+		return false
+	}
+}
+
+func nullableActor(raw pgtype.UUID) *uuid.UUID {
+	if !raw.Valid {
+		return nil
+	}
+	id := uuid.UUID(raw.Bytes)
+	return &id
+}
+
+func (s *Service) reconcileRefundCoverageTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentAmount int32, actor *uuid.UUID) error {
+	total, err := q.SucceededPaymentRefundTotal(ctx, paymentID)
+	if err != nil {
+		return err
+	}
+	if total >= int64(paymentAmount) {
+		return s.applyRefundTx(ctx, q, paymentID, actor)
+	}
+	return s.restoreRefundTx(ctx, q, paymentID)
+}
+
+func (s *Service) failRefundAttempt(ctx context.Context, tid uuid.UUID, prepared preparedRefund) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		payment, err := q.GetPaymentForRefund(ctx, prepared.paymentID)
+		if err != nil {
+			return err
+		}
+		attempt, err := q.GetPaymentRefundByID(ctx, prepared.attemptID)
+		if err != nil {
+			return err
+		}
+		if attempt.PaymentID != payment.ID {
+			return ErrNotRefundable
+		}
+		updated, err := q.SetPaymentRefundStatus(ctx, gen.SetPaymentRefundStatusParams{ID: attempt.ID, Status: "failed"})
+		if err != nil {
+			return err
+		}
+		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+	})
+}
+
 func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adminID *uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		n, e := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{
-			ID: paymentID, RefundedBy: pgUUIDp(adminID),
-		})
-		if e != nil {
-			return e
-		}
-		if n == 0 {
-			return nil // already refunded — idempotent
-		}
-		invoiceIDs, e := q.MarkPaymentChargesRefunded(ctx, pgUUIDv(paymentID))
-		if e != nil {
-			return e
-		}
-		seen := map[uuid.UUID]bool{}
-		for _, raw := range invoiceIDs {
-			if !raw.Valid {
-				continue
-			}
-			id := uuid.UUID(raw.Bytes)
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			if e := q.SetInvoiceStatus(ctx, gen.SetInvoiceStatusParams{ID: id, Status: "refunded"}); e != nil {
-				return e
-			}
-		}
-		return nil
+		return s.applyRefundTx(ctx, q, paymentID, adminID)
 	})
+}
+
+func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, adminID *uuid.UUID) error {
+	n, err := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{ID: paymentID, RefundedBy: pgUUIDp(adminID)})
+	if err != nil || n == 0 {
+		return err
+	}
+	invoiceIDs, err := q.MarkPaymentChargesRefunded(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return err
+	}
+	return syncRefundInvoices(ctx, q, invoiceIDs)
+}
+
+func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID) error {
+	n, err := q.RestorePaymentAfterFailedRefund(ctx, paymentID)
+	if err != nil || n == 0 {
+		return err
+	}
+	invoiceIDs, err := q.RestorePaymentChargesAfterFailedRefund(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return err
+	}
+	return syncRefundInvoices(ctx, q, invoiceIDs)
+}
+
+func syncRefundInvoices(ctx context.Context, q *gen.Queries, invoiceIDs []pgtype.UUID) error {
+	seen := map[uuid.UUID]bool{}
+	for _, raw := range invoiceIDs {
+		if !raw.Valid {
+			continue
+		}
+		id := uuid.UUID(raw.Bytes)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if err := billing.SyncInvoiceStatusTx(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

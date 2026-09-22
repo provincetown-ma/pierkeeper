@@ -18,3 +18,10 @@ func IsForeignKeyViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
+
+// IsConstraint reports whether err names the given PostgreSQL constraint. It is used
+// for domain-specific database guards whose SQLSTATE alone is too broad to map safely.
+func IsConstraint(err error, name string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
+}

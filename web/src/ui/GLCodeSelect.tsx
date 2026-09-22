@@ -12,7 +12,7 @@ export function GLCodeSelect(props: {
   id: string;
   codes: GLCode[];
   value: string | null; // gl code id
-  onChange: (id: string, code: string) => void;
+  onChange: (id: string | null, code: string) => void;
   onCreate: (code: string) => Promise<GLCode | null>;
   error?: string;
 }) {
@@ -21,11 +21,18 @@ export function GLCodeSelect(props: {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const synced = useRef<{ value: string | null; code?: string }>({ value: props.value, code: selected?.code });
 
   // Reflect an outside change of value (e.g. loading an existing permit type).
   useEffect(() => {
-    setText(selected?.code ?? "");
-  }, [selected?.code]);
+    const valueChanged = props.value !== synced.current.value;
+    const selectedCodeLoaded =
+      props.value !== null && synced.current.code === undefined && selected?.code !== undefined;
+    if (valueChanged || selectedCodeLoaded) {
+      synced.current = { value: props.value, code: selected?.code };
+      setText(selected?.code ?? "");
+    }
+  }, [props.value, selected?.code]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -50,6 +57,7 @@ export function GLCodeSelect(props: {
     const created = await props.onCreate(text.trim());
     setBusy(false);
     if (created) {
+      synced.current = { value: created.id, code: created.code };
       props.onChange(created.id, created.code);
       setText(created.code);
       setOpen(false);
@@ -67,8 +75,16 @@ export function GLCodeSelect(props: {
         placeholder="Search or create a GL code…"
         value={text}
         onChange={(e) => {
-          setText(e.target.value);
+          const next = e.target.value;
+          setText(next);
           setOpen(true);
+          // Once the visible text diverges from the selected registry entry, the
+          // parent must no longer retain that entry's id. Otherwise a form can submit
+          // a stale GL id while displaying unrelated text.
+          if (props.value !== null && next !== selected?.code) {
+            synced.current = { value: null, code: undefined };
+            props.onChange(null, "");
+          }
         }}
         onFocus={() => setOpen(true)}
         autoComplete="off"
@@ -84,6 +100,7 @@ export function GLCodeSelect(props: {
                 type="button"
                 className="w-full px-3 py-2 text-left hover:bg-slate-50"
                 onClick={() => {
+                  synced.current = { value: c.id, code: c.code };
                   props.onChange(c.id, c.code);
                   setText(c.code);
                   setOpen(false);

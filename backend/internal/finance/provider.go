@@ -1,56 +1,167 @@
 package finance
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
-// PaymentProvider abstracts the payment platform (Stripe). Slice 1 needs only the
-// Connect-onboarding surface; later slices add CreateCheckoutSession /
-// ExpireCheckoutSession / CreateRefund per the finance spec
-// (docs/superpowers/specs/2026-09-17-finance-stripe-design.md). Implementations:
-// StripeProvider (stripe.go) and FakeProvider (fake.go — every automated test).
+// PaymentProvider abstracts merchant onboarding, in-app payments, and refunds.
+// StripeProvider uses current stable Stripe resources; FakeProvider supports tests.
 type PaymentProvider interface {
-	// CreateAccount creates an Express connected account and returns its id.
-	CreateAccount(ctx context.Context, municipalityName string) (string, error)
-	// CreateAccountLink returns the Stripe-hosted onboarding URL for the account.
-	CreateAccountLink(ctx context.Context, accountID, refreshURL, returnURL string) (string, error)
-	// GetAccount fetches the account's onboarding/charge status.
-	GetAccount(ctx context.Context, accountID string) (Account, error)
-	// CreateCheckoutSession opens a hosted payment page ON the connected account
+	// CreateAccount creates an Accounts v2 merchant account and returns its id.
+	CreateAccount(ctx context.Context, req AccountRequest) (string, error)
+	// CreateAccountSession returns a short-lived secret for embedded onboarding.
+	CreateAccountSession(ctx context.Context, accountID string) (string, error)
+	// GetAccount fetches the account's onboarding/charge status. Lookup carries
+	// optional authentication context from an Accounts v2 thin notification.
+	GetAccount(ctx context.Context, accountID string, lookup AccountLookupOptions) (Account, error)
+	// CreateCheckoutSession opens an Elements payment session ON the connected account
 	// (a direct charge — the municipality is merchant of record).
 	CreateCheckoutSession(ctx context.Context, req CheckoutRequest) (CheckoutSession, error)
+	// RetrieveCheckoutSession recovers credentials for an authorized pending attempt.
+	RetrieveCheckoutSession(ctx context.Context, accountID, sessionID string) (CheckoutSession, error)
 	// ExpireCheckoutSession abandons an open session — the cancel-return teardown,
 	// since Stripe emits no webhook when a payer backs out of Checkout.
 	ExpireCheckoutSession(ctx context.Context, accountID, sessionID string) error
-	// CreateRefund fully refunds a payment intent on the connected account.
-	CreateRefund(ctx context.Context, accountID, paymentIntentID string) error
+	// CreateRefund fully refunds a payment intent on the connected account. The
+	// idempotency key is the durable refund-attempt id, so a retry after a lost
+	// provider response recovers the original refund and its authoritative status.
+	CreateRefund(ctx context.Context, req RefundRequest) (Refund, error)
 }
 
-// CheckoutLine is one line item shown on the Stripe-hosted payment page.
+// AccountRequest contains the stable identity used to create a municipality's
+// connected account. IdempotencyKey must be durable across retries so a lost
+// Stripe response cannot create a second account.
+type AccountRequest struct {
+	MunicipalityName string
+	ContactEmail     string
+	TenantID         string
+	IdempotencyKey   string
+}
+
+// AccountLookupOptions preserves the authentication and request provenance on
+// an Accounts v2 thin event. Both fields are empty for ordinary status reads.
+type AccountLookupOptions struct {
+	StripeContext string
+	EventID       string
+}
+
+// CheckoutLine is one line item shown on the in-app payment form.
 type CheckoutLine struct {
 	Description string
 	AmountCents int
 }
 
-// CheckoutRequest describes a hosted payment session on a connected account.
+// CheckoutRequest describes an Elements payment session on a connected account.
 type CheckoutRequest struct {
-	AccountID  string // the municipality's connected account (direct charge)
-	Lines      []CheckoutLine
-	SuccessURL string
-	CancelURL  string
-	Email      string // prefills the payer's email
-	// Metadata rides on the session: {"invoiceId": …}. The payment id does NOT exist
-	// yet at session-create time (the session id is what the payment row is keyed on).
+	AccountID          string // the municipality's connected account (direct charge)
+	Lines              []CheckoutLine
+	PaymentMethodTypes []string // explicitly card-only until delayed methods are modeled
+	IdempotencyKey     string   // durable local attempt id; identical retries return one session
+	SuccessURL         string
+	CancelURL          string
+	Email              string // prefills the payer's email
+	// Metadata rides on the session for webhook validation and manual reconciliation.
 	Metadata map[string]string
 }
 
-// CheckoutSession is the created session: its id + the URL to send the payer to.
+// CheckoutSession credentials live only in memory, never in the database.
 type CheckoutSession struct {
-	ID  string
-	URL string
+	ID           string
+	ClientSecret string
 }
 
-// Account is the subset of a connected account we track.
+// RefundRequest is one durable whole-payment refund attempt. PaymentID and
+// AttemptID are copied to Stripe metadata so thin webhook snapshots can be matched
+// back to the exact local attempt without trusting metadata as the tenant boundary.
+type RefundRequest struct {
+	AccountID       string
+	PaymentIntentID string
+	PaymentID       string
+	AttemptID       string
+	IdempotencyKey  string
+	AmountCents     int
+}
+
+// Refund is the provider's current, authoritative snapshot. A successful create
+// request can still return pending/requires_action, and Stripe can later report a
+// failed status, so callers must persist both fields before changing the ledger.
+type Refund struct {
+	ID          string
+	Status      string
+	AmountCents int
+	Currency    string
+}
+
+type refundCreateError struct {
+	err            error
+	refundMayExist bool
+}
+
+func (e *refundCreateError) Error() string { return e.err.Error() }
+func (e *refundCreateError) Unwrap() error { return e.err }
+
+func wrapRefundCreateError(err error, refundMayExist bool) error {
+	if err == nil {
+		return nil
+	}
+	return &refundCreateError{err: err, refundMayExist: refundMayExist}
+}
+
+func refundMayExist(err error) bool {
+	var createErr *refundCreateError
+	if errors.As(err, &createErr) {
+		return createErr.refundMayExist
+	}
+	return true
+}
+
+// checkoutCreateError records whether a failed create may nevertheless have produced a
+// provider-side Session. Unknown errors default to ambiguous so cleanup never risks
+// orphaning a live payment page.
+type checkoutCreateError struct {
+	err             error
+	sessionMayExist bool
+}
+
+func (e *checkoutCreateError) Error() string { return e.err.Error() }
+func (e *checkoutCreateError) Unwrap() error { return e.err }
+
+func wrapCheckoutCreateError(err error, sessionMayExist bool) error {
+	if err == nil {
+		return nil
+	}
+	return &checkoutCreateError{err: err, sessionMayExist: sessionMayExist}
+}
+
+func checkoutSessionMayExist(err error) bool {
+	var createErr *checkoutCreateError
+	if errors.As(err, &createErr) {
+		return createErr.sessionMayExist
+	}
+	return true
+}
+
+const (
+	CapabilityActive      = "active"
+	CapabilityPending     = "pending"
+	CapabilityRestricted  = "restricted"
+	CapabilityUnsupported = "unsupported"
+	CapabilityUnknown     = "unknown"
+)
+
+// Account is the subset of an Accounts v2 merchant account we track. Capability
+// state and requirements are deliberately retained separately: Stripe can allow
+// payments during a grace period while still asking the municipality for details.
 type Account struct {
-	ID               string
-	ChargesEnabled   bool
-	DetailsSubmitted bool
+	ID                    string
+	CardPaymentsStatus    string
+	PayoutsStatus         string
+	RequirementsDue       int
+	FutureRequirementsDue int
+	Closed                bool
+}
+
+func (a Account) CanAcceptPayments() bool {
+	return !a.Closed && a.CardPaymentsStatus == CapabilityActive && a.PayoutsStatus == CapabilityActive
 }

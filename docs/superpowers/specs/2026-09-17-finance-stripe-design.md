@@ -1,7 +1,13 @@
+> Implementation update (2026-09-22): Billing is new and uses stripe-go v86.4.2 /
+> API 2026-08-26.dahlia. Accounts v2 handles merchants; embedded Account Sessions
+> handle onboarding. Invoice checkout uses Checkout Sessions with `ui_mode=elements`
+> and the Payment Element inside Harbor Master. Hosted-page and Account Link designs
+> below are superseded. Secrets remain transient; retries retrieve the existing session.
+
 # Finance module — Stripe payments, invoices, GL reporting (design)
 
 **Date:** 2026-09-17
-**Status:** Approved design, pre-plan
+**Status:** Approved design; Accounts v2 amendment applied 2026-09-22
 **Scope:** Online payment collection (Stripe Connect passthrough), emailed invoices,
 GL-code finance setup, multi-item cart with per-line GL reporting, instant-purchase
 permit types, refunds, and money earned/owed reports.
@@ -28,7 +34,8 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
 ## Decisions (from brainstorming)
 
 1. **Stripe Connect from day one.** The platform Stripe account is a pure
-   passthrough; each municipality onboards as an **Express connected account** and
+   passthrough; each municipality onboards as an **Accounts v2 merchant with full
+   Stripe Dashboard access** and
    revenue settles directly to its own bank. Zero application fee (software billed
    separately). Provincetown is the first connected account.
 2. **Direct charges** on the connected account (not destination charges): the
@@ -58,10 +65,12 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
    by paid/refund date) because that is what reconciles against bank deposits.
    Accounting-system-specific export formats (MUNIS etc.) are future work against a
    real spec from a treasurer.
-9. **Full refunds in v1.** Card payments refund for real via the Stripe API (money
-   returns to the boater's card); offline payments get a record-keeping "mark
-   refunded". Refunds appear in reports as negative lines under the same GL codes.
-   Partial refunds are future work.
+9. **The Harbor Master refund action is whole-payment.** Card payments refund for real
+   through Stripe's v1 Refunds API (money returns to the boater's card); offline payments
+   get a record-keeping "mark refunded". Refunds appear in reports as negative lines under
+   the same GL codes. The app does not initiate partial refunds, but it safely records
+   dashboard-initiated partial components and changes the ledger only when their successful
+   cumulative amount covers the whole payment.
 10. **Purchase requires an account.** Anyone can browse, fill an instant-purchase
     form, and build a cart anonymously (seamless start), but checkout begins with
     log in / create account. Account creation is an inline email + password
@@ -83,26 +92,34 @@ Not built before this design: invoices, online payment, cart, GL registry, repor
   an invoice".
 - **`PaymentProvider` interface** (as the roadmap planned): `CreateAccount`,
   `CreateAccountLink`, `GetAccount`, `CreateCheckoutSession`,
-  `ExpireCheckoutSession` (the cancel-return teardown), `CreateRefund`,
-  `VerifyWebhook`. Implementations: `StripeProvider` (stripe-go) and a `FakeProvider`
+  `ExpireCheckoutSession` (the cancel-return teardown), `CreateRefund`.
+  Implementations: `StripeProvider` (stripe-go v86.4.2) and a `FakeProvider`
   for all automated tests. No test ever calls Stripe.
 - **Config:** `STRIPE_SECRET_KEY` (accepts `sk_` or restricted `rk_` keys) +
-  `STRIPE_WEBHOOK_SECRET`. Unset → online payments disabled gracefully (Finances page
+  `STRIPE_WEBHOOK_SECRET` + `STRIPE_V2_WEBHOOK_SECRET`. Unset API key → online payments disabled gracefully (Finances page
   shows "not configured"; invoices send without a pay-online button; everything
-  offline still works). Mirrors the Postmark LogMailer pattern. Prod values are
-  already set on the Railway `web` service; sandbox keys go in local env, never git.
-  The restricted key needs: Connect Accounts (write), Account Links (write),
+  offline still works). Mirrors the Postmark LogMailer pattern. Each environment's
+  values live in its Railway variables and are verified separately by the launch
+  checklist; local sandbox keys go in local env, never git.
+  The restricted key needs: Accounts v2 (read/write), Account Links v2 (write),
   Checkout Sessions (write), Refunds (write).
-- **Webhook:** `POST /api/v1/webhooks/stripe`, hand-mounted at the `/api/v1` top
+- **Webhooks:** `POST /api/v1/webhooks/stripe`, hand-mounted at the `/api/v1` top
   level like the Postmark one (host-agnostic, CSRF-exempt via the `/webhooks/`
   prefix). Signature-verified with `STRIPE_WEBHOOK_SECRET` (401 on bad signature;
   503 when unconfigured — never accepts unauthenticated writes). Resolves the tenant
   from the event's connected-account id via the non-RLS `tenant_stripe_accounts`.
-  Handles `account.updated`, `checkout.session.completed`,
-  `checkout.session.expired`, `charge.refunded`. Idempotent (replayed events are
-  no-ops keyed on session/refund ids); 200-acks understood, well-formed events.
+  Handles `checkout.session.completed`, `checkout.session.expired`,
+  `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `refund.created`, `refund.updated`, `refund.failed`, and `charge.refunded`. Refund
+  objects are authoritative; the charge snapshot is only compatibility input and never
+  invents successful coverage when it lacks refund identities. Handlers are idempotent
+  and order-independent; 200-acks understood, well-formed events.
   The endpoint must be configured in Stripe to listen to **events on Connected
   accounts** (direct charges emit events on the connected account, not the platform).
+  Accounts v2 lifecycle is a separate **Your account / thin payload** destination at
+  `POST /api/v1/webhooks/stripe-v2`, verified with `STRIPE_V2_WEBHOOK_SECRET`; capability,
+  requirements, update, and closure notifications refresh an include-complete Account v2
+  snapshot.
 
 ## Data model (new migrations)
 
@@ -125,8 +142,17 @@ All tenant-scoped tables get RLS `ENABLE` + `FORCE` + the `tenant_isolation` pol
   `pass_through` — enforced at save).
 - **`tenant_stripe_accounts`** (**non-RLS platform table**, mirrors
   `tenant_domains`): `tenant_id PK/FK, stripe_account_id text UNIQUE,
-  charges_enabled bool, details_submitted bool, updated_at`. Non-RLS because the
+  card_payments_status, payouts_status, requirements_due,
+  future_requirements_due, closed, updated_at`. Non-RLS because the
   webhook resolves account → tenant before any tenant context exists.
+- **`tenant_stripe_account_creation_intents`** (**tenant-scoped, RLS-forced recovery
+  table**): one row per tenant freezes the municipality display name and contact email
+  before an Accounts v2 create call. It survives a lost provider response so retrying the
+  stable idempotency key sends identical parameters, then is removed once the account
+  mapping commits. Database access uses short `WithTenantTx` scopes around the local work,
+  never around the Stripe call. If an unresolved intent reaches 30 days, creation fails
+  closed for operator reconciliation rather than risk reusing an expired API v2
+  idempotency key and creating a duplicate account.
 - **`invoices`** (tenant-scoped): `id, tenant_id, invoice_number int NOT NULL`
   (per-tenant monotonic via MAX+1 in-tx, `UNIQUE(tenant_id, invoice_number)` as the
   race backstop — the `application_number` pattern; displayed `2026-0042` via the
@@ -141,6 +167,12 @@ All tenant-scoped tables get RLS `ENABLE` + `FORCE` + the `tenant_isolation` pol
   when present), `stripe_payment_intent_id`, `reference text` (check #, etc.),
   `recorded_by` (admin, for offline), `refunded_by` (admin), `created_at,
   succeeded_at, refunded_at`. One payment settles N charges.
+- **`payment_refunds`** (tenant-scoped, RLS forced): one durable row per Stripe refund
+  component/attempt with `payment_id`, immutable `stripe_refund_id`, `amount_cents`,
+  `currency`, lifecycle `status`, `source` (`admin|dashboard`), `requested_by`, and
+  timestamps. An admin attempt commits before the Stripe call and its UUID is the v1
+  idempotency key. Only one unresolved admin attempt may exist per payment, while any
+  number of dashboard components may be recorded for cumulative coverage.
 - **`charges` changes:** add nullable `invoice_id` FK, nullable `payment_id` FK,
   `refunded_at`; widen `kind` CHECK (+`convenience_fee`, +`manual`); widen `status`
   CHECK (+`refunded`). Existing rows and the existing per-charge offline flow keep
@@ -155,14 +187,21 @@ All tenant-scoped tables get RLS `ENABLE` + `FORCE` + the `tenant_isolation` pol
 
 ### Connect onboarding (Finances setup page)
 
-Tenant admin → `/admin/finances` → "Connect bank account" → server creates the
-Express account (US, municipality name) + an Account Link → redirect to
-Stripe-hosted onboarding → return URL back to the page. `charges_enabled`/
-`details_submitted` sync via `account.updated` and are refreshed on page load.
-Until `charges_enabled`, invoices email without a pay-online button and checkout is
-unavailable. Each town's admin connects their own bank; super-admins never handle
-another town's banking. Onboarding state is presented as: Not connected →
-Onboarding started → Ready to accept payments.
+Tenant admin → `/admin/finances` → "Connect bank account" → server idempotently creates
+an Accounts v2 merchant (US, municipality name/admin email, merchant card payments,
+full Dashboard, Stripe fee/loss responsibility) + a v2 Account Link → redirect to
+Stripe-hosted onboarding → return URL back to the page. Capability and relevant
+municipality-action requirement state refresh on page load and from v2 thin events.
+An expired or previously used Account Link returns to an authenticated refresh route that
+creates a replacement link and redirects automatically. The Accounts v2 cutover is
+greenfield-only: migration 0065 refuses a pre-existing v1 account mapping because the
+required dashboard and fee/loss responsibilities are immutable. Creation freezes mutable
+name/email fields in a durable intent before calling Stripe, so a lost response can be
+retried with the same key and parameters even after tenant/admin edits.
+Checkout is unavailable until both card payments and payouts are active. Readiness is
+separate from that hard gate so a grace-period requirement can request action while
+payments remain active. Each town's admin connects its own bank; super-admins never
+handle another town's banking.
 
 ### Invoice lifecycle
 
@@ -246,15 +285,20 @@ Onboarding started → Ready to accept payments.
 ### Refunds
 
 - HM Refund button on a paid payment/invoice. **Refund scope is the whole
-  payment** (full refunds only in v1): one payment may have settled charges across
+  payment**: one payment may have settled charges across
   several invoices, so the confirm dialog lists every invoice/charge it covers
-  before the HM commits. Card: `CreateRefund` on the connected account → on API
-  success the payment, its charges, and every covered invoice flip to `refunded` +
-  `refunded_at`; the `charge.refunded` webhook is the idempotent confirmation (and
-  catches dashboard-initiated refunds). Offline: "Mark refunded" (record-keeping;
-  the HM returns the money by check). `refunded_by` audits the actor. Refunding a
-  payment **never revokes an auto-granted permit** — revoke stays the separate,
-  explicit HM action.
+  before the HM commits. Card: first commit a pending `payment_refunds` row, then call
+  `CreateRefund` on the connected account with the payment's explicit full amount and the
+  attempt UUID as its stable idempotency key. A definitive Stripe rejection marks the
+  attempt failed and permits a fresh retry; an ambiguous response remains resumable with
+  the same key and fails closed for operator reconciliation after the v1 24-hour replay
+  window. Signed `refund.created`/`updated`/`failed` snapshots drive state. Successful
+  component amounts are summed, so dashboard partials do not flip the ledger until their
+  cumulative coverage reaches the whole payment; later failure/cancellation re-derives
+  coverage and restores the ledger only when it falls below full. Every affected invoice
+  status is re-derived from its lines. Offline: "Mark refunded" (record-keeping; the HM
+  returns the money by check). `refunded_by` audits the actor. Refunding a payment **never
+  revokes an auto-granted permit** — revoke stays the separate, explicit HM action.
 
 ### Reports
 
@@ -337,8 +381,8 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
 ## Delivery slices (each its own plan)
 
 1. **Finances setup** — GL registry + migration off free-text, `GLCodeSelect`,
-   finance settings (convenience fee), Stripe Connect onboarding + status +
-   `account.updated` webhook, `/admin/finances` page. The plan must inventory
+   finance settings (convenience fee), Stripe Accounts v2 onboarding + status +
+   thin-event webhook, `/admin/finances` page. The plan must inventory
    every query reading `permit_types.gl_code` (`GetPermitTypeGrantInfo`,
    `GetPermitTypeWaitlistFee`, `ListPermitTypes`/`Create`/`Update`, the
    `granted_permits.sql` detail read, …) — after the column drop, raise-time
@@ -355,7 +399,7 @@ OpenAPI-first as always: spec change → `make generate` → both ends.
 
 ## Out of scope (future)
 
-Partial payments/refunds and payment plans; dispute/chargeback workflow (manual in
+Initiating partial payments/refunds and payment plans; dispute/chargeback workflow (manual in
 the Stripe dashboard for now); ACH/bank-debit payment methods; accounting-system
 export formats (MUNIS/VADAR) pending a real spec; Stripe Tax; platform application
 fees; instant purchase for mooring types; recurring/auto-renewal billing.

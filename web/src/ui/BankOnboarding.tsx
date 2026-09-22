@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { loadConnectAndInitialize, type StripeConnectInstance } from "@stripe/connect-js/pure";
+import { ConnectAccountOnboarding, ConnectComponentsProvider } from "@stripe/react-connect-js";
+import type { components } from "@harbor/core";
+import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
+import { Button } from "./Button";
+
+type Session = components["schemas"]["ConnectResponse"];
+
+export function BankOnboarding({ session, onExit }: { session: Session; onExit: () => void }) {
+  const brand = useBrand();
+  const [instance, setInstance] = useState<StripeConnectInstance | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let initialSecret: string | null = session.clientSecret;
+    let active = true;
+    const connect = loadConnectAndInitialize({
+      publishableKey: session.publishableKey,
+      appearance: { variables: { colorPrimary: brand } },
+      fetchClientSecret: async () => {
+        if (initialSecret) {
+          const secret = initialSecret;
+          initialSecret = null;
+          return secret;
+        }
+        try {
+          const { data, response } = await api.POST("/admin/finance/connect", {});
+          if (!active || !response.ok || !data?.clientSecret) throw new Error("Couldn't refresh bank account setup.");
+          return data.clientSecret;
+        } catch (err) {
+          if (active) setError(true);
+          throw err;
+        }
+      },
+    });
+    setInstance(connect);
+    return () => { active = false; void connect.logout().catch(() => {}); };
+  }, [session, brand]);
+  return (
+    <section aria-label="Bank account setup" className="space-y-3">
+      {error && <p role="alert">Couldn't load bank account setup. Close it and try again.</p>}
+      {instance && <ConnectComponentsProvider connectInstance={instance}>
+        <ConnectAccountOnboarding onExit={onExit} onLoadError={() => setError(true)} collectionOptions={{ fields: "eventually_due", futureRequirements: "include" }} />
+      </ConnectComponentsProvider>}
+      <Button type="button" variant="secondary" onClick={onExit}>Close bank account setup</Button>
+    </section>
+  );
+}

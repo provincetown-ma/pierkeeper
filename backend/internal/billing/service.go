@@ -16,10 +16,16 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
-// ErrInvalidMethod is returned when RecordPayment is given a method outside the allowed set.
-var ErrInvalidMethod = errors.New("invalid payment method")
+var (
+	// ErrInvalidMethod is returned when RecordPayment is given a method outside the allowed set.
+	ErrInvalidMethod = errors.New("invalid payment method")
+	// errChargeSettlementRace rolls back the payment row created before a guarded charge
+	// update loses a race. The public per-charge endpoint preserves its historical 204 no-op.
+	errChargeSettlementRace = errors.New("charge was settled concurrently")
+)
 
 type Service struct{ store *db.Store }
 
@@ -134,7 +140,7 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 	default:
 		return ErrInvalidMethod
 	}
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		c, e := q.GetChargeForPayment(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil // unknown id: preserve the guarded-update no-op
@@ -152,18 +158,29 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 		if e != nil {
 			return e
 		}
-		if e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
+		updated, e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
 			ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID), PaymentID: pgUUID(&payID),
-		}); e != nil {
+		})
+		if e != nil {
 			return e
+		}
+		if updated != 1 {
+			return errChargeSettlementRace
 		}
 		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 	})
+	if errors.Is(err, errChargeSettlementRace) {
+		return nil
+	}
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return ErrCheckoutPending
+	}
+	return err
 }
 
 // Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
 func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		c, e := q.GetChargeForPayment(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil
@@ -176,6 +193,10 @@ func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 		}
 		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 	})
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return ErrCheckoutPending
+	}
+	return err
 }
 
 // uuidOr unwraps a nullable pg uuid to uuid.Nil when absent.

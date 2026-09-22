@@ -49,7 +49,8 @@ export default function Register() {
         <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
       </form>
       <div className="mt-4 text-sm text-slate-500">
-        Already have an account? <Link to="/login" className="hover:underline">Sign in</Link>
+        Already have an account?{" "}
+        <Link to={next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`} className="hover:underline">Sign in</Link>
       </div>
     </AuthShell>
   );

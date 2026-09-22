@@ -16,6 +16,7 @@ const openInvoice = {
   holderUserId: "u1",
   holderEmail: "bo@x.test",
   holderName: "Bo Boater",
+  payments: [],
 };
 
 const glList = [{ id: "gl-1", code: "6000-MISC", description: "Misc", active: true }];
@@ -27,6 +28,8 @@ function baseHandlers(overrides: {
   onVoid?: (id: string) => void;
   onResend?: (id: string) => void;
   onCreate?: (body: Record<string, unknown>) => void;
+  recordStatus?: number;
+  voidStatus?: number;
 }) {
   server.use(
     http.get("*/api/v1/admin/invoices", () => HttpResponse.json(overrides.invoices ?? [openInvoice])),
@@ -38,11 +41,11 @@ function baseHandlers(overrides: {
     }),
     http.post("*/api/v1/admin/invoices/:id/record-payment", async ({ params, request }) => {
       overrides.onRecord?.(params.id as string, (await request.json()) as Record<string, unknown>);
-      return new HttpResponse(null, { status: 204 });
+      return new HttpResponse(null, { status: overrides.recordStatus ?? 204 });
     }),
     http.post("*/api/v1/admin/invoices/:id/void", ({ params }) => {
       overrides.onVoid?.(params.id as string);
-      return new HttpResponse(null, { status: 204 });
+      return new HttpResponse(null, { status: overrides.voidStatus ?? 204 });
     }),
     http.post("*/api/v1/admin/invoices/:id/resend", ({ params }) => {
       overrides.onResend?.(params.id as string);
@@ -73,6 +76,31 @@ describe("AdminInvoices (InvoicesView)", () => {
 
     expect(await screen.findByText("Payment recorded.")).toBeInTheDocument();
     expect(recorded).toEqual([["inv-1", { method: "check", reference: "#987" }]]);
+  });
+
+  it("explains payment conflicts without assuming the invoice is already paid", async () => {
+    baseHandlers({ recordStatus: 409 });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+
+    await screen.findByText("2026-0042");
+    await user.click(screen.getByRole("button", { name: /record payment/i }));
+
+    expect(await screen.findByText(/may already be settled or have an active online checkout/i)).toBeInTheDocument();
+  });
+
+  it("explains void conflicts without assuming paid lines", async () => {
+    baseHandlers({ voidStatus: 409 });
+    const confirmSpy = window.confirm;
+    window.confirm = () => true;
+    try {
+      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+      await screen.findByText("2026-0042");
+      await user.click(screen.getByRole("button", { name: /^void$/i }));
+
+      expect(await screen.findByText(/may have a payment or an active online checkout/i)).toBeInTheDocument();
+    } finally {
+      window.confirm = confirmSpy;
+    }
   });
 
   it("voids after confirm and resends", async () => {
@@ -108,7 +136,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
     await user.click(screen.getByRole("button", { name: /create invoice/i }));
 
-    expect(await screen.findByText("Invoice created and emailed.")).toBeInTheDocument();
+    expect(await screen.findByText("Invoice created.")).toBeInTheDocument();
     expect(created).toMatchObject({
       holderUserId: "u1",
       memo: "Repairs",
@@ -116,15 +144,68 @@ describe("AdminInvoices (InvoicesView)", () => {
     });
   });
 
+  it("clears a selected GL id when the visible code is edited", async () => {
+    let created: Record<string, unknown> | null = null;
+    baseHandlers({ onCreate: (body) => (created = body) });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+
+    await screen.findByText("2026-0042");
+    await user.click(screen.getByRole("button", { name: /new invoice/i }));
+    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
+    await user.type(screen.getByLabelText("Line 1 amount"), "25");
+    const glInput = document.getElementById("inv-line-0-gl") as HTMLInputElement;
+    await user.type(glInput, "6000-MISC");
+    await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
+    await user.type(glInput, "-TYPO");
+    await user.click(screen.getByRole("button", { name: /create invoice/i }));
+
+    expect(await screen.findByText(/every line needs.*gl code/i)).toBeInTheDocument();
+    expect(created).toBeNull();
+  });
+
   it("refunds a paid invoice after confirmation", async () => {
     const refunded: string[] = [];
-    const paid = { ...openInvoice, id: "inv-2", reference: "2026-0043", status: "paid", balanceCents: 0, paymentId: "pay-7" };
+    let accepted = false;
+    const paid = {
+      ...openInvoice,
+      id: "inv-2",
+      reference: "2026-0043",
+      status: "paid",
+      balanceCents: 0,
+      payments: [{
+        id: "pay-7",
+        amountCents: 35000,
+        method: "card",
+        status: "succeeded",
+        reference: "pi_7",
+        refundStatus: "none",
+        refundedAmountCents: 0,
+        charges: [{
+          id: "charge-7",
+          invoiceId: "inv-2",
+          invoiceReference: "2026-0043",
+          description: "Dock slip",
+          amountCents: 35000,
+          status: "paid",
+        }],
+      }],
+    };
     server.use(
-      http.get("*/api/v1/admin/invoices", () => HttpResponse.json([paid])),
+      http.get("*/api/v1/admin/invoices", () =>
+        HttpResponse.json([{
+          ...paid,
+          payments: paid.payments.map((payment) => ({
+            ...payment,
+            refundStatus: accepted ? "pending" : "none",
+          })),
+        }]),
+      ),
       http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json(glList)),
       http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json(users)),
       http.post("*/api/v1/admin/payments/:id/refund", ({ params }) => {
         refunded.push(params.id as string);
+        accepted = true;
         return new HttpResponse(null, { status: 204 });
       }),
     );
@@ -133,9 +214,11 @@ describe("AdminInvoices (InvoicesView)", () => {
     try {
       const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
       await screen.findByText("2026-0043");
-      await user.click(screen.getByRole("button", { name: /^refund$/i }));
+      await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
       await waitFor(() => expect(refunded).toEqual(["pay-7"]));
-      expect(await screen.findByText("Refund recorded.")).toBeInTheDocument();
+      expect(await screen.findByText("Refund request accepted. Stripe status will update here.")).toBeInTheDocument();
+      expect(await screen.findByText("Refund pending in Stripe")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /refund \$350\.00 payment/i })).not.toBeInTheDocument();
     } finally {
       window.confirm = confirmSpy;
     }

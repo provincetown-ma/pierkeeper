@@ -2,117 +2,272 @@ package finance
 
 import (
 	"context"
+	"errors"
+	"net/http"
 
-	"github.com/stripe/stripe-go/v82"
-	"github.com/stripe/stripe-go/v82/client"
+	"github.com/stripe/stripe-go/v86"
 )
 
-// StripeProvider is the real PaymentProvider. The key may be a full secret key (sk_)
-// or a restricted key (rk_) with Connect Accounts (write) + Account Links (write).
-type StripeProvider struct{ api *client.API }
+// StripeProvider is the real PaymentProvider. Connected-account lifecycle uses
+// Accounts v2; Checkout and Refunds remain on their stable v1 resources.
+type StripeProvider struct{ api *stripe.Client }
 
 func NewStripeProvider(secretKey string) *StripeProvider {
-	api := &client.API{}
-	api.Init(secretKey, nil)
-	return &StripeProvider{api: api}
+	return &StripeProvider{api: stripe.NewClient(secretKey)}
 }
 
-func (p *StripeProvider) CreateAccount(ctx context.Context, municipalityName string) (string, error) {
-	params := &stripe.AccountParams{
-		Type:    stripe.String(string(stripe.AccountTypeExpress)),
-		Country: stripe.String("US"),
-		BusinessProfile: &stripe.AccountBusinessProfileParams{
-			Name: stripe.String(municipalityName),
+func (p *StripeProvider) CreateAccount(ctx context.Context, req AccountRequest) (string, error) {
+	params := &stripe.V2CoreAccountCreateParams{
+		Configuration: &stripe.V2CoreAccountCreateConfigurationParams{
+			Merchant: &stripe.V2CoreAccountCreateConfigurationMerchantParams{
+				Capabilities: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesParams{
+					CardPayments: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesCardPaymentsParams{
+						Requested: stripe.Bool(true),
+					},
+				},
+			},
 		},
-		Capabilities: &stripe.AccountCapabilitiesParams{
-			CardPayments: &stripe.AccountCapabilitiesCardPaymentsParams{Requested: stripe.Bool(true)},
-			Transfers:    &stripe.AccountCapabilitiesTransfersParams{Requested: stripe.Bool(true)},
+		ContactEmail: stripe.String(req.ContactEmail),
+		Dashboard:    stripe.String(stripe.V2CoreAccountDashboardFull),
+		Defaults: &stripe.V2CoreAccountCreateDefaultsParams{
+			Currency: stripe.String("usd"),
+			Profile: &stripe.V2CoreAccountCreateDefaultsProfileParams{
+				DoingBusinessAs:    stripe.String(req.MunicipalityName),
+				ProductDescription: stripe.String("Municipal harbor permits, moorings, and related fees"),
+			},
+			Responsibilities: &stripe.V2CoreAccountCreateDefaultsResponsibilitiesParams{
+				FeesCollector:   stripe.String(stripe.V2CoreAccountDefaultsResponsibilitiesFeesCollectorStripe),
+				LossesCollector: stripe.String(stripe.V2CoreAccountDefaultsResponsibilitiesLossesCollectorStripe),
+			},
 		},
+		DisplayName: stripe.String(req.MunicipalityName),
+		Identity:    &stripe.V2CoreAccountCreateIdentityParams{Country: stripe.String("us")},
+		Metadata:    map[string]string{"harbor_master_tenant_id": req.TenantID},
 	}
-	params.Context = ctx
-	acct, err := p.api.Accounts.New(params)
+	params.SetIdempotencyKey(req.IdempotencyKey)
+	acct, err := p.api.V2CoreAccounts.Create(ctx, params)
 	if err != nil {
 		return "", err
 	}
 	return acct.ID, nil
 }
 
-func (p *StripeProvider) CreateAccountLink(ctx context.Context, accountID, refreshURL, returnURL string) (string, error) {
-	params := &stripe.AccountLinkParams{
-		Account:    stripe.String(accountID),
-		RefreshURL: stripe.String(refreshURL),
-		ReturnURL:  stripe.String(returnURL),
-		Type:       stripe.String(string(stripe.AccountLinkTypeAccountOnboarding)),
-	}
-	params.Context = ctx
-	link, err := p.api.AccountLinks.New(params)
+func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID string) (string, error) {
+	session, err := p.api.V1AccountSessions.Create(ctx, &stripe.AccountSessionCreateParams{
+		Account: stripe.String(accountID),
+		Components: &stripe.AccountSessionCreateComponentsParams{
+			AccountOnboarding: &stripe.AccountSessionCreateComponentsAccountOnboardingParams{Enabled: stripe.Bool(true)},
+		},
+	})
 	if err != nil {
 		return "", err
 	}
-	return link.URL, nil
+	return session.ClientSecret, nil
 }
 
-// CreateCheckoutSession opens a hosted payment page ON the connected account
+// CreateCheckoutSession opens an Elements payment session ON the connected account
 // (SetStripeAccount = a direct charge: the town is merchant of record, its balance pays
-// the Stripe fee, funds settle to its bank). v82's client methods take no ctx — it rides
-// on params.Context, as in CreateAccount above.
+// the Stripe fee, funds settle to its bank).
 func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req CheckoutRequest) (CheckoutSession, error) {
-	items := make([]*stripe.CheckoutSessionLineItemParams, 0, len(req.Lines))
+	items := make([]*stripe.CheckoutSessionCreateLineItemParams, 0, len(req.Lines))
 	for _, l := range req.Lines {
-		items = append(items, &stripe.CheckoutSessionLineItemParams{
+		items = append(items, &stripe.CheckoutSessionCreateLineItemParams{
 			Quantity: stripe.Int64(1),
-			PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{
+			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
 				Currency:   stripe.String(string(stripe.CurrencyUSD)),
 				UnitAmount: stripe.Int64(int64(l.AmountCents)),
-				ProductData: &stripe.CheckoutSessionLineItemPriceDataProductDataParams{
+				ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{
 					Name: stripe.String(l.Description),
 				},
 			},
 		})
 	}
-	params := &stripe.CheckoutSessionParams{
-		Mode:       stripe.String(string(stripe.CheckoutSessionModePayment)),
-		LineItems:  items,
-		SuccessURL: stripe.String(req.SuccessURL),
-		CancelURL:  stripe.String(req.CancelURL),
+	params := &stripe.CheckoutSessionCreateParams{
+		Mode:               stripe.String(string(stripe.CheckoutSessionModePayment)),
+		AdaptivePricing:    &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
+		LineItems:          items,
+		PaymentMethodTypes: stripe.StringSlice(req.PaymentMethodTypes),
+		UIMode:             stripe.String(string(stripe.CheckoutSessionUIModeElements)),
+		ReturnURL:          stripe.String(req.SuccessURL),
 	}
+	params.SetIdempotencyKey(req.IdempotencyKey)
 	if req.Email != "" {
 		params.CustomerEmail = stripe.String(req.Email)
 	}
 	for k, v := range req.Metadata {
 		params.AddMetadata(k, v)
 	}
-	params.Context = ctx
 	params.SetStripeAccount(req.AccountID)
-	sess, err := p.api.CheckoutSessions.New(params)
+	sess, err := p.api.V1CheckoutSessions.Create(ctx, params)
+	if err != nil {
+		return CheckoutSession{}, wrapCheckoutCreateError(err, stripeCheckoutSessionMayExist(err))
+	}
+	return CheckoutSession{ID: sess.ID, ClientSecret: sess.ClientSecret}, nil
+}
+
+func (p *StripeProvider) RetrieveCheckoutSession(ctx context.Context, accountID, sessionID string) (CheckoutSession, error) {
+	params := &stripe.CheckoutSessionRetrieveParams{}
+	params.SetStripeAccount(accountID)
+	session, err := p.api.V1CheckoutSessions.Retrieve(ctx, sessionID, params)
 	if err != nil {
 		return CheckoutSession{}, err
 	}
-	return CheckoutSession{ID: sess.ID, URL: sess.URL}, nil
+	if session.Status != stripe.CheckoutSessionStatusOpen || session.UIMode != stripe.CheckoutSessionUIModeElements {
+		return CheckoutSession{}, ErrCheckoutUnresolved
+	}
+	return CheckoutSession{ID: session.ID, ClientSecret: session.ClientSecret}, nil
+}
+
+func stripeCheckoutSessionMayExist(err error) bool {
+	var stripeErr *stripe.Error
+	if !errors.As(err, &stripeErr) {
+		return true // transport/context failures can occur after Stripe accepted the request
+	}
+	status := stripeErr.HTTPStatusCode
+	return stripeErr.Type == stripe.ErrorTypeIdempotency || status == http.StatusRequestTimeout ||
+		status == http.StatusConflict || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError || status == 0
 }
 
 func (p *StripeProvider) ExpireCheckoutSession(ctx context.Context, accountID, sessionID string) error {
 	params := &stripe.CheckoutSessionExpireParams{}
-	params.Context = ctx
 	params.SetStripeAccount(accountID)
-	_, err := p.api.CheckoutSessions.Expire(sessionID, params)
+	_, err := p.api.V1CheckoutSessions.Expire(ctx, sessionID, params)
 	return err
 }
 
-func (p *StripeProvider) CreateRefund(ctx context.Context, accountID, paymentIntentID string) error {
-	params := &stripe.RefundParams{PaymentIntent: stripe.String(paymentIntentID)}
-	params.Context = ctx
-	params.SetStripeAccount(accountID)
-	_, err := p.api.Refunds.New(params)
-	return err
+func (p *StripeProvider) CreateRefund(ctx context.Context, req RefundRequest) (Refund, error) {
+	params := &stripe.RefundCreateParams{
+		PaymentIntent: stripe.String(req.PaymentIntentID),
+		Amount:        stripe.Int64(int64(req.AmountCents)),
+	}
+	params.SetIdempotencyKey(req.IdempotencyKey)
+	params.SetStripeAccount(req.AccountID)
+	params.AddMetadata("paymentId", req.PaymentID)
+	params.AddMetadata("refundAttemptId", req.AttemptID)
+	created, err := p.api.V1Refunds.Create(ctx, params)
+	if err != nil {
+		return Refund{}, wrapRefundCreateError(err, stripeCheckoutSessionMayExist(err))
+	}
+	return Refund{
+		ID: created.ID, Status: string(created.Status),
+		AmountCents: int(created.Amount), Currency: string(created.Currency),
+	}, nil
 }
 
-func (p *StripeProvider) GetAccount(ctx context.Context, accountID string) (Account, error) {
-	params := &stripe.AccountParams{}
-	params.Context = ctx
-	acct, err := p.api.Accounts.GetByID(accountID, params)
+func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, lookup AccountLookupOptions) (Account, error) {
+	params := &stripe.V2CoreAccountRetrieveParams{Include: stripe.StringSlice([]string{
+		"configuration.merchant", "requirements", "future_requirements",
+	})}
+	if lookup.StripeContext != "" {
+		params.SetStripeContext(lookup.StripeContext)
+	}
+	if lookup.EventID != "" {
+		params.Headers = make(http.Header)
+		params.Headers.Set("Stripe-Request-Trigger", "event="+lookup.EventID)
+	}
+	acct, err := p.api.V2CoreAccounts.Retrieve(ctx, accountID, params)
 	if err != nil {
 		return Account{}, err
 	}
-	return Account{ID: acct.ID, ChargesEnabled: acct.ChargesEnabled, DetailsSubmitted: acct.DetailsSubmitted}, nil
+	result := Account{ID: acct.ID, CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown, Closed: acct.Closed}
+	// Closed is terminal and Stripe can omit the include-dependent account trees.
+	if acct.Closed {
+		result.CardPaymentsStatus, result.PayoutsStatus = CapabilityRestricted, CapabilityRestricted
+		return result, nil
+	}
+	if acct.Configuration != nil && acct.Configuration.Merchant != nil && acct.Configuration.Merchant.Capabilities != nil {
+		caps := acct.Configuration.Merchant.Capabilities
+		if caps.CardPayments != nil {
+			result.CardPaymentsStatus = normalizeCapabilityStatus(string(caps.CardPayments.Status))
+		}
+		if caps.StripeBalance != nil && caps.StripeBalance.Payouts != nil {
+			result.PayoutsStatus = normalizeCapabilityStatus(string(caps.StripeBalance.Payouts.Status))
+		}
+	}
+	// An open account is only a complete, safe-to-persist snapshot when both
+	// include-dependent requirement objects were returned. Missing data is not
+	// the same thing as an empty requirement list; fail closed as unknown.
+	if acct.Requirements == nil || acct.FutureRequirements == nil {
+		result.CardPaymentsStatus, result.PayoutsStatus = CapabilityUnknown, CapabilityUnknown
+		return result, nil
+	}
+	for _, entry := range acct.Requirements.Entries {
+		if currentMerchantRequirement(entry) {
+			result.RequirementsDue++
+		}
+		if eventualMerchantRequirement(entry) {
+			result.FutureRequirementsDue++
+		}
+	}
+	for _, entry := range acct.FutureRequirements.Entries {
+		if futureMerchantRequirement(entry) {
+			result.FutureRequirementsDue++
+		}
+	}
+	return result, nil
+}
+
+func eventualMerchantRequirement(entry *stripe.V2CoreAccountRequirementsEntry) bool {
+	if entry == nil || entry.AwaitingActionFrom != stripe.V2CoreAccountRequirementsEntryAwaitingActionFromUser || entry.Impact == nil {
+		return false
+	}
+	for _, restriction := range entry.Impact.RestrictsCapabilities {
+		if restriction == nil || restriction.Deadline == nil ||
+			restriction.Configuration != stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityConfigurationMerchant {
+			continue
+		}
+		capabilityRelevant := restriction.Capability == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityCapabilityCardPayments ||
+			restriction.Capability == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityCapabilityStripeBalancePayouts
+		if capabilityRelevant && restriction.Deadline.Status == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityDeadlineStatusEventuallyDue {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeCapabilityStatus(status string) string {
+	switch status {
+	case CapabilityActive, CapabilityPending, CapabilityRestricted, CapabilityUnsupported:
+		return status
+	default:
+		return CapabilityUnknown
+	}
+}
+
+func currentMerchantRequirement(entry *stripe.V2CoreAccountRequirementsEntry) bool {
+	if entry == nil || entry.AwaitingActionFrom != stripe.V2CoreAccountRequirementsEntryAwaitingActionFromUser || entry.Impact == nil {
+		return false
+	}
+	for _, restriction := range entry.Impact.RestrictsCapabilities {
+		if restriction == nil || restriction.Deadline == nil ||
+			restriction.Configuration != stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityConfigurationMerchant {
+			continue
+		}
+		capabilityRelevant := restriction.Capability == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityCapabilityCardPayments ||
+			restriction.Capability == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityCapabilityStripeBalancePayouts
+		deadlineDue := restriction.Deadline.Status == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityDeadlineStatusCurrentlyDue ||
+			restriction.Deadline.Status == stripe.V2CoreAccountRequirementsEntryImpactRestrictsCapabilityDeadlineStatusPastDue
+		if capabilityRelevant && deadlineDue {
+			return true
+		}
+	}
+	return false
+}
+
+func futureMerchantRequirement(entry *stripe.V2CoreAccountFutureRequirementsEntry) bool {
+	if entry == nil || entry.AwaitingActionFrom != stripe.V2CoreAccountFutureRequirementsEntryAwaitingActionFromUser || entry.Impact == nil {
+		return false
+	}
+	for _, restriction := range entry.Impact.RestrictsCapabilities {
+		if restriction == nil || restriction.Deadline == nil ||
+			restriction.Configuration != stripe.V2CoreAccountFutureRequirementsEntryImpactRestrictsCapabilityConfigurationMerchant {
+			continue
+		}
+		capabilityRelevant := restriction.Capability == stripe.V2CoreAccountFutureRequirementsEntryImpactRestrictsCapabilityCapabilityCardPayments ||
+			restriction.Capability == stripe.V2CoreAccountFutureRequirementsEntryImpactRestrictsCapabilityCapabilityStripeBalancePayouts
+		if capabilityRelevant && restriction.Deadline.Status == stripe.V2CoreAccountFutureRequirementsEntryImpactRestrictsCapabilityDeadlineStatusEventuallyDue {
+			return true
+		}
+	}
+	return false
 }

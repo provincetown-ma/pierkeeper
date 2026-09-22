@@ -2,9 +2,11 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -237,6 +239,30 @@ func TestInvoicesE2E(t *testing.T) {
 		"lines", []any{obj("description", "X", "amountCents", 100, "glCodeId", miscGL)})).StatusCode; c != 403 {
 		t.Fatalf("non-admin create: want 403, got %d", c)
 	}
+	// A globally valid membership from another tenant must not bypass RLS through the FK.
+	var otherTenant, otherHolder string
+	if err := e.superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('invoice-other','Invoice Other') RETURNING id`).Scan(&otherTenant); err != nil {
+		t.Fatalf("other tenant: %v", err)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`WITH ident AS (INSERT INTO identities (email,status) VALUES ('other-holder@x.test','active') RETURNING id)
+		 INSERT INTO users (tenant_id,identity_id,email,role)
+		 SELECT $1,id,'other-holder@x.test','user' FROM ident RETURNING id`, otherTenant).Scan(&otherHolder); err != nil {
+		t.Fatalf("other holder: %v", err)
+	}
+	if c := admin.post("/api/v1/admin/invoices", obj("holderUserId", otherHolder,
+		"lines", []any{obj("description", "Cross tenant", "amountCents", 100, "glCodeId", miscGL)})).StatusCode; c != 400 {
+		t.Fatalf("cross-tenant holder: want 400, got %d", c)
+	}
+	var crossTenantRows int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM invoices WHERE tenant_id=$1 AND holder_user_id=$2`, e.tenantID, otherHolder).Scan(&crossTenantRows); err != nil {
+		t.Fatalf("cross-tenant invoice count: %v", err)
+	}
+	if crossTenantRows != 0 {
+		t.Fatalf("cross-tenant invoice rows committed: %d", crossTenantRows)
+	}
 
 	// --- 6. invoice-level record-payment: payments row + all lines paid + invoice paid ---
 	if r := admin.post("/api/v1/admin/invoices/"+manual.ID+"/record-payment", obj("method", "check", "reference", "#555")); r.StatusCode != 204 {
@@ -332,4 +358,138 @@ func TestInvoicesE2E(t *testing.T) {
 	if perChargePayments != 1 {
 		t.Fatalf("per-charge payment should mint a payments row, got %d", perChargePayments)
 	}
+
+	// --- 10. concurrent offline settlement never leaves a phantom succeeded payment ---
+	seedRaceInvoice := func(t *testing.T, number int) (uuid.UUID, uuid.UUID) {
+		t.Helper()
+		var invoiceID, chargeID uuid.UUID
+		if err := e.superPool.QueryRow(ctx,
+			`INSERT INTO invoices (tenant_id,invoice_number,holder_user_id,memo,created_by_user_id)
+			 VALUES ($1,$2,$3,'Offline settlement race',$3) RETURNING id`,
+			e.tenantID, number, e.ownerID).Scan(&invoiceID); err != nil {
+			t.Fatalf("seed race invoice: %v", err)
+		}
+		if err := e.superPool.QueryRow(ctx,
+			`INSERT INTO charges (tenant_id,holder_user_id,kind,invoice_id,description,amount_cents,gl_code)
+			 VALUES ($1,$2,'manual',$3,'Race line',2500,'RACE') RETURNING id`,
+			e.tenantID, e.ownerID, invoiceID).Scan(&chargeID); err != nil {
+			t.Fatalf("seed race charge: %v", err)
+		}
+		return invoiceID, chargeID
+	}
+
+	runSettlementRace := func(t *testing.T, path, reference string, chargeID uuid.UUID, lockKey int32, invoiceConflict bool) {
+		t.Helper()
+		gate, err := e.superPool.Acquire(ctx)
+		if err != nil {
+			t.Fatalf("acquire race gate connection: %v", err)
+		}
+		defer gate.Release()
+		if _, err := gate.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
+			t.Fatalf("lock race gate: %v", err)
+		}
+		gateHeld := true
+		defer func() {
+			if gateHeld {
+				_, _ = gate.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, lockKey)
+			}
+		}()
+
+		if _, err := e.superPool.Exec(ctx, `
+			CREATE OR REPLACE FUNCTION test_gate_offline_settlement() RETURNS trigger
+			LANGUAGE plpgsql AS $fn$
+			BEGIN
+			  IF OLD.status = 'owed' AND NEW.status = 'paid' AND NEW.id = TG_ARGV[0]::uuid THEN
+			    PERFORM pg_advisory_xact_lock(TG_ARGV[1]::bigint);
+			  END IF;
+			  RETURN NEW;
+			END;
+			$fn$`); err != nil {
+			t.Fatalf("create race gate function: %v", err)
+		}
+		if _, err := e.superPool.Exec(ctx, fmt.Sprintf(
+			`CREATE TRIGGER aaa_test_gate_offline_settlement BEFORE UPDATE ON charges
+			 FOR EACH ROW EXECUTE FUNCTION test_gate_offline_settlement('%s','%d')`, chargeID, lockKey)); err != nil {
+			t.Fatalf("create race gate trigger: %v", err)
+		}
+		defer func() {
+			_, _ = e.superPool.Exec(context.Background(), `DROP TRIGGER IF EXISTS aaa_test_gate_offline_settlement ON charges`)
+			_, _ = e.superPool.Exec(context.Background(), `DROP FUNCTION IF EXISTS test_gate_offline_settlement()`)
+		}()
+
+		statuses := make(chan int, 2)
+		post := func() {
+			r := admin.post(path, obj("method", "cash", "reference", reference))
+			status := r.StatusCode
+			_ = r.Body.Close()
+			statuses <- status
+		}
+		go post()
+
+		waitForLocks := func(want int) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				var waiting int
+				if err := e.superPool.QueryRow(ctx, `
+					SELECT count(*) FROM pg_stat_activity
+					WHERE datname = current_database()
+					  AND wait_event_type = 'Lock'
+					  AND position('UPDATE charges SET status' in query) > 0`).Scan(&waiting); err != nil {
+					t.Fatalf("inspect settlement race locks: %v", err)
+				}
+				if waiting >= want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("timed out waiting for %d settlement update locks (saw %d)", want, waiting)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		waitForLocks(1) // the first updater owns the row and is waiting at the test gate
+		go post()
+		waitForLocks(2) // the second updater has read 'owed' and is waiting on the same row
+
+		var unlocked bool
+		if err := gate.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, lockKey).Scan(&unlocked); err != nil || !unlocked {
+			t.Fatalf("unlock race gate: unlocked=%v err=%v", unlocked, err)
+		}
+		gateHeld = false
+
+		codes := make([]int, 0, 2)
+		for len(codes) < 2 {
+			select {
+			case status := <-statuses:
+				codes = append(codes, status)
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timed out waiting for settlement race responses; got %v", codes)
+			}
+		}
+		if invoiceConflict {
+			if !((codes[0] == 204 && codes[1] == 409) || (codes[0] == 409 && codes[1] == 204)) {
+				t.Fatalf("invoice race statuses: got %v, want one 204 and one 409", codes)
+			}
+		} else if codes[0] != 204 || codes[1] != 204 {
+			t.Fatalf("per-charge race statuses: got %v, want two 204 no-ops", codes)
+		}
+
+		var payments int
+		if err := e.superPool.QueryRow(ctx,
+			`SELECT count(*) FROM payments WHERE tenant_id=$1 AND reference=$2`, e.tenantID, reference).Scan(&payments); err != nil {
+			t.Fatalf("count race payments: %v", err)
+		}
+		if payments != 1 {
+			t.Fatalf("concurrent settlement committed %d succeeded payments, want 1", payments)
+		}
+	}
+
+	t.Run("invoice settlement conflict rolls back losing payment", func(t *testing.T) {
+		invoiceID, chargeID := seedRaceInvoice(t, 9001)
+		runSettlementRace(t, "/api/v1/admin/invoices/"+invoiceID.String()+"/record-payment", "invoice-race", chargeID, 940001, true)
+	})
+	t.Run("per-charge stale click rolls back losing payment", func(t *testing.T) {
+		_, chargeID := seedRaceInvoice(t, 9002)
+		runSettlementRace(t, "/api/v1/admin/charges/"+chargeID.String()+"/record-payment", "charge-race", chargeID, 940002, false)
+	})
 }

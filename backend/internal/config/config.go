@@ -19,12 +19,18 @@ type Config struct {
 	PostmarkWebhookSecret string
 
 	// Stripe (finance module). StripeSecretKey may be a full secret key (sk_) or a
-	// restricted key (rk_) with Connect Accounts + Account Links write access; empty ⇒
-	// online payments disabled (the GL registry / settings / offline flows still work).
+	// restricted key (rk_) with Accounts v2, Account Sessions, Checkout Sessions, and
+	// Refunds access. StripePublishableKey initializes the browser SDKs and must
+	// belong to the same platform and mode. Either key empty disables online payments
+	// (the GL registry / settings / offline flows still work).
 	// StripeWebhookSecret verifies POST /api/v1/webhooks/stripe signatures (whsec_…);
-	// empty ⇒ that endpoint 503s, never accepts unauthenticated writes.
-	StripeSecretKey     string
-	StripeWebhookSecret string
+	// StripeV2WebhookSecret independently verifies Accounts v2 thin notifications at
+	// /api/v1/webhooks/stripe-v2. Empty ⇒ that endpoint 503s; neither ever accepts
+	// unauthenticated writes.
+	StripePublishableKey  string
+	StripeSecretKey       string
+	StripeWebhookSecret   string
+	StripeV2WebhookSecret string
 
 	// Object storage for staging large async uploads (the sonar mosaic). When S3Bucket is set,
 	// the app uses the S3-compatible store; otherwise it falls back to a local filesystem dir
@@ -48,8 +54,10 @@ func Load() Config {
 		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
+		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
 		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),
+		StripeV2WebhookSecret: env("STRIPE_V2_WEBHOOK_SECRET", ""),
 
 		// Accept either our own S3_* names or Railway's native bucket variables (BUCKET /
 		// ENDPOINT / ACCESS_KEY_ID / SECRET_ACCESS_KEY / REGION — see the bucket's Credentials

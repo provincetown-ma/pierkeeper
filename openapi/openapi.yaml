@@ -809,11 +809,12 @@ paths:
   /admin/finance/connect:
     post:
       operationId: connectFinance
-      summary: Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+      summary: Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
       responses:
-        "200": { description: onboarding link, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectResponse" } } } }
+        "200": { description: embedded onboarding session, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "409": { description: a prior account creation is unresolved and requires operator reconciliation }
         "503": { description: payments not configured on the server }
   /admin/permit-types:
     get:
@@ -1179,11 +1180,11 @@ paths:
   /invoices/{id}/checkout:
     post:
       operationId: startInvoiceCheckout
-      summary: Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+      summary: Open an in-app Stripe Elements session to pay this invoice by card (holder)
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "200": { description: where to send the payer, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
+        "200": { description: credentials for the in-app payment form, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
         "409": { description: nothing owed, or this municipality can't accept cards yet }
@@ -1214,6 +1215,7 @@ paths:
         "204": { description: torn down (or nothing was pending) }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
+        "409": { description: the pending attempt has not yet attached or cannot be reconciled safely }
   /admin/payments/{id}/refund:
     post:
       operationId: refundPayment
@@ -1221,7 +1223,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
-        "204": { description: refunded }
+        "204": { description: refund request accepted; a card refund can remain pending until Stripe confirms it }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown payment }
@@ -1239,7 +1241,7 @@ paths:
         "403": { description: forbidden }
     post:
       operationId: createInvoice
-      summary: Create + email a manual/ad-hoc invoice (admin)
+      summary: Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateInvoiceRequest" } } } }
       responses:
         "200": { description: the created invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
@@ -1337,6 +1339,7 @@ paths:
         "400": { description: invalid payment method }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "409": { description: invoice has an active online checkout }
   /admin/charges/{id}/void:
     post:
       operationId: voidCharge
@@ -1346,6 +1349,7 @@ paths:
         "204": { description: voided }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "409": { description: invoice has an active online checkout }
   /applications/{id}/withdraw:
     post:
       operationId: withdrawApplication
@@ -2077,17 +2081,30 @@ components:
         convenienceFeeGlCode: { type: string, nullable: true, description: "resolved fee GL code text (read-only)" }
     FinanceStatus:
       type: object
-      required: [configured, connected, chargesEnabled, detailsSubmitted]
+      required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, requirementsDue, futureRequirementsDue, closed]
       properties:
         configured: { type: boolean, description: "the server has Stripe keys" }
         connected: { type: boolean, description: "a Stripe connected account exists for this municipality" }
-        chargesEnabled: { type: boolean, description: "Stripe onboarding complete — the account can accept payments" }
-        detailsSubmitted: { type: boolean }
+        readiness:
+          type: string
+          enum: [not_configured, not_connected, action_required, pending, ready, restricted, unsupported, closed, unknown]
+          description: "the administrator-facing Accounts v2 onboarding/readiness state"
+        canAcceptPayments: { type: boolean, description: "both card payments and payouts are active and the account is open" }
+        cardPaymentsStatus:
+          type: string
+          enum: [active, pending, restricted, unsupported, unknown]
+        payoutsStatus:
+          type: string
+          enum: [active, pending, restricted, unsupported, unknown]
+        requirementsDue: { type: integer, description: "current or past-due merchant requirements awaiting municipality action" }
+        futureRequirementsDue: { type: integer, description: "eventual merchant requirements awaiting municipality action" }
+        closed: { type: boolean, description: "Stripe has closed the connected account" }
     ConnectResponse:
       type: object
-      required: [url]
+      required: [clientSecret, publishableKey]
       properties:
-        url: { type: string, description: "the Stripe-hosted onboarding URL to redirect the admin to" }
+        clientSecret: { type: string, description: "short-lived Account Session secret; never persist or log" }
+        publishableKey: { type: string }
     PermitField:
       type: object
       required: [label, type]
@@ -2325,9 +2342,11 @@ components:
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
     CheckoutStart:
       type: object
-      required: [url, sessionId]
+      required: [clientSecret, publishableKey, accountId, sessionId]
       properties:
-        url: { type: string, description: "the Stripe-hosted page to redirect the payer to" }
+        clientSecret: { type: string, description: "Checkout Session secret; never persist or log" }
+        publishableKey: { type: string }
+        accountId: { type: string, description: "connected account for Stripe.js direct charges" }
         sessionId: { type: string }
     CheckoutStatus:
       type: object
@@ -2335,10 +2354,10 @@ components:
       properties:
         status: { type: string, enum: [pending, succeeded, failed, refunded] }
         amountCents: { type: integer }
-        invoiceId: { type: string, format: uuid, nullable: true, description: "set once the payment settles" }
+        invoiceId: { type: string, format: uuid, nullable: true, description: "the invoice this Checkout attempt priced" }
     Invoice:
       type: object
-      required: [id, reference, status, memo, issuedAt, totalCents, balanceCents]
+      required: [id, reference, status, memo, issuedAt, totalCents, balanceCents, payments]
       properties:
         id: { type: string, format: uuid }
         reference: { type: string, example: "2026-0042", description: "Human-readable per-tenant invoice number" }
@@ -2349,11 +2368,33 @@ components:
         totalCents: { type: integer, description: "sum of non-void lines" }
         balanceCents: { type: integer, description: "sum of owed lines" }
         payable: { type: boolean, description: "open, has a balance, and this municipality can accept cards" }
-        paymentId: { type: string, format: uuid, nullable: true, description: "the settled payment to refund, when any" }
+        payments: { type: array, items: { $ref: "#/components/schemas/InvoicePayment" }, description: "payment-scoped refund summaries associated with this invoice" }
         holderUserId: { type: string, format: uuid, description: "omitted on the holder's own list read" }
         holderEmail: { type: string }
         holderName: { type: string, nullable: true }
         charges: { type: array, items: { $ref: "#/components/schemas/Charge" }, description: "line items (detail reads)" }
+    InvoicePayment:
+      type: object
+      required: [id, amountCents, method, status, reference, refundStatus, refundedAmountCents, charges]
+      properties:
+        id: { type: string, format: uuid }
+        amountCents: { type: integer, description: "full payment amount, potentially spanning several invoices" }
+        method: { type: string, enum: [card, cash, check, other] }
+        status: { type: string, enum: [succeeded, refunded] }
+        reference: { type: string }
+        refundStatus: { type: string, enum: [none, pending, requires_action, partial, succeeded], description: "derived lifecycle for whole-payment refund UI" }
+        refundedAmountCents: { type: integer, minimum: 0, description: "sum of succeeded Stripe refund components; can be partial after a Dashboard refund" }
+        charges: { type: array, items: { $ref: "#/components/schemas/PaymentCoverageCharge" }, description: "every charge reversed by refunding this payment" }
+    PaymentCoverageCharge:
+      type: object
+      required: [id, invoiceId, invoiceReference, description, amountCents, status]
+      properties:
+        id: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid }
+        invoiceReference: { type: string }
+        description: { type: string }
+        amountCents: { type: integer }
+        status: { type: string, enum: [paid, refunded] }
     InvoiceLineInput:
       type: object
       required: [description, amountCents, glCodeId]
@@ -2373,18 +2414,18 @@ components:
       required: [id, kind, description, amountCents, glCode, status, createdAt]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string }
+        kind: { type: string, enum: [permit_fee, waitlist_fee, convenience_fee, manual] }
         description: { type: string }
         amountCents: { type: integer }
         glCode: { type: string }
-        status: { type: string, description: "owed | paid | void" }
+        status: { type: string, enum: [owed, paid, void, refunded] }
         method: { type: string }
         reference: { type: string }
         paidAt: { type: string, format: date-time, nullable: true }
         permitId: { type: string, format: uuid, nullable: true }
         applicationId: { type: string, format: uuid, nullable: true }
         invoiceId: { type: string, format: uuid, nullable: true }
-        paymentId: { type: string, format: uuid, nullable: true, description: "set once the line is settled" }
+        paymentId: { type: string, format: uuid, nullable: true, description: "associated payment (pending convenience fee or settled line)" }
         createdAt: { type: string, format: date-time }
     Application:
       type: object

@@ -16,8 +16,8 @@ import (
 func chargeToAPI(c billing.Charge) Charge {
 	method, reference := c.Method, c.Reference
 	out := Charge{
-		Id: c.ID, Kind: c.Kind, Description: c.Description, AmountCents: c.AmountCents,
-		GlCode: c.GLCode, Status: c.Status, Method: &method, Reference: &reference,
+		Id: c.ID, Kind: ChargeKind(c.Kind), Description: c.Description, AmountCents: c.AmountCents,
+		GlCode: c.GLCode, Status: ChargeStatus(c.Status), Method: &method, Reference: &reference,
 		PaidAt: c.PaidAt, CreatedAt: c.CreatedAt,
 	}
 	if c.PermitID != nil {
@@ -77,6 +77,9 @@ func (s *Server) RecordChargePayment(ctx context.Context, req RecordChargePaymen
 	if errors.Is(err, billing.ErrInvalidMethod) {
 		return RecordChargePayment400Response{}, nil
 	}
+	if errors.Is(err, billing.ErrCheckoutPending) {
+		return RecordChargePayment409Response{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +92,9 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 	if !ok {
 		return nil, errNoTenant
 	}
-	if err := s.billing.Void(ctx, tid, req.Id); err != nil {
+	if err := s.billing.Void(ctx, tid, req.Id); errors.Is(err, billing.ErrCheckoutPending) {
+		return VoidCharge409Response{}, nil
+	} else if err != nil {
 		return nil, err
 	}
 	return VoidCharge204Response{}, nil

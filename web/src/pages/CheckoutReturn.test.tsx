@@ -51,6 +51,14 @@ describe("CheckoutReturn", () => {
     await waitFor(() => expect(canceled).toEqual([{ invoiceId: "inv-9" }]));
   });
 
+  it("does not promise cancellation when Stripe expiration cannot be confirmed", async () => {
+    server.use(http.post("*/api/v1/checkout/cancel", () => new HttpResponse(null, { status: 500 })));
+    renderWithProviders(<></>, { route: "/checkout/return?cancel=1&invoice=inv-9", routes });
+
+    expect(await screen.findByText(/couldn't confirm that cancellation/i)).toBeInTheDocument();
+    expect(screen.queryByText(/nothing was charged/i)).not.toBeInTheDocument();
+  });
+
   it("reports an unknown session without leaking anything", async () => {
     server.use(http.get("*/api/v1/checkout/status", () => new HttpResponse(null, { status: 404 })));
     renderWithProviders(<></>, { route: "/checkout/return?session=nope", routes });

@@ -85,7 +85,7 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 		return nil
 	})
 	if err != nil {
-		return err
+		return checkoutTransitionError(err)
 	}
 	if nextOffered {
 		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil, emailMeta{ApplicationID: &nextAppID})

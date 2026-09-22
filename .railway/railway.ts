@@ -44,7 +44,9 @@ export default defineRailway((ctx) => {
       POSTMARK_WEBHOOK_SECRET: preserve(),
       REGION: preserve(),
       SECRET_ACCESS_KEY: preserve(),
+      STRIPE_PUBLISHABLE_KEY: preserve(),
       STRIPE_SECRET_KEY: preserve(),
+      STRIPE_V2_WEBHOOK_SECRET: preserve(),
       STRIPE_WEBHOOK_SECRET: preserve(),
     },
   });

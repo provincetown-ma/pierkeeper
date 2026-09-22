@@ -6,7 +6,7 @@ import { useBrand } from "../auth/ui";
 import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 
-type View = "processing" | "succeeded" | "failed" | "canceled" | "unknown";
+type View = "processing" | "succeeded" | "failed" | "canceling" | "canceled" | "cancel_failed" | "unknown";
 
 const POLL_MS = 1500;
 const MAX_POLLS = 20; // ~30s, then stop and let the page say "still processing"
@@ -23,7 +23,7 @@ export default function CheckoutReturn() {
   const canceled = params.get("cancel") === "1";
   const invoiceParam = params.get("invoice") ?? "";
 
-  const [view, setView] = useState<View>(canceled ? "canceled" : "processing");
+  const [view, setView] = useState<View>(canceled ? (invoiceParam ? "canceling" : "cancel_failed") : "processing");
   const [amountCents, setAmountCents] = useState<number | null>(null);
   const [invoiceId, setInvoiceId] = useState(invoiceParam);
   const polls = useRef(0);
@@ -31,7 +31,13 @@ export default function CheckoutReturn() {
   // Cancel path: tear down the abandoned session once.
   useEffect(() => {
     if (!canceled || !invoiceParam) return;
-    void api.POST("/checkout/cancel", { body: { invoiceId: invoiceParam } });
+    let active = true;
+    void api.POST("/checkout/cancel", { body: { invoiceId: invoiceParam } }).then(({ response }) => {
+      if (active) setView(response.ok ? "canceled" : "cancel_failed");
+    });
+    return () => {
+      active = false;
+    };
   }, [canceled, invoiceParam]);
 
   const poll = useCallback(async () => {
@@ -101,6 +107,13 @@ export default function CheckoutReturn() {
           <>
             <p className="font-semibold text-slate-800">Payment canceled.</p>
             <p className="text-slate-600">Nothing was charged and your invoice is still open.</p>
+          </>
+        )}
+        {view === "canceling" && <p className="text-slate-600">Confirming cancellation…</p>}
+        {view === "cancel_failed" && (
+          <>
+            <p className="font-semibold text-amber-800">We couldn't confirm that cancellation.</p>
+            <p className="text-slate-600">Check your invoice before trying again; the payment may still be processing.</p>
           </>
         )}
         {view === "unknown" && (

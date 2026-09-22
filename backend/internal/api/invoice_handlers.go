@@ -22,16 +22,23 @@ func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice
 		Id: inv.ID, Reference: inv.Reference, Status: InvoiceStatus(inv.Status), Memo: inv.Memo,
 		IssuedAt: inv.IssuedAt, PaidAt: inv.PaidAt,
 		TotalCents: inv.TotalCents, BalanceCents: inv.BalanceCents,
-		Payable: &payable,
+		Payable: &payable, Payments: []InvoicePayment{},
 	}
-	// The payment to refund: the first settled line carries it (a pending payment has no
-	// invoice link at all, by design — see the finance section of CLAUDE.md).
-	for _, c := range inv.Charges {
-		if c.PaymentID != nil {
-			pid := *c.PaymentID
-			out.PaymentId = &pid
-			break
+	for _, p := range inv.Payments {
+		coverage := make([]PaymentCoverageCharge, 0, len(p.Charges))
+		for _, c := range p.Charges {
+			coverage = append(coverage, PaymentCoverageCharge{
+				Id: c.ID, InvoiceId: c.InvoiceID, InvoiceReference: c.InvoiceReference,
+				Description: c.Description, AmountCents: c.AmountCents,
+				Status: PaymentCoverageChargeStatus(c.Status),
+			})
 		}
+		out.Payments = append(out.Payments, InvoicePayment{
+			Id: p.ID, AmountCents: p.AmountCents, Method: InvoicePaymentMethod(p.Method),
+			Status: InvoicePaymentStatus(p.Status), Reference: p.Reference,
+			RefundStatus: InvoicePaymentRefundStatus(p.RefundStatus), RefundedAmountCents: p.RefundedAmountCents,
+			Charges: coverage,
+		})
 	}
 	if includeHolder {
 		holderID := inv.HolderUserID
@@ -114,7 +121,7 @@ func (s *Server) ListInvoices(ctx context.Context, req ListInvoicesRequestObject
 	return ListInvoices200JSONResponse(out), nil
 }
 
-// CreateInvoice creates + emails a manual/ad-hoc invoice (admin).
+// CreateInvoice creates a manual/ad-hoc invoice and attempts best-effort email delivery.
 func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObject) (CreateInvoiceResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	id, okI := auth.IdentityFrom(ctx)
@@ -167,6 +174,8 @@ func (s *Server) VoidInvoice(ctx context.Context, req VoidInvoiceRequestObject) 
 		return VoidInvoice404Response{}, nil
 	case errors.Is(err, billing.ErrInvoiceHasPayments):
 		return VoidInvoice409Response{}, nil
+	case errors.Is(err, billing.ErrCheckoutPending):
+		return VoidInvoice409Response{}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -186,7 +195,7 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 		return RecordInvoicePayment400Response{}, nil
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return RecordInvoicePayment404Response{}, nil
-	case errors.Is(err, billing.ErrNoOwedLines):
+	case errors.Is(err, billing.ErrNoOwedLines), errors.Is(err, billing.ErrCheckoutPending):
 		return RecordInvoicePayment409Response{}, nil
 	case err != nil:
 		return nil, err
@@ -199,5 +208,5 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 // as "no", which only ever hides the Pay-online button.
 func (s *Server) cardsEnabled(ctx context.Context, tid uuid.UUID) bool {
 	st, err := s.finance.Status(ctx, tid)
-	return err == nil && st.Configured && st.ChargesEnabled
+	return err == nil && st.Configured && st.CanAcceptPayments
 }

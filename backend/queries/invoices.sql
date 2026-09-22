@@ -22,6 +22,18 @@ JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
 WHERE i.id = $1;
 
+-- name: GetInvoiceForCheckout :one
+-- Serializes local Checkout-attempt preparation and every competing invoice mutation.
+-- The durable attempt commits before the provider call begins.
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
+       i.issued_at, i.paid_at,
+       u.email AS holder_email, ident.display_name AS holder_name
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE i.id = $1
+FOR UPDATE OF i;
+
 -- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
        u.email AS holder_email, ident.display_name AS holder_name,
@@ -62,7 +74,7 @@ INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, r
 VALUES ($1, $2, $3, $4, 'succeeded', $5, sqlc.narg(recorded_by), now())
 RETURNING id;
 
--- name: MarkInvoiceChargesPaid :exec
+-- name: MarkInvoiceChargesPaid :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
   recorded_by=sqlc.narg(recorded_by), payment_id=$4
 WHERE invoice_id=$1 AND status='owed';

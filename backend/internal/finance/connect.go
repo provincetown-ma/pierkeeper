@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -10,18 +11,40 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// ConnectStatus is the Finances page's Stripe state.
+const accountCreationIdempotencyWindow = 30 * 24 * time.Hour
+
+const (
+	ReadinessNotConfigured  = "not_configured"
+	ReadinessNotConnected   = "not_connected"
+	ReadinessActionRequired = "action_required"
+	ReadinessPending        = "pending"
+	ReadinessReady          = "ready"
+	ReadinessRestricted     = "restricted"
+	ReadinessUnsupported    = "unsupported"
+	ReadinessClosed         = "closed"
+	ReadinessUnknown        = "unknown"
+)
+
+// ConnectStatus is the Finances page's Accounts v2 state. Readiness describes
+// what the administrator should do; CanAcceptPayments remains a separate hard
+// gate because Stripe can request information during an active grace period.
 type ConnectStatus struct {
-	Configured       bool `json:"configured"` // server has Stripe keys
-	Connected        bool `json:"connected"`  // a connected account exists
-	ChargesEnabled   bool `json:"chargesEnabled"`
-	DetailsSubmitted bool `json:"detailsSubmitted"`
+	Configured            bool   `json:"configured"`
+	Connected             bool   `json:"connected"`
+	Readiness             string `json:"readiness"`
+	CanAcceptPayments     bool   `json:"canAcceptPayments"`
+	CardPaymentsStatus    string `json:"cardPaymentsStatus"`
+	PayoutsStatus         string `json:"payoutsStatus"`
+	RequirementsDue       int    `json:"requirementsDue"`
+	FutureRequirementsDue int    `json:"futureRequirementsDue"`
+	Closed                bool   `json:"closed"`
 }
 
-// Connect creates (once) the tenant's Express connected account and returns a fresh
-// Stripe-hosted onboarding link. tenant_stripe_accounts is a non-RLS platform table
-// (Queries(), never WithTenantTx) — the webhook resolves account → tenant through it.
-func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, refreshURL, returnURL string) (string, error) {
+// Connect creates (once) the tenant's Accounts v2 merchant account and returns
+// a fresh embedded Account Session secret. The stable idempotency key protects the
+// gap between Stripe creation and inserting the local mapping; a durable intent
+// also freezes mutable name/email parameters so every retry is identical.
+func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, contactEmail string) (string, error) {
 	if s.provider == nil {
 		return "", ErrNotConfigured
 	}
@@ -31,24 +54,90 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 	switch {
 	case err == nil:
 		accountID = row.StripeAccountID
+		_ = s.deleteAccountCreationIntent(ctx, tid) // crash-leftover cleanup
 	case errors.Is(err, pgx.ErrNoRows):
-		accountID, err = s.provider.CreateAccount(ctx, municipalityName)
+		var frozenName, frozenEmail string
+		var intentCreatedAt time.Time
+		if err = s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
+			if insertErr := tq.InsertStripeAccountCreationIntent(ctx, gen.InsertStripeAccountCreationIntentParams{
+				TenantID: tid, MunicipalityName: municipalityName, ContactEmail: contactEmail,
+			}); insertErr != nil {
+				return insertErr
+			}
+			intent, getErr := tq.GetStripeAccountCreationIntent(ctx, tid)
+			if getErr != nil {
+				return getErr
+			}
+			frozenName = intent.MunicipalityName
+			frozenEmail = intent.ContactEmail
+			intentCreatedAt = intent.CreatedAt.Time
+			return nil
+		}); err != nil {
+			return "", err
+		}
+		if accountCreationIntentExpired(intentCreatedAt, time.Now()) {
+			return "", ErrAccountCreationIntentExpired
+		}
+		accountID, err = s.provider.CreateAccount(ctx, AccountRequest{
+			MunicipalityName: frozenName,
+			ContactEmail:     frozenEmail,
+			TenantID:         tid.String(),
+			IdempotencyKey:   "hm-connect-account:" + tid.String(),
+		})
 		if err != nil {
-			return "", err
+			// A concurrent request might already have recovered the same account
+			// and inserted the mapping while this call received an error.
+			existing, readErr := q.GetStripeAccountForTenant(ctx, tid)
+			switch {
+			case readErr == nil:
+				accountID = existing.StripeAccountID
+				err = nil
+			case errors.Is(readErr, pgx.ErrNoRows):
+				return "", err
+			default:
+				return "", readErr
+			}
 		}
-		if err := q.InsertStripeAccount(ctx, gen.InsertStripeAccountParams{TenantID: tid, StripeAccountID: accountID}); err != nil {
-			return "", err
+		if _, readErr := q.GetStripeAccountForTenant(ctx, tid); errors.Is(readErr, pgx.ErrNoRows) {
+			err = q.InsertStripeAccount(ctx, gen.InsertStripeAccountParams{TenantID: tid, StripeAccountID: accountID})
+		} else if readErr != nil {
+			return "", readErr
 		}
+		if err != nil {
+			// A concurrent request can win the insert after both received the same
+			// idempotent Stripe account. Re-read before treating that as failure.
+			existing, readErr := q.GetStripeAccountForTenant(ctx, tid)
+			if readErr != nil || existing.StripeAccountID != accountID {
+				return "", err
+			}
+		}
+		_ = s.deleteAccountCreationIntent(ctx, tid)
 	default:
 		return "", err
 	}
-	return s.provider.CreateAccountLink(ctx, accountID, refreshURL, returnURL)
+	return s.provider.CreateAccountSession(ctx, accountID)
 }
 
-// Status reports the connection state, refreshing the stored flags from the provider
-// (best-effort — a provider error returns the stored snapshot instead of failing the read).
+func accountCreationIntentExpired(createdAt, now time.Time) bool {
+	return !createdAt.After(now.Add(-accountCreationIdempotencyWindow))
+}
+
+func (s *Service) deleteAccountCreationIntent(ctx context.Context, tid uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.DeleteStripeAccountCreationIntent(ctx, tid)
+	})
+}
+
+// Status reports the connection state, refreshing the stored Accounts v2
+// snapshot best-effort. A Stripe outage must not make the settings page vanish.
 func (s *Service) Status(ctx context.Context, tid uuid.UUID) (ConnectStatus, error) {
-	st := ConnectStatus{Configured: s.provider != nil}
+	st := ConnectStatus{
+		Configured: s.provider != nil, Readiness: ReadinessNotConfigured,
+		CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown,
+	}
+	if s.provider != nil {
+		st.Readiness = ReadinessNotConnected
+	}
 	row, err := s.store.Queries().GetStripeAccountForTenant(ctx, tid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
@@ -56,22 +145,86 @@ func (s *Service) Status(ctx context.Context, tid uuid.UUID) (ConnectStatus, err
 	if err != nil {
 		return st, err
 	}
-	st.Connected, st.ChargesEnabled, st.DetailsSubmitted = true, row.ChargesEnabled, row.DetailsSubmitted
+	acct := accountFromRow(row)
 	if s.provider != nil {
-		if acct, e := s.provider.GetAccount(ctx, row.StripeAccountID); e == nil {
-			st.ChargesEnabled, st.DetailsSubmitted = acct.ChargesEnabled, acct.DetailsSubmitted
-			_ = s.store.Queries().UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
-				StripeAccountID: row.StripeAccountID, ChargesEnabled: acct.ChargesEnabled, DetailsSubmitted: acct.DetailsSubmitted,
-			})
+		if fresh, refreshErr := s.provider.GetAccount(ctx, row.StripeAccountID, AccountLookupOptions{}); refreshErr == nil {
+			acct = fresh
+			if persistErr := s.persistAccount(ctx, acct); persistErr != nil {
+				return ConnectStatus{}, persistErr
+			}
 		}
 	}
-	return st, nil
+	return connectStatus(s.provider != nil, acct), nil
 }
 
-// HandleAccountUpdated ingests an account.updated webhook event. An unknown account id
-// is a 0-row UPDATE — a silent no-op, so the webhook can always 200-ack.
-func (s *Service) HandleAccountUpdated(ctx context.Context, accountID string, chargesEnabled, detailsSubmitted bool) error {
+func accountFromRow(row gen.GetStripeAccountForTenantRow) Account {
+	return Account{
+		ID: row.StripeAccountID, CardPaymentsStatus: row.CardPaymentsStatus,
+		PayoutsStatus: row.PayoutsStatus, RequirementsDue: int(row.RequirementsDue),
+		FutureRequirementsDue: int(row.FutureRequirementsDue), Closed: row.Closed,
+	}
+}
+
+func connectStatus(configured bool, acct Account) ConnectStatus {
+	st := ConnectStatus{
+		Configured: configured, Connected: true, CanAcceptPayments: configured && acct.CanAcceptPayments(),
+		CardPaymentsStatus: acct.CardPaymentsStatus, PayoutsStatus: acct.PayoutsStatus,
+		RequirementsDue: acct.RequirementsDue, FutureRequirementsDue: acct.FutureRequirementsDue,
+		Closed: acct.Closed,
+	}
+	switch {
+	case !configured:
+		st.Readiness = ReadinessNotConfigured
+	case acct.Closed:
+		st.Readiness = ReadinessClosed
+	case acct.CardPaymentsStatus == CapabilityUnsupported || acct.PayoutsStatus == CapabilityUnsupported:
+		st.Readiness = ReadinessUnsupported
+	case acct.RequirementsDue > 0:
+		st.Readiness = ReadinessActionRequired
+	case acct.CardPaymentsStatus == CapabilityRestricted || acct.PayoutsStatus == CapabilityRestricted:
+		st.Readiness = ReadinessRestricted
+	case acct.CardPaymentsStatus == CapabilityPending || acct.PayoutsStatus == CapabilityPending:
+		st.Readiness = ReadinessPending
+	case acct.CardPaymentsStatus == CapabilityActive && acct.PayoutsStatus == CapabilityActive:
+		st.Readiness = ReadinessReady
+	default:
+		st.Readiness = ReadinessUnknown
+	}
+	return st
+}
+
+func (s *Service) persistAccount(ctx context.Context, acct Account) error {
 	return s.store.Queries().UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
-		StripeAccountID: accountID, ChargesEnabled: chargesEnabled, DetailsSubmitted: detailsSubmitted,
+		StripeAccountID: acct.ID, CardPaymentsStatus: acct.CardPaymentsStatus,
+		PayoutsStatus: acct.PayoutsStatus, RequirementsDue: int32(acct.RequirementsDue),
+		FutureRequirementsDue: int32(acct.FutureRequirementsDue), Closed: acct.Closed,
 	})
+}
+
+// RefreshAccount handles an Accounts v2 thin event by retrieving one
+// authoritative snapshot. Unknown account ids are acknowledged without calling
+// Stripe, while transient provider/storage failures are returned for retry.
+func (s *Service) RefreshAccount(ctx context.Context, accountID string, lookup AccountLookupOptions) error {
+	if accountID == "" {
+		return nil
+	}
+	if _, err := s.store.Queries().GetTenantForStripeAccount(ctx, accountID); errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if s.provider == nil {
+		return ErrNotConfigured
+	}
+	acct, err := s.provider.GetAccount(ctx, accountID, lookup)
+	if err != nil {
+		return err
+	}
+	return s.persistAccount(ctx, acct)
+}
+
+// HandleAccountClosed is separate because a closed account might no longer be
+// retrievable. The update is idempotent and an unknown account is a no-op.
+func (s *Service) HandleAccountClosed(ctx context.Context, accountID string) error {
+	return s.store.Queries().CloseStripeAccount(ctx, accountID)
 }

@@ -11,17 +11,60 @@ import (
 	"github.com/google/uuid"
 )
 
+const closeStripeAccount = `-- name: CloseStripeAccount :exec
+UPDATE tenant_stripe_accounts
+SET card_payments_status = 'restricted', payouts_status = 'restricted', closed = true,
+    updated_at = now()
+WHERE stripe_account_id = $1
+`
+
+func (q *Queries) CloseStripeAccount(ctx context.Context, stripeAccountID string) error {
+	_, err := q.db.Exec(ctx, closeStripeAccount, stripeAccountID)
+	return err
+}
+
+const deleteStripeAccountCreationIntent = `-- name: DeleteStripeAccountCreationIntent :exec
+DELETE FROM tenant_stripe_account_creation_intents WHERE tenant_id = $1
+`
+
+func (q *Queries) DeleteStripeAccountCreationIntent(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteStripeAccountCreationIntent, tenantID)
+	return err
+}
+
+const getStripeAccountCreationIntent = `-- name: GetStripeAccountCreationIntent :one
+SELECT tenant_id, municipality_name, contact_email, created_at
+FROM tenant_stripe_account_creation_intents
+WHERE tenant_id = $1
+`
+
+func (q *Queries) GetStripeAccountCreationIntent(ctx context.Context, tenantID uuid.UUID) (TenantStripeAccountCreationIntent, error) {
+	row := q.db.QueryRow(ctx, getStripeAccountCreationIntent, tenantID)
+	var i TenantStripeAccountCreationIntent
+	err := row.Scan(
+		&i.TenantID,
+		&i.MunicipalityName,
+		&i.ContactEmail,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getStripeAccountForTenant = `-- name: GetStripeAccountForTenant :one
 
-SELECT tenant_id, stripe_account_id, charges_enabled, details_submitted
+SELECT tenant_id, stripe_account_id, card_payments_status,
+       payouts_status, requirements_due, future_requirements_due, closed
 FROM tenant_stripe_accounts WHERE tenant_id = $1
 `
 
 type GetStripeAccountForTenantRow struct {
-	TenantID         uuid.UUID `json:"tenant_id"`
-	StripeAccountID  string    `json:"stripe_account_id"`
-	ChargesEnabled   bool      `json:"charges_enabled"`
-	DetailsSubmitted bool      `json:"details_submitted"`
+	TenantID              uuid.UUID `json:"tenant_id"`
+	StripeAccountID       string    `json:"stripe_account_id"`
+	CardPaymentsStatus    string    `json:"card_payments_status"`
+	PayoutsStatus         string    `json:"payouts_status"`
+	RequirementsDue       int32     `json:"requirements_due"`
+	FutureRequirementsDue int32     `json:"future_requirements_due"`
+	Closed                bool      `json:"closed"`
 }
 
 // tenant_stripe_accounts is a NON-RLS platform table (mirrors tenant_domains): the
@@ -33,8 +76,11 @@ func (q *Queries) GetStripeAccountForTenant(ctx context.Context, tenantID uuid.U
 	err := row.Scan(
 		&i.TenantID,
 		&i.StripeAccountID,
-		&i.ChargesEnabled,
-		&i.DetailsSubmitted,
+		&i.CardPaymentsStatus,
+		&i.PayoutsStatus,
+		&i.RequirementsDue,
+		&i.FutureRequirementsDue,
+		&i.Closed,
 	)
 	return i, err
 }
@@ -64,18 +110,54 @@ func (q *Queries) InsertStripeAccount(ctx context.Context, arg InsertStripeAccou
 	return err
 }
 
+const insertStripeAccountCreationIntent = `-- name: InsertStripeAccountCreationIntent :exec
+
+INSERT INTO tenant_stripe_account_creation_intents (tenant_id, municipality_name, contact_email)
+VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO NOTHING
+`
+
+type InsertStripeAccountCreationIntentParams struct {
+	TenantID         uuid.UUID `json:"tenant_id"`
+	MunicipalityName string    `json:"municipality_name"`
+	ContactEmail     string    `json:"contact_email"`
+}
+
+// Creation intents are tenant-scoped RLS state. These three queries must only
+// run through Store.WithTenantTx, never Store.Queries.
+func (q *Queries) InsertStripeAccountCreationIntent(ctx context.Context, arg InsertStripeAccountCreationIntentParams) error {
+	_, err := q.db.Exec(ctx, insertStripeAccountCreationIntent, arg.TenantID, arg.MunicipalityName, arg.ContactEmail)
+	return err
+}
+
 const updateStripeAccountStatus = `-- name: UpdateStripeAccountStatus :exec
-UPDATE tenant_stripe_accounts SET charges_enabled = $2, details_submitted = $3, updated_at = now()
+UPDATE tenant_stripe_accounts
+SET closed = closed OR $6,
+    card_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $2 END,
+    payouts_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $3 END,
+    requirements_due = $4,
+    future_requirements_due = $5,
+    updated_at = now()
 WHERE stripe_account_id = $1
 `
 
 type UpdateStripeAccountStatusParams struct {
-	StripeAccountID  string `json:"stripe_account_id"`
-	ChargesEnabled   bool   `json:"charges_enabled"`
-	DetailsSubmitted bool   `json:"details_submitted"`
+	StripeAccountID       string `json:"stripe_account_id"`
+	CardPaymentsStatus    string `json:"card_payments_status"`
+	PayoutsStatus         string `json:"payouts_status"`
+	RequirementsDue       int32  `json:"requirements_due"`
+	FutureRequirementsDue int32  `json:"future_requirements_due"`
+	Closed                bool   `json:"closed"`
 }
 
 func (q *Queries) UpdateStripeAccountStatus(ctx context.Context, arg UpdateStripeAccountStatusParams) error {
-	_, err := q.db.Exec(ctx, updateStripeAccountStatus, arg.StripeAccountID, arg.ChargesEnabled, arg.DetailsSubmitted)
+	_, err := q.db.Exec(ctx, updateStripeAccountStatus,
+		arg.StripeAccountID,
+		arg.CardPaymentsStatus,
+		arg.PayoutsStatus,
+		arg.RequirementsDue,
+		arg.FutureRequirementsDue,
+		arg.Closed,
+	)
 	return err
 }

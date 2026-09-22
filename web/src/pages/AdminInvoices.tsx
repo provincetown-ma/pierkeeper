@@ -9,6 +9,7 @@ import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { InvoiceStatusBadge } from "./InvoiceShow";
 
 type Invoice = components["schemas"]["Invoice"];
+type InvoicePayment = components["schemas"]["InvoicePayment"];
 type GLCode = components["schemas"]["GLCode"];
 type PickerUser = components["schemas"]["PickerUser"];
 
@@ -77,7 +78,7 @@ export function InvoicesView({ brand }: { brand: string }) {
       () => api.POST("/admin/invoices", { body: { holderUserId: holderId, memo: memo.trim() || undefined, lines: bodyLines } }),
       {
         flash,
-        success: "Invoice created and emailed.",
+        success: "Invoice created.",
         errors: { 400: "Check the invoice lines and try again." },
         onSuccess: () => {
           setShowNew(false);
@@ -214,7 +215,12 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
           params: { path: { id: invoice.id } },
           body: { method, reference: reference || undefined },
         }),
-      { flash, success: "Payment recorded.", errors: { 409: "Nothing is owed on this invoice." }, onSuccess: onChange },
+      {
+        flash,
+        success: "Payment recorded.",
+        errors: { 409: "This invoice may already be settled or have an active online checkout." },
+        onSuccess: onChange,
+      },
     );
   }
   async function voidInvoice() {
@@ -222,24 +228,30 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
     await apiCall(() => api.POST("/admin/invoices/{id}/void", { params: { path: { id: invoice.id } } }), {
       flash,
       success: "Invoice voided.",
-      errors: { 409: "This invoice has paid lines — refund instead of voiding." },
+      errors: { 409: "This invoice may have a payment or an active online checkout, so it can't be voided." },
       onSuccess: onChange,
     });
   }
-  async function refund() {
-    if (!invoice.paymentId) return;
+  async function refund(payment: InvoicePayment) {
+    const coverage = payment.charges
+      .map((charge) => `${charge.invoiceReference}: ${charge.description} (${money(charge.amountCents)})`)
+      .join("\n");
     if (
       !window.confirm(
-        `Refund ${money(invoice.totalCents)} for invoice ${invoice.reference}? ` +
+        `Refund the ${money(payment.amountCents)} ${payment.method} payment?\n\n` +
+          `This reverses every charge it covered:\n${coverage}\n\n` +
           `A card payment goes back to the payer automatically; an offline payment is recorded only ` +
           `(you return the money yourself). This does NOT revoke any permit.`,
       )
     )
       return;
-    await apiCall(() => api.POST("/admin/payments/{id}/refund", { params: { path: { id: invoice.paymentId as string } } }), {
+    await apiCall(() => api.POST("/admin/payments/{id}/refund", { params: { path: { id: payment.id } } }), {
       flash,
-      success: "Refund recorded.",
-      errors: { 409: "That payment isn't refundable.", 503: "Online payments aren't configured." },
+      success: "Refund request accepted. Stripe status will update here.",
+      errors: {
+        409: "That payment isn't refundable or needs reconciliation in Stripe.",
+        503: "Online payments aren't configured.",
+      },
       onSuccess: onChange,
     });
   }
@@ -293,11 +305,27 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
             </button>
           </>
         )}
-        {invoice.status === "paid" && invoice.paymentId && (
-          <button type="button" className="text-sm text-red-700 underline" onClick={() => void refund()}>
-            Refund
-          </button>
-        )}
+        {invoice.payments
+          .filter((payment) => payment.status === "succeeded" && payment.charges[0]?.invoiceId === invoice.id)
+          .map((payment) => {
+            if (payment.refundStatus === "pending")
+              return <span key={payment.id} className="text-sm text-amber-700">Refund pending in Stripe</span>;
+            if (payment.refundStatus === "requires_action")
+              return <span key={payment.id} className="text-sm text-amber-700">Refund needs action in Stripe</span>;
+            if (payment.refundStatus === "partial")
+              return (
+                <span key={payment.id} className="text-sm text-amber-700">
+                  {money(payment.refundedAmountCents)} partially refunded in Stripe; finish there
+                </span>
+              );
+            if (payment.refundStatus === "succeeded")
+              return <span key={payment.id} className="text-sm text-emerald-700">Refund confirmed</span>;
+            return (
+              <button key={payment.id} type="button" className="text-sm text-red-700 underline" onClick={() => void refund(payment)}>
+                Refund {money(payment.amountCents)} payment
+              </button>
+            );
+          })}
         <button type="button" className="text-sm text-slate-500 underline" onClick={() => void resend()}>
           Resend email
         </button>

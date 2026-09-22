@@ -21,7 +21,9 @@ func TestInvoiceStatusFor(t *testing.T) {
 		{"any owed -> open", []string{"owed", "paid"}, "open"},
 		{"all paid -> paid", []string{"paid", "paid"}, "paid"},
 		{"paid+void -> paid", []string{"paid", "void"}, "paid"},
-		{"refunded counts as settled", []string{"refunded", "paid"}, "paid"},
+		{"mixed paid/refunded -> paid", []string{"refunded", "paid"}, "paid"},
+		{"all refunded -> refunded", []string{"refunded", "refunded"}, "refunded"},
+		{"refunded+void -> refunded", []string{"refunded", "void"}, "refunded"},
 		{"all void -> void", []string{"void", "void"}, "void"},
 		{"no lines -> open", []string{}, "open"},
 	}

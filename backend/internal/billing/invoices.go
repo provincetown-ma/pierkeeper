@@ -22,24 +22,50 @@ var (
 	ErrInvoiceHasPayments = errors.New("invoice has paid lines")
 	// ErrBadInvoiceInput: manual-invoice validation failure (→ 400).
 	ErrBadInvoiceInput = errors.New("invalid invoice input")
+	// ErrCheckoutPending: a hosted Checkout has fixed this invoice's amount, so a
+	// competing offline payment/void must wait or cancel it first (→ 409).
+	ErrCheckoutPending = errors.New("invoice has an active checkout")
 )
 
 // Invoice is the presentment grouping of charges. Reference is the display number
 // ("2026-0042" — the applicationReference pattern); the UUID stays the routing key.
 type Invoice struct {
-	ID           uuid.UUID  `json:"id"`
-	Number       int        `json:"number"`
-	Reference    string     `json:"reference"`
-	Status       string     `json:"status"`
-	Memo         string     `json:"memo"`
-	IssuedAt     time.Time  `json:"issuedAt"`
-	PaidAt       *time.Time `json:"paidAt"`
-	HolderUserID uuid.UUID  `json:"holderUserId"`
-	HolderEmail  string     `json:"holderEmail"`
-	HolderName   *string    `json:"holderName"`
-	TotalCents   int        `json:"totalCents"`
-	BalanceCents int        `json:"balanceCents"`
-	Charges      []Charge   `json:"charges"` // populated on detail reads
+	ID           uuid.UUID        `json:"id"`
+	Number       int              `json:"number"`
+	Reference    string           `json:"reference"`
+	Status       string           `json:"status"`
+	Memo         string           `json:"memo"`
+	IssuedAt     time.Time        `json:"issuedAt"`
+	PaidAt       *time.Time       `json:"paidAt"`
+	HolderUserID uuid.UUID        `json:"holderUserId"`
+	HolderEmail  string           `json:"holderEmail"`
+	HolderName   *string          `json:"holderName"`
+	TotalCents   int              `json:"totalCents"`
+	BalanceCents int              `json:"balanceCents"`
+	Charges      []Charge         `json:"charges"` // populated on detail reads
+	Payments     []InvoicePayment `json:"payments"`
+}
+
+// InvoicePayment is a payment-scoped refund summary. Coverage deliberately includes
+// every charge/invoice the payment owns, since one payment may span several invoices.
+type InvoicePayment struct {
+	ID                  uuid.UUID
+	AmountCents         int
+	Method              string
+	Status              string
+	Reference           string
+	RefundStatus        string
+	RefundedAmountCents int
+	Charges             []PaymentCoverageCharge
+}
+
+type PaymentCoverageCharge struct {
+	ID               uuid.UUID
+	InvoiceID        uuid.UUID
+	InvoiceReference string
+	Description      string
+	AmountCents      int
+	Status           string
 }
 
 // ManualLine is one HM-entered ad-hoc invoice line (becomes a kind='manual' charge).
@@ -56,20 +82,21 @@ func InvoiceReference(issuedAt time.Time, n int) string {
 }
 
 // invoiceStatusFor derives the stored invoice status from its line statuses:
-// all-void → void; no owed and ≥1 settled (paid/refunded) → paid; anything else
-// (incl. no lines) → open. 'refunded' invoices are only ever written by the slice-3
-// refund flow, never derived here.
+// all-void → void; any owed → open; otherwise any paid → paid (including a mixed
+// paid/refunded invoice); otherwise refunded → refunded. Anything else is open.
 func invoiceStatusFor(lineStatuses []string) string {
 	if len(lineStatuses) == 0 {
 		return "open"
 	}
-	owed, settled, void := 0, 0, 0
+	owed, paid, refunded, void := 0, 0, 0, 0
 	for _, s := range lineStatuses {
 		switch s {
 		case "owed":
 			owed++
-		case "paid", "refunded":
-			settled++
+		case "paid":
+			paid++
+		case "refunded":
+			refunded++
 		case "void":
 			void++
 		}
@@ -77,8 +104,12 @@ func invoiceStatusFor(lineStatuses []string) string {
 	switch {
 	case void == len(lineStatuses):
 		return "void"
-	case owed == 0 && settled > 0:
+	case owed > 0:
+		return "open"
+	case paid > 0:
 		return "paid"
+	case refunded > 0:
+		return "refunded"
 	default:
 		return "open"
 	}
@@ -151,6 +182,61 @@ func invoiceChargesToDTO(rows []gen.ListChargesForInvoiceRow) ([]Charge, int, in
 	return out, total, balance
 }
 
+// invoicePayments groups selected coverage rows twice: first by payment (to retain
+// its complete cross-invoice scope), then by every invoice that payment touches.
+func invoicePayments(rows []gen.ListPaymentCoverageRow) map[uuid.UUID][]InvoicePayment {
+	type grouped struct {
+		payment      InvoicePayment
+		invoiceOrder []uuid.UUID
+		seenInvoice  map[uuid.UUID]bool
+	}
+	byPayment := map[uuid.UUID]*grouped{}
+	order := make([]uuid.UUID, 0)
+	for _, r := range rows {
+		g := byPayment[r.PaymentID]
+		if g == nil {
+			g = &grouped{
+				payment: InvoicePayment{
+					ID: r.PaymentID, AmountCents: int(r.PaymentAmountCents), Method: r.Method,
+					Status: r.PaymentStatus, Reference: r.PaymentReference,
+					RefundStatus: r.RefundStatus, RefundedAmountCents: int(r.RefundedAmountCents),
+					Charges: []PaymentCoverageCharge{},
+				},
+				seenInvoice: map[uuid.UUID]bool{},
+			}
+			byPayment[r.PaymentID] = g
+			order = append(order, r.PaymentID)
+		}
+		g.payment.Charges = append(g.payment.Charges, PaymentCoverageCharge{
+			ID: r.ChargeID, InvoiceID: r.InvoiceID,
+			InvoiceReference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
+			Description:      r.Description, AmountCents: int(r.ChargeAmountCents), Status: r.ChargeStatus,
+		})
+		if !g.seenInvoice[r.InvoiceID] {
+			g.seenInvoice[r.InvoiceID] = true
+			g.invoiceOrder = append(g.invoiceOrder, r.InvoiceID)
+		}
+	}
+	byInvoice := map[uuid.UUID][]InvoicePayment{}
+	for _, paymentID := range order {
+		g := byPayment[paymentID]
+		for _, invoiceID := range g.invoiceOrder {
+			byInvoice[invoiceID] = append(byInvoice[invoiceID], g.payment)
+		}
+	}
+	return byInvoice
+}
+
+func loadInvoicePayments(ctx context.Context, q *gen.Queries, invoiceID, holderID *uuid.UUID) (map[uuid.UUID][]InvoicePayment, error) {
+	rows, err := q.ListPaymentCoverage(ctx, gen.ListPaymentCoverageParams{
+		InvoiceID: pgUUID(invoiceID), HolderUserID: pgUUID(holderID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return invoicePayments(rows), nil
+}
+
 // GetInvoiceDetail loads an invoice + its lines (totals computed from the lines).
 // Unknown id → ErrInvoiceNotFound. Authorization (holder-or-admin) is the handler's job.
 func (s *Service) GetInvoiceDetail(ctx context.Context, tid, id uuid.UUID) (Invoice, error) {
@@ -168,11 +254,18 @@ func (s *Service) GetInvoiceDetail(ctx context.Context, tid, id uuid.UUID) (Invo
 			return e
 		}
 		charges, total, balance := invoiceChargesToDTO(lines)
+		payments, e := loadInvoicePayments(ctx, q, &id, nil)
+		if e != nil {
+			return e
+		}
 		out = Invoice{
 			ID: r.ID, Number: int(r.InvoiceNumber), Reference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
 			Status: r.Status, Memo: r.Memo, IssuedAt: r.IssuedAt.Time, PaidAt: tsPtr(r.PaidAt),
 			HolderUserID: r.HolderUserID, HolderEmail: r.HolderEmail, HolderName: r.HolderName,
-			TotalCents: total, BalanceCents: balance, Charges: charges,
+			TotalCents: total, BalanceCents: balance, Charges: charges, Payments: payments[id],
+		}
+		if out.Payments == nil {
+			out.Payments = []InvoicePayment{}
 		}
 		return nil
 	})
@@ -187,12 +280,20 @@ func (s *Service) ListInvoices(ctx context.Context, tid uuid.UUID, status *strin
 		if e != nil {
 			return e
 		}
+		payments, e := loadInvoicePayments(ctx, q, nil, nil)
+		if e != nil {
+			return e
+		}
 		for _, r := range rows {
+			invPayments := payments[r.ID]
+			if invPayments == nil {
+				invPayments = []InvoicePayment{}
+			}
 			out = append(out, Invoice{
 				ID: r.ID, Number: int(r.InvoiceNumber), Reference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
 				Status: r.Status, Memo: r.Memo, IssuedAt: r.IssuedAt.Time, PaidAt: tsPtr(r.PaidAt),
 				HolderUserID: r.HolderUserID, HolderEmail: r.HolderEmail, HolderName: r.HolderName,
-				TotalCents: int(r.TotalCents), BalanceCents: int(r.BalanceCents), Charges: []Charge{},
+				TotalCents: int(r.TotalCents), BalanceCents: int(r.BalanceCents), Charges: []Charge{}, Payments: invPayments,
 			})
 		}
 		return nil
@@ -208,12 +309,20 @@ func (s *Service) ListMyInvoices(ctx context.Context, tid, holder uuid.UUID) ([]
 		if e != nil {
 			return e
 		}
+		payments, e := loadInvoicePayments(ctx, q, nil, &holder)
+		if e != nil {
+			return e
+		}
 		for _, r := range rows {
+			invPayments := payments[r.ID]
+			if invPayments == nil {
+				invPayments = []InvoicePayment{}
+			}
 			out = append(out, Invoice{
 				ID: r.ID, Number: int(r.InvoiceNumber), Reference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
 				Status: r.Status, Memo: r.Memo, IssuedAt: r.IssuedAt.Time, PaidAt: tsPtr(r.PaidAt),
 				HolderUserID: holder,
-				TotalCents:   int(r.TotalCents), BalanceCents: int(r.BalanceCents), Charges: []Charge{},
+				TotalCents:   int(r.TotalCents), BalanceCents: int(r.BalanceCents), Charges: []Charge{}, Payments: invPayments,
 			})
 		}
 		return nil
@@ -235,6 +344,13 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 	}
 	var invoiceID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		// FK checks bypass RLS, so explicitly prove the membership is visible in this
+		// tenant before inserting any money rows.
+		if _, e := q.GetUserByID(ctx, holderID); errors.Is(e, pgx.ErrNoRows) {
+			return ErrBadInvoiceInput
+		} else if e != nil {
+			return e
+		}
 		chargeIDs := make([]uuid.UUID, 0, len(lines))
 		for _, l := range lines {
 			gl, e := q.GetGLCode(ctx, l.GLCodeID)
@@ -260,7 +376,7 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 		invoiceID = id
 		return nil
 	})
-	// An unknown holder (not a member of this tenant) trips the charges FK/RLS.
+	// The composite tenant+holder FK is defense in depth for any future unchecked path.
 	if pgerr.IsForeignKeyViolation(err) {
 		return Invoice{}, ErrBadInvoiceInput
 	}
@@ -273,7 +389,7 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 // VoidInvoice voids an invoice's owed lines; any PAID line blocks it (refund is
 // slice 3). Unknown id → ErrInvoiceNotFound.
 func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if _, e := q.GetInvoice(ctx, id); errors.Is(e, pgx.ErrNoRows) {
 			return ErrInvoiceNotFound
 		} else if e != nil {
@@ -293,6 +409,10 @@ func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
 		}
 		return SyncInvoiceStatusTx(ctx, q, id)
 	})
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return ErrCheckoutPending
+	}
+	return err
 }
 
 // RecordInvoicePayment records ONE offline payment settling every owed line of the
@@ -303,7 +423,7 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 	default:
 		return ErrInvalidMethod
 	}
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		inv, e := q.GetInvoice(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrInvoiceNotFound
@@ -315,10 +435,11 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 		if e != nil {
 			return e
 		}
-		owed := 0
+		owed, owedLines := 0, 0
 		for _, l := range lines {
 			if l.Status == "owed" {
 				owed += int(l.AmountCents)
+				owedLines++
 			}
 		}
 		if owed == 0 {
@@ -331,12 +452,20 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 		if e != nil {
 			return e
 		}
-		if e := q.MarkInvoiceChargesPaid(ctx, gen.MarkInvoiceChargesPaidParams{
+		updated, e := q.MarkInvoiceChargesPaid(ctx, gen.MarkInvoiceChargesPaidParams{
 			InvoiceID: pgUUID(&id), Method: method, Reference: reference,
 			PaymentID: pgUUID(&payID), RecordedBy: pgUUID(&adminID),
-		}); e != nil {
+		})
+		if e != nil {
 			return e
+		}
+		if updated != int64(owedLines) {
+			return ErrNoOwedLines
 		}
 		return SyncInvoiceStatusTx(ctx, q, id)
 	})
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return ErrCheckoutPending
+	}
+	return err
 }

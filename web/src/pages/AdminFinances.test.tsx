@@ -4,8 +4,34 @@ import AdminFinances from "./AdminFinances";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
-const statusNotConnected = { configured: true, connected: false, chargesEnabled: false, detailsSubmitted: false };
-const statusReady = { configured: true, connected: true, chargesEnabled: true, detailsSubmitted: true };
+const connectMocks = vi.hoisted(() => ({
+  initialize: vi.fn((_options: { publishableKey: string; fetchClientSecret: () => Promise<string> }) => ({ logout: vi.fn(() => Promise.resolve()) })),
+}));
+vi.mock("@stripe/connect-js/pure", () => ({ loadConnectAndInitialize: connectMocks.initialize }));
+vi.mock("@stripe/react-connect-js", () => ({
+  ConnectComponentsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ConnectAccountOnboarding: ({ onExit }: { onExit: () => void }) => <button onClick={onExit}>Finish bank details</button>,
+}));
+
+const statusNotConnected = {
+  configured: true,
+  connected: false,
+  readiness: "not_connected",
+  canAcceptPayments: false,
+  cardPaymentsStatus: "unknown",
+  payoutsStatus: "unknown",
+  requirementsDue: 0,
+  futureRequirementsDue: 0,
+  closed: false,
+};
+const statusReady = {
+  ...statusNotConnected,
+  connected: true,
+  readiness: "ready",
+  canAcceptPayments: true,
+  cardPaymentsStatus: "active",
+  payoutsStatus: "active",
+};
 const defaultSettings = {
   convenienceFeeMode: "absorb",
   convenienceFeePercentBp: 290,
@@ -24,6 +50,7 @@ function useHandlers(overrides: {
   settings?: object;
   codes?: object[];
   onConnect?: () => void;
+  connectStatus?: number;
   onGLPost?: (body: { code: string; description?: string }) => void;
   onGLPut?: (id: string, body: Record<string, unknown>) => void;
   onSettingsPut?: (body: Record<string, unknown>) => void;
@@ -34,7 +61,8 @@ function useHandlers(overrides: {
     http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json(overrides.codes ?? glList)),
     http.post("*/api/v1/admin/finance/connect", () => {
       overrides.onConnect?.();
-      return HttpResponse.json({ url: "https://connect.stripe.example/onboard/acct_1" });
+      if (overrides.connectStatus) return new HttpResponse(null, { status: overrides.connectStatus });
+      return HttpResponse.json({ clientSecret: "acct_1_secret_test", publishableKey: "pk_test_platform" });
     }),
     http.post("*/api/v1/admin/gl-codes", async ({ request }) => {
       const body = (await request.json()) as { code: string; description?: string };
@@ -72,29 +100,34 @@ describe("AdminFinances", () => {
     expect(await screen.findByRole("button", { name: /connect bank account/i })).toBeInTheDocument();
   });
 
-  it("starts Stripe onboarding: POSTs connect and navigates to the returned URL", async () => {
-    let connected = false;
-    useHandlers({ onConnect: () => (connected = true) });
-    // jsdom's window.location.assign is read-only; spy via defineProperty.
-    const assign = vi.fn();
-    const originalLocation = window.location;
-    Object.defineProperty(window, "location", {
-      value: { ...originalLocation, assign },
-      writable: true,
-      configurable: true,
-    });
-    try {
-      const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
-      await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
-      await waitFor(() => expect(connected).toBe(true));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://connect.stripe.example/onboard/acct_1"));
-    } finally {
-      Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
-    }
+  it("embeds bank onboarding and refreshes status on completion", async () => {
+    let connects = 0;
+    useHandlers({ onConnect: () => connects++ });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
+    expect(connects).toBe(1);
+    expect(connectMocks.initialize).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: "pk_test_platform", fetchClientSecret: expect.any(Function) }));
+    const initializeCall = connectMocks.initialize.mock.calls.at(-1)!;
+    expect(await initializeCall[0].fetchClientSecret()).toBe("acct_1_secret_test");
+    expect(await initializeCall[0].fetchClientSecret()).toBe("acct_1_secret_test");
+    expect(connects).toBe(2); // Connect.js can refresh a short-lived Account Session.
+    await user.click(screen.getByRole("button", { name: "Finish bank details" }));
+    expect(connectMocks.initialize.mock.results.at(-1)!.value.logout).toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: /connect bank account/i })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Bank account setup" })).toBeNull();
+  });
+
+  it("explains when a stale account-creation attempt needs support reconciliation", async () => {
+    useHandlers({ connectStatus: 409 });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    expect(await screen.findByText(/may have created this account/i)).toBeInTheDocument();
   });
 
   it("shows 'not configured' with no Connect button when the server has no Stripe keys", async () => {
-    useHandlers({ status: { configured: false, connected: false, chargesEnabled: false, detailsSubmitted: false } });
+    useHandlers({ status: { ...statusNotConnected, configured: false, readiness: "not_configured" } });
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
     expect(await screen.findByText(/aren't configured on the server/i)).toBeInTheDocument();
@@ -105,6 +138,40 @@ describe("AdminFinances", () => {
     useHandlers({ status: statusReady });
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
     expect(await screen.findByText(/ready to accept payments/i)).toBeInTheDocument();
+  });
+
+  it("keeps payments active while asking for information during a Stripe grace period", async () => {
+    useHandlers({
+      status: { ...statusReady, readiness: "action_required", requirementsDue: 2 },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    expect(await screen.findByText(/payments are active, but stripe needs additional information/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /provide stripe details/i })).toBeInTheDocument();
+  });
+
+  it("offers a hosted flow for future requirements without disabling payments", async () => {
+    useHandlers({ status: { ...statusReady, futureRequirementsDue: 1 } });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    expect(await screen.findByText(/will need additional information in the future/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /review future stripe requirements/i })).toBeInTheDocument();
+  });
+
+  it("explains when Stripe is reviewing information without asking for more", async () => {
+    useHandlers({
+      status: {
+        ...statusReady,
+        readiness: "pending",
+        canAcceptPayments: false,
+        cardPaymentsStatus: "pending",
+        payoutsStatus: "pending",
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    expect(await screen.findByText(/stripe is reviewing/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /resume|provide/i })).toBeNull();
   });
 
   it("adds a GL code via the inline add row", async () => {

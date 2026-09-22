@@ -10,7 +10,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-// StartInvoiceCheckout opens a hosted Stripe Checkout session for the holder's invoice.
+// StartInvoiceCheckout opens an in-app Stripe Elements session for the holder's invoice.
 func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
@@ -22,13 +22,14 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return StartInvoiceCheckout404Response{}, nil
 	case errors.Is(err, finance.ErrNothingOwed),
+		errors.Is(err, finance.ErrCheckoutUnresolved),
 		errors.Is(err, finance.ErrPaymentsUnavailable),
 		errors.Is(err, finance.ErrNotConfigured):
 		return StartInvoiceCheckout409Response{}, nil
 	case err != nil:
 		return nil, err
 	}
-	return StartInvoiceCheckout200JSONResponse(CheckoutStart{Url: start.URL, SessionId: start.SessionID}), nil
+	return StartInvoiceCheckout200JSONResponse(CheckoutStart{ClientSecret: start.ClientSecret, AccountId: start.AccountID, PublishableKey: s.stripePublishableKey, SessionId: start.SessionID}), nil
 }
 
 // GetCheckoutStatus is the return page's poll (holder-scoped, no PII).
@@ -64,6 +65,9 @@ func (s *Server) CancelCheckout(ctx context.Context, req CancelCheckoutRequestOb
 	if errors.Is(err, billing.ErrInvoiceNotFound) {
 		return CancelCheckout404Response{}, nil
 	}
+	if errors.Is(err, finance.ErrCheckoutUnresolved) {
+		return CancelCheckout409Response{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +86,8 @@ func (s *Server) RefundPayment(ctx context.Context, req RefundPaymentRequestObje
 	switch {
 	case errors.Is(err, finance.ErrPaymentNotFound):
 		return RefundPayment404Response{}, nil
-	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrPaymentsUnavailable):
+	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrRefundFailed),
+		errors.Is(err, finance.ErrRefundReconciliationRequired), errors.Is(err, finance.ErrPaymentsUnavailable):
 		return RefundPayment409Response{}, nil
 	case errors.Is(err, finance.ErrNotConfigured):
 		return RefundPayment503Response{}, nil

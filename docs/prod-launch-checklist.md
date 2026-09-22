@@ -15,10 +15,11 @@ push `master` → verify prod.
 
 The Stripe CLI is logged into the **main/live** account, so CLI commands aimed at the
 sandbox must pass `--api-key <sandbox sk_test>` (or `stripe login` into the sandbox).
-Staging's Connect webhook `we_1UH1BgFQEk3MzCyUIU4iPI0N` is **verified** (enabled,
-connect-scoped, all four events, secret on Railway staging). Staging: apex `https://web-staging-9cb1.up.railway.app`,
-tenant `https://provincetown-staging.harbormaster.boats`. Staging email lands in the
-staging service logs (LogMailer), never inboxes.
+Staging keeps two Stripe event destinations: v1 Connected-accounts payment/refund snapshots
+and Accounts v2 Your-account thin events. Their signing secrets are distinct. Staging: apex
+`https://web-staging-9cb1.up.railway.app`, tenant
+`https://provincetown-staging.harbormaster.boats`. Staging email lands in the service logs
+(LogMailer), never inboxes.
 
 ## A. Staging validation — slices 1+2 (GL registry, Connect, invoices) — BEFORE the next prod push
 
@@ -30,12 +31,26 @@ Human validation (Arel), on staging:
       use the `Create "…"` row; save; reopen the type and confirm it round-trips.
 - [ ] **Convenience fee form**: switch to pass-through, set a fee GL code, save, reload.
       (The fee isn't charged until slice 3 — this validates config storage only.)
-- [ ] **Stripe TEST onboarding**: Finances → "Connect bank account" → complete Stripe's
+- [ ] **Accounts v2 availability**: in the sandbox Stripe Dashboard, confirm the platform
+      can create Accounts v2 merchants (complete any Connect/Accounts v2 registration Stripe
+      presents) before testing Harbor Master's button. This is distinct from configuring the
+      webhook destination below.
+- [ ] **Stripe TEST onboarding**: Finances → "Connect bank account" → complete the embedded
       test onboarding (fake data: SSN `000-00-0000`, routing `110000000`, account
-      `000123456789`) → back on the page, status reaches **"Ready to accept payments"**
-      (the `account.updated` test webhook must flip it — this proves the staging webhook
-      end to end; the endpoint itself is verified connect-scoped, so a failure here is in
-      our handler or the secret, not the Stripe config).
+      `000123456789`) → close the embedded form; status reaches **"Ready to accept payments"**
+      (the Accounts v2 capability + requirements thin events must refresh it). Confirm the
+      Stripe account has the **merchant** configuration, **full Dashboard**, card payments
+      active, and payouts active; no recipient/transfers configuration should be present.
+- [ ] **Accounts v2 event destination**: create a test-mode **Your account** destination
+      with **thin** payloads at
+      `https://web-staging-9cb1.up.railway.app/api/v1/webhooks/stripe-v2`; subscribe to
+      `v2.core.account.updated`,
+      `v2.core.account[configuration.merchant].capability_status_updated`,
+      `v2.core.account[configuration.merchant].updated`,
+      `v2.core.account[requirements].updated`,
+      `v2.core.account[future_requirements].updated`, and `v2.core.account.closed`.
+      Put that destination's secret in staging `STRIPE_V2_WEBHOOK_SECRET`. An unsigned POST
+      returns 401; a delivered account event returns 200 and updates the Finances page.
 - [ ] **Invoices**: price a permit type → apply as a test boater → grant → invoice appears
       on "My permits & applications" and at `/invoices/{id}`; the tracked invoice email is
       in the staging logs with a working "View invoice" link.
@@ -51,15 +66,25 @@ Human validation (Arel), on staging:
 - [ ] Staging deployed the same commit and section-A (or the current slice's) validation done.
 - [ ] Migrations reviewed for prod data: 0061 (GL seed + FK swap), 0062, 0063 (invoice
       backfill wraps any existing owed charges — expected on prod: Provincetown's real
-      owed charges become open invoices; verify counts after deploy).
+      owed charges become open invoices; verify counts after deploy), 0064, and 0065
+      (replaces provisional v1 Connect booleans with fail-closed Accounts v2 state). **Before
+      0065, `SELECT count(*) FROM tenant_stripe_accounts` must be `0`; 0065 deliberately
+      refuses any legacy account mapping because Express dashboard/liability choices cannot
+      be converted in place.** Before
+      0064, group pending card payments by tenant + holder; if any holder has more than one,
+      identify the Sessions in Stripe and expire/refund/reconcile them first. The migration
+      intentionally refuses that ambiguous cutover. A 0064 rollback also refuses any
+      session-less pending attempt; resolve or fail it before dropping its recovery fields.
 
 ## C. Prod verification — immediately AFTER the next prod push
 
 - [ ] `curl https://harbormaster.boats/api/v1/health` → 200; tenant host loads.
-- [ ] **Live Stripe webhook config**: the endpoint at
+- [ ] **Live Stripe v1 webhook config**: the endpoint at
       `https://harbormaster.boats/api/v1/webhooks/stripe` must listen to
-      **events on Connected accounts** with `account.updated`,
-      `checkout.session.completed`, `checkout.session.expired`, `charge.refunded`.
+      **events on Connected accounts** with
+      `checkout.session.completed`, `checkout.session.expired`,
+      `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+      `refund.created`, `refund.updated`, `refund.failed`, and `charge.refunded`.
       (Created manually in the dashboard — NOT yet verified. `STRIPE_WEBHOOK_SECRET` on
       Railway must match its signing secret.) Unsigned POST to the endpoint → 401 proves
       the secret is loaded.
@@ -71,6 +96,10 @@ Human validation (Arel), on staging:
       curl -s https://api.stripe.com/v1/webhook_endpoints/<we_id> -u "$KEY:" \
         | python3 -c "import json,sys; d=json.load(sys.stdin); print('connect-scoped:', bool(d.get('application')), '|', d['status'], '|', d['url'])"
       ```
+- [ ] **Live Accounts v2 destination**: create the same Your-account/thin subscription from
+      section A at `https://harbormaster.boats/api/v1/webhooks/stripe-v2`, store its unique
+      secret as production `STRIPE_V2_WEBHOOK_SECRET`, and verify unsigned → 401 plus a
+      dashboard test delivery → 200. Never reuse the staging destination or secret.
 - [ ] `/admin/finances` on the prod tenant: GL registry shows codes seeded from real
       permit types; convenience-fee defaults present.
 - [ ] Invoice backfill sanity: `SELECT count(*) FROM invoices` matches the number of
@@ -80,14 +109,17 @@ Human validation (Arel), on staging:
 
 ## D. Live Stripe account — one-time, before Provincetown connects real banking
 
+- [ ] **Accounts v2 available on the live platform:** confirm Accounts v2 merchant creation
+      is enabled for the live Stripe account and complete any registration Stripe presents.
+      Do this before a town clicks Connect; sandbox access does not prove live access.
 - [ ] **Connect platform profile completed in the LIVE dashboard** (Stripe requires the
-      platform questionnaire/branding before live Express accounts can be created —
+      platform questionnaire/branding before live Accounts v2 merchants can be created —
       the first real "Connect bank account" click fails politely until then).
 - [ ] **Restricted key permissions** (`rk_live…`) — **now required for the next push**,
-      which includes slice 3a: Connect **Accounts (write)**, **Account Links (write)**,
-      **Checkout Sessions (write)**, **Refunds (write)**. A 403 from Stripe on Connect or
+      which includes slice 3a: **Accounts v2 (read/write)**,
+      **Account Sessions (write)**, **Checkout Sessions (read/write)**, **Refunds (write)**. A 403 from Stripe on Connect or
       Pay-online means the key is too narrow.
-- [ ] Decide who at the town completes Express onboarding (real EIN + bank details) and
+- [ ] Decide who at the town completes embedded onboarding (real EIN + bank details) and
       when — that action creates the real connected account.
 
 ## E. Slice 3a (online invoice payment) — staging validation
@@ -99,25 +131,31 @@ aren't payable (that's the correct behavior, and worth confirming).
 - [ ] **Before onboarding:** open an unpaid invoice → there is NO "Pay online" button, only
       the pay-by-mail card. (If you already onboarded, skip.)
 - [ ] **Pay an invoice:** grant something priced → open `/invoices/{id}` → **Pay online** →
-      Stripe's hosted page shows the invoice's lines → pay with the test card → you land on
+      The embedded payment form shows the invoice's lines and final total → pay with the test card → you land on
       "Payment received" → the invoice reads **paid**, every line `paid` by card.
 - [ ] **Convenience fee (pass-through):** set pass-through + a fee GL code on
       `/admin/finances`, then start a payment on a fresh invoice → the invoice gains ONE
       "Card processing fee" line and Stripe shows it as its own line item. **Restart check:**
       back out, start again → still exactly ONE fee line, same amount (never a fee on a fee).
-- [ ] **Cancel:** start a payment, hit Stripe's back/cancel → "Payment canceled", the
+- [ ] **Cancel:** start a payment, select "Cancel payment" in Harbor Master → "Payment canceled", the
       invoice is **open again at its original balance** (the fee line is gone, the real
       lines still owed), nothing charged.
 - [ ] **Refund (card):** console → Payments tab → a paid invoice → **Refund** → confirm →
-      the invoice reads refunded, and the Stripe test dashboard shows the refund on the
-      connected account.
+      the request is accepted; while Stripe reports pending/requires-action the Payments
+      tab says so, then the invoice reads refunded only after successful full coverage.
+      Confirm the Stripe test dashboard shows the refund on the connected account.
 - [ ] **Refund (offline):** record a check payment on another invoice, refund it → ledger
       flips, no Stripe refund appears (record-keeping only).
 - [ ] **Dashboard-initiated refund:** refund a test payment directly in the Stripe
-      dashboard → our invoice follows to refunded (the `charge.refunded` webhook).
+      dashboard → our invoice follows to refunded through the `refund.created` /
+      `refund.updated` lifecycle. Also issue two partial dashboard refunds that add to the
+      full payment: the first must show partial coverage without changing the paid ledger;
+      the second must flip the payment/invoice only when their successful total is full.
 - [ ] **Webhook health:** Stripe test dashboard → the staging endpoint shows 200s for
-      `checkout.session.completed` / `charge.refunded`; an unsigned POST to
-      `/api/v1/webhooks/stripe` → 401.
+      `checkout.session.completed`, `refund.created`, `refund.updated`/`refund.failed`,
+      and `charge.refunded`; an unsigned POST to
+      `/api/v1/webhooks/stripe` → 401. The v2 destination independently shows 200s for
+      merchant capability/requirements changes; unsigned `/api/v1/webhooks/stripe-v2` → 401.
 - [ ] **Register detour:** signed out, open an invoice link → login prompt → "create
       account" → after registering you land on the invoice, not the map.
 
@@ -132,5 +170,18 @@ aren't payable (that's the correct behavior, and worth confirming).
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout
       settles to the town's bank; refund it if it was a test transaction.
 - [ ] Postmark invoice emails delivering (not spam-foldered) for real boaters.
-- [ ] Rotate `POSTMARK_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET` procedure documented (see
+- [ ] Rotate `POSTMARK_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/
+      `STRIPE_V2_WEBHOOK_SECRET` procedure documented (see
       CLAUDE.md email-tracking + finance sections).
+
+### Embedded billing verification (2026-09-22)
+
+- [ ] Set `STRIPE_PUBLISHABLE_KEY` to the platform key matching the environment's secret key.
+- [ ] Confirm bank onboarding opens within Finances, refreshes its Account Session when needed,
+      and refreshes readiness when closed. Allow Stripe-required authentication popups.
+- [ ] Pay within the invoice using the Payment Element; verify the final total includes any
+      convenience fee. Test success, decline, and 3-D Secure challenge cards.
+- [ ] Reload an unpaid invoice and reopen payment: the same session resumes without an extra
+      payment or fee. Cancel using the app button and verify the invoice becomes payable again.
+- [ ] Confirm client secrets appear only in authenticated no-store API responses, never in
+      the address bar, application logs, browser storage, or payment rows.

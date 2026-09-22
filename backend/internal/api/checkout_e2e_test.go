@@ -3,8 +3,10 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -54,14 +56,28 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	// grantTo applies for pt as c and grants it, returning the resulting open invoice.
 	type apiInvoice struct {
-		ID           string  `json:"id"`
-		Reference    string  `json:"reference"`
-		Status       string  `json:"status"`
-		TotalCents   int     `json:"totalCents"`
-		BalanceCents int     `json:"balanceCents"`
-		Payable      bool    `json:"payable"`
-		PaymentID    *string `json:"paymentId"`
-		Charges      []struct {
+		ID           string `json:"id"`
+		Reference    string `json:"reference"`
+		Status       string `json:"status"`
+		TotalCents   int    `json:"totalCents"`
+		BalanceCents int    `json:"balanceCents"`
+		Payable      bool   `json:"payable"`
+		Payments     []struct {
+			ID          string `json:"id"`
+			AmountCents int    `json:"amountCents"`
+			Method      string `json:"method"`
+			Status      string `json:"status"`
+			Reference   string `json:"reference"`
+			Charges     []struct {
+				ID               string `json:"id"`
+				InvoiceID        string `json:"invoiceId"`
+				InvoiceReference string `json:"invoiceReference"`
+				Description      string `json:"description"`
+				AmountCents      int    `json:"amountCents"`
+			} `json:"charges"`
+		} `json:"payments"`
+		Charges []struct {
+			ID          string  `json:"id"`
 			Kind        string  `json:"kind"`
 			Description string  `json:"description"`
 			AmountCents int     `json:"amountCents"`
@@ -101,9 +117,9 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("checkout before connect: want 409, got %d", c)
 	}
 
-	// --- 2. connect + enable (the status read persists charges_enabled) ---
+	// --- 2. connect + enable (the status read persists v2 capability state) ---
 	var conn struct {
-		Url string `json:"url"`
+		ClientSecret string `json:"clientSecret"`
 	}
 	decode(t, admin.post("/api/v1/admin/finance/connect", obj()), &conn)
 	var acctID string
@@ -113,20 +129,26 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	e.fakeStripe.SetFlags(acctID, true, true)
 	var st struct {
-		ChargesEnabled bool `json:"chargesEnabled"`
+		CanAcceptPayments bool `json:"canAcceptPayments"`
 	}
 	decode(t, admin.get("/api/v1/admin/finance/status"), &st) // persists the flags
-	if !st.ChargesEnabled {
-		t.Fatal("charges should be enabled after onboarding")
+	if !st.CanAcceptPayments {
+		t.Fatal("payments should be enabled after onboarding")
 	}
 
 	// --- 3. absorb mode: session lines mirror the invoice exactly, no fee ---
 	var start struct {
-		Url       string `json:"url"`
-		SessionId string `json:"sessionId"`
+		PublishableKey string `json:"publishableKey"`
+		ClientSecret   string `json:"clientSecret"`
+		AccountID      string `json:"accountId"`
+		SessionId      string `json:"sessionId"`
 	}
-	decode(t, holder.post("/api/v1/invoices/"+inv1.ID+"/checkout", nil), &start)
-	if start.Url == "" || start.SessionId == "" {
+	response := holder.post("/api/v1/invoices/"+inv1.ID+"/checkout", nil)
+	if response.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("checkout credentials must not be cached")
+	}
+	decode(t, response, &start)
+	if start.ClientSecret == "" || start.SessionId == "" || start.AccountID != acctID || start.PublishableKey != "pk_test_platform" {
 		t.Fatalf("checkout start: %+v", start)
 	}
 	sess := e.fakeStripe.Session(start.SessionId)
@@ -135,6 +157,9 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	if len(sess.Lines) != 1 || sess.Lines[0].AmountCents != 35000 {
 		t.Fatalf("absorb mode should mirror the invoice lines with no fee: %+v", sess.Lines)
+	}
+	if len(sess.PaymentMethodTypes) != 1 || sess.PaymentMethodTypes[0] != "card" {
+		t.Fatalf("Checkout must be explicitly card-only: %+v", sess.PaymentMethodTypes)
 	}
 	if sess.Metadata["invoiceId"] != inv1.ID {
 		t.Fatalf("session metadata must carry the invoice id: %+v", sess.Metadata)
@@ -150,6 +175,23 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("pending payment: status=%q amount=%d", payStatus, payAmount)
 	}
 
+	// Reopening the invoice recovers credentials for the same attempt, without storing them.
+	var reopened struct {
+		SessionID    string `json:"sessionId"`
+		ClientSecret string `json:"clientSecret"`
+	}
+	decode(t, holder.post("/api/v1/invoices/"+inv1.ID+"/checkout", nil), &reopened)
+	if reopened.SessionID != start.SessionId || reopened.ClientSecret != start.ClientSecret {
+		t.Fatal("reopening must resume the existing payment")
+	}
+	var stored string
+	if err := e.superPool.QueryRow(ctx, `SELECT row_to_json(payments)::text FROM payments WHERE stripe_checkout_session_id=$1`, start.SessionId).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, start.ClientSecret) {
+		t.Fatal("payment credentials must never be persisted")
+	}
+
 	// --- 4. scoping: stranger + unknown → 404 ---
 	stranger := mkUser("pay-stranger@x.test")
 	if c := stranger.post("/api/v1/invoices/"+inv1.ID+"/checkout", nil).StatusCode; c != 404 {
@@ -163,12 +205,12 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 
 	// --- 5. settlement + idempotency ---
-	completed := func(sessionID, intent, invoiceID string) []byte {
+	completed := func(sessionID, intent, invoiceID string, amount int, paymentStatus string) []byte {
 		return fmt.Appendf(nil,
-			`{"id":"evt_%s","type":"checkout.session.completed","account":%q,"data":{"object":{"id":%q,"payment_intent":%q,"metadata":{"invoiceId":%q}}}}`,
-			sessionID, acctID, sessionID, intent, invoiceID)
+			`{"id":"evt_%s","object":"event","type":"checkout.session.completed","account":%q,"data":{"object":{"id":%q,"payment_intent":%q,"payment_status":%q,"amount_total":%d,"currency":"usd","metadata":{"invoiceId":%q}}}}`,
+			sessionID, acctID, sessionID, intent, paymentStatus, amount, invoiceID)
 	}
-	payload := completed(start.SessionId, "pi_fake_1", inv1.ID)
+	payload := completed(start.SessionId, "pi_fake_1", inv1.ID, 35000, "paid")
 	if c := postWebhook(t, e, payload); c != http.StatusOK {
 		t.Fatalf("settlement webhook: want 200, got %d", c)
 	}
@@ -241,11 +283,14 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("want exactly 1 owed fee line, got %d", feeLines)
 	}
 
-	// --- 6b. RESTART SAFETY: a second session must not charge a fee on a fee ---
+	// --- 6b. RESTART SAFETY: repeated starts return the same live session ---
 	var restart struct {
 		SessionId string `json:"sessionId"`
 	}
 	decode(t, holder2.post("/api/v1/invoices/"+inv2.ID+"/checkout", nil), &restart)
+	if restart.SessionId != feeStart.SessionId {
+		t.Fatalf("restart created a second live session: first=%s second=%s", feeStart.SessionId, restart.SessionId)
+	}
 	restartSess := e.fakeStripe.Session(restart.SessionId)
 	if len(restartSess.Lines) != 2 || restartSess.Lines[1].AmountCents != wantFee {
 		t.Fatalf("restarted checkout must re-price the same fee, not a fee-on-fee: %+v", restartSess.Lines)
@@ -260,25 +305,63 @@ func TestCheckoutE2E(t *testing.T) {
 	if owedFees != 1 || feeInv.BalanceCents != 35000+wantFee {
 		t.Fatalf("restart should leave exactly one owed fee: owed=%d balance=%d", owedFees, feeInv.BalanceCents)
 	}
-	// An expiry webhook for the ABANDONED first session must not void the newer fee.
-	expired := fmt.Appendf(nil,
-		`{"id":"evt_exp","type":"checkout.session.expired","account":%q,"data":{"object":{"id":%q,"metadata":{"invoiceId":%q}}}}`,
-		acctID, feeStart.SessionId, inv2.ID)
-	if c := postWebhook(t, e, expired); c != http.StatusOK {
-		t.Fatalf("expiry webhook: want 200, got %d", c)
+	// A completed-but-unpaid event is not fulfillment (defense in depth for delayed methods).
+	unpaid := completed(restart.SessionId, "pi_unpaid", inv2.ID, 35000+wantFee, "unpaid")
+	if c := postWebhook(t, e, unpaid); c != http.StatusOK {
+		t.Fatalf("unpaid completed webhook: want 200, got %d", c)
 	}
-	decode(t, holder2.get("/api/v1/invoices/"+inv2.ID), &feeInv)
-	owedFees = 0
-	for _, c := range feeInv.Charges {
-		if c.Kind == "convenience_fee" && c.Status == "owed" {
-			owedFees++
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, restart.SessionId).Scan(&payStatus); err != nil || payStatus != "pending" {
+		t.Fatalf("unpaid completion must remain pending: status=%q err=%v", payStatus, err)
+	}
+	// A mismatched paid amount is retried and rolls back without claiming success.
+	if c := postWebhook(t, e, completed(restart.SessionId, "pi_wrong", inv2.ID, 1, "paid")); c != http.StatusInternalServerError {
+		t.Fatalf("mismatched amount: want 500, got %d", c)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, restart.SessionId).Scan(&payStatus); err != nil || payStatus != "pending" {
+		t.Fatalf("amount mismatch must roll back: status=%q err=%v", payStatus, err)
+	}
+	// Every competing mutation is rejected while Stripe can still collect the fixed amount.
+	var guardedChargeID string
+	for _, line := range feeInv.Charges {
+		if line.Kind == "permit_fee" {
+			guardedChargeID = line.ID
 		}
 	}
-	if owedFees != 1 {
-		t.Fatalf("a stale session's expiry must not void the live fee; owed fees=%d", owedFees)
+	if guardedChargeID == "" {
+		t.Fatal("missing permit charge for pending-checkout guard")
+	}
+	if c := admin.post("/api/v1/admin/invoices/"+inv2.ID+"/record-payment", obj("method", "cash")).StatusCode; c != 409 {
+		t.Fatalf("offline invoice payment during Checkout: want 409, got %d", c)
+	}
+	if c := admin.post("/api/v1/admin/invoices/"+inv2.ID+"/void", nil).StatusCode; c != 409 {
+		t.Fatalf("invoice void during Checkout: want 409, got %d", c)
+	}
+	if c := admin.post("/api/v1/admin/charges/"+guardedChargeID+"/record-payment", obj("method", "cash")).StatusCode; c != 409 {
+		t.Fatalf("charge payment during Checkout: want 409, got %d", c)
+	}
+	if c := admin.post("/api/v1/admin/charges/"+guardedChargeID+"/void", nil).StatusCode; c != 409 {
+		t.Fatalf("charge void during Checkout: want 409, got %d", c)
+	}
+	var guardedPermitID string
+	if err := e.superPool.QueryRow(ctx, `SELECT permit_id::text FROM charges WHERE id=$1`, guardedChargeID).Scan(&guardedPermitID); err != nil {
+		t.Fatalf("guarded permit: %v", err)
+	}
+	if c := admin.post("/api/v1/admin/permits/"+guardedPermitID+"/revoke", nil).StatusCode; c != 409 {
+		t.Fatalf("permit revoke during Checkout: want 409, got %d", c)
 	}
 
-	// --- 7. abandonment: cancel restores the invoice, real lines stay owed ---
+	// --- 7. abandonment: expiry failure preserves pending state; success restores balance ---
+	e.fakeStripe.SetExpireError(errors.New("session already completed"))
+	if r := holder2.post("/api/v1/checkout/cancel", obj("invoiceId", inv2.ID)); r.StatusCode != 500 {
+		t.Fatalf("cancel expiry failure: want 500, got %d", r.StatusCode)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, restart.SessionId).Scan(&payStatus); err != nil || payStatus != "pending" {
+		t.Fatalf("failed expiry must preserve pending state: status=%q err=%v", payStatus, err)
+	}
+	e.fakeStripe.SetExpireError(nil)
 	if r := holder2.post("/api/v1/checkout/cancel", obj("invoiceId", inv2.ID)); r.StatusCode != 204 {
 		t.Fatalf("cancel: %d", r.StatusCode)
 	}
@@ -298,32 +381,332 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("cancelled payment should be failed, got %d", failed)
 	}
 
+	// Cancellation is invoice-specific even when one holder has two live sessions.
+	crossA := grantTo(holder2, priced, "PAY-XA")
+	crossB := grantTo(holder2, priced, "PAY-XB")
+	var crossStartA, crossStartB struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holder2.post("/api/v1/invoices/"+crossA.ID+"/checkout", nil), &crossStartA)
+	decode(t, holder2.post("/api/v1/invoices/"+crossB.ID+"/checkout", nil), &crossStartB)
+	if r := holder2.post("/api/v1/checkout/cancel", obj("invoiceId", crossA.ID)); r.StatusCode != 204 {
+		t.Fatalf("cross-invoice cancel A: %d", r.StatusCode)
+	}
+	if !e.fakeStripe.Session(crossStartA.SessionId).Expired || e.fakeStripe.Session(crossStartB.SessionId).Expired {
+		t.Fatal("canceling invoice A must not expire invoice B's session")
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, crossStartB.SessionId).Scan(&payStatus); err != nil || payStatus != "pending" {
+		t.Fatalf("invoice B should remain pending: status=%q err=%v", payStatus, err)
+	}
+	if r := holder2.post("/api/v1/checkout/cancel", obj("invoiceId", crossB.ID)); r.StatusCode != 204 {
+		t.Fatalf("cross-invoice cleanup B: %d", r.StatusCode)
+	}
+
+	// A lost Stripe response leaves a durable, session-less local attempt. Retrying uses
+	// its stable idempotency key, receives the same provider Session, and attaches it.
+	holderLost := mkUser("pay-lost-response@x.test")
+	lostInvoice := grantTo(holderLost, priced, "PAY-LOST")
+	sessionsBefore := e.fakeStripe.SessionCount()
+	e.fakeStripe.FailNextCheckoutResponse(errors.New("simulated lost Stripe response"))
+	if r := holderLost.post("/api/v1/invoices/"+lostInvoice.ID+"/checkout", nil); r.StatusCode != 500 {
+		t.Fatalf("lost provider response: want 500, got %d", r.StatusCode)
+	}
+	var lostAttemptID string
+	var lostSession *string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text, stripe_checkout_session_id FROM payments
+		 WHERE checkout_invoice_id=$1 AND status='pending'`, lostInvoice.ID).Scan(&lostAttemptID, &lostSession); err != nil {
+		t.Fatalf("durable attempt after lost response: %v", err)
+	}
+	if lostAttemptID == "" || lostSession != nil || e.fakeStripe.SessionCount() != sessionsBefore+1 {
+		t.Fatalf("lost response should persist one unattached attempt: id=%q session=%v count=%d", lostAttemptID, lostSession, e.fakeStripe.SessionCount())
+	}
+	if r := holderLost.post("/api/v1/checkout/cancel", obj("invoiceId", lostInvoice.ID)); r.StatusCode != 409 {
+		t.Fatalf("session-less attempt cannot claim cancellation: want 409, got %d", r.StatusCode)
+	}
+	var resumed struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderLost.post("/api/v1/invoices/"+lostInvoice.ID+"/checkout", nil), &resumed)
+	if resumed.SessionId == "" || e.fakeStripe.SessionCount() != sessionsBefore+1 {
+		t.Fatalf("retry must attach the same provider session, got %q count=%d", resumed.SessionId, e.fakeStripe.SessionCount())
+	}
+	resumedSession := e.fakeStripe.Session(resumed.SessionId)
+	if resumedSession == nil || resumedSession.IdempotencyKey != "hm-checkout-session:"+lostAttemptID ||
+		resumedSession.Metadata["paymentId"] != lostAttemptID {
+		t.Fatalf("resumed session must carry the durable attempt identity: %+v", resumedSession)
+	}
+	if r := holderLost.post("/api/v1/checkout/cancel", obj("invoiceId", lostInvoice.ID)); r.StatusCode != 204 {
+		t.Fatalf("lost-response checkout cleanup: %d", r.StatusCode)
+	}
+
+	// If no browser retry occurs, a terminal Stripe event can bind the Session using the
+	// signed paymentId metadata and release the durable attempt.
+	holderLostEvent := mkUser("pay-lost-event@x.test")
+	lostEventInvoice := grantTo(holderLostEvent, priced, "PAY-LOST-EVENT")
+	e.fakeStripe.FailNextCheckoutResponse(errors.New("simulated lost Stripe response before expiry"))
+	if r := holderLostEvent.post("/api/v1/invoices/"+lostEventInvoice.ID+"/checkout", nil); r.StatusCode != 500 {
+		t.Fatalf("lost response before terminal event: want 500, got %d", r.StatusCode)
+	}
+	var lostEventAttemptID string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text FROM payments WHERE checkout_invoice_id=$1 AND status='pending'`, lostEventInvoice.ID).
+		Scan(&lostEventAttemptID); err != nil {
+		t.Fatalf("lost-event durable attempt: %v", err)
+	}
+	lostEventSession := e.fakeStripe.SessionForIdempotencyKey("hm-checkout-session:" + lostEventAttemptID)
+	if lostEventSession == nil {
+		t.Fatal("provider should retain the Session whose response was lost")
+	}
+	expiredLost := fmt.Appendf(nil,
+		`{"id":"evt_lost_expired","object":"event","type":"checkout.session.expired","account":%q,"data":{"object":{"id":%q,"metadata":{"invoiceId":%q,"paymentId":%q}}}}`,
+		acctID, lostEventSession.ID, lostEventInvoice.ID, lostEventAttemptID)
+	if c := postWebhook(t, e, expiredLost); c != http.StatusOK {
+		t.Fatalf("lost-response expiry webhook: want 200, got %d", c)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM payments WHERE id=$1`, lostEventAttemptID).Scan(&payStatus); err != nil || payStatus != "failed" {
+		t.Fatalf("terminal event must reconcile unattached attempt: status=%q err=%v", payStatus, err)
+	}
+	var lostEventAfter apiInvoice
+	decode(t, holderLostEvent.get("/api/v1/invoices/"+lostEventInvoice.ID), &lostEventAfter)
+	if lostEventAfter.BalanceCents != 35000 {
+		t.Fatalf("terminal event must remove the unattached attempt fee: %+v", lostEventAfter)
+	}
+
+	// A definitive provider rejection created no Session. It immediately fails the local
+	// attempt and voids its fee so the invoice is not frozen and a fresh attempt can start.
+	holderRejected := mkUser("pay-provider-rejected@x.test")
+	rejectedInvoice := grantTo(holderRejected, priced, "PAY-REJECTED")
+	sessionsBeforeReject := e.fakeStripe.SessionCount()
+	e.fakeStripe.RejectNextCheckout(errors.New("definitive invalid request"))
+	if r := holderRejected.post("/api/v1/invoices/"+rejectedInvoice.ID+"/checkout", nil); r.StatusCode != 500 {
+		t.Fatalf("definitive provider rejection: want 500, got %d", r.StatusCode)
+	}
+	if e.fakeStripe.SessionCount() != sessionsBeforeReject {
+		t.Fatal("definitive provider rejection must not create a Session")
+	}
+	var rejectedStatus string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT status FROM payments WHERE checkout_invoice_id=$1 ORDER BY created_at DESC LIMIT 1`, rejectedInvoice.ID).
+		Scan(&rejectedStatus); err != nil || rejectedStatus != "failed" {
+		t.Fatalf("definitive rejection must fail the local attempt: status=%q err=%v", rejectedStatus, err)
+	}
+	var rejectedAfter apiInvoice
+	decode(t, holderRejected.get("/api/v1/invoices/"+rejectedInvoice.ID), &rejectedAfter)
+	if rejectedAfter.BalanceCents != 35000 {
+		t.Fatalf("definitive rejection must restore the original invoice balance: %+v", rejectedAfter)
+	}
+	var rejectedRetry struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderRejected.post("/api/v1/invoices/"+rejectedInvoice.ID+"/checkout", nil), &rejectedRetry)
+	if rejectedRetry.SessionId == "" {
+		t.Fatal("invoice should allow a fresh attempt after definitive provider rejection")
+	}
+	if r := holderRejected.post("/api/v1/checkout/cancel", obj("invoiceId", rejectedInvoice.ID)); r.StatusCode != 204 {
+		t.Fatalf("definitive-rejection retry cleanup: %d", r.StatusCode)
+	}
+
 	// --- 8. refund (card) + idempotent dashboard-initiated refund ---
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
-	if settled.PaymentID == nil {
-		t.Fatal("a settled invoice must expose its paymentId for the refund action")
+	if len(settled.Payments) != 1 || settled.Payments[0].ID == "" || settled.Payments[0].AmountCents != 35000 ||
+		settled.Payments[0].Reference != "pi_fake_1" {
+		t.Fatalf("a settled invoice must expose its payment-scoped refund summary: %+v", settled.Payments)
 	}
-	if r := admin.post("/api/v1/admin/payments/"+*settled.PaymentID+"/refund", nil); r.StatusCode != 204 {
-		t.Fatalf("refund: %d", r.StatusCode)
-	}
-	if got := e.fakeStripe.RefundedIntents(); len(got) != 1 || got[0] != "pi_fake_1" {
-		t.Fatalf("card refund should reverse the intent at Stripe: %+v", got)
+	cardPaymentID := settled.Payments[0].ID
+	// Stripe emits charge.refunded for partial refunds too. It must not corrupt the
+	// whole-payment ledger while Charge.refunded is false.
+	partial := fmt.Appendf(nil,
+		`{"id":"evt_partial","object":"event","type":"charge.refunded","account":%q,"data":{"object":{"payment_intent":"pi_fake_1","amount":35000,"amount_refunded":1000,"refunded":false}}}`, acctID)
+	if c := postWebhook(t, e, partial); c != http.StatusOK {
+		t.Fatalf("partial charge.refunded webhook: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
-	if settled.Status != "refunded" {
-		t.Fatalf("invoice after refund: %+v", settled)
+	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
+		t.Fatalf("partial refund must leave the whole-payment ledger unchanged: %+v", settled)
 	}
-	if c := admin.post("/api/v1/admin/payments/"+*settled.PaymentID+"/refund", nil).StatusCode; c != 409 {
-		t.Fatalf("re-refund: want 409, got %d", c)
+	// Stripe may accept an asynchronous refund even when its response is lost. The
+	// first request commits a durable attempt; retrying reuses that attempt UUID and
+	// provider refund without changing the paid ledger while status remains pending.
+	e.fakeStripe.SetNextRefundStatus("pending")
+	e.fakeStripe.FailNextRefundResponse(errors.New("lost refund response"))
+	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 500 {
+		t.Fatalf("lost refund response: want 500, got %d", r.StatusCode)
 	}
-	if c := stranger.post("/api/v1/admin/payments/"+*settled.PaymentID+"/refund", nil).StatusCode; c != 403 {
+	var attemptA, refundA, refundStatus string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text, COALESCE(stripe_refund_id,''), status FROM payment_refunds WHERE payment_id=$1`, cardPaymentID).
+		Scan(&attemptA, &refundA, &refundStatus); err != nil || attemptA == "" || refundA != "" || refundStatus != "pending" {
+		t.Fatalf("durable refund attempt after lost response: attempt=%q refund=%q status=%q err=%v", attemptA, refundA, refundStatus, err)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
+	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
+		t.Fatalf("ambiguous refund result must not advance the local ledger: %+v", settled)
+	}
+	// Stripe only guarantees idempotency-key retention for 24 hours. An unresolved
+	// attempt older than that must fail closed rather than risk creating another refund.
+	if _, err := e.superPool.Exec(ctx, `UPDATE payment_refunds SET created_at=now()-interval '25 hours' WHERE id=$1`, attemptA); err != nil {
+		t.Fatalf("age unresolved attempt: %v", err)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("expired idempotency window: want 409, got %d", r.StatusCode)
+	}
+	if got := e.fakeStripe.RefundedIntents(); len(got) != 1 {
+		t.Fatalf("expired unresolved attempt must not call Stripe again: %+v", got)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE payment_refunds SET created_at=now() WHERE id=$1`, attemptA); err != nil {
+		t.Fatalf("restore retryable attempt age: %v", err)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 204 {
+		t.Fatalf("pending refund retry: %d", r.StatusCode)
+	}
+	if got := e.fakeStripe.RefundedIntents(); len(got) != 1 || got[0] != "pi_fake_1" {
+		t.Fatalf("retry must not create another provider refund: %+v", got)
+	}
+	if got := e.fakeStripe.RefundForIdempotencyKey("hm-refund:" + attemptA); got != "pi_fake_1" {
+		t.Fatalf("card refund should use its stable attempt-scoped key: %q", got)
+	}
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT stripe_refund_id, status FROM payment_refunds WHERE id=$1`, attemptA).
+		Scan(&refundA, &refundStatus); err != nil || refundA == "" || refundStatus != "pending" {
+		t.Fatalf("retried provider result should attach without settling: refund=%q status=%q err=%v", refundA, refundStatus, err)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
+	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
+		t.Fatalf("pending refund must leave paid ledger intact: %+v", settled)
+	}
+
+	// An authoritative succeeded update settles the local refund; a later failed event
+	// for that same immutable refund restores the paid ledger and permits a fresh attempt.
+	refundSucceeded := fmt.Appendf(nil,
+		`{"id":"evt_refund_succeeded","object":"event","type":"refund.updated","account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_fake_1","amount":35000,"currency":"usd","status":"succeeded","metadata":{"paymentId":%q,"refundAttemptId":%q}}}}`,
+		acctID, refundA, cardPaymentID, attemptA)
+	if c := postWebhook(t, e, refundSucceeded); c != http.StatusOK {
+		t.Fatalf("refund.updated succeeded: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
+	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
+		t.Fatalf("succeeded refund should settle ledger: %+v", settled)
+	}
+	refundFailedA := fmt.Appendf(nil,
+		`{"id":"evt_refund_failed_a","object":"event","type":"refund.failed","account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_fake_1","amount":35000,"currency":"usd","status":"failed","metadata":{"paymentId":%q,"refundAttemptId":%q}}}}`,
+		acctID, refundA, cardPaymentID, attemptA)
+	if c := postWebhook(t, e, refundFailedA); c != http.StatusOK {
+		t.Fatalf("refund.failed A: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
+	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
+		t.Fatalf("failed refund must restore paid ledger: %+v", settled)
+	}
+	e.fakeStripe.RejectNextRefund(errors.New("definitive invalid refund request"))
+	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("definitive refund rejection: want 409, got %d", r.StatusCode)
+	}
+	var failedAttempts int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM payment_refunds WHERE payment_id=$1 AND status='failed'`, cardPaymentID).
+		Scan(&failedAttempts); err != nil || failedAttempts != 2 {
+		t.Fatalf("definitive rejection should release a failed attempt: count=%d err=%v", failedAttempts, err)
+	}
+	if got := e.fakeStripe.RefundedIntents(); len(got) != 1 {
+		t.Fatalf("definitive rejection must not create a provider refund: %+v", got)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 204 {
+		t.Fatalf("fresh retry after async failure: %d", r.StatusCode)
+	}
+	var attemptB, refundB string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text, stripe_refund_id FROM payment_refunds WHERE payment_id=$1 AND status='succeeded'`, cardPaymentID).
+		Scan(&attemptB, &refundB); err != nil || attemptB == attemptA || refundB == refundA {
+		t.Fatalf("failed attempt should produce a distinct retry: A=%s/%s B=%s/%s err=%v", attemptA, refundA, attemptB, refundB, err)
+	}
+	// A delayed replay for failed attempt A is correlated by refund id and cannot undo B.
+	if c := postWebhook(t, e, refundFailedA); c != http.StatusOK {
+		t.Fatalf("stale refund.failed A replay: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
+	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
+		t.Fatalf("stale failure A must not undo successful retry B: %+v", settled)
+	}
+	if got := e.fakeStripe.RefundedIntents(); len(got) != 2 {
+		t.Fatalf("one failed attempt plus one retry should create exactly two refunds: %+v", got)
+	}
+	if c := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil).StatusCode; c != 409 {
+		t.Fatalf("refund after successful B: want 409, got %d", c)
+	}
+	if c := stranger.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil).StatusCode; c != 403 {
 		t.Fatalf("non-admin refund: want 403, got %d", c)
 	}
 	// charge.refunded (e.g. refunded from the Stripe dashboard) is a safe no-op here.
 	refunded := fmt.Appendf(nil,
-		`{"id":"evt_ref","type":"charge.refunded","account":%q,"data":{"object":{"payment_intent":"pi_fake_1"}}}`, acctID)
+		`{"id":"evt_ref","object":"event","type":"charge.refunded","account":%q,"data":{"object":{"payment_intent":"pi_fake_1","amount":35000,"amount_refunded":35000,"refunded":true,"refunds":{"data":[{"id":%q,"amount":35000,"status":"succeeded"}]}}}}`, acctID, refundB)
 	if c := postWebhook(t, e, refunded); c != http.StatusOK {
 		t.Fatalf("charge.refunded webhook: want 200, got %d", c)
+	}
+
+	// Dashboard partial refunds remain component attempts. Only cumulative succeeded
+	// coverage equal to the payment flips the whole-payment ledger; if one component
+	// later fails, coverage is recomputed and the paid ledger is restored.
+	if r := putJSON(admin, "/api/v1/admin/finance-settings", obj(
+		"convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290,
+		"convenienceFeeFixedCents", 30, "convenienceFeeGlCodeId", feeGL,
+	)); r.StatusCode != 200 {
+		t.Fatalf("restore absorb mode for refund fixtures: %d", r.StatusCode)
+	}
+	holderDashboard := mkUser("pay-dashboard-refund@x.test")
+	dashboardInvoice := grantTo(holderDashboard, priced, "PAY-DASHBOARD")
+	var dashboardStart struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderDashboard.post("/api/v1/invoices/"+dashboardInvoice.ID+"/checkout", nil), &dashboardStart)
+	if c := postWebhook(t, e, completed(dashboardStart.SessionId, "pi_dashboard_refund", dashboardInvoice.ID, 35000, "paid")); c != http.StatusOK {
+		t.Fatalf("dashboard-refund payment settlement: want 200, got %d", c)
+	}
+	dashboardRefund := func(eventID, eventType, refundID, status string, amount int) []byte {
+		return fmt.Appendf(nil,
+			`{"id":%q,"object":"event","type":%q,"account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_dashboard_refund","amount":%d,"currency":"usd","status":%q,"metadata":{}}}}`,
+			eventID, eventType, acctID, refundID, amount, status)
+	}
+	if c := postWebhook(t, e, dashboardRefund("evt_part_1", "refund.created", "re_part_1", "succeeded", 10000)); c != http.StatusOK {
+		t.Fatalf("first dashboard partial: want 200, got %d", c)
+	}
+	var dashboardAfter apiInvoice
+	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
+	if dashboardAfter.Status != "paid" || dashboardAfter.Payments[0].Status != "succeeded" {
+		t.Fatalf("one partial refund must leave whole-payment ledger paid: %+v", dashboardAfter)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+dashboardAfter.Payments[0].ID+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("app whole refund must reject existing partial coverage: want 409, got %d", r.StatusCode)
+	}
+	if c := postWebhook(t, e, dashboardRefund("evt_part_2", "refund.created", "re_part_2", "succeeded", 25000)); c != http.StatusOK {
+		t.Fatalf("cumulative dashboard partial: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
+	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
+		t.Fatalf("cumulative full coverage should refund ledger: %+v", dashboardAfter)
+	}
+	if c := postWebhook(t, e, dashboardRefund("evt_part_1_failed", "refund.failed", "re_part_1", "failed", 10000)); c != http.StatusOK {
+		t.Fatalf("failed dashboard component: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
+	if dashboardAfter.Status != "paid" || dashboardAfter.Payments[0].Status != "succeeded" {
+		t.Fatalf("failed component should restore paid ledger below full coverage: %+v", dashboardAfter)
+	}
+	if c := postWebhook(t, e, dashboardRefund("evt_part_3", "refund.created", "re_part_3", "succeeded", 10000)); c != http.StatusOK {
+		t.Fatalf("replacement dashboard component: want 200, got %d", c)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
+	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
+		t.Fatalf("replacement component should restore full refund coverage: %+v", dashboardAfter)
+	}
+	var dashboardAttempts, dashboardCoverage int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*),COALESCE(sum(r.amount_cents) FILTER (WHERE r.status='succeeded'),0)
+		 FROM payment_refunds r JOIN payments p ON p.id=r.payment_id
+		 WHERE p.stripe_payment_intent_id='pi_dashboard_refund' AND r.source='dashboard'`).
+		Scan(&dashboardAttempts, &dashboardCoverage); err != nil || dashboardAttempts != 3 || dashboardCoverage != 35000 {
+		t.Fatalf("dashboard component attempts: count=%d coverage=%d err=%v", dashboardAttempts, dashboardCoverage, err)
 	}
 
 	// --- 9. offline refund: ledger flips, nothing sent to Stripe ---
@@ -334,11 +717,12 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	var offline apiInvoice
 	decode(t, admin.get("/api/v1/invoices/"+inv3.ID), &offline)
-	if offline.PaymentID == nil {
-		t.Fatal("offline-paid invoice should expose its paymentId")
+	if len(offline.Payments) != 1 || offline.Payments[0].ID == "" {
+		t.Fatalf("offline-paid invoice should expose its payment summary: %+v", offline.Payments)
 	}
+	offlinePaymentID := offline.Payments[0].ID
 	before := len(e.fakeStripe.RefundedIntents())
-	if r := admin.post("/api/v1/admin/payments/"+*offline.PaymentID+"/refund", nil); r.StatusCode != 204 {
+	if r := admin.post("/api/v1/admin/payments/"+offlinePaymentID+"/refund", nil); r.StatusCode != 204 {
 		t.Fatalf("offline refund: %d", r.StatusCode)
 	}
 	if after := len(e.fakeStripe.RefundedIntents()); after != before {
@@ -347,6 +731,57 @@ func TestCheckoutE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/invoices/"+inv3.ID), &offline)
 	if offline.Status != "refunded" {
 		t.Fatalf("offline invoice after refund: %+v", offline)
+	}
+
+	// --- 10. multi-payment invoice: list exposes both; status derives after each refund ---
+	var holder3ID string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT id::text FROM users WHERE tenant_id=$1 AND email='pay-offline@x.test'`, e.tenantID).Scan(&holder3ID); err != nil {
+		t.Fatalf("offline holder id: %v", err)
+	}
+	var split apiInvoice
+	decode(t, admin.post("/api/v1/admin/invoices", obj(
+		"holderUserId", holder3ID, "memo", "Split payment",
+		"lines", []any{
+			obj("description", "Line A", "amountCents", 1200, "glCodeId", feeGL),
+			obj("description", "Line B", "amountCents", 1800, "glCodeId", feeGL),
+		},
+	)), &split)
+	if len(split.Charges) != 2 {
+		t.Fatalf("split invoice lines: %+v", split)
+	}
+	for _, line := range split.Charges {
+		if r := admin.post("/api/v1/admin/charges/"+line.ID+"/record-payment", obj("method", "check")); r.StatusCode != 204 {
+			t.Fatalf("split line payment: %d", r.StatusCode)
+		}
+	}
+	// This is the actual list endpoint consumed by AdminInvoices, not a fabricated detail.
+	var listed []apiInvoice
+	decode(t, admin.get("/api/v1/admin/invoices"), &listed)
+	var listedSplit *apiInvoice
+	for i := range listed {
+		if listed[i].ID == split.ID {
+			listedSplit = &listed[i]
+		}
+	}
+	if listedSplit == nil || len(listedSplit.Payments) != 2 {
+		t.Fatalf("admin list must expose both refundable payments: %+v", listedSplit)
+	}
+	firstPayment := listedSplit.Payments[0].ID
+	secondPayment := listedSplit.Payments[1].ID
+	if r := admin.post("/api/v1/admin/payments/"+firstPayment+"/refund", nil); r.StatusCode != 204 {
+		t.Fatalf("first split refund: %d", r.StatusCode)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+split.ID), &split)
+	if split.Status != "paid" {
+		t.Fatalf("mixed paid/refunded invoice must remain paid: %+v", split)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+secondPayment+"/refund", nil); r.StatusCode != 204 {
+		t.Fatalf("second split refund: %d", r.StatusCode)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+split.ID), &split)
+	if split.Status != "refunded" {
+		t.Fatalf("all-refunded invoice should derive refunded: %+v", split)
 	}
 }
 

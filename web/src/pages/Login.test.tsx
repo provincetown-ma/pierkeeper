@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import Login from "./Login";
+import Register from "./Register";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -44,5 +45,19 @@ describe("Login post-sign-in redirect", () => {
     mountLogin("/login?next=%2F%2Fevil.com");
     await signIn();
     await waitFor(() => expect(screen.getByText("HOME PAGE")).toBeInTheDocument());
+  });
+});
+
+describe("Register navigation", () => {
+  it("preserves ?next= on the footer sign-in link", async () => {
+    renderWithProviders(<></>, {
+      route: "/register?next=%2Finvoices%2Finv-9",
+      routes: [{ path: "/register", element: <Register /> }],
+    });
+
+    expect(await screen.findByRole("link", { name: /^sign in$/i })).toHaveAttribute(
+      "href",
+      "/login?next=%2Finvoices%2Finv-9",
+    );
   });
 });

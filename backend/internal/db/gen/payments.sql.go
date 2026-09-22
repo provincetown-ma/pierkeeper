@@ -12,6 +12,101 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const attachCheckoutSession = `-- name: AttachCheckoutSession :execrows
+UPDATE payments
+SET stripe_checkout_session_id = $2, checkout_url = $3
+WHERE id = $1 AND status = 'pending'
+  AND stripe_checkout_session_id IS NULL AND checkout_url IS NULL
+`
+
+type AttachCheckoutSessionParams struct {
+	ID                      uuid.UUID `json:"id"`
+	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+	CheckoutUrl             *string   `json:"checkout_url"`
+}
+
+// A lost provider response or failed DB commit is resumed with the attempt UUID's same
+// idempotency key. Attach only once; concurrent retries then read the authoritative row.
+func (q *Queries) AttachCheckoutSession(ctx context.Context, arg AttachCheckoutSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attachCheckoutSession, arg.ID, arg.StripeCheckoutSessionID, arg.CheckoutUrl)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const attachObservedCheckoutSession = `-- name: AttachObservedCheckoutSession :execrows
+UPDATE payments SET stripe_checkout_session_id = $2
+WHERE id = $1 AND status = 'pending' AND stripe_checkout_session_id IS NULL
+`
+
+type AttachObservedCheckoutSessionParams struct {
+	ID                      uuid.UUID `json:"id"`
+	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+}
+
+// Webhook fallback when Stripe created a Session but its API response was lost. Terminal
+// event payloads do not need a return URL; binding the Session id makes re-delivery normal.
+func (q *Queries) AttachObservedCheckoutSession(ctx context.Context, arg AttachObservedCheckoutSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attachObservedCheckoutSession, arg.ID, arg.StripeCheckoutSessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const createDashboardRefundAttempt = `-- name: CreateDashboardRefundAttempt :one
+INSERT INTO payment_refunds (tenant_id, payment_id, stripe_refund_id, amount_cents, currency, status, source)
+VALUES ($1, $2, $3,
+        $4, $5, $6, 'dashboard')
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+`
+
+type CreateDashboardRefundAttemptParams struct {
+	TenantID       uuid.UUID `json:"tenant_id"`
+	PaymentID      uuid.UUID `json:"payment_id"`
+	StripeRefundID *string   `json:"stripe_refund_id"`
+	AmountCents    int32     `json:"amount_cents"`
+	Currency       string    `json:"currency"`
+	Status         string    `json:"status"`
+}
+
+type CreateDashboardRefundAttemptRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) CreateDashboardRefundAttempt(ctx context.Context, arg CreateDashboardRefundAttemptParams) (CreateDashboardRefundAttemptRow, error) {
+	row := q.db.QueryRow(ctx, createDashboardRefundAttempt,
+		arg.TenantID,
+		arg.PaymentID,
+		arg.StripeRefundID,
+		arg.AmountCents,
+		arg.Currency,
+		arg.Status,
+	)
+	var i CreateDashboardRefundAttemptRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createFeeCharge = `-- name: CreateFeeCharge :one
 INSERT INTO charges (tenant_id, holder_user_id, kind, invoice_id, payment_id, description, amount_cents, gl_code)
 VALUES ($1, $2, 'convenience_fee', $3, $4, $5, $6, $7)
@@ -45,48 +140,135 @@ func (q *Queries) CreateFeeCharge(ctx context.Context, arg CreateFeeChargeParams
 	return id, err
 }
 
+const createPaymentRefundAttempt = `-- name: CreatePaymentRefundAttempt :one
+INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by)
+VALUES ($1, $2, $3, $4, 'admin', $5)
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+`
+
+type CreatePaymentRefundAttemptParams struct {
+	TenantID    uuid.UUID   `json:"tenant_id"`
+	PaymentID   uuid.UUID   `json:"payment_id"`
+	AmountCents int32       `json:"amount_cents"`
+	Currency    string      `json:"currency"`
+	RequestedBy pgtype.UUID `json:"requested_by"`
+}
+
+type CreatePaymentRefundAttemptRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Commit this UUID before the Stripe call. It is the request idempotency key and lets
+// a webhook bind a refund whose create response never reached us.
+func (q *Queries) CreatePaymentRefundAttempt(ctx context.Context, arg CreatePaymentRefundAttemptParams) (CreatePaymentRefundAttemptRow, error) {
+	row := q.db.QueryRow(ctx, createPaymentRefundAttempt,
+		arg.TenantID,
+		arg.PaymentID,
+		arg.AmountCents,
+		arg.Currency,
+		arg.RequestedBy,
+	)
+	var i CreatePaymentRefundAttemptRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createPendingCardPayment = `-- name: CreatePendingCardPayment :one
 
-INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, stripe_checkout_session_id)
-VALUES ($1, $2, $3, 'card', 'pending', $4)
+INSERT INTO payments (
+  tenant_id, holder_user_id, amount_cents, method, status,
+  checkout_invoice_id, checkout_success_url, checkout_cancel_url, checkout_email,
+  checkout_account_id
+)
+VALUES ($1, $2, $3, 'card', 'pending', $4, $5, $6, $7, $8)
 RETURNING id
 `
 
 type CreatePendingCardPaymentParams struct {
-	TenantID                uuid.UUID `json:"tenant_id"`
-	HolderUserID            uuid.UUID `json:"holder_user_id"`
-	AmountCents             int32     `json:"amount_cents"`
-	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+	TenantID           uuid.UUID   `json:"tenant_id"`
+	HolderUserID       uuid.UUID   `json:"holder_user_id"`
+	AmountCents        int32       `json:"amount_cents"`
+	CheckoutInvoiceID  pgtype.UUID `json:"checkout_invoice_id"`
+	CheckoutSuccessUrl *string     `json:"checkout_success_url"`
+	CheckoutCancelUrl  *string     `json:"checkout_cancel_url"`
+	CheckoutEmail      string      `json:"checkout_email"`
+	CheckoutAccountID  *string     `json:"checkout_account_id"`
 }
 
 // Card payments (tenant-scoped, RLS — run via WithTenantTx) for the online checkout.
-// A payment reaches its invoice through its charges (charges.payment_id); there is no
-// payments.invoice_id because a slice-3b cart payment can span several invoices.
-// One row per Checkout Session. stripe_checkout_session_id is partial-UNIQUE, so a
-// duplicated create is caught by the constraint (it's the webhook idempotency key).
+// Settled allocations live on charges.payment_id. checkout_invoice_id is narrower: it
+// records which single invoice a hosted Checkout attempt priced, so the pending state is
+// never inferred from holder recency or untrusted webhook metadata.
+// Persist the attempt BEFORE the Stripe call. Its UUID is the provider idempotency key;
+// the frozen URLs/email keep every retry byte-for-byte stable.
 func (q *Queries) CreatePendingCardPayment(ctx context.Context, arg CreatePendingCardPaymentParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createPendingCardPayment,
 		arg.TenantID,
 		arg.HolderUserID,
 		arg.AmountCents,
-		arg.StripeCheckoutSessionID,
+		arg.CheckoutInvoiceID,
+		arg.CheckoutSuccessUrl,
+		arg.CheckoutCancelUrl,
+		arg.CheckoutEmail,
+		arg.CheckoutAccountID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
 }
 
-const getInvoiceIDForPayment = `-- name: GetInvoiceIDForPayment :one
-SELECT invoice_id FROM charges
-WHERE payment_id = $1 AND invoice_id IS NOT NULL LIMIT 1
+const getLivePaymentRefund = `-- name: GetLivePaymentRefund :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds
+WHERE payment_id = $1 AND source = 'admin' AND status IN ('pending','requires_action')
+LIMIT 1
 `
 
-// Resolves a settled payment back to its invoice (nothing links them while pending).
-func (q *Queries) GetInvoiceIDForPayment(ctx context.Context, paymentID pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, getInvoiceIDForPayment, paymentID)
-	var invoice_id pgtype.UUID
-	err := row.Scan(&invoice_id)
-	return invoice_id, err
+type GetLivePaymentRefundRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetLivePaymentRefund(ctx context.Context, paymentID uuid.UUID) (GetLivePaymentRefundRow, error) {
+	row := q.db.QueryRow(ctx, getLivePaymentRefund, paymentID)
+	var i GetLivePaymentRefundRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getPaymentByIntent = `-- name: GetPaymentByIntent :one
@@ -116,17 +298,52 @@ func (q *Queries) GetPaymentByIntent(ctx context.Context, stripePaymentIntentID 
 	return i, err
 }
 
-const getPaymentBySession = `-- name: GetPaymentBySession :one
-SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id
-FROM payments WHERE stripe_checkout_session_id = $1
+const getPaymentByIntentForRefund = `-- name: GetPaymentByIntentForRefund :one
+SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id
+FROM payments WHERE stripe_payment_intent_id = $1
+FOR UPDATE
 `
 
-type GetPaymentBySessionRow struct {
+type GetPaymentByIntentForRefundRow struct {
 	ID                    uuid.UUID `json:"id"`
 	HolderUserID          uuid.UUID `json:"holder_user_id"`
 	AmountCents           int32     `json:"amount_cents"`
+	Method                string    `json:"method"`
 	Status                string    `json:"status"`
 	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
+}
+
+// Serialize refund events/API requests on the payment before changing an attempt or
+// its ledger. The connected-account webhook has already established tenant scope.
+func (q *Queries) GetPaymentByIntentForRefund(ctx context.Context, stripePaymentIntentID *string) (GetPaymentByIntentForRefundRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentByIntentForRefund, stripePaymentIntentID)
+	var i GetPaymentByIntentForRefundRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.AmountCents,
+		&i.Method,
+		&i.Status,
+		&i.StripePaymentIntentID,
+	)
+	return i, err
+}
+
+const getPaymentBySession = `-- name: GetPaymentBySession :one
+SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+       checkout_invoice_id, checkout_url
+FROM payments WHERE stripe_checkout_session_id = $1
+FOR UPDATE
+`
+
+type GetPaymentBySessionRow struct {
+	ID                    uuid.UUID   `json:"id"`
+	HolderUserID          uuid.UUID   `json:"holder_user_id"`
+	AmountCents           int32       `json:"amount_cents"`
+	Status                string      `json:"status"`
+	StripePaymentIntentID *string     `json:"stripe_payment_intent_id"`
+	CheckoutInvoiceID     pgtype.UUID `json:"checkout_invoice_id"`
+	CheckoutUrl           *string     `json:"checkout_url"`
 }
 
 func (q *Queries) GetPaymentBySession(ctx context.Context, stripeCheckoutSessionID *string) (GetPaymentBySessionRow, error) {
@@ -138,13 +355,62 @@ func (q *Queries) GetPaymentBySession(ctx context.Context, stripeCheckoutSession
 		&i.AmountCents,
 		&i.Status,
 		&i.StripePaymentIntentID,
+		&i.CheckoutInvoiceID,
+		&i.CheckoutUrl,
+	)
+	return i, err
+}
+
+const getPaymentForCheckoutEvent = `-- name: GetPaymentForCheckoutEvent :one
+SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+       stripe_checkout_session_id, checkout_invoice_id, checkout_account_id
+FROM payments
+WHERE stripe_checkout_session_id = $1
+   OR (id = $2 AND stripe_checkout_session_id IS NULL AND status = 'pending')
+ORDER BY (stripe_checkout_session_id = $1) DESC
+LIMIT 1
+FOR UPDATE
+`
+
+type GetPaymentForCheckoutEventParams struct {
+	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+	ID                      uuid.UUID `json:"id"`
+}
+
+type GetPaymentForCheckoutEventRow struct {
+	ID                      uuid.UUID   `json:"id"`
+	HolderUserID            uuid.UUID   `json:"holder_user_id"`
+	AmountCents             int32       `json:"amount_cents"`
+	Status                  string      `json:"status"`
+	StripePaymentIntentID   *string     `json:"stripe_payment_intent_id"`
+	StripeCheckoutSessionID *string     `json:"stripe_checkout_session_id"`
+	CheckoutInvoiceID       pgtype.UUID `json:"checkout_invoice_id"`
+	CheckoutAccountID       *string     `json:"checkout_account_id"`
+}
+
+// Normal events resolve by Session id. If Stripe's create response was lost before the
+// local attach, our signed metadata payment UUID recovers that exact durable attempt.
+func (q *Queries) GetPaymentForCheckoutEvent(ctx context.Context, arg GetPaymentForCheckoutEventParams) (GetPaymentForCheckoutEventRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentForCheckoutEvent, arg.StripeCheckoutSessionID, arg.ID)
+	var i GetPaymentForCheckoutEventRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.AmountCents,
+		&i.Status,
+		&i.StripePaymentIntentID,
+		&i.StripeCheckoutSessionID,
+		&i.CheckoutInvoiceID,
+		&i.CheckoutAccountID,
 	)
 	return i, err
 }
 
 const getPaymentForRefund = `-- name: GetPaymentForRefund :one
-SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id
+SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id,
+       checkout_account_id
 FROM payments WHERE id = $1
+FOR UPDATE
 `
 
 type GetPaymentForRefundRow struct {
@@ -154,6 +420,7 @@ type GetPaymentForRefundRow struct {
 	Method                string    `json:"method"`
 	Status                string    `json:"status"`
 	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
+	CheckoutAccountID     *string   `json:"checkout_account_id"`
 }
 
 func (q *Queries) GetPaymentForRefund(ctx context.Context, id uuid.UUID) (GetPaymentForRefundRow, error) {
@@ -166,35 +433,167 @@ func (q *Queries) GetPaymentForRefund(ctx context.Context, id uuid.UUID) (GetPay
 		&i.Method,
 		&i.Status,
 		&i.StripePaymentIntentID,
+		&i.CheckoutAccountID,
 	)
 	return i, err
 }
 
-const getPendingPaymentForHolder = `-- name: GetPendingPaymentForHolder :one
-SELECT id, stripe_checkout_session_id FROM payments
-WHERE holder_user_id = $1 AND status = 'pending'
-ORDER BY created_at DESC LIMIT 1
+const getPaymentRefundByID = `-- name: GetPaymentRefundByID :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds WHERE id = $1
 `
 
-type GetPendingPaymentForHolderRow struct {
-	ID                      uuid.UUID `json:"id"`
-	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+type GetPaymentRefundByIDRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
-// The cancel-return page knows the INVOICE (the session id can't be baked into a cancel
-// URL — it doesn't exist until after the session is created, and Stripe only substitutes
-// {CHECKOUT_SESSION_ID} into success URLs). A holder has at most one live checkout at a
-// time, so the newest pending payment is the one being abandoned.
-func (q *Queries) GetPendingPaymentForHolder(ctx context.Context, holderUserID uuid.UUID) (GetPendingPaymentForHolderRow, error) {
-	row := q.db.QueryRow(ctx, getPendingPaymentForHolder, holderUserID)
-	var i GetPendingPaymentForHolderRow
-	err := row.Scan(&i.ID, &i.StripeCheckoutSessionID)
+func (q *Queries) GetPaymentRefundByID(ctx context.Context, id uuid.UUID) (GetPaymentRefundByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentRefundByID, id)
+	var i GetPaymentRefundByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
 	return i, err
+}
+
+const getPaymentRefundByStripeID = `-- name: GetPaymentRefundByStripeID :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds WHERE stripe_refund_id = $1
+`
+
+type GetPaymentRefundByStripeIDRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetPaymentRefundByStripeID(ctx context.Context, stripeRefundID *string) (GetPaymentRefundByStripeIDRow, error) {
+	row := q.db.QueryRow(ctx, getPaymentRefundByStripeID, stripeRefundID)
+	var i GetPaymentRefundByStripeIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPendingCheckoutForInvoice = `-- name: GetPendingCheckoutForInvoice :one
+SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents,
+       p.checkout_success_url, p.checkout_cancel_url, p.checkout_email,
+       p.checkout_account_id
+FROM payments p
+WHERE p.checkout_invoice_id = $1 AND p.holder_user_id = $2
+  AND p.method = 'card' AND p.status = 'pending'
+LIMIT 1
+`
+
+type GetPendingCheckoutForInvoiceParams struct {
+	CheckoutInvoiceID pgtype.UUID `json:"checkout_invoice_id"`
+	HolderUserID      uuid.UUID   `json:"holder_user_id"`
+}
+
+type GetPendingCheckoutForInvoiceRow struct {
+	ID                      uuid.UUID `json:"id"`
+	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
+	CheckoutUrl             *string   `json:"checkout_url"`
+	AmountCents             int32     `json:"amount_cents"`
+	CheckoutSuccessUrl      *string   `json:"checkout_success_url"`
+	CheckoutCancelUrl       *string   `json:"checkout_cancel_url"`
+	CheckoutEmail           string    `json:"checkout_email"`
+	CheckoutAccountID       *string   `json:"checkout_account_id"`
+}
+
+func (q *Queries) GetPendingCheckoutForInvoice(ctx context.Context, arg GetPendingCheckoutForInvoiceParams) (GetPendingCheckoutForInvoiceRow, error) {
+	row := q.db.QueryRow(ctx, getPendingCheckoutForInvoice, arg.CheckoutInvoiceID, arg.HolderUserID)
+	var i GetPendingCheckoutForInvoiceRow
+	err := row.Scan(
+		&i.ID,
+		&i.StripeCheckoutSessionID,
+		&i.CheckoutUrl,
+		&i.AmountCents,
+		&i.CheckoutSuccessUrl,
+		&i.CheckoutCancelUrl,
+		&i.CheckoutEmail,
+		&i.CheckoutAccountID,
+	)
+	return i, err
+}
+
+const hasAnyPaymentRefund = `-- name: HasAnyPaymentRefund :one
+SELECT EXISTS (SELECT 1 FROM payment_refunds WHERE payment_id = $1)
+`
+
+func (q *Queries) HasAnyPaymentRefund(ctx context.Context, paymentID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasAnyPaymentRefund, paymentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasLegacyPendingCheckoutForHolder = `-- name: HasLegacyPendingCheckoutForHolder :one
+SELECT EXISTS (
+  SELECT 1 FROM payments
+  WHERE holder_user_id = $1 AND method = 'card' AND status = 'pending'
+    AND checkout_invoice_id IS NULL
+)
+`
+
+// Pre-0064 sessions cannot always be associated safely (absorb-fee sessions had no
+// line carrying payment_id). Block a new attempt until Stripe delivers their terminal
+// webhook rather than risk creating another externally live session.
+func (q *Queries) HasLegacyPendingCheckoutForHolder(ctx context.Context, holderUserID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLegacyPendingCheckoutForHolder, holderUserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasSucceededPaymentRefund = `-- name: HasSucceededPaymentRefund :one
+SELECT EXISTS (
+  SELECT 1 FROM payment_refunds WHERE payment_id = $1 AND status = 'succeeded'
+)
+`
+
+func (q *Queries) HasSucceededPaymentRefund(ctx context.Context, paymentID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSucceededPaymentRefund, paymentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listOwedChargesForInvoice = `-- name: ListOwedChargesForInvoice :many
 SELECT id, description, amount_cents FROM charges
-WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at
+WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at, id
+FOR UPDATE
 `
 
 type ListOwedChargesForInvoiceRow struct {
@@ -224,7 +623,106 @@ func (q *Queries) ListOwedChargesForInvoice(ctx context.Context, invoiceID pgtyp
 	return items, nil
 }
 
-const markPaymentChargesPaid = `-- name: MarkPaymentChargesPaid :exec
+const listPaymentCoverage = `-- name: ListPaymentCoverage :many
+WITH refund_states AS (
+  SELECT payment_id,
+         COALESCE(sum(amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS refunded_amount_cents,
+         COALESCE(bool_or(status = 'pending'), false) AS has_pending_refund,
+         COALESCE(bool_or(status = 'requires_action'), false) AS has_action_refund
+  FROM payment_refunds
+  GROUP BY payment_id
+)
+SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
+       p.method, p.status AS payment_status,
+       COALESCE(NULLIF(p.reference, ''), p.stripe_payment_intent_id, '') AS payment_reference,
+       COALESCE(rs.refunded_amount_cents, 0)::bigint AS refunded_amount_cents,
+       CASE
+         WHEN p.status = 'refunded' OR COALESCE(rs.refunded_amount_cents, 0) >= p.amount_cents THEN 'succeeded'
+         WHEN COALESCE(rs.has_action_refund, false) THEN 'requires_action'
+         WHEN COALESCE(rs.has_pending_refund, false) THEN 'pending'
+         WHEN COALESCE(rs.refunded_amount_cents, 0) > 0 THEN 'partial'
+         ELSE 'none'
+       END::text AS refund_status,
+       c.id AS charge_id, c.description, c.amount_cents AS charge_amount_cents,
+       c.status AS charge_status,
+       i.id AS invoice_id, i.invoice_number, i.issued_at
+FROM payments p
+JOIN charges c ON c.payment_id = p.id
+JOIN invoices i ON i.id = c.invoice_id
+LEFT JOIN refund_states rs ON rs.payment_id = p.id
+WHERE p.status IN ('succeeded', 'refunded')
+  AND (
+    $1::uuid IS NULL
+    OR EXISTS (
+      SELECT 1 FROM charges selected
+      WHERE selected.payment_id = p.id AND selected.invoice_id = $1
+    )
+  )
+  AND ($2::uuid IS NULL OR p.holder_user_id = $2)
+ORDER BY p.created_at DESC, i.issued_at, c.created_at
+`
+
+type ListPaymentCoverageParams struct {
+	InvoiceID    pgtype.UUID `json:"invoice_id"`
+	HolderUserID pgtype.UUID `json:"holder_user_id"`
+}
+
+type ListPaymentCoverageRow struct {
+	PaymentID           uuid.UUID          `json:"payment_id"`
+	PaymentAmountCents  int32              `json:"payment_amount_cents"`
+	Method              string             `json:"method"`
+	PaymentStatus       string             `json:"payment_status"`
+	PaymentReference    string             `json:"payment_reference"`
+	RefundedAmountCents int64              `json:"refunded_amount_cents"`
+	RefundStatus        string             `json:"refund_status"`
+	ChargeID            uuid.UUID          `json:"charge_id"`
+	Description         string             `json:"description"`
+	ChargeAmountCents   int32              `json:"charge_amount_cents"`
+	ChargeStatus        string             `json:"charge_status"`
+	InvoiceID           uuid.UUID          `json:"invoice_id"`
+	InvoiceNumber       int32              `json:"invoice_number"`
+	IssuedAt            pgtype.Timestamptz `json:"issued_at"`
+}
+
+// One row per paid/refunded line. Optional invoice/holder selectors limit which
+// payments are expanded, while every charge covered by each selected payment is still
+// returned for an honest whole-payment refund confirmation.
+func (q *Queries) ListPaymentCoverage(ctx context.Context, arg ListPaymentCoverageParams) ([]ListPaymentCoverageRow, error) {
+	rows, err := q.db.Query(ctx, listPaymentCoverage, arg.InvoiceID, arg.HolderUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPaymentCoverageRow
+	for rows.Next() {
+		var i ListPaymentCoverageRow
+		if err := rows.Scan(
+			&i.PaymentID,
+			&i.PaymentAmountCents,
+			&i.Method,
+			&i.PaymentStatus,
+			&i.PaymentReference,
+			&i.RefundedAmountCents,
+			&i.RefundStatus,
+			&i.ChargeID,
+			&i.Description,
+			&i.ChargeAmountCents,
+			&i.ChargeStatus,
+			&i.InvoiceID,
+			&i.InvoiceNumber,
+			&i.IssuedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markPaymentChargesPaid = `-- name: MarkPaymentChargesPaid :execrows
 UPDATE charges SET status='paid', method='card', reference=$3, paid_at=now(), payment_id=$1
 WHERE invoice_id=$2 AND status='owed'
 `
@@ -235,10 +733,13 @@ type MarkPaymentChargesPaidParams struct {
 	Reference string      `json:"reference"`
 }
 
-// Settle every owed line of the invoice this payment covers.
-func (q *Queries) MarkPaymentChargesPaid(ctx context.Context, arg MarkPaymentChargesPaidParams) error {
-	_, err := q.db.Exec(ctx, markPaymentChargesPaid, arg.PaymentID, arg.InvoiceID, arg.Reference)
-	return err
+// Settle the locked, amount-verified owed lines of this Checkout's invoice.
+func (q *Queries) MarkPaymentChargesPaid(ctx context.Context, arg MarkPaymentChargesPaidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentChargesPaid, arg.PaymentID, arg.InvoiceID, arg.Reference)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markPaymentChargesRefunded = `-- name: MarkPaymentChargesRefunded :many
@@ -269,11 +770,17 @@ func (q *Queries) MarkPaymentChargesRefunded(ctx context.Context, paymentID pgty
 }
 
 const markPaymentFailed = `-- name: MarkPaymentFailed :execrows
-UPDATE payments SET status='failed' WHERE id=$1 AND status='pending'
+UPDATE payments SET status='failed', checkout_invoice_id=COALESCE(checkout_invoice_id, $2)
+WHERE id=$1 AND status='pending'
 `
 
-func (q *Queries) MarkPaymentFailed(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, markPaymentFailed, id)
+type MarkPaymentFailedParams struct {
+	ID                uuid.UUID   `json:"id"`
+	CheckoutInvoiceID pgtype.UUID `json:"checkout_invoice_id"`
+}
+
+func (q *Queries) MarkPaymentFailed(ctx context.Context, arg MarkPaymentFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentFailed, arg.ID, arg.CheckoutInvoiceID)
 	if err != nil {
 		return 0, err
 	}
@@ -290,7 +797,7 @@ type MarkPaymentRefundedParams struct {
 	RefundedBy pgtype.UUID `json:"refunded_by"`
 }
 
-// Guarded to 'succeeded' so a re-delivered charge.refunded no-ops.
+// Guarded to 'succeeded' so a re-delivered succeeded refund no-ops.
 func (q *Queries) MarkPaymentRefunded(ctx context.Context, arg MarkPaymentRefundedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markPaymentRefunded, arg.ID, arg.RefundedBy)
 	if err != nil {
@@ -300,22 +807,199 @@ func (q *Queries) MarkPaymentRefunded(ctx context.Context, arg MarkPaymentRefund
 }
 
 const markPaymentSucceeded = `-- name: MarkPaymentSucceeded :execrows
-UPDATE payments SET status='succeeded', succeeded_at=now(), stripe_payment_intent_id=$2
+UPDATE payments SET status='succeeded', succeeded_at=now(), stripe_payment_intent_id=$2,
+  checkout_invoice_id=COALESCE(checkout_invoice_id, $3)
 WHERE id=$1 AND status='pending'
 `
 
 type MarkPaymentSucceededParams struct {
-	ID                    uuid.UUID `json:"id"`
-	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
+	ID                    uuid.UUID   `json:"id"`
+	StripePaymentIntentID *string     `json:"stripe_payment_intent_id"`
+	CheckoutInvoiceID     pgtype.UUID `json:"checkout_invoice_id"`
 }
 
 // Guarded to 'pending' so a re-delivered webhook updates 0 rows and no-ops.
 func (q *Queries) MarkPaymentSucceeded(ctx context.Context, arg MarkPaymentSucceededParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markPaymentSucceeded, arg.ID, arg.StripePaymentIntentID)
+	result, err := q.db.Exec(ctx, markPaymentSucceeded, arg.ID, arg.StripePaymentIntentID, arg.CheckoutInvoiceID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const markUnattachedCheckoutFailed = `-- name: MarkUnattachedCheckoutFailed :execrows
+UPDATE payments SET status = 'failed'
+WHERE id = $1 AND status = 'pending' AND stripe_checkout_session_id IS NULL
+`
+
+// A definitive provider rejection created no Session, so release the durable attempt.
+func (q *Queries) MarkUnattachedCheckoutFailed(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markUnattachedCheckoutFailed, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const restorePaymentAfterFailedRefund = `-- name: RestorePaymentAfterFailedRefund :execrows
+UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
+WHERE id=$1 AND status='refunded'
+`
+
+// Stripe can move a refund from succeeded to failed. Restore the payment ledger only
+// when the service has established that no other whole-refund attempt succeeded.
+func (q *Queries) RestorePaymentAfterFailedRefund(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, restorePaymentAfterFailedRefund, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const restorePaymentChargesAfterFailedRefund = `-- name: RestorePaymentChargesAfterFailedRefund :many
+UPDATE charges SET status='paid', refunded_at=NULL
+WHERE payment_id=$1 AND status='refunded'
+RETURNING invoice_id
+`
+
+func (q *Queries) RestorePaymentChargesAfterFailedRefund(ctx context.Context, paymentID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, restorePaymentChargesAfterFailedRefund, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setPaymentRefundResult = `-- name: SetPaymentRefundResult :one
+UPDATE payment_refunds
+SET stripe_refund_id = COALESCE(stripe_refund_id, $1),
+    status = CASE
+      WHEN status IN ('failed','canceled') THEN status
+      WHEN status = 'succeeded' AND $2 NOT IN ('failed','canceled') THEN status
+      ELSE $2
+    END,
+    updated_at = now()
+WHERE id = $3
+  AND (stripe_refund_id IS NULL OR stripe_refund_id = $1)
+  AND amount_cents = $4 AND currency = $5
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+`
+
+type SetPaymentRefundResultParams struct {
+	StripeRefundID *string     `json:"stripe_refund_id"`
+	Status         interface{} `json:"status"`
+	ID             uuid.UUID   `json:"id"`
+	AmountCents    int32       `json:"amount_cents"`
+	Currency       string      `json:"currency"`
+}
+
+type SetPaymentRefundResultRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// A known Stripe id is immutable. The predicate prevents an event/API race from
+// attaching a different provider refund to this durable attempt.
+func (q *Queries) SetPaymentRefundResult(ctx context.Context, arg SetPaymentRefundResultParams) (SetPaymentRefundResultRow, error) {
+	row := q.db.QueryRow(ctx, setPaymentRefundResult,
+		arg.StripeRefundID,
+		arg.Status,
+		arg.ID,
+		arg.AmountCents,
+		arg.Currency,
+	)
+	var i SetPaymentRefundResultRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const setPaymentRefundStatus = `-- name: SetPaymentRefundStatus :one
+UPDATE payment_refunds
+SET status = CASE
+      WHEN status IN ('failed','canceled') THEN status
+      WHEN status = 'succeeded' AND $1 NOT IN ('failed','canceled') THEN status
+      ELSE $1
+    END,
+    updated_at = now()
+WHERE id = $2
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+`
+
+type SetPaymentRefundStatusParams struct {
+	Status interface{} `json:"status"`
+	ID     uuid.UUID   `json:"id"`
+}
+
+type SetPaymentRefundStatusRow struct {
+	ID             uuid.UUID          `json:"id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Used by charge.refunded compatibility when the charge snapshot lacks a refund id.
+func (q *Queries) SetPaymentRefundStatus(ctx context.Context, arg SetPaymentRefundStatusParams) (SetPaymentRefundStatusRow, error) {
+	row := q.db.QueryRow(ctx, setPaymentRefundStatus, arg.Status, arg.ID)
+	var i SetPaymentRefundStatusRow
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.StripeRefundID,
+		&i.AmountCents,
+		&i.Currency,
+		&i.Status,
+		&i.Source,
+		&i.RequestedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const succeededPaymentRefundTotal = `-- name: SucceededPaymentRefundTotal :one
+SELECT COALESCE(sum(amount_cents), 0)::bigint
+FROM payment_refunds
+WHERE payment_id = $1 AND status = 'succeeded'
+`
+
+func (q *Queries) SucceededPaymentRefundTotal(ctx context.Context, paymentID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, succeededPaymentRefundTotal, paymentID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const voidFeeChargeForPayment = `-- name: VoidFeeChargeForPayment :exec

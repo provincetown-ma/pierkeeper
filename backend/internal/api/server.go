@@ -45,13 +45,21 @@ type Server struct {
 	postmarkWebhookSecret string
 	// stripeWebhookSecret verifies POST /api/v1/webhooks/stripe signatures. Empty ⇒ the
 	// endpoint rejects everything (payments not configured). See stripe_webhook_handler.go.
-	stripeWebhookSecret string
+	stripePublishableKey string
+	stripeWebhookSecret  string
+	// stripeV2WebhookSecret verifies Accounts v2 thin notifications on the separate
+	// /api/v1/webhooks/stripe-v2 destination.
+	stripeV2WebhookSecret string
 }
 
-func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string) *Server {
+func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string, stripeV2WebhookSecrets ...string) *Server {
 	// 128 MB byte-budgeted LRU of rendered raster tiles (depth + sonar). Sized to keep a panning
 	// session's neighborhood hot across zooms (heavy sonar RGBA tiles are ~tens of KB each).
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret}
+	stripeV2WebhookSecret := ""
+	if len(stripeV2WebhookSecrets) > 0 {
+		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
+	}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
@@ -94,3 +102,6 @@ func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTe
 		},
 	}, nil
 }
+
+// SetStripePublishableKey configures browser SDK initialization at runtime.
+func (s *Server) SetStripePublishableKey(key string) { s.stripePublishableKey = key }

@@ -257,6 +257,26 @@ type Payment struct {
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
 	SucceededAt             pgtype.Timestamptz `json:"succeeded_at"`
 	RefundedAt              pgtype.Timestamptz `json:"refunded_at"`
+	CheckoutInvoiceID       pgtype.UUID        `json:"checkout_invoice_id"`
+	CheckoutUrl             *string            `json:"checkout_url"`
+	CheckoutSuccessUrl      *string            `json:"checkout_success_url"`
+	CheckoutCancelUrl       *string            `json:"checkout_cancel_url"`
+	CheckoutEmail           string             `json:"checkout_email"`
+	CheckoutAccountID       *string            `json:"checkout_account_id"`
+}
+
+type PaymentRefund struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	PaymentID      uuid.UUID          `json:"payment_id"`
+	StripeRefundID *string            `json:"stripe_refund_id"`
+	AmountCents    int32              `json:"amount_cents"`
+	Currency       string             `json:"currency"`
+	Status         string             `json:"status"`
+	Source         string             `json:"source"`
+	RequestedBy    pgtype.UUID        `json:"requested_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Permit struct {
@@ -447,12 +467,22 @@ type TenantDomain struct {
 }
 
 type TenantStripeAccount struct {
+	TenantID              uuid.UUID          `json:"tenant_id"`
+	StripeAccountID       string             `json:"stripe_account_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	CardPaymentsStatus    string             `json:"card_payments_status"`
+	PayoutsStatus         string             `json:"payouts_status"`
+	RequirementsDue       int32              `json:"requirements_due"`
+	FutureRequirementsDue int32              `json:"future_requirements_due"`
+	Closed                bool               `json:"closed"`
+}
+
+type TenantStripeAccountCreationIntent struct {
 	TenantID         uuid.UUID          `json:"tenant_id"`
-	StripeAccountID  string             `json:"stripe_account_id"`
-	ChargesEnabled   bool               `json:"charges_enabled"`
-	DetailsSubmitted bool               `json:"details_submitted"`
+	MunicipalityName string             `json:"municipality_name"`
+	ContactEmail     string             `json:"contact_email"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type User struct {

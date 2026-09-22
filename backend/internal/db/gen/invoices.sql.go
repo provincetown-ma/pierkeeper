@@ -130,6 +130,50 @@ func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (GetInvoiceRow, 
 	return i, err
 }
 
+const getInvoiceForCheckout = `-- name: GetInvoiceForCheckout :one
+SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
+       i.issued_at, i.paid_at,
+       u.email AS holder_email, ident.display_name AS holder_name
+FROM invoices i
+JOIN users u ON u.id = i.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE i.id = $1
+FOR UPDATE OF i
+`
+
+type GetInvoiceForCheckoutRow struct {
+	ID              uuid.UUID          `json:"id"`
+	InvoiceNumber   int32              `json:"invoice_number"`
+	HolderUserID    uuid.UUID          `json:"holder_user_id"`
+	Status          string             `json:"status"`
+	Memo            string             `json:"memo"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	IssuedAt        pgtype.Timestamptz `json:"issued_at"`
+	PaidAt          pgtype.Timestamptz `json:"paid_at"`
+	HolderEmail     string             `json:"holder_email"`
+	HolderName      *string            `json:"holder_name"`
+}
+
+// Serializes local Checkout-attempt preparation and every competing invoice mutation.
+// The durable attempt commits before the provider call begins.
+func (q *Queries) GetInvoiceForCheckout(ctx context.Context, id uuid.UUID) (GetInvoiceForCheckoutRow, error) {
+	row := q.db.QueryRow(ctx, getInvoiceForCheckout, id)
+	var i GetInvoiceForCheckoutRow
+	err := row.Scan(
+		&i.ID,
+		&i.InvoiceNumber,
+		&i.HolderUserID,
+		&i.Status,
+		&i.Memo,
+		&i.CreatedByUserID,
+		&i.IssuedAt,
+		&i.PaidAt,
+		&i.HolderEmail,
+		&i.HolderName,
+	)
+	return i, err
+}
+
 const listChargesForInvoice = `-- name: ListChargesForInvoice :many
 SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, payment_id, description,
        amount_cents, gl_code, status, method, reference, paid_at, created_at
@@ -298,7 +342,7 @@ func (q *Queries) ListInvoicesForTenant(ctx context.Context, status *string) ([]
 	return items, nil
 }
 
-const markInvoiceChargesPaid = `-- name: MarkInvoiceChargesPaid :exec
+const markInvoiceChargesPaid = `-- name: MarkInvoiceChargesPaid :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
   recorded_by=$5, payment_id=$4
 WHERE invoice_id=$1 AND status='owed'
@@ -312,15 +356,18 @@ type MarkInvoiceChargesPaidParams struct {
 	RecordedBy pgtype.UUID `json:"recorded_by"`
 }
 
-func (q *Queries) MarkInvoiceChargesPaid(ctx context.Context, arg MarkInvoiceChargesPaidParams) error {
-	_, err := q.db.Exec(ctx, markInvoiceChargesPaid,
+func (q *Queries) MarkInvoiceChargesPaid(ctx context.Context, arg MarkInvoiceChargesPaidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markInvoiceChargesPaid,
 		arg.InvoiceID,
 		arg.Method,
 		arg.Reference,
 		arg.PaymentID,
 		arg.RecordedBy,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextInvoiceNumber = `-- name: NextInvoiceNumber :one

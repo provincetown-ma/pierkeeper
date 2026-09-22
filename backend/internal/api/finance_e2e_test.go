@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 )
 
 // TestGLCodeRegistryE2E exercises the GL-code registry: find-or-create semantics,
@@ -221,8 +224,9 @@ func TestFinanceSettingsE2E(t *testing.T) {
 	}
 }
 
-// TestStripeConnectE2E covers onboarding against the FakeProvider: connect creates the
-// account once (idempotent), status refreshes flags from the provider and persists them.
+// TestStripeConnectE2E covers onboarding against the FakeProvider: a lost create
+// response is safe to retry even after mutable tenant details change, connect creates
+// the account once, and status refreshes provider state and persists it.
 func TestStripeConnectE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
@@ -234,10 +238,14 @@ func TestStripeConnectE2E(t *testing.T) {
 	}
 
 	type status struct {
-		Configured       bool `json:"configured"`
-		Connected        bool `json:"connected"`
-		ChargesEnabled   bool `json:"chargesEnabled"`
-		DetailsSubmitted bool `json:"detailsSubmitted"`
+		Configured            bool   `json:"configured"`
+		Connected             bool   `json:"connected"`
+		CanAcceptPayments     bool   `json:"canAcceptPayments"`
+		Readiness             string `json:"readiness"`
+		CardPaymentsStatus    string `json:"cardPaymentsStatus"`
+		PayoutsStatus         string `json:"payoutsStatus"`
+		RequirementsDue       int    `json:"requirementsDue"`
+		FutureRequirementsDue int    `json:"futureRequirementsDue"`
 	}
 
 	// Before connecting: configured (the test server has a provider), not connected.
@@ -247,13 +255,38 @@ func TestStripeConnectE2E(t *testing.T) {
 		t.Fatalf("pre-connect status: %+v", st)
 	}
 
-	// Connect creates the Express account + returns the hosted onboarding URL.
-	var conn struct {
-		Url string `json:"url"`
+	// Simulate Stripe creating the account while its response is lost. The first
+	// request must retain a durable creation intent, not a local account mapping.
+	e.fakeStripe.FailNextAccountResponse(errors.New("response lost after account creation"))
+	if r := admin.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 500 {
+		t.Fatalf("lost create response expected 500, got %d", r.StatusCode)
 	}
-	decode(t, admin.post("/api/v1/admin/finance/connect", obj()), &conn)
-	if conn.Url == "" {
-		t.Fatalf("connect returned no URL")
+	var frozenName, frozenEmail string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT municipality_name, contact_email FROM tenant_stripe_account_creation_intents WHERE tenant_id=$1`, e.tenantID).
+		Scan(&frozenName, &frozenEmail); err != nil {
+		t.Fatalf("durable account creation intent: %v", err)
+	}
+	if frozenName != "Provincetown" || frozenEmail != e.adminEmail {
+		t.Fatalf("frozen creation fields = %q, %q", frozenName, frozenEmail)
+	}
+	if _, err := e.superPool.Exec(context.Background(),
+		`UPDATE tenants SET name='Renamed after Stripe response loss' WHERE id=$1`, e.tenantID); err != nil {
+		t.Fatalf("rename tenant between retries: %v", err)
+	}
+
+	// Retrying uses the frozen parameters with the stable idempotency key, recovers
+	// the original Accounts v2 merchant, and returns a embedded onboarding secret.
+	var conn struct {
+		ClientSecret string `json:"clientSecret"`
+	}
+	response := admin.post("/api/v1/admin/finance/connect", obj())
+	if response.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("onboarding credentials must not be cached")
+	}
+	decode(t, response, &conn)
+	if conn.ClientSecret == "" {
+		t.Fatalf("connect returned no client secret")
 	}
 	var acctID string
 	if err := e.superPool.QueryRow(context.Background(),
@@ -263,10 +296,26 @@ func TestStripeConnectE2E(t *testing.T) {
 	if acctID == "" {
 		t.Fatal("connect should insert a tenant_stripe_accounts row")
 	}
+	if len(e.fakeStripe.AccountRequests) != 1 {
+		t.Fatalf("account create calls: %d", len(e.fakeStripe.AccountRequests))
+	}
+	created := e.fakeStripe.AccountRequests[0]
+	if created.MunicipalityName != frozenName || created.ContactEmail != frozenEmail ||
+		created.TenantID != e.tenantID.String() ||
+		created.IdempotencyKey != "hm-connect-account:"+e.tenantID.String() {
+		t.Fatalf("account create identity/idempotency: %+v", created)
+	}
+	var n int
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT count(*) FROM tenant_stripe_account_creation_intents WHERE tenant_id=$1`, e.tenantID).Scan(&n); err != nil {
+		t.Fatalf("count account creation intents: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("successful recovery must delete the creation intent, got %d", n)
+	}
 
 	// A second connect reuses the SAME account (fresh link, no duplicate row).
 	decode(t, admin.post("/api/v1/admin/finance/connect", obj()), &conn)
-	var n int
 	if err := e.superPool.QueryRow(context.Background(),
 		`SELECT count(*) FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).Scan(&n); err != nil {
 		t.Fatalf("count rows: %v", err)
@@ -274,19 +323,24 @@ func TestStripeConnectE2E(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("second connect must reuse the account, got %d rows", n)
 	}
+	if len(e.fakeStripe.AccountRequests) != 1 {
+		t.Fatalf("second connect should not recreate the Stripe account: %d calls", len(e.fakeStripe.AccountRequests))
+	}
 
 	// Simulate Stripe-side onboarding completing; status refreshes AND persists.
 	e.fakeStripe.SetFlags(acctID, true, true)
 	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
-	if !st.Connected || !st.ChargesEnabled || !st.DetailsSubmitted {
+	if !st.Connected || !st.CanAcceptPayments || st.Readiness != finance.ReadinessReady ||
+		st.CardPaymentsStatus != finance.CapabilityActive || st.PayoutsStatus != finance.CapabilityActive {
 		t.Fatalf("post-onboarding status: %+v", st)
 	}
-	var charges bool
+	var cardStatus, payoutsStatus string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT charges_enabled FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).Scan(&charges); err != nil {
+		`SELECT card_payments_status, payouts_status FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).
+		Scan(&cardStatus, &payoutsStatus); err != nil {
 		t.Fatalf("read persisted flags: %v", err)
 	}
-	if !charges {
+	if cardStatus != finance.CapabilityActive || payoutsStatus != finance.CapabilityActive {
 		t.Fatal("status refresh should persist the provider flags")
 	}
 
@@ -296,5 +350,39 @@ func TestStripeConnectE2E(t *testing.T) {
 	user.post("/api/v1/auth/register", obj("email", "connplain@x.test", "password", "supersecret12"))
 	if r := user.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 403 {
 		t.Fatalf("non-admin connect expected 403, got %d", r.StatusCode)
+	}
+}
+
+// Once the Accounts v2 idempotency window has elapsed, Harbor Master cannot
+// know whether Stripe created the account after a lost response. Reusing the
+// key could create a duplicate, so an unresolved intent must stop before any
+// provider call and remain available for operator reconciliation.
+func TestStripeConnectExpiredCreationIntentFailsClosed(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO tenant_stripe_account_creation_intents
+		    (tenant_id, municipality_name, contact_email, created_at)
+		VALUES ($1, 'Provincetown', $2, now() - interval '30 days')`,
+		e.tenantID, e.adminEmail); err != nil {
+		t.Fatalf("seed expired creation intent: %v", err)
+	}
+
+	svc := finance.NewService(e.store, e.fakeStripe)
+	_, err := svc.Connect(ctx, e.tenantID, "Changed Town", "changed-admin@example.test")
+	if !errors.Is(err, finance.ErrAccountCreationIntentExpired) {
+		t.Fatalf("connect error = %v, want ErrAccountCreationIntentExpired", err)
+	}
+	if len(e.fakeStripe.AccountRequests) != 0 {
+		t.Fatalf("expired intent must fail before provider create, got %d calls", len(e.fakeStripe.AccountRequests))
+	}
+	var intentCount int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM tenant_stripe_account_creation_intents WHERE tenant_id=$1`, e.tenantID).
+		Scan(&intentCount); err != nil {
+		t.Fatalf("count expired creation intents: %v", err)
+	}
+	if intentCount != 1 {
+		t.Fatalf("expired intent must remain for reconciliation, got %d rows", intentCount)
 	}
 }

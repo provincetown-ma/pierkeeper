@@ -6,6 +6,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
+import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 
@@ -25,6 +26,7 @@ export default function AdminFinances() {
   usePageTitle("Finances");
   const flash = useFlash();
   const fe = useFormErrors();
+  const [onboarding, setOnboarding] = useState<components["schemas"]["ConnectResponse"] | null>(null);
 
   const [status, setStatus] = useState<FinanceStatus | null>(null);
   const [codes, setCodes] = useState<GLCode[]>([]);
@@ -64,24 +66,27 @@ export default function AdminFinances() {
     }
     setLoaded(true);
   }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
 
-  async function connect() {
+  const connect = useCallback(async () => {
     setConnecting(true);
-    const { data, response } = await api.POST("/admin/finance/connect", {});
-    setConnecting(false);
-    if (response.status === 503) {
-      flash.error("Online payments aren't configured on the server yet.");
-      return;
-    }
-    if (!response.ok || !data?.url) {
-      flash.error("Couldn't start Stripe onboarding. Please try again.");
-      return;
-    }
-    window.location.assign(data.url);
-  }
+    try {
+      const { data, response } = await api.POST("/admin/finance/connect", {});
+      if (response.status === 503) {
+        flash.error("Online payments aren't configured on the server yet.");
+        return;
+      }
+      if (response.status === 409) {
+        flash.error("Stripe may have created this account, but Harbor Master couldn't confirm it. Contact support before trying again.");
+        return;
+      }
+      if (!response.ok || !data?.clientSecret || !data.publishableKey) throw new Error("unavailable");
+      setOnboarding(data);
+    } catch {
+      flash.error("Couldn't start bank account setup. Please try again.");
+    } finally { setConnecting(false); }
+  }, [flash]);
+
+  useEffect(() => { void load(); }, [load]);
 
   // The combobox's inline create (shared with the fee form below).
   const createGLCode = useCallback(
@@ -159,28 +164,58 @@ export default function AdminFinances() {
   const statusLine = (st: FinanceStatus) => {
     if (!st.configured)
       return <p className="text-sm text-slate-500">Online payments aren't configured on the server yet. Set the Stripe keys to enable card payments.</p>;
-    if (!st.connected)
+    const onboardingButton = (label: string) => (
+      <Button type="button" onClick={() => void connect()} disabled={connecting}>
+        {connecting ? "Starting…" : label}
+      </Button>
+    );
+    if (st.readiness === "not_connected")
       return (
         <div className="space-y-3">
           <p className="text-sm text-slate-600">
             Connect the municipality's bank account so boaters can pay online. Stripe collects the bank
             details and identity information; funds settle directly to the town's account.
           </p>
-          <Button type="button" onClick={() => void connect()} disabled={connecting}>
-            {connecting ? "Starting…" : "Connect bank account"}
-          </Button>
+          {onboardingButton("Connect bank account")}
         </div>
       );
-    if (!st.chargesEnabled)
+    if (st.readiness === "action_required")
       return (
         <div className="space-y-3">
-          <p className="text-sm text-amber-700">Onboarding started — finish setting up with Stripe to accept payments.</p>
-          <Button type="button" onClick={() => void connect()} disabled={connecting}>
-            {connecting ? "Starting…" : "Resume onboarding"}
-          </Button>
+          <p className="text-sm text-amber-700">
+            {st.canAcceptPayments
+              ? "Payments are active, but Stripe needs additional information from the municipality."
+              : "Stripe needs more information before the municipality can accept and receive payments."}
+          </p>
+          {onboardingButton("Provide Stripe details")}
         </div>
       );
-    return <p className="text-sm text-emerald-700 font-medium">Ready to accept payments ✓</p>;
+    if (st.readiness === "pending")
+      return <p className="text-sm text-amber-700">Stripe is reviewing the municipality's information. No action is needed right now.</p>;
+    if (st.readiness === "restricted")
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-red-700">Stripe has restricted card payments or payouts. Review the Stripe setup for next steps.</p>
+          {onboardingButton("Review Stripe setup")}
+        </div>
+      );
+    if (st.readiness === "unsupported")
+      return <p className="text-sm text-red-700">Stripe can't support this account's current business or country details. Contact Stripe support.</p>;
+    if (st.readiness === "closed")
+      return <p className="text-sm text-red-700">This Stripe account is closed and can't accept payments.</p>;
+    if (st.readiness === "ready")
+      return (
+        <div className="space-y-3">
+          <p className="text-sm text-emerald-700 font-medium">Ready to accept payments ✓</p>
+          {st.futureRequirementsDue > 0 && (
+            <>
+              <p className="text-sm text-amber-700">Stripe will need additional information in the future. Review it before it becomes due.</p>
+              {onboardingButton("Review future Stripe requirements")}
+            </>
+          )}
+        </div>
+      );
+    return <p className="text-sm text-slate-500">Stripe account status is temporarily unavailable. Try again shortly.</p>;
   };
 
   return (
@@ -198,7 +233,7 @@ export default function AdminFinances() {
         <div className="space-y-6">
           <section className="rounded-xl border bg-white p-5 space-y-3">
             <h2 className="font-semibold text-slate-800">Online payments</h2>
-            {status && statusLine(status)}
+            {onboarding ? <BankOnboarding session={onboarding} onExit={() => { setOnboarding(null); void load(); }} /> : status && statusLine(status)}
           </section>
 
           <section className="rounded-xl border bg-white p-5 space-y-4">

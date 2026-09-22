@@ -151,6 +151,54 @@ func (e BuiltInVesselFieldType) Valid() bool {
 	}
 }
 
+// Defines values for ChargeKind.
+const (
+	ConvenienceFee ChargeKind = "convenience_fee"
+	Manual         ChargeKind = "manual"
+	PermitFee      ChargeKind = "permit_fee"
+	WaitlistFee    ChargeKind = "waitlist_fee"
+)
+
+// Valid indicates whether the value is a known member of the ChargeKind enum.
+func (e ChargeKind) Valid() bool {
+	switch e {
+	case ConvenienceFee:
+		return true
+	case Manual:
+		return true
+	case PermitFee:
+		return true
+	case WaitlistFee:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChargeStatus.
+const (
+	ChargeStatusOwed     ChargeStatus = "owed"
+	ChargeStatusPaid     ChargeStatus = "paid"
+	ChargeStatusRefunded ChargeStatus = "refunded"
+	ChargeStatusVoid     ChargeStatus = "void"
+)
+
+// Valid indicates whether the value is a known member of the ChargeStatus enum.
+func (e ChargeStatus) Valid() bool {
+	switch e {
+	case ChargeStatusOwed:
+		return true
+	case ChargeStatusPaid:
+		return true
+	case ChargeStatusRefunded:
+		return true
+	case ChargeStatusVoid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CheckoutStatusStatus.
 const (
 	CheckoutStatusStatusFailed    CheckoutStatusStatus = "failed"
@@ -187,6 +235,99 @@ func (e FinanceSettingsConvenienceFeeMode) Valid() bool {
 	case Absorb:
 		return true
 	case PassThrough:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FinanceStatusCardPaymentsStatus.
+const (
+	FinanceStatusCardPaymentsStatusActive      FinanceStatusCardPaymentsStatus = "active"
+	FinanceStatusCardPaymentsStatusPending     FinanceStatusCardPaymentsStatus = "pending"
+	FinanceStatusCardPaymentsStatusRestricted  FinanceStatusCardPaymentsStatus = "restricted"
+	FinanceStatusCardPaymentsStatusUnknown     FinanceStatusCardPaymentsStatus = "unknown"
+	FinanceStatusCardPaymentsStatusUnsupported FinanceStatusCardPaymentsStatus = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the FinanceStatusCardPaymentsStatus enum.
+func (e FinanceStatusCardPaymentsStatus) Valid() bool {
+	switch e {
+	case FinanceStatusCardPaymentsStatusActive:
+		return true
+	case FinanceStatusCardPaymentsStatusPending:
+		return true
+	case FinanceStatusCardPaymentsStatusRestricted:
+		return true
+	case FinanceStatusCardPaymentsStatusUnknown:
+		return true
+	case FinanceStatusCardPaymentsStatusUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FinanceStatusPayoutsStatus.
+const (
+	FinanceStatusPayoutsStatusActive      FinanceStatusPayoutsStatus = "active"
+	FinanceStatusPayoutsStatusPending     FinanceStatusPayoutsStatus = "pending"
+	FinanceStatusPayoutsStatusRestricted  FinanceStatusPayoutsStatus = "restricted"
+	FinanceStatusPayoutsStatusUnknown     FinanceStatusPayoutsStatus = "unknown"
+	FinanceStatusPayoutsStatusUnsupported FinanceStatusPayoutsStatus = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the FinanceStatusPayoutsStatus enum.
+func (e FinanceStatusPayoutsStatus) Valid() bool {
+	switch e {
+	case FinanceStatusPayoutsStatusActive:
+		return true
+	case FinanceStatusPayoutsStatusPending:
+		return true
+	case FinanceStatusPayoutsStatusRestricted:
+		return true
+	case FinanceStatusPayoutsStatusUnknown:
+		return true
+	case FinanceStatusPayoutsStatusUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FinanceStatusReadiness.
+const (
+	FinanceStatusReadinessActionRequired FinanceStatusReadiness = "action_required"
+	FinanceStatusReadinessClosed         FinanceStatusReadiness = "closed"
+	FinanceStatusReadinessNotConfigured  FinanceStatusReadiness = "not_configured"
+	FinanceStatusReadinessNotConnected   FinanceStatusReadiness = "not_connected"
+	FinanceStatusReadinessPending        FinanceStatusReadiness = "pending"
+	FinanceStatusReadinessReady          FinanceStatusReadiness = "ready"
+	FinanceStatusReadinessRestricted     FinanceStatusReadiness = "restricted"
+	FinanceStatusReadinessUnknown        FinanceStatusReadiness = "unknown"
+	FinanceStatusReadinessUnsupported    FinanceStatusReadiness = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the FinanceStatusReadiness enum.
+func (e FinanceStatusReadiness) Valid() bool {
+	switch e {
+	case FinanceStatusReadinessActionRequired:
+		return true
+	case FinanceStatusReadinessClosed:
+		return true
+	case FinanceStatusReadinessNotConfigured:
+		return true
+	case FinanceStatusReadinessNotConnected:
+		return true
+	case FinanceStatusReadinessPending:
+		return true
+	case FinanceStatusReadinessReady:
+		return true
+	case FinanceStatusReadinessRestricted:
+		return true
+	case FinanceStatusReadinessUnknown:
+		return true
+	case FinanceStatusReadinessUnsupported:
 		return true
 	default:
 		return false
@@ -241,6 +382,75 @@ func (e InvoiceStatus) Valid() bool {
 	}
 }
 
+// Defines values for InvoicePaymentMethod.
+const (
+	InvoicePaymentMethodCard  InvoicePaymentMethod = "card"
+	InvoicePaymentMethodCash  InvoicePaymentMethod = "cash"
+	InvoicePaymentMethodCheck InvoicePaymentMethod = "check"
+	InvoicePaymentMethodOther InvoicePaymentMethod = "other"
+)
+
+// Valid indicates whether the value is a known member of the InvoicePaymentMethod enum.
+func (e InvoicePaymentMethod) Valid() bool {
+	switch e {
+	case InvoicePaymentMethodCard:
+		return true
+	case InvoicePaymentMethodCash:
+		return true
+	case InvoicePaymentMethodCheck:
+		return true
+	case InvoicePaymentMethodOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvoicePaymentRefundStatus.
+const (
+	InvoicePaymentRefundStatusNone           InvoicePaymentRefundStatus = "none"
+	InvoicePaymentRefundStatusPartial        InvoicePaymentRefundStatus = "partial"
+	InvoicePaymentRefundStatusPending        InvoicePaymentRefundStatus = "pending"
+	InvoicePaymentRefundStatusRequiresAction InvoicePaymentRefundStatus = "requires_action"
+	InvoicePaymentRefundStatusSucceeded      InvoicePaymentRefundStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the InvoicePaymentRefundStatus enum.
+func (e InvoicePaymentRefundStatus) Valid() bool {
+	switch e {
+	case InvoicePaymentRefundStatusNone:
+		return true
+	case InvoicePaymentRefundStatusPartial:
+		return true
+	case InvoicePaymentRefundStatusPending:
+		return true
+	case InvoicePaymentRefundStatusRequiresAction:
+		return true
+	case InvoicePaymentRefundStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvoicePaymentStatus.
+const (
+	InvoicePaymentStatusRefunded  InvoicePaymentStatus = "refunded"
+	InvoicePaymentStatusSucceeded InvoicePaymentStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the InvoicePaymentStatus enum.
+func (e InvoicePaymentStatus) Valid() bool {
+	switch e {
+	case InvoicePaymentStatusRefunded:
+		return true
+	case InvoicePaymentStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MapSettingsDepthUnit.
 const (
 	MapSettingsDepthUnitFt MapSettingsDepthUnit = "ft"
@@ -253,6 +463,24 @@ func (e MapSettingsDepthUnit) Valid() bool {
 	case MapSettingsDepthUnitFt:
 		return true
 	case MapSettingsDepthUnitM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentCoverageChargeStatus.
+const (
+	PaymentCoverageChargeStatusPaid     PaymentCoverageChargeStatus = "paid"
+	PaymentCoverageChargeStatusRefunded PaymentCoverageChargeStatus = "refunded"
+)
+
+// Valid indicates whether the value is a known member of the PaymentCoverageChargeStatus enum.
+func (e PaymentCoverageChargeStatus) Valid() bool {
+	switch e {
+	case PaymentCoverageChargeStatusPaid:
+		return true
+	case PaymentCoverageChargeStatusRefunded:
 		return true
 	default:
 		return false
@@ -900,22 +1128,22 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 
 // Defines values for ListInvoicesParamsStatus.
 const (
-	Open     ListInvoicesParamsStatus = "open"
-	Paid     ListInvoicesParamsStatus = "paid"
-	Refunded ListInvoicesParamsStatus = "refunded"
-	Void     ListInvoicesParamsStatus = "void"
+	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
+	ListInvoicesParamsStatusPaid     ListInvoicesParamsStatus = "paid"
+	ListInvoicesParamsStatusRefunded ListInvoicesParamsStatus = "refunded"
+	ListInvoicesParamsStatusVoid     ListInvoicesParamsStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
 func (e ListInvoicesParamsStatus) Valid() bool {
 	switch e {
-	case Open:
+	case ListInvoicesParamsStatusOpen:
 		return true
-	case Paid:
+	case ListInvoicesParamsStatusPaid:
 		return true
-	case Refunded:
+	case ListInvoicesParamsStatusRefunded:
 		return true
-	case Void:
+	case ListInvoicesParamsStatusVoid:
 		return true
 	default:
 		return false
@@ -924,19 +1152,19 @@ func (e ListInvoicesParamsStatus) Valid() bool {
 
 // Defines values for RecordInvoicePaymentJSONBodyMethod.
 const (
-	Cash  RecordInvoicePaymentJSONBodyMethod = "cash"
-	Check RecordInvoicePaymentJSONBodyMethod = "check"
-	Other RecordInvoicePaymentJSONBodyMethod = "other"
+	RecordInvoicePaymentJSONBodyMethodCash  RecordInvoicePaymentJSONBodyMethod = "cash"
+	RecordInvoicePaymentJSONBodyMethodCheck RecordInvoicePaymentJSONBodyMethod = "check"
+	RecordInvoicePaymentJSONBodyMethodOther RecordInvoicePaymentJSONBodyMethod = "other"
 )
 
 // Valid indicates whether the value is a known member of the RecordInvoicePaymentJSONBodyMethod enum.
 func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
 	switch e {
-	case Cash:
+	case RecordInvoicePaymentJSONBodyMethodCash:
 		return true
-	case Check:
+	case RecordInvoicePaymentJSONBodyMethodCheck:
 		return true
-	case Other:
+	case RecordInvoicePaymentJSONBodyMethodOther:
 		return true
 	default:
 		return false
@@ -1274,32 +1502,39 @@ type Charge struct {
 	GlCode        string              `json:"glCode"`
 	Id            openapi_types.UUID  `json:"id"`
 	InvoiceId     *openapi_types.UUID `json:"invoiceId,omitempty"`
-	Kind          string              `json:"kind"`
+	Kind          ChargeKind          `json:"kind"`
 	Method        *string             `json:"method,omitempty"`
 	PaidAt        *time.Time          `json:"paidAt,omitempty"`
 
-	// PaymentId set once the line is settled
+	// PaymentId associated payment (pending convenience fee or settled line)
 	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
 	PermitId  *openapi_types.UUID `json:"permitId,omitempty"`
 	Reference *string             `json:"reference,omitempty"`
-
-	// Status owed | paid | void
-	Status string `json:"status"`
+	Status    ChargeStatus        `json:"status"`
 }
+
+// ChargeKind defines model for Charge.Kind.
+type ChargeKind string
+
+// ChargeStatus defines model for Charge.Status.
+type ChargeStatus string
 
 // CheckoutStart defines model for CheckoutStart.
 type CheckoutStart struct {
-	SessionId string `json:"sessionId"`
+	// AccountId connected account for Stripe.js direct charges
+	AccountId string `json:"accountId"`
 
-	// Url the Stripe-hosted page to redirect the payer to
-	Url string `json:"url"`
+	// ClientSecret Checkout Session secret; never persist or log
+	ClientSecret   string `json:"clientSecret"`
+	PublishableKey string `json:"publishableKey"`
+	SessionId      string `json:"sessionId"`
 }
 
 // CheckoutStatus defines model for CheckoutStatus.
 type CheckoutStatus struct {
 	AmountCents int `json:"amountCents"`
 
-	// InvoiceId set once the payment settles
+	// InvoiceId the invoice this Checkout attempt priced
 	InvoiceId *openapi_types.UUID  `json:"invoiceId,omitempty"`
 	Status    CheckoutStatusStatus `json:"status"`
 }
@@ -1309,8 +1544,9 @@ type CheckoutStatusStatus string
 
 // ConnectResponse defines model for ConnectResponse.
 type ConnectResponse struct {
-	// Url the Stripe-hosted onboarding URL to redirect the admin to
-	Url string `json:"url"`
+	// ClientSecret short-lived Account Session secret; never persist or log
+	ClientSecret   string `json:"clientSecret"`
+	PublishableKey string `json:"publishableKey"`
 }
 
 // CreateAdminRequest defines model for CreateAdminRequest.
@@ -1449,16 +1685,38 @@ type FinanceSettingsConvenienceFeeMode string
 
 // FinanceStatus defines model for FinanceStatus.
 type FinanceStatus struct {
-	// ChargesEnabled Stripe onboarding complete — the account can accept payments
-	ChargesEnabled bool `json:"chargesEnabled"`
+	// CanAcceptPayments both card payments and payouts are active and the account is open
+	CanAcceptPayments  bool                            `json:"canAcceptPayments"`
+	CardPaymentsStatus FinanceStatusCardPaymentsStatus `json:"cardPaymentsStatus"`
+
+	// Closed Stripe has closed the connected account
+	Closed bool `json:"closed"`
 
 	// Configured the server has Stripe keys
 	Configured bool `json:"configured"`
 
 	// Connected a Stripe connected account exists for this municipality
-	Connected        bool `json:"connected"`
-	DetailsSubmitted bool `json:"detailsSubmitted"`
+	Connected bool `json:"connected"`
+
+	// FutureRequirementsDue eventual merchant requirements awaiting municipality action
+	FutureRequirementsDue int                        `json:"futureRequirementsDue"`
+	PayoutsStatus         FinanceStatusPayoutsStatus `json:"payoutsStatus"`
+
+	// Readiness the administrator-facing Accounts v2 onboarding/readiness state
+	Readiness FinanceStatusReadiness `json:"readiness"`
+
+	// RequirementsDue current or past-due merchant requirements awaiting municipality action
+	RequirementsDue int `json:"requirementsDue"`
 }
+
+// FinanceStatusCardPaymentsStatus defines model for FinanceStatus.CardPaymentsStatus.
+type FinanceStatusCardPaymentsStatus string
+
+// FinanceStatusPayoutsStatus defines model for FinanceStatus.PayoutsStatus.
+type FinanceStatusPayoutsStatus string
+
+// FinanceStatusReadiness the administrator-facing Accounts v2 onboarding/readiness state
+type FinanceStatusReadiness string
 
 // GLCode defines model for GLCode.
 type GLCode struct {
@@ -1603,8 +1861,8 @@ type Invoice struct {
 	// Payable open, has a balance, and this municipality can accept cards
 	Payable *bool `json:"payable,omitempty"`
 
-	// PaymentId the settled payment to refund, when any
-	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
+	// Payments payment-scoped refund summaries associated with this invoice
+	Payments []InvoicePayment `json:"payments"`
 
 	// Reference Human-readable per-tenant invoice number
 	Reference string        `json:"reference"`
@@ -1623,6 +1881,34 @@ type InvoiceLineInput struct {
 	Description string             `json:"description"`
 	GlCodeId    openapi_types.UUID `json:"glCodeId"`
 }
+
+// InvoicePayment defines model for InvoicePayment.
+type InvoicePayment struct {
+	// AmountCents full payment amount, potentially spanning several invoices
+	AmountCents int `json:"amountCents"`
+
+	// Charges every charge reversed by refunding this payment
+	Charges   []PaymentCoverageCharge `json:"charges"`
+	Id        openapi_types.UUID      `json:"id"`
+	Method    InvoicePaymentMethod    `json:"method"`
+	Reference string                  `json:"reference"`
+
+	// RefundStatus derived lifecycle for whole-payment refund UI
+	RefundStatus InvoicePaymentRefundStatus `json:"refundStatus"`
+
+	// RefundedAmountCents sum of succeeded Stripe refund components; can be partial after a Dashboard refund
+	RefundedAmountCents int                  `json:"refundedAmountCents"`
+	Status              InvoicePaymentStatus `json:"status"`
+}
+
+// InvoicePaymentMethod defines model for InvoicePayment.Method.
+type InvoicePaymentMethod string
+
+// InvoicePaymentRefundStatus derived lifecycle for whole-payment refund UI
+type InvoicePaymentRefundStatus string
+
+// InvoicePaymentStatus defines model for InvoicePayment.Status.
+type InvoicePaymentStatus string
 
 // KnownMunicipality defines model for KnownMunicipality.
 type KnownMunicipality struct {
@@ -1822,6 +2108,19 @@ type OutstandingItem struct {
 	// Type text|number|date|select|boolean|address|document
 	Type string `json:"type"`
 }
+
+// PaymentCoverageCharge defines model for PaymentCoverageCharge.
+type PaymentCoverageCharge struct {
+	AmountCents      int                         `json:"amountCents"`
+	Description      string                      `json:"description"`
+	Id               openapi_types.UUID          `json:"id"`
+	InvoiceId        openapi_types.UUID          `json:"invoiceId"`
+	InvoiceReference string                      `json:"invoiceReference"`
+	Status           PaymentCoverageChargeStatus `json:"status"`
+}
+
+// PaymentCoverageChargeStatus defines model for PaymentCoverageCharge.Status.
+type PaymentCoverageChargeStatus string
 
 // PendingCount defines model for PendingCount.
 type PendingCount struct {
@@ -2866,7 +3165,7 @@ type ServerInterface interface {
 	// Save the municipality's finance settings (admin)
 	// (PUT /admin/finance-settings)
 	SaveFinanceSettings(w http.ResponseWriter, r *http.Request)
-	// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(w http.ResponseWriter, r *http.Request)
 	// Stripe Connect status for this municipality (admin)
@@ -2902,7 +3201,7 @@ type ServerInterface interface {
 	// Every invoice for the municipality (admin)
 	// (GET /admin/invoices)
 	ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams)
-	// Create + email a manual/ad-hoc invoice (admin)
+	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(w http.ResponseWriter, r *http.Request)
 	// Record one offline payment settling every owed line (admin)
@@ -3187,7 +3486,7 @@ type ServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card (holder)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The full harbor render payload (public; tenant required)
@@ -3370,7 +3669,7 @@ func (_ Unimplemented) SaveFinanceSettings(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 // (POST /admin/finance/connect)
 func (_ Unimplemented) ConnectFinance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -3440,7 +3739,7 @@ func (_ Unimplemented) ListInvoices(w http.ResponseWriter, r *http.Request, para
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Create + email a manual/ad-hoc invoice (admin)
+// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 // (POST /admin/invoices)
 func (_ Unimplemented) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -3988,7 +4287,7 @@ func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+// Open an in-app Stripe Elements session to pay this invoice by card (holder)
 // (POST /invoices/{id}/checkout)
 func (_ Unimplemented) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8364,6 +8663,14 @@ func (response RecordChargePayment403Response) VisitRecordChargePaymentResponse(
 	return nil
 }
 
+type RecordChargePayment409Response struct {
+}
+
+func (response RecordChargePayment409Response) VisitRecordChargePaymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type VoidChargeRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -8393,6 +8700,14 @@ type VoidCharge403Response struct {
 
 func (response VoidCharge403Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type VoidCharge409Response struct {
+}
+
+func (response VoidCharge409Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -8643,6 +8958,14 @@ type ConnectFinance403Response struct {
 
 func (response ConnectFinance403Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type ConnectFinance409Response struct {
+}
+
+func (response ConnectFinance409Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
 	return nil
 }
 
@@ -12397,6 +12720,14 @@ func (response CancelCheckout404Response) VisitCancelCheckoutResponse(w http.Res
 	return nil
 }
 
+type CancelCheckout409Response struct {
+}
+
+func (response CancelCheckout409Response) VisitCancelCheckoutResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
 type GetCheckoutStatusRequestObject struct {
 	Params GetCheckoutStatusParams
 }
@@ -13477,7 +13808,7 @@ type StrictServerInterface interface {
 	// Save the municipality's finance settings (admin)
 	// (PUT /admin/finance-settings)
 	SaveFinanceSettings(ctx context.Context, request SaveFinanceSettingsRequestObject) (SaveFinanceSettingsResponseObject, error)
-	// Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin)
+	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(ctx context.Context, request ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error)
 	// Stripe Connect status for this municipality (admin)
@@ -13513,7 +13844,7 @@ type StrictServerInterface interface {
 	// Every invoice for the municipality (admin)
 	// (GET /admin/invoices)
 	ListInvoices(ctx context.Context, request ListInvoicesRequestObject) (ListInvoicesResponseObject, error)
-	// Create + email a manual/ad-hoc invoice (admin)
+	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(ctx context.Context, request CreateInvoiceRequestObject) (CreateInvoiceResponseObject, error)
 	// Record one offline payment settling every owed line (admin)
@@ -13798,7 +14129,7 @@ type StrictServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
-	// Open a hosted Stripe Checkout session to pay this invoice by card (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card (holder)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(ctx context.Context, request StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error)
 	// The full harbor render payload (public; tenant required)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -8,6 +8,7 @@ import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
+import { InvoicePayment } from "../ui/InvoicePayment";
 import { ChargeStatusBadge } from "./MyApplications";
 
 type Invoice = components["schemas"]["Invoice"];
@@ -29,21 +30,28 @@ export function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
   );
 }
 
-// The boater's read-only invoice document: reference, lines, total, and how to pay
-// (slice 2 = pay by mail/in person; a Pay-online button arrives with slice 3).
+// The boater's invoice, with in-app card payment and offline payment instructions.
 export default function InvoiceShow() {
   usePageTitle("Invoice");
   const { id } = useParams<{ id: string }>();
+  const activeInvoiceId = useRef(id);
+  activeInvoiceId.current = id;
   const brand = useBrand();
   const flash = useFlash();
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [checkout, setCheckout] = useState<components["schemas"]["CheckoutStart"] | null>(null);
 
   useEffect(() => {
     if (!id) return;
+    let active = true;
+    setCheckout(null);
+    setLoaded(false);
+    setNotFound(false);
     void api.GET("/invoices/{id}", { params: { path: { id } } }).then(({ data, response }) => {
+      if (!active) return;
       if (!response.ok || !data) {
         setNotFound(true);
       } else {
@@ -51,26 +59,26 @@ export default function InvoiceShow() {
       }
       setLoaded(true);
     });
+    return () => { active = false; };
   }, [id]);
 
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
 
-  // Pay online: the server opens a Stripe Checkout session ON the municipality's
-  // connected account and hands back where to send the payer.
   async function payOnline() {
-    if (!id) return;
+    if (!id || paying) return;
     setPaying(true);
-    const { data, response } = await api.POST("/invoices/{id}/checkout", { params: { path: { id } } });
-    setPaying(false);
-    if (response.status === 409) {
-      flash.error("Online payments aren't set up for this harbor yet — pay by check or cash.");
-      return;
-    }
-    if (!response.ok || !data?.url) {
+    try {
+      const { data, response } = await api.POST("/invoices/{id}/checkout", { params: { path: { id } } });
+      if (activeInvoiceId.current !== id) return;
+      if (response.status === 409) {
+        flash.error("This invoice can't start a payment right now. Refresh it to check its payment status.");
+        return;
+      }
+      if (!response.ok || !data?.clientSecret || !data.publishableKey) throw new Error("unavailable");
+      setCheckout(data);
+    } catch {
       flash.error("Couldn't start the payment. Please try again.");
-      return;
-    }
-    window.location.assign(data.url);
+    } finally { setPaying(false); }
   }
 
   return (
@@ -120,7 +128,7 @@ export default function InvoiceShow() {
               <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
             ) : invoice.balanceCents > 0 ? (
               <div className="space-y-3">
-                {invoice.payable && (
+                {checkout && id ? <InvoicePayment key={checkout.sessionId} session={checkout} invoiceId={id} /> : invoice.payable && (
                   <Button type="button" className="w-full" onClick={() => void payOnline()} disabled={paying}>
                     {paying ? "Starting…" : `Pay ${money(invoice.balanceCents)} online`}
                   </Button>

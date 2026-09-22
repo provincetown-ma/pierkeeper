@@ -275,7 +275,7 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 	return items, nil
 }
 
-const recordChargePayment = `-- name: RecordChargePayment :exec
+const recordChargePayment = `-- name: RecordChargePayment :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=$4, payment_id=$5
 WHERE id=$1 AND status='owed'
 `
@@ -288,15 +288,18 @@ type RecordChargePaymentParams struct {
 	PaymentID  pgtype.UUID `json:"payment_id"`
 }
 
-func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePaymentParams) error {
-	_, err := q.db.Exec(ctx, recordChargePayment,
+func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePaymentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordChargePayment,
 		arg.ID,
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
 		arg.PaymentID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const voidCharge = `-- name: VoidCharge :exec

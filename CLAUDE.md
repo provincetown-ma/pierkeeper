@@ -16,6 +16,29 @@ cross-tenant isolation test. This is the foundation; feature work builds on top.
 
 **Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
+## Git and release workflow
+
+Harbor Master uses a **committed, staging-first** workflow. In-progress feature work is
+committed and pushed to the `staging` branch as it develops so Railway can deploy it to
+the isolated, production-like staging environment for realistic testing and so
+non-technical stakeholders can review progress. A commit on `staging` is therefore
+reviewable work, **not** evidence that the feature has been approved for production.
+
+- **`staging` is the integration/review branch** and deploys to Railway's `staging`
+  environment. Commit coherent increments there; it is normal for the worktree to be
+  clean while substantial unapproved work exists in committed form.
+- **`master` is the production branch** and deploys to Railway's `production`
+  environment. Promote staging work to `master` only after automated checks, staging
+  validation, and stakeholder approval are complete. Do not push work-in-progress
+  directly to `master`.
+- **Audit the unpromoted range, not only the working tree.** Start with `git status` and
+  branch/upstream inspection. For a staging checkout, the normal review scope is
+  `origin/master...HEAD` (or `origin/master...origin/staging` when reviewing the remote
+  branch). Report staged, unstaged, and untracked files separately if any exist.
+- Keep staging and production operationally separate: their databases, buckets,
+  credentials, Stripe modes, and deployment variables must never be treated as
+  interchangeable. See "Deployment (Railway)" below for the environment contract.
+
 ## Architecture
 
 ```
@@ -2007,12 +2030,13 @@ then it's **finalized** (locked).
   their filename on reload; vessel-document usage-links for the HM; per-file expiry on multi-file
   fields; expiry-driven "document expired" badges.)*
 
-## Finance — GL registry + Stripe Connect (Slice 1 of the finance module, built; `internal/finance`)
+## Finance — GL registry + Stripe Connect (finance module, slices 1–3a built; `internal/finance`)
 
-The finances-setup foundation of the Stripe billing module (spec:
-`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`; slices 2–4 — invoices, online
-payments/cart/instant purchase, reports — are future work). Delivered: the strict GL-code
-registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onboarding.
+The Stripe billing module (spec:
+`docs/superpowers/specs/2026-09-17-finance-stripe-design.md`) now includes the strict GL-code
+registry, per-tenant convenience-fee settings, Stripe Connect Accounts v2 onboarding,
+invoices/offline settlement, embedded online invoice payment, and whole-payment refunds.
+Cart/instant purchase and reports remain future work.
 
 - **`gl_codes` registry (migration 0061; tenant-scoped, RLS forced):** `code, description,
   active`, `UNIQUE(tenant_id, code)` — the strict list every accounting code comes from.
@@ -2037,36 +2061,65 @@ registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onbo
   row exists; PUT validates (bad enum / negatives → 400; **`pass_through` requires an
   existing registry `glCodeId`** → 400) and upserts, echoing the resolved fee GL text. The
   fee itself is charged at online checkout — slice 3.
-- **`tenant_stripe_accounts` (migration 0062; NON-RLS platform table, mirrors
-  `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE, charges_enabled,
-  details_submitted` — non-RLS because the Stripe webhook resolves a connected-account id to
-  a tenant before any tenant context exists. Only ever read via `store.Queries()`.
+- **`tenant_stripe_accounts` (migration 0062 + Accounts v2 migration 0065; NON-RLS
+  platform table, mirrors `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE,
+  card_payments_status, payouts_status, requirements_due, future_requirements_due,
+  closed`. Capability states are `unknown|active|pending|restricted|unsupported`; `unknown`
+  is the fail-closed local state for a missing include-dependent Stripe field. Requirement
+  counts include only municipality-action items that can restrict the merchant's card or
+  payout capability. The table is non-RLS because webhooks resolve connected account →
+  tenant before tenant context exists. Only ever read via `store.Queries()`. Migration 0065
+  is intentionally **greenfield-only** and refuses to run if an account mapping already
+  exists: a v1 Express account's immutable dashboard/liability choices cannot be silently
+  converted to this full-Dashboard v2 model. The companion tenant-scoped, RLS-forced
+  `tenant_stripe_account_creation_intents` table freezes the municipality name and contact
+  email before the external create call and is deleted once the account mapping commits.
+  Intent reads/writes use short `WithTenantTx` transactions; the Stripe call never occurs
+  inside a database transaction. An unresolved intent at least 30 days old fails closed for
+  operator reconciliation because its API v2 idempotency key is no longer safe to reuse.
 - **`internal/finance`:** `Service{store, provider}` + the **`PaymentProvider`** interface
-  (`CreateAccount`/`CreateAccountLink`/`GetAccount` — grows with `CreateCheckoutSession`/
-  `ExpireCheckoutSession`/`CreateRefund` in slice 3). Implementations: `StripeProvider`
-  (stripe-go v82; the key may be `sk_` or a restricted `rk_` with Connect Accounts +
-  Account Links write) and **`FakeProvider`** — every automated test uses the fake; no test
-  calls Stripe (sandbox smoke is manual).
+  (`CreateAccount`/`CreateAccountSession`/`GetAccount`/`CreateCheckoutSession`/
+  `RetrieveCheckoutSession`/
+  `ExpireCheckoutSession`/`CreateRefund`). Implementations: `StripeProvider`
+  (stripe-go v86.4.2 through `stripe.NewClient`; API `2026-08-26.dahlia`; Accounts v2 plus Account Sessions/Checkout/
+  Refunds v1) and **`FakeProvider`** — automated flows use the fake; provider contract
+  tests target an in-process HTTP server, never Stripe.
 - **Connect onboarding (the passthrough money flow — decision: direct charges, municipality
-  = merchant of record):** admin `POST /admin/finance/connect` creates the tenant's
-  **Express connected account** once (name = municipality) + returns a fresh Stripe-hosted
-  Account-Link onboarding URL (refresh/return → `/admin/finances?connect=…`); 503 when the
-  server has no Stripe keys. `GET /admin/finance/status` → `{configured, connected,
-  chargesEnabled, detailsSubmitted}`, refreshing the stored flags from Stripe best-effort.
-- **Webhook `POST /api/v1/webhooks/stripe`** (`stripe_webhook_handler.go`, hand-mounted at
-  the top level like Postmark's; CSRF-exempt via the `/webhooks/` prefix):
-  **signature-verified** with `STRIPE_WEBHOOK_SECRET` (empty ⇒ 503; bad signature ⇒ 401),
-  handles `account.updated` (flags → `tenant_stripe_accounts` by account id), 200-acks
-  everything else verified (unknown accounts/types — no retry storms). **The Stripe endpoint
-  must listen to events on CONNECTED accounts** (direct charges + account.updated fire
-  there, not on the platform account). Prod endpoint: `https://harbormaster.boats/api/v1/webhooks/stripe`.
-- **Config:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` (both already set on the Railway
-  `web` service; unset ⇒ payments features report not-configured and everything offline
-  still works — the LogMailer pattern). Local sandbox: the sk_test key + the Stripe CLI's
-  `stripe listen --forward-connect-to localhost:8080/api/v1/webhooks/stripe --forward-to
-  <same>` signing secret.
+  = merchant of record):** admin `POST /admin/finance/connect` creates one **Accounts v2
+  merchant** (`dashboard=full`, card payments requested, Stripe collects fees/losses,
+  country US, municipality name + admin contact + tenant metadata) and returns an embedded
+  Account Session client secret plus the platform publishable key. Creation uses `hm-connect-account:<tenant UUID>` idempotency plus the durable
+  frozen creation intent, closing the provider-create/local-insert lost-response gap even if
+  the municipality name or retrying admin changes. Embedded onboarding collects eventually-due
+  and future requirements. Connect.js refreshes expired Account Sessions via the authenticated
+  endpoint; closing the component refreshes readiness and logs out the Connect instance.
+  Stripe-required authentication remains enabled and may open a popup. No recipient/
+  transfers configuration is requested because payments are direct charges. `GET
+  /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
+  returns `{configured, connected, readiness, canAcceptPayments, cardPaymentsStatus,
+  payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin
+  action; `canAcceptPayments` is separately true only when both capabilities are active and
+  the account is open, so a grace-period requirement can ask for action without stopping
+  checkout.
+- **Two Stripe event destinations, two signing secrets:** `POST /api/v1/webhooks/stripe`
+  verifies `STRIPE_WEBHOOK_SECRET` and receives v1 Checkout/refund snapshots scoped to
+  **Connected accounts**. `POST /api/v1/webhooks/stripe-v2` verifies
+  `STRIPE_V2_WEBHOOK_SECRET`, parses Accounts v2 thin notifications with
+  `Client.ParseEventNotification`, and is scoped to **Your account**. Subscribe the v2
+  destination to merchant capability/configuration, requirements/future-requirements,
+  account-updated, and account-closed events. Recognized changes retrieve one authoritative
+  include-complete Account while preserving the notification's Stripe context; closure is
+  terminal and recorded directly. Unknown signed events/accounts are
+  200-acked; storage/provider failures return 500 for retry. Never feed a thin notification
+  to the v1 snapshot parser.
+- **Config:** `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and
+  `STRIPE_V2_WEBHOOK_SECRET` are environment-specific. Either API key empty ⇒ payment features
+  report not configured and offline flows still work. Empty signing secret makes only its
+  webhook return 503; bad signatures return 401. Never share test/live keys or destination
+  secrets between staging and production.
 - **Web:** **`/admin/finances`** ("Finances", Setup nav group) — Stripe connection status/CTA
-  (Connect → redirect to Stripe; Resume; "Ready to accept payments"), the GL registry
+  (Connect → embedded `BankOnboarding`; action-required/review/restricted/closed states; "Ready to
+  accept payments"), the GL registry
   (inline add row, blur-to-save description, Active toggle), and the convenience-fee form
   (absorb vs pass-through; %/$ inputs stored as bp/cents; fee GL via the combobox). The
   shared **`GLCodeSelect`** (`web/src/ui/GLCodeSelect.tsx`) is the **find-or-create
@@ -2074,85 +2127,120 @@ registry, per-tenant convenience-fee settings, and Stripe Connect (Express) onbo
   that POSTs and selects; typing an inactive code exactly offers Create, and the upsert
   reactivates it). The **permit-type builder** uses it in place of the old free-text GL
   input (drafts carry `glCodeId`).
-- **Tests:** migrations 0061/0062 up/down (`migrate_gl_codes_test.go`,
+- **Tests:** migrations 0061/0062/0065 up/down (`migrate_gl_codes_test.go`,
   `migrate_finance_test.go`); the registry/settings/connect e2e (`finance_e2e_test.go`:
   find-or-create identity, rename propagation onto permit types, 409/404/400/403, settings
   defaults + validation + round-trip, connect-once + status refresh via the fake); the
-  signed-payload webhook e2e (`stripe_webhook_e2e_test.go`: 503/401/200 + ingest +
-  idempotent replay + ack-and-ignore); `finance/connect_test.go` (nil provider →
-  `ErrNotConfigured`); web `AdminFinances.test.tsx` + the updated `AdminPermitTypes.test.tsx`
-  (combobox create path asserted into the save body).
+  signed-payload webhook e2e (`stripe_webhook_e2e_test.go`: separate v1/v2 503/401/200,
+  account refresh/closure/retry + payment ingest) and provider contract tests
+  (`stripe_v2_test.go`: create/Account Session payload, idempotency, includes, capability/requirement
+  parsing; `stripe_v1_contract_test.go`: connected-account Checkout/expire/refund wire
+  contracts); `finance/connect_test.go` (nil provider, readiness table, lost account-create
+  response); web `AdminFinances.test.tsx` + the updated `AdminPermitTypes.test.tsx`.
 
 ## Online invoice payment (finance slice 3a, built; `internal/finance`)
 
-A boater pays an outstanding invoice by card through **Stripe Checkout hosted on the
-municipality's own connected account** (a *direct charge*: the town is merchant of record,
+A boater pays an outstanding invoice by card through **Stripe Payment Element inside the invoice page**, with Checkout Sessions
+on the municipality's own connected account (a *direct charge*: the town is merchant of record,
 its balance pays the Stripe fee, funds settle to its bank — the platform never touches the
-money). **No migration** — 0063 already shipped the `payments` Stripe columns, the
-`convenience_fee` kind and the `refunded` statuses. Slice 3b (cart, instant-purchase types,
+money). Migration 0063 shipped invoices/payments; **0064 hardens Checkout integrity** with
+`payments.checkout_invoice_id`, the frozen provider request (the old nullable URL column is unused),
+one-pending-session/unique-intent indexes, tenant/holder/invoice composite FKs, and the
+pending-Checkout charge-mutation guard. It refuses to migrate when one holder has multiple
+ambiguous legacy pending sessions; reconcile/expire those at Stripe first.
+Slice 3b (cart, instant-purchase types,
 `pending_payment` applications, auto-grant) is a separate plan.
 
 - **`PaymentProvider` grew three methods** — `CreateCheckoutSession`,
   `ExpireCheckoutSession`, `CreateRefund` — implemented by `StripeProvider` (stripe-go
-  v82: `api.CheckoutSessions.New/Expire`, `api.Refunds.New`; the methods take **no ctx**,
-  it rides on `params.Context`, and every call sets `params.SetStripeAccount(acct)`) and by
+  v86 `V1CheckoutSessions.Create/Expire` and `V1Refunds.Create`; every call carries ctx,
+  sets `params.SetStripeAccount(acct)`, and Session creation sets a durable local-attempt
+  idempotency key) and by
   `FakeProvider`, which records sessions/refunds so **every automated test drives the full
   money loop without Stripe**.
 - **Who can pay:** the invoice's **holder only** (an HM records offline payments instead).
   Unknown invoice or not yours → **404**, the no-leak rule. Payable iff `status='open'`,
-  `balanceCents > 0`, and the tenant's `charges_enabled` — surfaced as **`Invoice.payable`**
-  so the web shows the button without a second round-trip; **`Invoice.paymentId`** (the
-  first settled line's payment) drives the HM refund action, and `Charge.paymentId` is the
-  line-level source.
+  `balanceCents > 0`, and the tenant's Accounts v2 card + payout capabilities are both
+  active — surfaced as **`Invoice.payable`**
+  so the web shows the button without a second round-trip. **`Invoice.payments[]`** carries
+  payment-scoped refund summaries (actual amount/method/status plus every covered invoice
+  line); `Charge.paymentId` remains the line-level allocation source.
 - **Convenience fee is a real invoice line.** In `pass_through` mode session creation raises
   ONE `convenience_fee` charge on the invoice (GL = the configured fee code, description
   "Card processing fee", **`payment_id` = that session's payment**) so the invoice always
   states what's being charged. Math is the pure `ConvenienceFeeCents` (bp + fixed, half-up).
-  ⚠️ **Restart safety:** creation FIRST voids any still-owed fee on the invoice, then prices
-  the subtotal — otherwise a re-started checkout would charge a fee on a fee-inflated
-  subtotal. Abandonment voids only the fee **belonging to that payment**, so a late
-  `checkout.session.expired` for an abandoned session can't void a newer session's fee.
+  **Restart safety:** invoice + owed lines are locked while pricing; the payment attempt,
+  fee, original URLs/email/account, and UUID idempotency key commit before the Stripe call.
+  A lost Stripe response or failed session-attachment commit is resumed with that same key,
+  while an attached pending attempt retrieves its client secret from Stripe, so only one externally chargeable Session
+  exists. Creation clears any terminal stale fee before pricing. Abandonment voids only the fee
+  **belonging to that payment**.
   (This diverges from the spec's "fee raised at success time" — deliberately, so the
   invoice never lies about the amount.)
-- **A payment reaches its invoice through its charges** (`charges.payment_id`); there is NO
-  `payments.invoice_id`, because slice 3b's cart payment can span several invoices. During
-  the *pending* window nothing links them, so the two flows that need it get it explicitly:
-  the **session metadata** carries `invoiceId` (the webhook reads it) and the **cancel URL**
-  carries `?invoice=` (Stripe substitutes `{CHECKOUT_SESSION_ID}` into SUCCESS urls only).
-  `CancelCheckout` resolves the holder's newest pending payment from that invoice.
-- **Idempotency everywhere:** the pending `payments` row is keyed by
-  `stripe_checkout_session_id` (partial-unique), and settle/fail/refund all run through
-  status-guarded `:execrows` updates that return 0 rows on re-delivery and no-op.
-- **Webhook** (`/api/v1/webhooks/stripe`) grew three cases —
-  `checkout.session.completed` → settle (lines paid by card, invoice synced),
-  `checkout.session.expired` → fail + fee void, `charge.refunded` → the idempotent refund
-  confirmation **and** the path that catches refunds issued from the Stripe dashboard. Each
+- **Settled allocation remains charge-based** (`charges.payment_id`), so a future cart payment
+  can still span invoices. `payments.checkout_invoice_id` is deliberately narrower: it links
+  the current single-invoice payment attempt while pending. Session metadata remains a
+  pre-0064 compatibility check; cancellation resolves the exact `(invoice, holder)` attempt,
+  never the holder's newest payment.
+- **Idempotency + frozen pricing:** session id, pending invoice, and payment intent have DB
+  uniqueness backstops. Provider creation is two-phase: a durable attempt commits first,
+  Stripe is called outside the DB transaction with `hm-checkout-session:<payment UUID>`, and
+  a second short transaction attaches the returned Session. Definitive provider rejection
+  fails the attempt + voids its fee immediately; an ambiguous transport/5xx result remains
+  resumable, and signed `metadata.paymentId` lets a terminal webhook bind the Session even
+  if the browser never retries. Settlement verifies
+  `payment_status=paid`, USD, Stripe total = stored amount = the current locked owed-line
+  total, and the affected row count before commit. While pending, offline payment, void,
+  withdrawal/rejection cleanup, and permit revocation roll back with 409; the guard also
+  freezes a legacy pending holder's lines until reconciliation. Cancellation records failure
+  only after Stripe confirms expiration.
+- **Webhook** (`/api/v1/webhooks/stripe`) handles —
+  paid `checkout.session.completed`/`async_payment_succeeded` → settle (lines paid by card,
+  invoice synced), `checkout.session.expired`/`async_payment_failed` → fail + fee void,
+  and `refund.created`/`refund.updated`/`refund.failed` → persist the authoritative refund
+  lifecycle. `charge.refunded` remains a compatibility snapshot and only forwards embedded
+  identified refund objects; it never invents successful coverage. Each
   resolves the tenant from `event.Account` via the non-RLS `GetTenantForStripeAccount`
-  (its first consumer); unknown account/session → 200 ack, our own persistence failure →
-  500 so Stripe retries.
-- **Refunds are whole-payment, full-amount.** Card → `CreateRefund` on the connected
-  account **before** any ledger write (never claim a refund that didn't happen); offline
-  (cash/check/other) → record-keeping only. Either way: payment `refunded`, its paid
-  charges `refunded`, each affected invoice `refunded` (the one status never derived from
-  lines — `invoiceStatusFor` won't produce it). **A refund NEVER revokes a permit** — that
-  stays an explicit HM action.
-- **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{url, sessionId}`; 409 when
+  (its first consumer); unknown account/session → 200 ack, account-lookup or persistence
+  failure → 500 so Stripe retries. Checkout explicitly requests **card only**; unpaid
+  completion remains pending. Stripe does not guarantee event order, so processing is keyed
+  by immutable refund id and recomputes cumulative successful coverage on every transition.
+- **The admin refund action is whole-payment, full-amount.** Card refunds first commit an
+  RLS-scoped `payment_refunds` attempt, then call Stripe outside the DB transaction with the
+  attempt UUID as a stable v1 idempotency key. Definitive rejection releases the attempt;
+  ambiguous transport/5xx results remain resumable with the same key and fail closed after
+  24 hours. The paid ledger flips only after authoritative successful coverage equals the
+  payment amount. Dashboard partial components are persisted and surfaced as partial but do
+  not alter the paid ledger until cumulatively full; a later failed/canceled component
+  recomputes coverage so a stale failure cannot undo a different successful full refund.
+  Offline (cash/check/other) refunds remain record-keeping only. Every affected invoice is
+  re-derived from its lines. **A refund NEVER revokes a permit** — that stays an explicit HM
+  action.
+- **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 when
   nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
   (404 unknown / 409 not refundable / 503 unconfigured). Note `ErrNotConfigured` maps to
   **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.
-- **Web:** `InvoiceShow` gains a **Pay online** button when `payable` (pay-by-mail copy
-  stays visible either way); **`/checkout/return`** (`CheckoutReturn.tsx`, "Payment",
+- **Web:** `InvoiceShow` opens **`InvoicePayment`** when the payer selects **Pay online**.
+  `CheckoutElementsProvider` initializes Stripe.js on the connected account with `ui_mode=elements`;
+  the form displays authoritative line items and the fee-inclusive total and calls
+  `checkout.confirm({redirect: "if_required"})`. Card-only payments stay in the app.
+  Client secrets stay in React memory, never URLs, logs, browser storage, or the database.
+  Authenticated credential responses use `Cache-Control: no-store`. The pay-by-mail copy
+  stays visible; **`/checkout/return`** (`CheckoutReturn.tsx`, "Payment",
   `RequireAuth`) is the success/cancel landing — polls status every 1.5s up to ~30s, and on
-  `?cancel=1&invoice=` posts the teardown; the console Payments tab's invoice rows gain
-  **Refund** (confirm dialog spells out card-vs-offline and that no permit is revoked).
+  `?cancel=1&invoice=` posts the teardown and only claims cancellation after a successful
+  response; the console Payments tab renders one **Refund** action per succeeded payment,
+  with the true payment amount and every covered line in the confirmation.
   `Register` now honors `?next=` via the shared `web/src/auth/safeNext.ts` (extracted from
   `Login`), so a guard-driven detour survives the "create account" door.
 - **Tests:** `finance/fee_test.go` (pure math); `api/checkout_e2e_test.go` — the full loop
   against the fake: connected-account session creation, absorb vs pass-through lines, the
-  **restart double-fee guard**, settlement + re-delivery idempotency, cancel restoring the
-  ORIGINAL balance, card refund (verifies the intent reached Stripe), offline refund
-  (verifies Stripe was NOT called), 404/403 scoping; web `CheckoutReturn.test.tsx`,
+  idempotent restart + lost-provider-response/browser-no-retry recovery, definitive provider
+  rejection cleanup, locked-ledger/amount/payment-status guards, exact cancellation +
+  provider-failure race, settlement re-delivery, concurrent offline-settlement rollback,
+  card/partial/offline/multi-payment refunds,
+  real admin-list refund summaries, and 404/403 scoping; web `CheckoutReturn.test.tsx`,
   `InvoiceShow` pay-online cases, `AdminInvoices` refund case.
 
 ## Invoices (finance slice 2, built; `internal/billing` + `internal/applications`)
@@ -2174,11 +2262,15 @@ takes a `*billing.Service` in `NewService`.
   charges evolution (`invoice_id`, `payment_id`, `refunded_at`; kind CHECK += `manual`,
   `convenience_fee`; status CHECK += `refunded` — slice 3 writes those last two) + a
   **backfill** wrapping every pre-existing OWED un-invoiced charge into one open invoice
-  per (tenant, holder). Slice 3 still needs its own migration for
+  per (tenant, holder). **Migration 0064** adds Checkout/invoice integrity, composite
+  tenant+holder FKs (FK checks bypass RLS), and the RLS-forced `payment_refunds` lifecycle
+  table with unique provider ids and one-live-admin-attempt enforcement. Slice 3b still needs
+  its own migration for
   `permit_applications.status += pending_payment`.
 - **Locked semantics:** reference = `"{issued_year}-{NNNN}"` (`billing.InvoiceReference`;
   display-only, UUID routes). Stored status derives from lines via the pure
-  `invoiceStatusFor` (all-void → void; no owed + ≥1 settled → paid; else open) applied by
+  `invoiceStatusFor` (all-void → void; any owed → open; otherwise any paid → paid;
+  otherwise refunded → refunded) applied by
   `SyncInvoiceStatusTx` after every line mutation — including the four VOID paths
   (revoke `VoidOwedChargesForPermit` + the waitlist-fee voids on withdraw/reject/
   decline-offer-leave; those queries are now `:many RETURNING invoice_id`).
@@ -2197,7 +2289,11 @@ takes a `*billing.Service` in `NewService`.
   `succeeded`), stamps every owed line paid (+`payment_id`) → invoice `paid` (+`paid_at`).
   The **per-charge** record-payment/void (existing endpoints) now also mint a
   single-charge payments row / sync the charge's invoice — unknown/settled charges stay
-  the historical silent-204 no-op. Manual invoices (`kind='manual'` lines) validate each
+  the historical silent-204 no-op. Both offline settlement paths verify the guarded charge
+  update count so a concurrent losing request rolls its new payment row back. Every competing
+  mutation returns 409 while the invoice has a pending Checkout. Manual invoices
+  (`kind='manual'` lines) first verify the
+  holder through tenant-scoped RLS, then validate each
   line (description, amount > 0, registry `glCodeId` resolved under RLS → 400) and
   snapshot the GL code text.
 - **Endpoints:** boater `GET /invoices/mine` + `GET /invoices/{id}` (**holder-or-admin;
@@ -2276,8 +2372,10 @@ in TWO environments: **production** (deploys the `master` branch) and **staging*
 ### Staging environment (Railway env `staging`, since 2026-09-18)
 
 A full duplicate of production (its own `web`, its own empty `harbor-db` + volume, its
-own bucket with its own credentials) used to validate changes before pushing `master`.
-**Promotion flow: push `staging` → validate there → push `master` → prod.**
+own bucket with its own credentials) used to validate committed work and share it with
+non-technical reviewers before production approval. **Normal work lands on `staging`
+first; promotion flow: push `staging` → validate + approve there → promote to `master`
+→ production.**
 The per-slice validation items live in **`docs/prod-launch-checklist.md`** — every finance
 slice adds its checklist entries there in the same change (convention #12 applies).
 
@@ -2290,10 +2388,13 @@ slice adds its checklist entries there in the same change (convention #12 applie
   (custom domain on the staging service; needs the CNAME + `_railway-verify` TXT in DNS
   — exact-match beats prod's `*.harbormaster.boats` wildcard once verified).
 - **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is the sandbox `sk_test_…`;
-  `STRIPE_WEBHOOK_SECRET` is from a dedicated test-mode webhook endpoint
-  (`we_1UH1BgFQEk3MzCyUIU4iPI0N`, Connected-accounts events, pointed at
-  `https://web-staging-9cb1.up.railway.app/api/v1/webhooks/stripe`). Connect onboarding
-  on staging creates TEST Express accounts (fake bank/SSN data per Stripe test docs).
+  `STRIPE_PUBLISHABLE_KEY` is the matching platform sandbox `pk_test_…`;
+  `STRIPE_WEBHOOK_SECRET` is from the dedicated v1 Connected-accounts destination pointed
+  at `https://web-staging-9cb1.up.railway.app/api/v1/webhooks/stripe`, while
+  `STRIPE_V2_WEBHOOK_SECRET` is from a separate Accounts v2 **Your account / thin payload**
+  destination pointed at `/api/v1/webhooks/stripe-v2`. Connect onboarding creates TEST
+  Accounts v2 merchants with full Stripe Dashboard access (fake bank/identity data per
+  Stripe test docs). Every key and signing secret is staging-only.
 - **Email OFF:** `POSTMARK_API_TOKEN`/`POSTMARK_WEBHOOK_SECRET` are empty → LogMailer —
   staging never emails real people; claim/reset links print to the staging deploy logs
   (`railway logs` / dashboard, environment staging).
@@ -2411,16 +2512,18 @@ slice adds its checklist entries there in the same change (convention #12 applie
   - ~~Tenant-configured **product/service catalog** (e.g. mooring permit, kayak rack),
     each carries a price and a **GL code**.~~ **Done**, now superseded by the permit-type
     builder above (`products` → `permit_types`).
-  - ~~**Stripe Connect onboarding** — per-municipality connected (Express) accounts so
+  - ~~**Stripe Connect onboarding** — per-municipality Accounts v2 merchants (full Dashboard) so
     funds settle directly to the municipality.~~ **Done** (finance slice 1) — see
     "Finance — GL registry + Stripe Connect" above. Zero application fee (software is
-    billed separately; the platform is a pure passthrough). Remaining finance slices per
-    `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: **invoices** (slice 2),
-    **online payments/cart/instant purchase/refunds** (slice 3), **reports** (slice 4).
-  - **Invoices + line items + payment status** behind a `PaymentProvider` interface;
+    billed separately; the platform is a pure passthrough). **Invoices/offline payments
+    (slice 2) and online invoice Checkout + whole-payment refunds (slice 3a) are also done.**
+    Remaining per `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: cart +
+    instant purchase/auto-grant (slice 3b), and reports (slice 4).
+  - ~~**Invoices + line items + payment status** behind a `PaymentProvider` interface;
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a
-    routing key.
+    routing key.~~ **Done** (charges remain the atomic lines; invoices present them;
+    payments represent settlement/refund events).
   - ~~**Offline charges ledger** (Slice 3): grant/waitlist raise `owed` charges; HM records
     cash/check/other payments or voids; boater sees charges + balance.~~ **Done** — see
     "Billing — charges ledger / offline payments" above. (Web pages C1/C2 built.)

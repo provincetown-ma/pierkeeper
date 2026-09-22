@@ -28,6 +28,10 @@ var (
 	ErrNotFound = errors.New("gl code not found")
 	// ErrNotConfigured: the server has no Stripe keys (→ 503 on connect).
 	ErrNotConfigured = errors.New("payments not configured")
+	// ErrAccountCreationIntentExpired means Stripe may have created an account,
+	// but the durable retry is older than the API v2 idempotency window. An
+	// operator must reconcile it rather than risk creating a duplicate account.
+	ErrAccountCreationIntentExpired = errors.New("stripe account creation is unresolved and its idempotency key has expired")
 )
 
 type Service struct {

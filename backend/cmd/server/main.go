@@ -57,7 +57,7 @@ func main() {
 		mailer = &auth.PostmarkMailer{Token: cfg.PostmarkToken, From: cfg.EmailFrom}
 		log.Println("email: using Postmark")
 	} else {
-		log.Println("email: POSTMARK_SERVER_TOKEN unset — links will be logged, not sent")
+		log.Println("email: POSTMARK_API_TOKEN unset — links will be logged, not sent")
 	}
 
 	scheme := "http"
@@ -95,15 +95,17 @@ func main() {
 	}
 	ingestsvc := ingest.NewService(store, blob)
 
-	// Finance: the GL registry + settings work without Stripe; a configured secret key
-	// (sk_ or restricted rk_) enables Connect onboarding + online payments.
+	// Finance: the GL registry + settings work without Stripe; configured publishable and secret keys
+	// (sk_ or restricted rk_ with Accounts v2, Account Sessions, Checkout Sessions,
+	// and Refunds access) enables Connect onboarding + online payments.
 	var paymentProvider finance.PaymentProvider
-	if cfg.StripeSecretKey != "" {
+	if cfg.StripeSecretKey != "" && cfg.StripePublishableKey != "" {
 		paymentProvider = finance.NewStripeProvider(cfg.StripeSecretKey)
 	}
 	financesvc := finance.NewService(store, paymentProvider)
 
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins)
 

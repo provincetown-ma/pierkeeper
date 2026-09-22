@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -151,7 +152,11 @@ func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequest
 	}
 	return GetFinanceStatus200JSONResponse(FinanceStatus{
 		Configured: st.Configured, Connected: st.Connected,
-		ChargesEnabled: st.ChargesEnabled, DetailsSubmitted: st.DetailsSubmitted,
+		CanAcceptPayments: st.CanAcceptPayments, Readiness: FinanceStatusReadiness(st.Readiness),
+		CardPaymentsStatus: FinanceStatusCardPaymentsStatus(st.CardPaymentsStatus),
+		PayoutsStatus:      FinanceStatusPayoutsStatus(st.PayoutsStatus),
+		RequirementsDue:    st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
+		Closed: st.Closed,
 	}), nil
 }
 
@@ -160,15 +165,19 @@ func (s *Server) ConnectFinance(ctx context.Context, _ ConnectFinanceRequestObje
 	if !ok {
 		return nil, errNoTenant
 	}
-	origin := webOrigin(hostFrom(ctx))
-	url, err := s.finance.Connect(ctx, t.ID, t.Name,
-		origin+"/admin/finances?connect=refresh",
-		origin+"/admin/finances?connect=return")
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	secret, err := s.finance.Connect(ctx, t.ID, t.Name, id.Email)
 	if errors.Is(err, finance.ErrNotConfigured) {
 		return ConnectFinance503Response{}, nil
+	}
+	if errors.Is(err, finance.ErrAccountCreationIntentExpired) {
+		return ConnectFinance409Response{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return ConnectFinance200JSONResponse(ConnectResponse{Url: url}), nil
+	return ConnectFinance200JSONResponse(ConnectResponse{ClientSecret: secret, PublishableKey: s.stripePublishableKey}), nil
 }

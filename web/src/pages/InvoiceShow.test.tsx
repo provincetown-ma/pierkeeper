@@ -1,8 +1,25 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import InvoiceShow from "./InvoiceShow";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import CheckoutReturn from "./CheckoutReturn";
+import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server } from "../test/server";
+
+const stripeMocks = vi.hoisted(() => ({
+  load: vi.fn(() => Promise.resolve(null)),
+  confirm: vi.fn(async (): Promise<{ type: string; error?: { message: string } }> => ({ type: "success" })),
+}));
+vi.mock("@stripe/stripe-js/pure", () => ({ loadStripe: stripeMocks.load }));
+vi.mock("@stripe/react-stripe-js/checkout", () => ({
+  CheckoutElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  PaymentElement: () => <div>Secure card details</div>,
+  useCheckoutElements: () => ({ type: "success", checkout: {
+    canConfirm: true,
+    lineItems: [{ id: "fee", name: "Card convenience fee", total: { amount: "$12.00" } }],
+    total: { total: { amount: "$412.00" } },
+    confirm: stripeMocks.confirm,
+  } }),
+}));
 
 const openInvoice = {
   id: "inv-1",
@@ -76,31 +93,53 @@ describe("InvoiceShow", () => {
     expect(screen.getByRole("link", { name: "My permits & applications" })).toBeInTheDocument();
   });
 
-  it("offers Pay online for a payable invoice and redirects to Stripe", async () => {
-    let started = false;
+  it("embeds payment on the invoice, shows the final fee-inclusive total, and confirms without a hosted redirect", async () => {
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
-      http.post("*/api/v1/invoices/inv-1/checkout", () => {
-        started = true;
-        return HttpResponse.json({ url: "https://checkout.stripe.example/pay/cs_1", sessionId: "cs_1" });
-      }),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
     );
-    const assign = vi.fn();
-    const originalLocation = window.location;
-    Object.defineProperty(window, "location", { value: { ...originalLocation, assign }, writable: true, configurable: true });
-    try {
-      const { user } = renderWithProviders(<InvoiceShow />, {
-        route: "/invoices/inv-1",
-        routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }],
-      });
-      await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
-      await waitFor(() => expect(started).toBe(true));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.example/pay/cs_1"));
-      // Paying in person stays available alongside the button.
-      expect(screen.getByText(/prefer to pay in person/i)).toBeInTheDocument();
-    } finally {
-      Object.defineProperty(window, "location", { value: originalLocation, writable: true, configurable: true });
-    }
+    const { user } = renderWithProviders(<InvoiceShow />, {
+      route: "/invoices/inv-1",
+      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Confirming receipt</p> }],
+    });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
+    expect(screen.getByText("Secure card details")).toBeInTheDocument();
+    expect(stripeMocks.load).toHaveBeenCalledWith("pk_test_platform", { stripeAccount: "acct_town" });
+    expect(screen.getByText("Card convenience fee")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pay $412.00" }));
+    expect(stripeMocks.confirm).toHaveBeenCalledWith({ redirect: "if_required" });
+    expect(await screen.findByText("Confirming receipt")).toBeInTheDocument();
+  });
+
+  it("keeps a declined payment in the invoice form for correction", async () => {
+    stripeMocks.confirm.mockResolvedValueOnce({ type: "error", error: { message: "Your card was declined." } });
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }] });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await user.click(await screen.findByRole("button", { name: "Pay $412.00" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your card was declined.");
+    expect(screen.getByRole("button", { name: "Pay $412.00" })).toBeEnabled();
+  });
+
+  it("cancels the invoice payment through Harbor Master", async () => {
+    let canceledInvoice: unknown;
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
+      http.post("*/api/v1/checkout/cancel", async ({ request }) => { canceledInvoice = await request.json(); return new HttpResponse(null, { status: 204 }); }),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, {
+      route: "/invoices/inv-1",
+      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <CheckoutReturn /> }],
+    });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
+    expect(await screen.findByText("Payment canceled.")).toBeInTheDocument();
+    expect(canceledInvoice).toEqual({ invoiceId: "inv-1" });
   });
 
   it("hides Pay online when the harbor can't accept cards", async () => {

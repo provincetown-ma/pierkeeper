@@ -80,7 +80,7 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 		})
 	})
 	if err != nil {
-		return err
+		return checkoutTransitionError(err)
 	}
 	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	if feeInvoiceID != uuid.Nil {
@@ -466,7 +466,7 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 		})
 	})
 	if err != nil {
-		return err
+		return checkoutTransitionError(err)
 	}
 	if nextOffered {
 		s.sendStatus(ctx, tenantID, nextEmail, StatusOffered, nextType, "", uuid.Nil, emailMeta{ApplicationID: &nextAppID})

@@ -966,7 +966,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start (or resume) Stripe Connect onboarding — returns the hosted onboarding URL (admin) */
+        /** Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin) */
         post: operations["connectFinance"];
         delete?: never;
         options?: never;
@@ -1468,7 +1468,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open a hosted Stripe Checkout session to pay this invoice by card (holder) */
+        /** Open an in-app Stripe Elements session to pay this invoice by card (holder) */
         post: operations["startInvoiceCheckout"];
         delete?: never;
         options?: never;
@@ -1537,7 +1537,7 @@ export interface paths {
         /** Every invoice for the municipality (admin) */
         get: operations["listInvoices"];
         put?: never;
-        /** Create + email a manual/ad-hoc invoice (admin) */
+        /** Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin) */
         post: operations["createInvoice"];
         delete?: never;
         options?: never;
@@ -2608,13 +2608,28 @@ export interface components {
             configured: boolean;
             /** @description a Stripe connected account exists for this municipality */
             connected: boolean;
-            /** @description Stripe onboarding complete — the account can accept payments */
-            chargesEnabled: boolean;
-            detailsSubmitted: boolean;
+            /**
+             * @description the administrator-facing Accounts v2 onboarding/readiness state
+             * @enum {string}
+             */
+            readiness: "not_configured" | "not_connected" | "action_required" | "pending" | "ready" | "restricted" | "unsupported" | "closed" | "unknown";
+            /** @description both card payments and payouts are active and the account is open */
+            canAcceptPayments: boolean;
+            /** @enum {string} */
+            cardPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
+            /** @enum {string} */
+            payoutsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
+            /** @description current or past-due merchant requirements awaiting municipality action */
+            requirementsDue: number;
+            /** @description eventual merchant requirements awaiting municipality action */
+            futureRequirementsDue: number;
+            /** @description Stripe has closed the connected account */
+            closed: boolean;
         };
         ConnectResponse: {
-            /** @description the Stripe-hosted onboarding URL to redirect the admin to */
-            url: string;
+            /** @description short-lived Account Session secret; never persist or log */
+            clientSecret: string;
+            publishableKey: string;
         };
         PermitField: {
             /** Format: uuid */
@@ -3026,8 +3041,11 @@ export interface components {
             expiryDate: string;
         };
         CheckoutStart: {
-            /** @description the Stripe-hosted page to redirect the payer to */
-            url: string;
+            /** @description Checkout Session secret; never persist or log */
+            clientSecret: string;
+            publishableKey: string;
+            /** @description connected account for Stripe.js direct charges */
+            accountId: string;
             sessionId: string;
         };
         CheckoutStatus: {
@@ -3036,7 +3054,7 @@ export interface components {
             amountCents: number;
             /**
              * Format: uuid
-             * @description set once the payment settles
+             * @description the invoice this Checkout attempt priced
              */
             invoiceId?: string | null;
         };
@@ -3061,11 +3079,8 @@ export interface components {
             balanceCents: number;
             /** @description open, has a balance, and this municipality can accept cards */
             payable?: boolean;
-            /**
-             * Format: uuid
-             * @description the settled payment to refund, when any
-             */
-            paymentId?: string | null;
+            /** @description payment-scoped refund summaries associated with this invoice */
+            payments: components["schemas"]["InvoicePayment"][];
             /**
              * Format: uuid
              * @description omitted on the holder's own list read
@@ -3075,6 +3090,37 @@ export interface components {
             holderName?: string | null;
             /** @description line items (detail reads) */
             charges?: components["schemas"]["Charge"][];
+        };
+        InvoicePayment: {
+            /** Format: uuid */
+            id: string;
+            /** @description full payment amount, potentially spanning several invoices */
+            amountCents: number;
+            /** @enum {string} */
+            method: "card" | "cash" | "check" | "other";
+            /** @enum {string} */
+            status: "succeeded" | "refunded";
+            reference: string;
+            /**
+             * @description derived lifecycle for whole-payment refund UI
+             * @enum {string}
+             */
+            refundStatus: "none" | "pending" | "requires_action" | "partial" | "succeeded";
+            /** @description sum of succeeded Stripe refund components; can be partial after a Dashboard refund */
+            refundedAmountCents: number;
+            /** @description every charge reversed by refunding this payment */
+            charges: components["schemas"]["PaymentCoverageCharge"][];
+        };
+        PaymentCoverageCharge: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            invoiceId: string;
+            invoiceReference: string;
+            description: string;
+            amountCents: number;
+            /** @enum {string} */
+            status: "paid" | "refunded";
         };
         InvoiceLineInput: {
             description: string;
@@ -3091,12 +3137,13 @@ export interface components {
         Charge: {
             /** Format: uuid */
             id: string;
-            kind: string;
+            /** @enum {string} */
+            kind: "permit_fee" | "waitlist_fee" | "convenience_fee" | "manual";
             description: string;
             amountCents: number;
             glCode: string;
-            /** @description owed | paid | void */
-            status: string;
+            /** @enum {string} */
+            status: "owed" | "paid" | "void" | "refunded";
             method?: string;
             reference?: string;
             /** Format: date-time */
@@ -3109,7 +3156,7 @@ export interface components {
             invoiceId?: string | null;
             /**
              * Format: uuid
-             * @description set once the line is settled
+             * @description associated payment (pending convenience fee or settled line)
              */
             paymentId?: string | null;
             /** Format: date-time */
@@ -6130,7 +6177,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description onboarding link */
+            /** @description embedded onboarding session */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6148,6 +6195,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a prior account creation is unresolved and requires operator reconciliation */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7583,7 +7637,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description where to send the payer */
+            /** @description credentials for the in-app payment form */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7688,6 +7742,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description the pending attempt has not yet attached or cannot be reconciled safely */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     refundPayment: {
@@ -7701,7 +7762,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description refunded */
+            /** @description refund request accepted; a card refund can remain pending until Stripe confirms it */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -8093,6 +8154,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description invoice has an active online checkout */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     voidCharge: {
@@ -8122,6 +8190,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invoice has an active online checkout */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

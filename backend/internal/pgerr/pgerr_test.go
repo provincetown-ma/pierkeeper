@@ -55,3 +55,13 @@ func TestIsForeignKeyViolation(t *testing.T) {
 		t.Error("plain/nil errors are not FK violations")
 	}
 }
+
+func TestIsConstraint(t *testing.T) {
+	err := &pgconn.PgError{Code: "23514", ConstraintName: "charges_no_active_checkout"}
+	if !IsConstraint(err, "charges_no_active_checkout") {
+		t.Fatal("named constraint should match")
+	}
+	if IsConstraint(err, "something_else") || IsConstraint(errors.New("x"), "charges_no_active_checkout") {
+		t.Fatal("wrong/plain errors must not match")
+	}
+}

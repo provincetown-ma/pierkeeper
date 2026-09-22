@@ -95,15 +95,26 @@ Then open the two demo tenants — same code, different data and branding:
   (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click
   tracking** so the harbormaster can audit delivery (a dispute trail); Postmark posts events
   to `POST /api/v1/webhooks/postmark`, guarded by `POSTMARK_WEBHOOK_SECRET` (prod only).
-- **Online payments (Stripe Connect)** are enabled by `STRIPE_SECRET_KEY` (an `sk_` or
-  restricted `rk_` key with Connect Accounts + Account Links write) and
-  `STRIPE_WEBHOOK_SECRET` (the `whsec_…` signing secret for
-  `POST /api/v1/webhooks/stripe`). Leave both unset in dev and the Finances page simply
-  reports payments as not configured — everything offline still works. For local Stripe
-  testing use the sandbox key plus the Stripe CLI:
+- **Online payments (Stripe Connect)** use Accounts v2 for connected-account creation,
+  capability state and requirements; embedded Account Sessions handle bank setup.
+  Invoice payments use Checkout Sessions with the Payment Element (`ui_mode=elements`),
+  so checkout and onboarding stay inside Harbor Master. Stripe authentication may use a popup.
+  The SDK is stripe-go v86.4.2 / API `2026-08-26.dahlia`. They are enabled by
+  `STRIPE_PUBLISHABLE_KEY` (the same platform and test/live mode as the secret key),
+  `STRIPE_SECRET_KEY` (an `sk_` or restricted `rk_` key with Accounts v2 read/write,
+  Account Sessions write, Checkout Sessions read/write, and Refunds write),
+  `STRIPE_WEBHOOK_SECRET` (the connected-account v1 payment/refund destination at
+  `POST /api/v1/webhooks/stripe`), and `STRIPE_V2_WEBHOOK_SECRET` (the Accounts v2 thin
+  event destination at `POST /api/v1/webhooks/stripe-v2`). Leave either API key unset in dev
+  and the Finances page reports payments as not configured — offline flows still work.
+  For local payment-event testing use the sandbox key plus the Stripe CLI:
   `stripe listen --forward-connect-to localhost:8080/api/v1/webhooks/stripe --forward-to localhost:8080/api/v1/webhooks/stripe`
-  (the CLI prints the `whsec_…` to use). The live webhook endpoint must listen to events
-  on **Connected accounts**.
+  (the CLI prints the v1 `whsec_…`). In Stripe, the v1 destination listens on
+  **Connected accounts** for `checkout.session.completed`, `checkout.session.expired`,
+  `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `refund.created`, `refund.updated`, `refund.failed`, and `charge.refunded`; the separate v2 destination uses
+  **Your account**, thin payloads, and the account capability/requirements events listed
+  in `docs/prod-launch-checklist.md`.
 - **Invoices** are generated automatically whenever fees arise (grant, renewal, waitlist)
   and emailed with a "View invoice" link; the harbormaster can also create ad-hoc
   invoices, resend, void, or record offline payments from the console's Payments tab.

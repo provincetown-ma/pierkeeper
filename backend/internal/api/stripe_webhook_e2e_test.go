@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -39,9 +40,8 @@ func stripeSign(secret string, payload []byte) string {
 	return fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
 }
 
-// TestStripeWebhookE2E proves the signature gate (503 unconfigured / 401 bad sig),
-// the account.updated ingest (flags land on tenant_stripe_accounts), idempotent
-// replay, and the ack-and-ignore arms (unknown account, unrelated event type).
+// TestStripeWebhookE2E proves both Stripe event destinations' signature gates,
+// Accounts v2 state refresh/closure, idempotent replay, and ack-and-ignore arms.
 func TestStripeWebhookE2E(t *testing.T) {
 	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
@@ -80,19 +80,23 @@ func TestStripeWebhookE2E(t *testing.T) {
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	const secret = "whsec_e2e_test"
-	newHandler := func(webhookSecret string) http.Handler {
+	fakeStripe := finance.NewFakeProvider()
+	newHandlerForProvider := func(webhookSecret, v2WebhookSecret string, provider finance.PaymentProvider) http.Handler {
 		srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store),
 			applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)),
 			platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)),
 			permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store),
 			testIngestService(t, store), testDocumentsService(t, store),
-			finance.NewService(store, finance.NewFakeProvider()), "postmark-secret", webhookSecret)
+			finance.NewService(store, provider), "postmark-secret", webhookSecret, v2WebhookSecret)
 		return api.NewRouter(srv, resolver, sessions, store, nil)
 	}
-	h := newHandler(secret)
+	newHandler := func(webhookSecret, v2WebhookSecret string) http.Handler {
+		return newHandlerForProvider(webhookSecret, v2WebhookSecret, fakeStripe)
+	}
+	h := newHandler(secret, "")
 
-	deliver := func(handler http.Handler, payload []byte, sig string) int {
-		req := httptest.NewRequest("POST", "http://harbor.app/api/v1/webhooks/stripe", bytes.NewReader(payload))
+	deliver := func(handler http.Handler, path string, payload []byte, sig string) int {
+		req := httptest.NewRequest("POST", "http://harbor.app"+path, bytes.NewReader(payload))
 		req.Host = "harbor.app"
 		if sig != "" {
 			req.Header.Set("Stripe-Signature", sig)
@@ -102,60 +106,106 @@ func TestStripeWebhookE2E(t *testing.T) {
 		return rr.Code
 	}
 
-	accountUpdated := func(acct string, charges, details bool) []byte {
-		return fmt.Appendf(nil,
-			`{"id":"evt_1","type":"account.updated","account":%q,"data":{"object":{"id":%q,"charges_enabled":%t,"details_submitted":%t}}}`,
-			acct, acct, charges, details)
-	}
-
 	// Unconfigured secret ⇒ 503, even with a "valid" signature.
-	p := accountUpdated("acct_hook1", true, true)
-	if c := deliver(newHandler(""), p, stripeSign(secret, p)); c != http.StatusServiceUnavailable {
+	p := []byte(`{"id":"evt_1","object":"event","type":"payout.paid","account":"acct_hook1","data":{"object":{}}}`)
+	if c := deliver(newHandler("", ""), "/api/v1/webhooks/stripe", p, stripeSign(secret, p)); c != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured expected 503, got %d", c)
 	}
 
-	// Bad signature ⇒ 401; nothing recorded.
-	if c := deliver(h, p, stripeSign("whsec_wrong", p)); c != http.StatusUnauthorized {
+	// Bad or missing signature ⇒ 401.
+	if c := deliver(h, "/api/v1/webhooks/stripe", p, stripeSign("whsec_wrong", p)); c != http.StatusUnauthorized {
 		t.Fatalf("bad signature expected 401, got %d", c)
 	}
-	if c := deliver(h, p, ""); c != http.StatusUnauthorized {
+	if c := deliver(h, "/api/v1/webhooks/stripe", p, ""); c != http.StatusUnauthorized {
 		t.Fatalf("missing signature expected 401, got %d", c)
 	}
-	var charges, details bool
-	if err := superPool.QueryRow(ctx,
-		`SELECT charges_enabled, details_submitted FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).
-		Scan(&charges, &details); err != nil {
-		t.Fatalf("read flags: %v", err)
-	}
-	if charges || details {
-		t.Fatal("rejected deliveries must not update the account flags")
-	}
-
-	// Valid account.updated ⇒ 200 + flags recorded.
-	if c := deliver(h, p, stripeSign(secret, p)); c != http.StatusOK {
+	if c := deliver(h, "/api/v1/webhooks/stripe", p, stripeSign(secret, p)); c != http.StatusOK {
 		t.Fatalf("valid delivery expected 200, got %d", c)
 	}
-	if err := superPool.QueryRow(ctx,
-		`SELECT charges_enabled, details_submitted FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).
-		Scan(&charges, &details); err != nil {
-		t.Fatalf("read flags: %v", err)
-	}
-	if !charges || !details {
-		t.Fatalf("account.updated not ingested: charges=%t details=%t", charges, details)
-	}
-
-	// Idempotent replay ⇒ still 200, flags unchanged.
-	if c := deliver(h, p, stripeSign(secret, p)); c != http.StatusOK {
+	if c := deliver(h, "/api/v1/webhooks/stripe", p, stripeSign(secret, p)); c != http.StatusOK {
 		t.Fatalf("replay expected 200, got %d", c)
 	}
 
-	// Unknown account id ⇒ 200 ack, no-op. Unrelated event type ⇒ 200 ack.
-	unknown := accountUpdated("acct_nobody", true, true)
-	if c := deliver(h, unknown, stripeSign(secret, unknown)); c != http.StatusOK {
-		t.Fatalf("unknown account expected 200 ack, got %d", c)
+	// Accounts v2 uses a separately signed thin-event destination.
+	const v2Secret = "whsec_v2_e2e_test"
+	v2h := newHandler(secret, v2Secret)
+	fakeStripe.Accounts["acct_hook1"] = &finance.Account{
+		ID: "acct_hook1", CardPaymentsStatus: finance.CapabilityActive,
+		PayoutsStatus: finance.CapabilityActive, FutureRequirementsDue: 1,
 	}
-	other := []byte(`{"id":"evt_2","type":"payout.paid","account":"acct_hook1","data":{"object":{}}}`)
-	if c := deliver(h, other, stripeSign(secret, other)); c != http.StatusOK {
-		t.Fatalf("unrelated event expected 200 ack, got %d", c)
+	v2Updated := []byte(`{"id":"evt_v2_1","object":"v2.core.event","type":"v2.core.account[configuration.merchant].capability_status_updated","context":"org_123/acct_context","related_object":{"id":"acct_hook1","type":"v2.core.account","url":"/v2/core/accounts/acct_hook1"}}`)
+	if c := deliver(newHandler(secret, ""), "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured v2 expected 503, got %d", c)
+	}
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign("whsec_wrong", v2Updated)); c != http.StatusUnauthorized {
+		t.Fatalf("bad v2 signature expected 401, got %d", c)
+	}
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusOK {
+		t.Fatalf("valid v2 delivery expected 200, got %d", c)
+	}
+	if c := deliver(newHandlerForProvider(secret, v2Secret, nil), "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusInternalServerError {
+		t.Fatalf("known v2 account without API provider expected 500 retry, got %d", c)
+	}
+	var cardStatus, payoutsStatus string
+	var futureDue int
+	if err := superPool.QueryRow(ctx,
+		`SELECT card_payments_status, payouts_status, future_requirements_due FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).
+		Scan(&cardStatus, &payoutsStatus, &futureDue); err != nil {
+		t.Fatalf("read v2 account state: %v", err)
+	}
+	if cardStatus != "active" || payoutsStatus != "active" || futureDue != 1 {
+		t.Fatalf("v2 state not ingested: card=%s payouts=%s future=%d", cardStatus, payoutsStatus, futureDue)
+	}
+	if lookup := fakeStripe.LastAccountLookup(); lookup.StripeContext != "org_123/acct_context" || lookup.EventID != "evt_v2_1" {
+		t.Fatalf("v2 event lookup context not propagated: %+v", lookup)
+	}
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusOK {
+		t.Fatalf("v2 replay expected 200, got %d", c)
+	}
+	fakeStripe.SetGetAccountError(errors.New("temporary Stripe outage"))
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusInternalServerError {
+		t.Fatalf("v2 refresh failure expected 500 retry, got %d", c)
+	}
+	fakeStripe.SetGetAccountError(nil)
+	unknownV2 := []byte(`{"id":"evt_v2_unknown","object":"v2.core.event","type":"v2.core.account.updated","related_object":{"id":"acct_nobody","type":"v2.core.account","url":"/v2/core/accounts/acct_nobody"}}`)
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", unknownV2, stripeSign(v2Secret, unknownV2)); c != http.StatusOK {
+		t.Fatalf("unknown v2 account expected 200, got %d", c)
+	}
+	closedV2 := []byte(`{"id":"evt_v2_closed","object":"v2.core.event","type":"v2.core.account.closed","related_object":{"id":"acct_hook1","type":"v2.core.account","url":"/v2/core/accounts/acct_hook1"}}`)
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", closedV2, stripeSign(v2Secret, closedV2)); c != http.StatusOK {
+		t.Fatalf("closed v2 account expected 200, got %d", c)
+	}
+	var closed bool
+	if err := superPool.QueryRow(ctx, `SELECT closed FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).Scan(&closed); err != nil || !closed {
+		t.Fatalf("closed v2 account not persisted: closed=%t err=%v", closed, err)
+	}
+	// Account closure is terminal. A stale open snapshot that was retrieved just
+	// before the close event must not reopen checkout when it persists afterward.
+	fakeStripe.SetAccountState("acct_hook1", finance.CapabilityActive, finance.CapabilityActive, 0, 0, false)
+	staleUpdated := []byte(`{"id":"evt_v2_stale","object":"v2.core.event","type":"v2.core.account.updated","related_object":{"id":"acct_hook1","type":"v2.core.account","url":"/v2/core/accounts/acct_hook1"}}`)
+	if c := deliver(v2h, "/api/v1/webhooks/stripe-v2", staleUpdated, stripeSign(v2Secret, staleUpdated)); c != http.StatusOK {
+		t.Fatalf("stale v2 update expected 200, got %d", c)
+	}
+	if err := superPool.QueryRow(ctx,
+		`SELECT card_payments_status,payouts_status,closed FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).
+		Scan(&cardStatus, &payoutsStatus, &closed); err != nil || !closed || cardStatus != "restricted" || payoutsStatus != "restricted" {
+		t.Fatalf("stale refresh reopened closed account: card=%s payouts=%s closed=%t err=%v", cardStatus, payoutsStatus, closed, err)
+	}
+
+	completed := func(acct string) []byte {
+		return fmt.Appendf(nil,
+			`{"id":"evt_complete","object":"event","type":"checkout.session.completed","account":%q,"data":{"object":{"id":"cs_lookup","payment_intent":"pi_lookup","payment_status":"paid","amount_total":100,"currency":"usd","metadata":{}}}}`,
+			acct)
+	}
+	unknownPayment := completed("acct_nobody")
+	if c := deliver(h, "/api/v1/webhooks/stripe", unknownPayment, stripeSign(secret, unknownPayment)); c != http.StatusOK {
+		t.Fatalf("unknown payment account expected 200 ack, got %d", c)
+	}
+	// A database outage is not an unknown account. Return 500 so Stripe retries rather
+	// than permanently discarding a money event.
+	appPool.Close()
+	lookupFailure := completed("acct_hook1")
+	if c := deliver(h, "/api/v1/webhooks/stripe", lookupFailure, stripeSign(secret, lookupFailure)); c != http.StatusInternalServerError {
+		t.Fatalf("account lookup failure expected 500 retry, got %d", c)
 	}
 }

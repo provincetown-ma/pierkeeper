@@ -3,7 +3,8 @@
 -- exists. Only ever run these via store.Queries() (never WithTenantTx).
 
 -- name: GetStripeAccountForTenant :one
-SELECT tenant_id, stripe_account_id, charges_enabled, details_submitted
+SELECT tenant_id, stripe_account_id, card_payments_status,
+       payouts_status, requirements_due, future_requirements_due, closed
 FROM tenant_stripe_accounts WHERE tenant_id = $1;
 
 -- name: GetTenantForStripeAccount :one
@@ -12,6 +13,34 @@ SELECT tenant_id FROM tenant_stripe_accounts WHERE stripe_account_id = $1;
 -- name: InsertStripeAccount :exec
 INSERT INTO tenant_stripe_accounts (tenant_id, stripe_account_id) VALUES ($1, $2);
 
+-- Creation intents are tenant-scoped RLS state. These three queries must only
+-- run through Store.WithTenantTx, never Store.Queries.
+
+-- name: InsertStripeAccountCreationIntent :exec
+INSERT INTO tenant_stripe_account_creation_intents (tenant_id, municipality_name, contact_email)
+VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO NOTHING;
+
+-- name: GetStripeAccountCreationIntent :one
+SELECT tenant_id, municipality_name, contact_email, created_at
+FROM tenant_stripe_account_creation_intents
+WHERE tenant_id = $1;
+
+-- name: DeleteStripeAccountCreationIntent :exec
+DELETE FROM tenant_stripe_account_creation_intents WHERE tenant_id = $1;
+
 -- name: UpdateStripeAccountStatus :exec
-UPDATE tenant_stripe_accounts SET charges_enabled = $2, details_submitted = $3, updated_at = now()
+UPDATE tenant_stripe_accounts
+SET closed = closed OR $6,
+    card_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $2 END,
+    payouts_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $3 END,
+    requirements_due = $4,
+    future_requirements_due = $5,
+    updated_at = now()
+WHERE stripe_account_id = $1;
+
+-- name: CloseStripeAccount :exec
+UPDATE tenant_stripe_accounts
+SET card_payments_status = 'restricted', payouts_status = 'restricted', closed = true,
+    updated_at = now()
 WHERE stripe_account_id = $1;

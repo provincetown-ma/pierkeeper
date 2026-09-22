@@ -1,17 +1,74 @@
 -- Card payments (tenant-scoped, RLS — run via WithTenantTx) for the online checkout.
--- A payment reaches its invoice through its charges (charges.payment_id); there is no
--- payments.invoice_id because a slice-3b cart payment can span several invoices.
+-- Settled allocations live on charges.payment_id. checkout_invoice_id is narrower: it
+-- records which single invoice a hosted Checkout attempt priced, so the pending state is
+-- never inferred from holder recency or untrusted webhook metadata.
 
 -- name: CreatePendingCardPayment :one
--- One row per Checkout Session. stripe_checkout_session_id is partial-UNIQUE, so a
--- duplicated create is caught by the constraint (it's the webhook idempotency key).
-INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, stripe_checkout_session_id)
-VALUES ($1, $2, $3, 'card', 'pending', $4)
+-- Persist the attempt BEFORE the Stripe call. Its UUID is the provider idempotency key;
+-- the frozen URLs/email keep every retry byte-for-byte stable.
+INSERT INTO payments (
+  tenant_id, holder_user_id, amount_cents, method, status,
+  checkout_invoice_id, checkout_success_url, checkout_cancel_url, checkout_email,
+  checkout_account_id
+)
+VALUES ($1, $2, $3, 'card', 'pending', $4, $5, $6, $7, $8)
 RETURNING id;
 
+-- name: AttachCheckoutSession :execrows
+-- A lost provider response or failed DB commit is resumed with the attempt UUID's same
+-- idempotency key. Attach only once; concurrent retries then read the authoritative row.
+UPDATE payments
+SET stripe_checkout_session_id = $2, checkout_url = $3
+WHERE id = $1 AND status = 'pending'
+  AND stripe_checkout_session_id IS NULL AND checkout_url IS NULL;
+
+-- name: AttachObservedCheckoutSession :execrows
+-- Webhook fallback when Stripe created a Session but its API response was lost. Terminal
+-- event payloads do not need a return URL; binding the Session id makes re-delivery normal.
+UPDATE payments SET stripe_checkout_session_id = $2
+WHERE id = $1 AND status = 'pending' AND stripe_checkout_session_id IS NULL;
+
+-- name: MarkUnattachedCheckoutFailed :execrows
+-- A definitive provider rejection created no Session, so release the durable attempt.
+UPDATE payments SET status = 'failed'
+WHERE id = $1 AND status = 'pending' AND stripe_checkout_session_id IS NULL;
+
 -- name: GetPaymentBySession :one
-SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id
-FROM payments WHERE stripe_checkout_session_id = $1;
+SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+       checkout_invoice_id, checkout_url
+FROM payments WHERE stripe_checkout_session_id = $1
+FOR UPDATE;
+
+-- name: GetPaymentForCheckoutEvent :one
+-- Normal events resolve by Session id. If Stripe's create response was lost before the
+-- local attach, our signed metadata payment UUID recovers that exact durable attempt.
+SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+       stripe_checkout_session_id, checkout_invoice_id, checkout_account_id
+FROM payments
+WHERE stripe_checkout_session_id = $1
+   OR (id = $2 AND stripe_checkout_session_id IS NULL AND status = 'pending')
+ORDER BY (stripe_checkout_session_id = $1) DESC
+LIMIT 1
+FOR UPDATE;
+
+-- name: GetPendingCheckoutForInvoice :one
+SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents,
+       p.checkout_success_url, p.checkout_cancel_url, p.checkout_email,
+       p.checkout_account_id
+FROM payments p
+WHERE p.checkout_invoice_id = $1 AND p.holder_user_id = $2
+  AND p.method = 'card' AND p.status = 'pending'
+LIMIT 1;
+
+-- name: HasLegacyPendingCheckoutForHolder :one
+-- Pre-0064 sessions cannot always be associated safely (absorb-fee sessions had no
+-- line carrying payment_id). Block a new attempt until Stripe delivers their terminal
+-- webhook rather than risk creating another externally live session.
+SELECT EXISTS (
+  SELECT 1 FROM payments
+  WHERE holder_user_id = $1 AND method = 'card' AND status = 'pending'
+    AND checkout_invoice_id IS NULL
+);
 
 -- name: GetPaymentByIntent :one
 -- The charge.refunded webhook arrives with only the payment-intent id.
@@ -19,24 +76,110 @@ SELECT id, holder_user_id, amount_cents, method, status
 FROM payments WHERE stripe_payment_intent_id = $1;
 
 -- name: GetPaymentForRefund :one
+SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id,
+       checkout_account_id
+FROM payments WHERE id = $1
+FOR UPDATE;
+
+-- name: GetPaymentByIntentForRefund :one
+-- Serialize refund events/API requests on the payment before changing an attempt or
+-- its ledger. The connected-account webhook has already established tenant scope.
 SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id
-FROM payments WHERE id = $1;
+FROM payments WHERE stripe_payment_intent_id = $1
+FOR UPDATE;
+
+-- name: CreatePaymentRefundAttempt :one
+-- Commit this UUID before the Stripe call. It is the request idempotency key and lets
+-- a webhook bind a refund whose create response never reached us.
+INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(payment_id), sqlc.arg(amount_cents), sqlc.arg(currency), 'admin', sqlc.arg(requested_by))
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+
+-- name: GetLivePaymentRefund :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds
+WHERE payment_id = $1 AND source = 'admin' AND status IN ('pending','requires_action')
+LIMIT 1;
+
+-- name: GetPaymentRefundByID :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds WHERE id = $1;
+
+-- name: GetPaymentRefundByStripeID :one
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+FROM payment_refunds WHERE stripe_refund_id = $1;
+
+-- name: CreateDashboardRefundAttempt :one
+INSERT INTO payment_refunds (tenant_id, payment_id, stripe_refund_id, amount_cents, currency, status, source)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(payment_id), sqlc.narg(stripe_refund_id),
+        sqlc.arg(amount_cents), sqlc.arg(currency), sqlc.arg(status), 'dashboard')
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+
+-- name: SetPaymentRefundResult :one
+-- A known Stripe id is immutable. The predicate prevents an event/API race from
+-- attaching a different provider refund to this durable attempt.
+UPDATE payment_refunds
+SET stripe_refund_id = COALESCE(stripe_refund_id, sqlc.arg(stripe_refund_id)),
+    status = CASE
+      WHEN status IN ('failed','canceled') THEN status
+      WHEN status = 'succeeded' AND sqlc.arg(status) NOT IN ('failed','canceled') THEN status
+      ELSE sqlc.arg(status)
+    END,
+    updated_at = now()
+WHERE id = sqlc.arg(id)
+  AND (stripe_refund_id IS NULL OR stripe_refund_id = sqlc.arg(stripe_refund_id))
+  AND amount_cents = sqlc.arg(amount_cents) AND currency = sqlc.arg(currency)
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+
+-- name: SetPaymentRefundStatus :one
+-- Used when Stripe definitively rejects a locally-created attempt before returning a
+-- refund object. Terminal provider states remain monotonic under webhook/API races.
+UPDATE payment_refunds
+SET status = CASE
+      WHEN status IN ('failed','canceled') THEN status
+      WHEN status = 'succeeded' AND sqlc.arg(status) NOT IN ('failed','canceled') THEN status
+      ELSE sqlc.arg(status)
+    END,
+    updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+
+-- name: HasSucceededPaymentRefund :one
+SELECT EXISTS (
+  SELECT 1 FROM payment_refunds WHERE payment_id = $1 AND status = 'succeeded'
+);
+
+-- name: SucceededPaymentRefundTotal :one
+SELECT COALESCE(sum(amount_cents), 0)::bigint
+FROM payment_refunds
+WHERE payment_id = $1 AND status = 'succeeded';
+
+-- name: HasAnyPaymentRefund :one
+SELECT EXISTS (SELECT 1 FROM payment_refunds WHERE payment_id = $1);
 
 -- name: MarkPaymentSucceeded :execrows
 -- Guarded to 'pending' so a re-delivered webhook updates 0 rows and no-ops.
-UPDATE payments SET status='succeeded', succeeded_at=now(), stripe_payment_intent_id=$2
+UPDATE payments SET status='succeeded', succeeded_at=now(), stripe_payment_intent_id=$2,
+  checkout_invoice_id=COALESCE(checkout_invoice_id, $3)
 WHERE id=$1 AND status='pending';
 
 -- name: MarkPaymentFailed :execrows
-UPDATE payments SET status='failed' WHERE id=$1 AND status='pending';
+UPDATE payments SET status='failed', checkout_invoice_id=COALESCE(checkout_invoice_id, $2)
+WHERE id=$1 AND status='pending';
 
 -- name: MarkPaymentRefunded :execrows
--- Guarded to 'succeeded' so a re-delivered charge.refunded no-ops.
+-- Guarded to 'succeeded' so a re-delivered succeeded refund no-ops.
 UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=sqlc.narg(refunded_by)
 WHERE id=$1 AND status='succeeded';
 
--- name: MarkPaymentChargesPaid :exec
--- Settle every owed line of the invoice this payment covers.
+-- name: RestorePaymentAfterFailedRefund :execrows
+-- Stripe can move a refund from succeeded to failed. Restore the payment ledger only
+-- when the service has established that no other whole-refund attempt succeeded.
+UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
+WHERE id=$1 AND status='refunded';
+
+-- name: MarkPaymentChargesPaid :execrows
+-- Settle the locked, amount-verified owed lines of this Checkout's invoice.
 UPDATE charges SET status='paid', method='card', reference=$3, paid_at=now(), payment_id=$1
 WHERE invoice_id=$2 AND status='owed';
 
@@ -44,6 +187,11 @@ WHERE invoice_id=$2 AND status='owed';
 -- Flip a payment's paid charges to refunded; returns their invoice ids for status sync.
 UPDATE charges SET status='refunded', refunded_at=now()
 WHERE payment_id=$1 AND status='paid'
+RETURNING invoice_id;
+
+-- name: RestorePaymentChargesAfterFailedRefund :many
+UPDATE charges SET status='paid', refunded_at=NULL
+WHERE payment_id=$1 AND status='refunded'
 RETURNING invoice_id;
 
 -- name: VoidOwedFeeChargesForInvoice :exec
@@ -61,7 +209,8 @@ WHERE payment_id=$1 AND kind='convenience_fee' AND status='owed';
 -- name: ListOwedChargesForInvoice :many
 -- Priced AFTER VoidOwedFeeChargesForInvoice, so no stale fee line is in the subtotal.
 SELECT id, description, amount_cents FROM charges
-WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at;
+WHERE invoice_id = $1 AND status = 'owed' ORDER BY created_at, id
+FOR UPDATE;
 
 -- name: CreateFeeCharge :one
 -- The pass-through convenience fee, attached to the invoice being paid AND to the
@@ -70,16 +219,43 @@ INSERT INTO charges (tenant_id, holder_user_id, kind, invoice_id, payment_id, de
 VALUES ($1, $2, 'convenience_fee', $3, $4, $5, $6, $7)
 RETURNING id;
 
--- name: GetInvoiceIDForPayment :one
--- Resolves a settled payment back to its invoice (nothing links them while pending).
-SELECT invoice_id FROM charges
-WHERE payment_id = $1 AND invoice_id IS NOT NULL LIMIT 1;
-
--- name: GetPendingPaymentForHolder :one
--- The cancel-return page knows the INVOICE (the session id can't be baked into a cancel
--- URL — it doesn't exist until after the session is created, and Stripe only substitutes
--- {CHECKOUT_SESSION_ID} into success URLs). A holder has at most one live checkout at a
--- time, so the newest pending payment is the one being abandoned.
-SELECT id, stripe_checkout_session_id FROM payments
-WHERE holder_user_id = $1 AND status = 'pending'
-ORDER BY created_at DESC LIMIT 1;
+-- name: ListPaymentCoverage :many
+-- One row per paid/refunded line. Optional invoice/holder selectors limit which
+-- payments are expanded, while every charge covered by each selected payment is still
+-- returned for an honest whole-payment refund confirmation.
+WITH refund_states AS (
+  SELECT payment_id,
+         COALESCE(sum(amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS refunded_amount_cents,
+         COALESCE(bool_or(status = 'pending'), false) AS has_pending_refund,
+         COALESCE(bool_or(status = 'requires_action'), false) AS has_action_refund
+  FROM payment_refunds
+  GROUP BY payment_id
+)
+SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
+       p.method, p.status AS payment_status,
+       COALESCE(NULLIF(p.reference, ''), p.stripe_payment_intent_id, '') AS payment_reference,
+       COALESCE(rs.refunded_amount_cents, 0)::bigint AS refunded_amount_cents,
+       CASE
+         WHEN p.status = 'refunded' OR COALESCE(rs.refunded_amount_cents, 0) >= p.amount_cents THEN 'succeeded'
+         WHEN COALESCE(rs.has_action_refund, false) THEN 'requires_action'
+         WHEN COALESCE(rs.has_pending_refund, false) THEN 'pending'
+         WHEN COALESCE(rs.refunded_amount_cents, 0) > 0 THEN 'partial'
+         ELSE 'none'
+       END::text AS refund_status,
+       c.id AS charge_id, c.description, c.amount_cents AS charge_amount_cents,
+       c.status AS charge_status,
+       i.id AS invoice_id, i.invoice_number, i.issued_at
+FROM payments p
+JOIN charges c ON c.payment_id = p.id
+JOIN invoices i ON i.id = c.invoice_id
+LEFT JOIN refund_states rs ON rs.payment_id = p.id
+WHERE p.status IN ('succeeded', 'refunded')
+  AND (
+    sqlc.narg(invoice_id)::uuid IS NULL
+    OR EXISTS (
+      SELECT 1 FROM charges selected
+      WHERE selected.payment_id = p.id AND selected.invoice_id = sqlc.narg(invoice_id)
+    )
+  )
+  AND (sqlc.narg(holder_user_id)::uuid IS NULL OR p.holder_user_id = sqlc.narg(holder_user_id))
+ORDER BY p.created_at DESC, i.issued_at, c.created_at;

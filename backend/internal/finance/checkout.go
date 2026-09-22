@@ -18,62 +18,73 @@ var (
 	ErrPaymentsUnavailable = errors.New("online payments unavailable for this municipality")
 	// ErrNothingOwed: the invoice has no owed lines to pay (→ 409).
 	ErrNothingOwed = errors.New("nothing owed on this invoice")
+	// ErrCheckoutUnresolved: a legacy or otherwise incomplete pending attempt must reach
+	// a terminal Stripe event before another session can be opened (→ 409).
+	ErrCheckoutUnresolved = errors.New("checkout is still pending reconciliation")
+	// ErrCheckoutMismatch is an integrity failure between Stripe's event and the locked
+	// local amount/invoice. It is intentionally a 5xx so Stripe retries after repair.
+	ErrCheckoutMismatch = errors.New("checkout event does not match the pending payment")
 )
 
-// CheckoutStart is what the payer's browser needs: where to send them.
+// CheckoutStart initializes the in-app payment form. Secrets are never persisted.
 type CheckoutStart struct {
-	URL       string `json:"url"`
-	SessionID string `json:"sessionId"`
+	ClientSecret string `json:"clientSecret"`
+	AccountID    string `json:"accountId"`
+	SessionID    string `json:"sessionId"`
 }
 
 // CheckoutStatus is the return page's poll payload (deliberately no PII).
 type CheckoutStatus struct {
 	Status      string     `json:"status"` // pending | succeeded | failed | refunded
 	AmountCents int        `json:"amountCents"`
-	InvoiceID   *uuid.UUID `json:"invoiceId"` // nil until the payment settles
+	InvoiceID   *uuid.UUID `json:"invoiceId"`
 }
 
-// connectedAccount resolves the tenant's Stripe account, requiring that it can actually
-// accept charges. tenant_stripe_accounts is the non-RLS platform table (Queries()).
-func (s *Service) connectedAccount(ctx context.Context, tid uuid.UUID) (string, error) {
+func (s *Service) stripeAccount(ctx context.Context, tid uuid.UUID) (gen.GetStripeAccountForTenantRow, error) {
 	row, err := s.store.Queries().GetStripeAccountForTenant(ctx, tid)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrPaymentsUnavailable
+		return gen.GetStripeAccountForTenantRow{}, ErrPaymentsUnavailable
 	}
 	if err != nil {
-		return "", err
+		return gen.GetStripeAccountForTenantRow{}, err
 	}
-	if !row.ChargesEnabled {
-		return "", ErrPaymentsUnavailable
-	}
-	return row.StripeAccountID, nil
+	return row, nil
 }
 
-// StartInvoiceCheckout opens a hosted Stripe Checkout session for one open invoice, ON
+// accountID resolves the tenant's Stripe account without requiring charges to remain
+// enabled. Cancellation and refunds must still work if onboarding is later restricted.
+func (s *Service) accountID(ctx context.Context, tid uuid.UUID) (string, error) {
+	row, err := s.stripeAccount(ctx, tid)
+	return row.StripeAccountID, err
+}
+
+// StartInvoiceCheckout opens an in-app Stripe Elements session for one open invoice, ON
 // the municipality's connected account (a direct charge: the town is merchant of record
 // and the money settles to its bank). Holder-scoped — a non-holder gets the invoice's
 // 404, never a hint that it exists.
 //
 // When the tenant passes the card fee through, a convenience_fee charge is raised on the
-// same invoice so the invoice always states what is actually being charged. Restart
-// safety: any stale owed fee is voided BEFORE the subtotal is priced, so a re-started
-// checkout can never charge a fee on a fee-inflated subtotal.
+// same invoice so the invoice always states what is actually being charged. Repeated
+// starts are idempotent: the invoice row is locked and the existing live session is
+// returned, so Stripe can never have two chargeable sessions for one invoice.
 //
-// The provider call happens INSIDE the tenant tx so a Stripe failure rolls back the
-// pending payment + fee charge. That deliberately holds a pgx connection across a network
-// call — accepted here for atomicity of money rows.
+// The local attempt + frozen request are committed BEFORE calling Stripe. Its payment UUID
+// is the provider idempotency key, so a lost response or failed attach commit is resumed on
+// the next request and returns the same external Session rather than creating an orphan.
 func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin string) (CheckoutStart, error) {
 	if s.provider == nil {
 		return CheckoutStart{}, ErrNotConfigured
 	}
-	acct, err := s.connectedAccount(ctx, tid)
+	account, err := s.stripeAccount(ctx, tid)
 	if err != nil {
 		return CheckoutStart{}, err
 	}
 
 	var out CheckoutStart
+	var attemptID uuid.UUID
+	var request *CheckoutRequest
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		inv, e := q.GetInvoice(ctx, invoiceID)
+		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return billing.ErrInvoiceNotFound
 		}
@@ -83,8 +94,56 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if inv.HolderUserID != holderID {
 			return billing.ErrInvoiceNotFound // not yours: indistinguishable from unknown
 		}
+
+		// Idempotent browser retries/double-clicks return the one already-live session,
+		// or resume an attempt whose Stripe response/DB attachment was interrupted.
+		pending, e := q.GetPendingCheckoutForInvoice(ctx, gen.GetPendingCheckoutForInvoiceParams{
+			CheckoutInvoiceID: pgUUIDv(invoiceID), HolderUserID: holderID,
+		})
+		if e == nil {
+			hasSession := pending.StripeCheckoutSessionID != nil && *pending.StripeCheckoutSessionID != ""
+			if hasSession {
+				out = CheckoutStart{SessionID: *pending.StripeCheckoutSessionID, AccountID: account.StripeAccountID}
+				return nil
+			}
+			if pending.CheckoutSuccessUrl == nil || *pending.CheckoutSuccessUrl == "" ||
+				pending.CheckoutCancelUrl == nil || *pending.CheckoutCancelUrl == "" ||
+				pending.CheckoutAccountID == nil || *pending.CheckoutAccountID == "" {
+				return ErrCheckoutUnresolved
+			}
+			owed, owedErr := q.ListOwedChargesForInvoice(ctx, pgUUIDv(invoiceID))
+			if owedErr != nil {
+				return owedErr
+			}
+			lines, total := checkoutLines(owed)
+			if len(lines) == 0 || total != int(pending.AmountCents) {
+				return ErrCheckoutMismatch
+			}
+			attemptID = pending.ID
+			prepared := checkoutRequest(
+				*pending.CheckoutAccountID, attemptID, invoiceID, lines,
+				*pending.CheckoutSuccessUrl, *pending.CheckoutCancelUrl, pending.CheckoutEmail,
+			)
+			request = &prepared
+			return nil
+		}
+		if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
+		// A pre-0064 pending session may have no durable invoice link. Do not guess and
+		// accidentally create a second live session; its terminal webhook will reconcile it.
+		legacy, e := q.HasLegacyPendingCheckoutForHolder(ctx, holderID)
+		if e != nil {
+			return e
+		}
+		if legacy {
+			return ErrCheckoutUnresolved
+		}
 		if inv.Status != "open" {
 			return ErrNothingOwed
+		}
+		if account.Closed || account.CardPaymentsStatus != CapabilityActive || account.PayoutsStatus != CapabilityActive {
+			return ErrPaymentsUnavailable
 		}
 
 		// Restart safety, BEFORE pricing.
@@ -98,12 +157,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if len(owed) == 0 {
 			return ErrNothingOwed
 		}
-		lines := make([]CheckoutLine, 0, len(owed)+1)
-		subtotal := 0
-		for _, c := range owed {
-			subtotal += int(c.AmountCents)
-			lines = append(lines, CheckoutLine{Description: c.Description, AmountCents: int(c.AmountCents)})
-		}
+		lines, subtotal := checkoutLines(owed)
 
 		// Pass-through fee (absorb mode adds nothing).
 		fee, feeGL, feeCode := 0, uuid.Nil, ""
@@ -124,31 +178,19 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 			lines = append(lines, CheckoutLine{Description: feeDescription, AmountCents: fee})
 		}
 
-		// The provider call needs the final amount, so it follows the fee math.
-		sess, e := s.provider.CreateCheckoutSession(ctx, CheckoutRequest{
-			AccountID: acct,
-			Lines:     lines,
-			// Stripe substitutes {CHECKOUT_SESSION_ID} into the SUCCESS url only, so the
-			// cancel url carries the invoice id instead — it's known before the session
-			// exists, and CancelCheckout resolves the holder's pending payment from it.
-			SuccessURL: origin + "/checkout/return?session={CHECKOUT_SESSION_ID}",
-			CancelURL:  origin + "/checkout/return?cancel=1&invoice=" + invoiceID.String(),
-			Email:      email,
-			Metadata:   map[string]string{"invoiceId": invoiceID.String()},
-		})
-		if e != nil {
-			return e
-		}
-
+		successURL := origin + "/checkout/return?session={CHECKOUT_SESSION_ID}"
+		cancelURL := origin + "/checkout/return?cancel=1&invoice=" + invoiceID.String()
 		payID, e := q.CreatePendingCardPayment(ctx, gen.CreatePendingCardPaymentParams{
 			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee),
-			StripeCheckoutSessionID: strPtr(sess.ID),
+			CheckoutInvoiceID: pgUUIDv(invoiceID), CheckoutSuccessUrl: strPtr(successURL),
+			CheckoutCancelUrl: strPtr(cancelURL), CheckoutEmail: email,
+			CheckoutAccountID: strPtr(account.StripeAccountID),
 		})
 		if e != nil {
 			return e
 		}
 		// The fee charge is created AFTER the payment so it carries payment_id — the key
-		// that makes abandonment teardown precise (never voids a newer session's fee).
+		// that makes abandonment teardown precise.
 		if fee > 0 {
 			if _, e := q.CreateFeeCharge(ctx, gen.CreateFeeChargeParams{
 				TenantID: tid, HolderUserID: holderID, InvoiceID: pgUUIDv(invoiceID),
@@ -158,10 +200,97 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 				return e
 			}
 		}
-		out = CheckoutStart{URL: sess.URL, SessionID: sess.ID}
+		attemptID = payID
+		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, lines, successURL, cancelURL, email)
+		request = &prepared
 		return nil
 	})
+	if err != nil {
+		return out, err
+	}
+	if out.SessionID != "" {
+		session, err := s.provider.RetrieveCheckoutSession(ctx, out.AccountID, out.SessionID)
+		if err != nil {
+			return CheckoutStart{}, err
+		}
+		if session.ID != out.SessionID || session.ClientSecret == "" {
+			return CheckoutStart{}, ErrCheckoutMismatch
+		}
+		out.ClientSecret = session.ClientSecret
+		return out, nil
+	}
+	if request == nil || attemptID == uuid.Nil {
+		return CheckoutStart{}, ErrCheckoutMismatch
+	}
+
+	sess, err := s.provider.CreateCheckoutSession(ctx, *request)
+	if err != nil {
+		if !checkoutSessionMayExist(err) {
+			if cleanupErr := s.failUnattachedCheckout(ctx, tid, attemptID, invoiceID); cleanupErr != nil {
+				return CheckoutStart{}, errors.Join(err, cleanupErr)
+			}
+		}
+		return CheckoutStart{}, err
+	}
+	if sess.ID == "" || sess.ClientSecret == "" {
+		return CheckoutStart{}, ErrCheckoutMismatch
+	}
+
+	// Attach is its own short transaction. If it fails after Stripe succeeded, the durable
+	// pending attempt remains and a retry uses the same idempotency key/session.
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, e := q.AttachCheckoutSession(ctx, gen.AttachCheckoutSessionParams{
+			ID: attemptID, StripeCheckoutSessionID: strPtr(sess.ID),
+		}); e != nil {
+			return e
+		}
+		pending, e := q.GetPendingCheckoutForInvoice(ctx, gen.GetPendingCheckoutForInvoiceParams{
+			CheckoutInvoiceID: pgUUIDv(invoiceID), HolderUserID: holderID,
+		})
+		if e != nil {
+			return e
+		}
+		if pending.ID != attemptID || pending.StripeCheckoutSessionID == nil ||
+			*pending.StripeCheckoutSessionID != sess.ID {
+			return ErrCheckoutMismatch
+		}
+		out = CheckoutStart{SessionID: *pending.StripeCheckoutSessionID, AccountID: account.StripeAccountID}
+		return nil
+	})
+	out.ClientSecret = sess.ClientSecret
 	return out, err
+}
+
+func checkoutLines(rows []gen.ListOwedChargesForInvoiceRow) ([]CheckoutLine, int) {
+	lines := make([]CheckoutLine, 0, len(rows))
+	total := 0
+	for _, c := range rows {
+		total += int(c.AmountCents)
+		lines = append(lines, CheckoutLine{Description: c.Description, AmountCents: int(c.AmountCents)})
+	}
+	return lines, total
+}
+
+func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
+	return CheckoutRequest{
+		AccountID: accountID, Lines: lines, PaymentMethodTypes: []string{"card"},
+		IdempotencyKey: "hm-checkout-session:" + paymentID.String(),
+		SuccessURL:     successURL, CancelURL: cancelURL, Email: email,
+		Metadata: map[string]string{"invoiceId": invoiceID.String(), "paymentId": paymentID.String()},
+	}
+}
+
+func (s *Service) failUnattachedCheckout(ctx context.Context, tid, paymentID, invoiceID uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		n, err := q.MarkUnattachedCheckoutFailed(ctx, paymentID)
+		if err != nil || n == 0 {
+			return err
+		}
+		if err := q.VoidFeeChargeForPayment(ctx, pgUUIDv(paymentID)); err != nil {
+			return err
+		}
+		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
+	})
 }
 
 // feeDescription is the payer-facing label for the pass-through card fee (also the
@@ -183,32 +312,60 @@ func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID
 			return billing.ErrInvoiceNotFound
 		}
 		out = CheckoutStatus{Status: p.Status, AmountCents: int(p.AmountCents)}
-		// Nothing links a payment to its invoice while pending; once settled its charges do.
-		if inv, e := q.GetInvoiceIDForPayment(ctx, pgUUIDv(p.ID)); e == nil && inv.Valid {
-			id := uuid.UUID(inv.Bytes)
+		if p.CheckoutInvoiceID.Valid {
+			id := uuid.UUID(p.CheckoutInvoiceID.Bytes)
 			out.InvoiceID = &id
-		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-			return e
 		}
 		return nil
 	})
 	return out, err
 }
 
-// SettleCheckout records a completed session: the payment succeeds, every owed line of
-// its invoice is paid by card, and the invoice status is re-derived. Idempotent — a
-// re-delivered webhook updates 0 rows and returns nil.
-func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, sessionID, paymentIntentID string, invoiceID uuid.UUID) error {
+// SettleCheckout records a paid session after proving Stripe's amount/currency and the
+// current locked invoice balance still match the pending payment. Idempotent re-delivery
+// sees a terminal payment and no-ops.
+func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID, paymentIntentID string, webhookPaymentID, webhookInvoiceID uuid.UUID, amountCents int, currency string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPaymentBySession(ctx, strPtr(sessionID))
+		p, e := checkoutPaymentForEvent(ctx, q, eventAccountID, sessionID, webhookPaymentID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil // unknown session: ack and ignore
 		}
 		if e != nil {
 			return e
 		}
+		if p.Status != "pending" {
+			return nil
+		}
+		invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
+		if p.CheckoutInvoiceID.Valid {
+			invoiceID = uuid.UUID(p.CheckoutInvoiceID.Bytes)
+			if webhookInvoiceID != uuid.Nil && webhookInvoiceID != invoiceID {
+				return ErrCheckoutMismatch
+			}
+		}
+		if invoiceID == uuid.Nil || paymentIntentID == "" || currency != "usd" || amountCents != int(p.AmountCents) {
+			return ErrCheckoutMismatch
+		}
+		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+		if e != nil || inv.HolderUserID != p.HolderUserID {
+			if e != nil {
+				return e
+			}
+			return ErrCheckoutMismatch
+		}
+		owed, e := q.ListOwedChargesForInvoice(ctx, pgUUIDv(invoiceID))
+		if e != nil {
+			return e
+		}
+		currentTotal := 0
+		for _, line := range owed {
+			currentTotal += int(line.AmountCents)
+		}
+		if len(owed) == 0 || currentTotal != int(p.AmountCents) {
+			return ErrCheckoutMismatch
+		}
 		n, e := q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
-			ID: p.ID, StripePaymentIntentID: strPtr(paymentIntentID),
+			ID: p.ID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
 		})
 		if e != nil {
 			return e
@@ -216,10 +373,14 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, sessionID, 
 		if n == 0 {
 			return nil // already settled — the idempotency gate
 		}
-		if e := q.MarkPaymentChargesPaid(ctx, gen.MarkPaymentChargesPaidParams{
+		paid, e := q.MarkPaymentChargesPaid(ctx, gen.MarkPaymentChargesPaidParams{
 			PaymentID: pgUUIDv(p.ID), InvoiceID: pgUUIDv(invoiceID), Reference: paymentIntentID,
-		}); e != nil {
+		})
+		if e != nil {
 			return e
+		}
+		if paid != int64(len(owed)) {
+			return ErrCheckoutMismatch
 		}
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
@@ -228,16 +389,36 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, sessionID, 
 // FailCheckout marks an abandoned session's payment failed and voids ONLY the fee that
 // payment raised — the real lines stay owed, because the invoice is still due. Shared by
 // the expired webhook and the cancel-return endpoint, so both do identical ledger work.
-func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, sessionID string, invoiceID uuid.UUID) error {
+func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID string, webhookPaymentID, webhookInvoiceID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPaymentBySession(ctx, strPtr(sessionID))
+		p, e := checkoutPaymentForEvent(ctx, q, eventAccountID, sessionID, webhookPaymentID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil
 		}
 		if e != nil {
 			return e
 		}
-		n, e := q.MarkPaymentFailed(ctx, p.ID)
+		if p.Status != "pending" {
+			return nil
+		}
+		invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
+		if p.CheckoutInvoiceID.Valid {
+			invoiceID = uuid.UUID(p.CheckoutInvoiceID.Bytes)
+			if webhookInvoiceID != uuid.Nil && webhookInvoiceID != invoiceID {
+				return ErrCheckoutMismatch
+			}
+		}
+		if invoiceID == uuid.Nil {
+			return ErrCheckoutMismatch
+		}
+		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+		if e != nil || inv.HolderUserID != p.HolderUserID {
+			if e != nil {
+				return e
+			}
+			return ErrCheckoutMismatch
+		}
+		n, e := q.MarkPaymentFailed(ctx, gen.MarkPaymentFailedParams{ID: p.ID, CheckoutInvoiceID: pgUUIDv(invoiceID)})
 		if e != nil {
 			return e
 		}
@@ -247,40 +428,98 @@ func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, sessionID str
 		if e := q.VoidFeeChargeForPayment(ctx, pgUUIDv(p.ID)); e != nil {
 			return e
 		}
-		if invoiceID == uuid.Nil {
-			return nil
-		}
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
 }
 
-// CancelCheckout is the cancel-return teardown: Stripe emits no webhook when a payer
-// backs out of Checkout, so the return page tells us. It is keyed on the invoice (what
-// the cancel URL can carry) and resolves the holder's newest pending payment — holder
-// scoping means you can only ever tear down your own. Idempotent with the expired webhook.
+func checkoutPaymentForEvent(ctx context.Context, q *gen.Queries, eventAccountID, sessionID string, webhookPaymentID uuid.UUID) (gen.GetPaymentForCheckoutEventRow, error) {
+	p, err := q.GetPaymentForCheckoutEvent(ctx, gen.GetPaymentForCheckoutEventParams{
+		StripeCheckoutSessionID: strPtr(sessionID), ID: webhookPaymentID,
+	})
+	if err != nil {
+		return p, err
+	}
+	if webhookPaymentID != uuid.Nil && webhookPaymentID != p.ID {
+		return p, ErrCheckoutMismatch
+	}
+	if p.CheckoutAccountID != nil && eventAccountID != "" && *p.CheckoutAccountID != eventAccountID {
+		return p, ErrCheckoutMismatch
+	}
+	if p.StripeCheckoutSessionID == nil {
+		if webhookPaymentID == uuid.Nil {
+			return p, ErrCheckoutMismatch
+		}
+		n, attachErr := q.AttachObservedCheckoutSession(ctx, gen.AttachObservedCheckoutSessionParams{
+			ID: p.ID, StripeCheckoutSessionID: strPtr(sessionID),
+		})
+		if attachErr != nil {
+			return p, attachErr
+		}
+		if n != 1 {
+			return p, ErrCheckoutMismatch
+		}
+	} else if *p.StripeCheckoutSessionID != sessionID {
+		return p, ErrCheckoutMismatch
+	}
+	return p, nil
+}
+
+// CancelCheckout is the cancel-return teardown. It resolves the exact invoice's pending
+// attempt, and only records failure after Stripe confirms the session was expired. If
+// Stripe rejects expiry (including a completion race), local state remains pending so
+// the authoritative webhook can settle it.
 func (s *Service) CancelCheckout(ctx context.Context, tid, holderID, invoiceID uuid.UUID) error {
 	var sessionID string
+	var checkoutAccountID string
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPendingPaymentForHolder(ctx, holderID)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // nothing pending — the webhook already tore it down, or never existed
+		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+		if errors.Is(e, pgx.ErrNoRows) || (e == nil && inv.HolderUserID != holderID) {
+			return billing.ErrInvoiceNotFound
 		}
 		if e != nil {
 			return e
 		}
-		if p.StripeCheckoutSessionID != nil {
-			sessionID = *p.StripeCheckoutSessionID
+		p, e := q.GetPendingCheckoutForInvoice(ctx, gen.GetPendingCheckoutForInvoiceParams{
+			CheckoutInvoiceID: pgUUIDv(invoiceID), HolderUserID: holderID,
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			legacy, legacyErr := q.HasLegacyPendingCheckoutForHolder(ctx, holderID)
+			if legacyErr != nil {
+				return legacyErr
+			}
+			if legacy {
+				return ErrCheckoutUnresolved
+			}
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		if p.StripeCheckoutSessionID == nil || *p.StripeCheckoutSessionID == "" {
+			return ErrCheckoutUnresolved
+		}
+		sessionID = *p.StripeCheckoutSessionID
+		if p.CheckoutAccountID != nil {
+			checkoutAccountID = *p.CheckoutAccountID
 		}
 		return nil
 	})
 	if err != nil || sessionID == "" {
 		return err
 	}
-	// Best-effort: the expired webhook is the backstop if Stripe rejects this.
-	if acct, e := s.connectedAccount(ctx, tid); e == nil && s.provider != nil {
-		_ = s.provider.ExpireCheckoutSession(ctx, acct, sessionID)
+	if s.provider == nil {
+		return ErrNotConfigured
 	}
-	return s.FailCheckout(ctx, tid, sessionID, invoiceID)
+	if checkoutAccountID == "" {
+		checkoutAccountID, err = s.accountID(ctx, tid)
+		if err != nil {
+			return err
+		}
+	}
+	if err := s.provider.ExpireCheckoutSession(ctx, checkoutAccountID, sessionID); err != nil {
+		return err
+	}
+	return s.FailCheckout(ctx, tid, checkoutAccountID, sessionID, uuid.Nil, invoiceID)
 }
 
 // --- helpers ---
