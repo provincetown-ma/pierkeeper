@@ -32,7 +32,8 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 			want := map[string]string{
 				"adaptive_pricing[enabled]":                     "false",
 				"mode":                                          "payment",
-				"payment_method_types[0]":                       "card",
+				"excluded_payment_method_types[0]":              "us_bank_account",
+				"excluded_payment_method_types[1]":              "pay_by_bank",
 				"line_items[0][quantity]":                       "1",
 				"line_items[0][price_data][currency]":           "usd",
 				"line_items[0][price_data][unit_amount]":        "1250",
@@ -43,6 +44,11 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 				"cancel_url":                                    "",
 				"customer_email":                                "boater@example.test",
 				"metadata[invoice_id]":                          "invoice-123",
+			}
+			// Stripe forbids the payment_method_types allowlist: it disables dynamic
+			// payment methods. We must never send it.
+			if got := r.Form.Get("payment_method_types[0]"); got != "" {
+				t.Errorf("payment_method_types must never be sent, got %q", got)
 			}
 			for key, expected := range want {
 				if got := r.Form.Get(key); got != expected {
@@ -84,14 +90,14 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 	})
 
 	session, err := provider.CreateCheckoutSession(context.Background(), CheckoutRequest{
-		AccountID:          accountID,
-		Lines:              []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
-		PaymentMethodTypes: []string{"card"},
-		IdempotencyKey:     "checkout-attempt-123",
-		SuccessURL:         "https://town.test/checkout/success",
-		CancelURL:          "https://town.test/checkout/cancel",
-		Email:              "boater@example.test",
-		Metadata:           map[string]string{"invoice_id": "invoice-123"},
+		AccountID:                  accountID,
+		Lines:                      []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
+		ExcludedPaymentMethodTypes: []string{"us_bank_account", "pay_by_bank"},
+		IdempotencyKey:             "checkout-attempt-123",
+		SuccessURL:                 "https://town.test/checkout/success",
+		CancelURL:                  "https://town.test/checkout/cancel",
+		Email:                      "boater@example.test",
+		Metadata:                   map[string]string{"invoice_id": "invoice-123"},
 	})
 	if err != nil {
 		t.Fatalf("CreateCheckoutSession: %v", err)

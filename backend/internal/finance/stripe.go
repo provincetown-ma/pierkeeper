@@ -57,6 +57,11 @@ func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID str
 		Account: stripe.String(accountID),
 		Components: &stripe.AccountSessionCreateComponentsParams{
 			AccountOnboarding: &stripe.AccountSessionCreateComponentsAccountOnboardingParams{Enabled: stripe.Bool(true)},
+			// The banner surfaces Stripe's own "action required" prompts (new requirements,
+			// a capability about to lapse) inside our Finances page. Features are left at
+			// their defaults: these are full-Dashboard accounts where Stripe collects
+			// requirements, so Stripe user authentication must stay enabled.
+			NotificationBanner: &stripe.AccountSessionCreateComponentsNotificationBannerParams{Enabled: stripe.Bool(true)},
 		},
 	})
 	if err != nil {
@@ -89,13 +94,13 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 		})
 	}
 	params := &stripe.CheckoutSessionCreateParams{
-		Mode:                  stripe.String(string(stripe.CheckoutSessionModePayment)),
-		IntegrationIdentifier: stripe.String(checkoutIntegrationIdentifier),
-		AdaptivePricing:       &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
-		LineItems:             items,
-		PaymentMethodTypes:    stripe.StringSlice(req.PaymentMethodTypes),
-		UIMode:                stripe.String(string(stripe.CheckoutSessionUIModeElements)),
-		ReturnURL:             stripe.String(req.SuccessURL),
+		Mode:                       stripe.String(string(stripe.CheckoutSessionModePayment)),
+		IntegrationIdentifier:      stripe.String(checkoutIntegrationIdentifier),
+		AdaptivePricing:            &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
+		LineItems:                  items,
+		ExcludedPaymentMethodTypes: stripe.StringSlice(req.ExcludedPaymentMethodTypes),
+		UIMode:                     stripe.String(string(stripe.CheckoutSessionUIModeElements)),
+		ReturnURL:                  stripe.String(req.SuccessURL),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
 	if req.Email != "" {

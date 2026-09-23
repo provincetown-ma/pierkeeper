@@ -158,8 +158,22 @@ func TestCheckoutE2E(t *testing.T) {
 	if len(sess.Lines) != 1 || sess.Lines[0].AmountCents != 35000 {
 		t.Fatalf("absorb mode should mirror the invoice lines with no fee: %+v", sess.Lines)
 	}
-	if len(sess.PaymentMethodTypes) != 1 || sess.PaymentMethodTypes[0] != "card" {
-		t.Fatalf("Checkout must be explicitly card-only: %+v", sess.PaymentMethodTypes)
+	// Never the forbidden allowlist; delayed-settlement and non-card-cost methods are
+	// excluded instead, so the ledger only ever sees an immediately-paid session.
+	if len(sess.ExcludedPaymentMethodTypes) == 0 {
+		t.Fatal("Checkout must exclude delayed-settlement methods")
+	}
+	excluded := map[string]bool{}
+	for _, m := range sess.ExcludedPaymentMethodTypes {
+		excluded[m] = true
+	}
+	for _, m := range []string{"us_bank_account", "pay_by_bank", "klarna", "paypal"} {
+		if !excluded[m] {
+			t.Fatalf("%s must be excluded from Checkout: %+v", m, sess.ExcludedPaymentMethodTypes)
+		}
+	}
+	if excluded["link"] {
+		t.Fatal("link is not an excludable payment method type — Stripe rejects it")
 	}
 	if sess.Metadata["invoiceId"] != inv1.ID {
 		t.Fatalf("session metadata must carry the invoice id: %+v", sess.Metadata)

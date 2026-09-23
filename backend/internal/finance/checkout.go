@@ -271,9 +271,31 @@ func checkoutLines(rows []gen.ListOwedChargesForInvoiceRow) ([]CheckoutLine, int
 	return lines, total
 }
 
+// nonCardCheckoutMethods are the payment methods this integration excludes from every
+// Checkout Session. Stripe forbids the payment_method_types allowlist (it disables
+// dynamic payment methods and takes the Dashboard out of the loop), so we narrow with the
+// sanctioned excluded_payment_method_types denylist instead. Two reasons a method is here:
+//
+//  1. Delayed settlement. SettleCheckout only credits the ledger on payment_status=paid.
+//     ACH and pay-by-bank complete as "processing", so the payer would be told nothing is
+//     owed while the invoice stayed open — or the reverse.
+//  2. Cost. In pass-through mode the convenience-fee line is priced at the card rate and
+//     fixed at session creation, before the payer picks a method, so a method that costs
+//     the municipality materially more or less than a card would make that line a lie.
+//
+// Every value is validated against the excluded_payment_method_types enum. "link" is NOT
+// excludable (Stripe rejects it) and needs no exclusion: it settles like the card behind it.
+// Enabling any other method in the Stripe Dashboard requires revisiting the fee model first
+// — see the per-method fee slice in the finance spec.
+var nonCardCheckoutMethods = []string{
+	"us_bank_account", "pay_by_bank", "crypto", // delayed settlement
+	"klarna", "affirm", "afterpay_clearpay", "zip", "sunbit", // BNPL
+	"cashapp", "amazon_pay", "paypal", // wallets
+}
+
 func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
 	return CheckoutRequest{
-		AccountID: accountID, Lines: lines, PaymentMethodTypes: []string{"card"},
+		AccountID: accountID, Lines: lines, ExcludedPaymentMethodTypes: nonCardCheckoutMethods,
 		IdempotencyKey: "hm-checkout-session:" + paymentID.String(),
 		SuccessURL:     successURL, CancelURL: cancelURL, Email: email,
 		Metadata: map[string]string{"invoiceId": invoiceID.String(), "paymentId": paymentID.String()},

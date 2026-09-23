@@ -17,6 +17,7 @@ vi.mock("@stripe/connect-js/pure", () => ({ loadConnectAndInitialize: connectMoc
 vi.mock("@stripe/react-connect-js", () => ({
   ConnectComponentsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   ConnectAccountOnboarding: ({ onExit }: { onExit: () => void }) => <button onClick={onExit}>Finish bank details</button>,
+  ConnectNotificationBanner: () => <div>Stripe notifications</div>,
 }));
 
 const statusNotConnected = {

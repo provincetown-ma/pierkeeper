@@ -2091,7 +2091,12 @@ Cart/instant purchase and reports remain future work.
   Account Session client secret plus the platform publishable key. Creation uses `hm-connect-account:<tenant UUID>` idempotency plus the durable
   frozen creation intent, closing the provider-create/local-insert lost-response gap even if
   the municipality name or retrying admin changes. Embedded onboarding collects eventually-due
-  and future requirements. Connect.js refreshes expired Account Sessions via the authenticated
+  and future requirements, and the Account Session also enables the
+  **`notification_banner`** component (features left at their defaults — these are
+  full-Dashboard accounts where Stripe collects requirements, so Stripe user
+  authentication stays enabled). `BankOnboarding` mounts the banner above
+  `ConnectAccountOnboarding` on the SAME Connect instance, so Stripe's own
+  "action required" prompts cost no extra Account Session. Connect.js refreshes expired Account Sessions via the authenticated
   endpoint; closing the component refreshes readiness and preserves Stripe authentication.
   AuthProvider retains Connect instances and logs them out on Harbor Master sign-out or
   an identity change detected by auth refresh, including already-closed components.
@@ -2204,8 +2209,21 @@ Slice 3b (cart, instant-purchase types,
   identified refund objects; it never invents successful coverage. Each
   resolves the tenant from `event.Account` via the non-RLS `GetTenantForStripeAccount`
   (its first consumer); unknown account/session → 200 ack, account-lookup or persistence
-  failure → 500 so Stripe retries. Checkout explicitly requests **card only**; unpaid
-  completion remains pending. Every Session carries a stable
+  failure → 500 so Stripe retries. Checkout **never sends the forbidden
+  `payment_method_types` allowlist** (it disables dynamic payment methods and takes the
+  Stripe Dashboard out of the loop). It narrows with the sanctioned
+  **`excluded_payment_method_types`** denylist instead — `nonCardCheckoutMethods` in
+  `internal/finance/checkout.go`, every value validated against the API enum — excluding
+  methods that are (1) **delayed-settlement** (`us_bank_account`, `pay_by_bank`, `crypto`:
+  `SettleCheckout` only credits the ledger on `payment_status=paid`, so a "processing" ACH
+  would leave the payer believing a still-open invoice was settled) or (2) **materially
+  different in cost** (BNPL + wallets: in pass-through mode the convenience-fee line is
+  priced at the card rate and frozen at session creation, *before* the payer picks a
+  method, so another method would make that line a lie). **`link` is NOT excludable**
+  (Stripe rejects it) and needs none — it settles like the card behind it. Because a
+  denylist is open-ended, **enabling any other payment method in a municipality's Stripe
+  Dashboard requires revisiting the fee model first** (see the per-method fee slice).
+  Unpaid completion remains pending. Every Session carries a stable
   **`integration_identifier`** (`harbor-invoice-…`, required on API 2026-03-25.dahlia+)
   so the Stripe Dashboard can group this integration's sessions; the 8-letter suffix is
   a one-time tag, never regenerated. Stripe does not guarantee event order, so processing is keyed
@@ -2523,7 +2541,21 @@ slice adds its checklist entries there in the same change (convention #12 applie
     billed separately; the platform is a pure passthrough). **Invoices/offline payments
     (slice 2) and online invoice Checkout + whole-payment refunds (slice 3a) are also done.**
     Remaining per `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: cart +
-    instant purchase/auto-grant (slice 3b), and reports (slice 4).
+    instant purchase/auto-grant (slice 3b), and reports (slice 4). **Plus a per-method
+    payment slice** (not yet specced): today every Checkout Session excludes ACH/BNPL/
+    wallets (see `nonCardCheckoutMethods`) because the ledger settles only on
+    `payment_status=paid` and the pass-through fee is frozen at the card rate before the
+    payer chooses. Accepting them needs (a) a **settlement channel discriminator** — today
+    `method='card'` doubles as "this is the online attempt" in `queries/payments.sql`
+    (`CreatePendingCardPayment`, the two pending-attempt lookups, `MarkPaymentChargesPaid`),
+    so the `payments.method` CHECK can't simply widen; (b) **per-method fee configuration**
+    on `finance_settings` (ACH is a different rate and is usually capped); (c) a payer-facing
+    **method chooser in our invoice UI** (Stripe has no allowlist on Checkout Sessions —
+    only `excluded_payment_method_types` or a `payment_method_configuration` — and no hook
+    to reprice a fee line after the payer picks); and (d) **delayed-settlement handling**
+    (`checkout.session.async_payment_succeeded`, a "processing" invoice state). Stripe's own
+    `automatic_surcharge` is a private preview needing a third-party provider app, so it is
+    not a shortcut here.
   - ~~**Invoices + line items + payment status** behind a `PaymentProvider` interface;
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { loadConnectAndInitialize, type StripeConnectInstance } from "@stripe/connect-js/pure";
-import { ConnectAccountOnboarding, ConnectComponentsProvider } from "@stripe/react-connect-js";
+import { ConnectAccountOnboarding, ConnectComponentsProvider, ConnectNotificationBanner } from "@stripe/react-connect-js";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -48,6 +48,9 @@ export function BankOnboarding({ session, onExit }: { session: Session; onExit: 
       </p>
       {error && <p role="alert">Couldn't load bank account setup. Close it and try again.</p>}
       {instance && <ConnectComponentsProvider connectInstance={instance}>
+        {/* Stripe's own authoritative prompts (new requirements, a capability about to
+            lapse). It shares this Connect instance, so it costs no extra Account Session. */}
+        <ConnectNotificationBanner onLoadError={() => setError(true)} />
         <ConnectAccountOnboarding onExit={onExit} onLoadError={() => setError(true)} collectionOptions={{ fields: "eventually_due", futureRequirements: "include" }} />
       </ConnectComponentsProvider>}
       <Button type="button" variant="secondary" onClick={onExit}>Close bank account setup</Button>

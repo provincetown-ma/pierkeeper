@@ -54,13 +54,19 @@ type CheckoutLine struct {
 
 // CheckoutRequest describes an Elements payment session on a connected account.
 type CheckoutRequest struct {
-	AccountID          string // the municipality's connected account (direct charge)
-	Lines              []CheckoutLine
-	PaymentMethodTypes []string // explicitly card-only until delayed methods are modeled
-	IdempotencyKey     string   // durable local attempt id; identical retries return one session
-	SuccessURL         string
-	CancelURL          string
-	Email              string // prefills the payer's email
+	AccountID string // the municipality's connected account (direct charge)
+	Lines     []CheckoutLine
+	// ExcludedPaymentMethodTypes narrows the payer's options WITHOUT the forbidden
+	// payment_method_types allowlist (Stripe requires dynamic payment methods so the
+	// Dashboard stays authoritative). It is a denylist, so newly enabled methods appear
+	// by default; pass-through mode excludes the methods whose processing cost differs
+	// materially from a card, because the fee line is priced at the card rate before the
+	// payer ever picks a method.
+	ExcludedPaymentMethodTypes []string
+	IdempotencyKey             string // durable local attempt id; identical retries return one session
+	SuccessURL                 string
+	CancelURL                  string
+	Email                      string // prefills the payer's email
 	// Metadata rides on the session for webhook validation and manual reconciliation.
 	Metadata map[string]string
 }

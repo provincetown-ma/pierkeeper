@@ -106,7 +106,7 @@ type FakeSession struct {
 	ID, AccountID, SuccessURL, CancelURL, Email string
 	IdempotencyKey                              string
 	Lines                                       []CheckoutLine
-	PaymentMethodTypes                          []string
+	ExcludedPaymentMethodTypes                  []string
 	Metadata                                    map[string]string
 	Expired                                     bool
 }
@@ -134,7 +134,7 @@ func (f *FakeProvider) CreateCheckoutSession(_ context.Context, req CheckoutRequ
 	f.Sessions[id] = &FakeSession{
 		ID: id, AccountID: req.AccountID, SuccessURL: req.SuccessURL, CancelURL: req.CancelURL,
 		Email: req.Email, IdempotencyKey: req.IdempotencyKey, Lines: req.Lines,
-		PaymentMethodTypes: append([]string(nil), req.PaymentMethodTypes...), Metadata: req.Metadata,
+		ExcludedPaymentMethodTypes: append([]string(nil), req.ExcludedPaymentMethodTypes...), Metadata: req.Metadata,
 	}
 	if req.IdempotencyKey != "" {
 		f.checkoutByKey[req.IdempotencyKey] = id
