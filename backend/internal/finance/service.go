@@ -32,6 +32,11 @@ var (
 	// but the durable retry is older than the API v2 idempotency window. An
 	// operator must reconcile it rather than risk creating a duplicate account.
 	ErrAccountCreationIntentExpired = errors.New("stripe account creation is unresolved and its idempotency key has expired")
+	// ErrContactEmailRequired means account creation was attempted without a usable
+	// municipal contact email. It is deliberately NOT defaulted from the signed-in
+	// admin: the value becomes the town's Stripe sign-in identity and is frozen onto
+	// the creation intent, and Harbor Master offers no way to change it afterward.
+	ErrContactEmailRequired = errors.New("a municipal contact email is required to create the stripe account")
 )
 
 type Service struct {

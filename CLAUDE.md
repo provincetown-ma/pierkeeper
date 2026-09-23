@@ -2087,8 +2087,25 @@ Cart/instant purchase and reports remain future work.
 - **Connect onboarding (the passthrough money flow — decision: direct charges, municipality
   = merchant of record):** admin `POST /admin/finance/connect` creates one **Accounts v2
   merchant** (`dashboard=full`, card payments requested, Stripe collects fees/losses,
-  country US, municipality name + admin contact + tenant metadata) and returns an embedded
-  Account Session client secret plus the platform publishable key. Creation uses `hm-connect-account:<tenant UUID>` idempotency plus the durable
+  country US, municipality name + the **administrator-entered municipal contact email** +
+  tenant metadata) and returns an embedded Account Session client secret plus the platform
+  publishable key. **The contact email is supplied in the request body
+  (`ConnectRequest.contactEmail`), never inferred from the signed-in admin** — it becomes the
+  town's Stripe **sign-in identity**, is frozen onto the creation intent, and Harbor Master
+  offers no way to change it afterward (Stripe also locks the field once it resolves to an
+  existing Stripe user). Inferring it silently tied a town's payment account to whichever
+  admin happened to click first. It is required **only while creating the account** (missing/
+  malformed → **400**, `ErrContactEmailRequired`; validated by `validContactEmail` — one plain
+  address, dotted domain, no display-name or multi-address form); once the account exists the
+  body is ignored, so the embedded component's session-refresh POSTs an empty body.
+  **NB the generated `openapi_types.Email` unmarshals via `mail.ParseAddress` and stores
+  `m.Address`**, so an unparseable value 400s in the framework before the handler, and a
+  display-name form (`Town <finance@town.gov>`) arrives already normalized to the bare
+  address — the service's own display-name rejection only guards direct (non-HTTP) callers.
+  The dotted-domain rule is the one that does real work over HTTP: `a@b` parses fine and
+  would otherwise become a town's permanent sign-in identity. The web
+  form (`ConnectForm` in `AdminFinances`) starts **empty by design** and tells the admin to use
+  a shared municipal address rather than a personal one. Creation uses `hm-connect-account:<tenant UUID>` idempotency plus the durable
   frozen creation intent, closing the provider-create/local-insert lost-response gap even if
   the municipality name or retrying admin changes. Embedded onboarding collects eventually-due
   and future requirements, and the Account Session also enables the

@@ -971,7 +971,8 @@ type SetPaymentRefundStatusRow struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
-// Used by charge.refunded compatibility when the charge snapshot lacks a refund id.
+// Used when Stripe definitively rejects a locally-created attempt before returning a
+// refund object. Terminal provider states remain monotonic under webhook/API races.
 func (q *Queries) SetPaymentRefundStatus(ctx context.Context, arg SetPaymentRefundStatusParams) (SetPaymentRefundStatusRow, error) {
 	row := q.db.QueryRow(ctx, setPaymentRefundStatus, arg.Status, arg.ID)
 	var i SetPaymentRefundStatusRow

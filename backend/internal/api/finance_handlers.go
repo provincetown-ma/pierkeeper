@@ -160,18 +160,29 @@ func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequest
 	}), nil
 }
 
-func (s *Server) ConnectFinance(ctx context.Context, _ ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error) {
+func (s *Server) ConnectFinance(ctx context.Context, req ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	id, ok := auth.IdentityFrom(ctx)
-	if !ok {
+	if _, ok := auth.IdentityFrom(ctx); !ok {
 		return nil, errNoTenant
 	}
-	secret, err := s.finance.Connect(ctx, t.ID, t.Name, id.Email)
+	// The contact email comes from the request, never from the signed-in admin: it
+	// becomes the municipality's Stripe sign-in identity, so whoever sets payments up
+	// chooses it deliberately (typically a shared finance@ address). It is required
+	// only while creating the account — the embedded component's session-refresh call
+	// posts an empty body against the account that already exists.
+	contactEmail := ""
+	if req.Body != nil && req.Body.ContactEmail != nil {
+		contactEmail = string(*req.Body.ContactEmail)
+	}
+	secret, err := s.finance.Connect(ctx, t.ID, t.Name, contactEmail)
 	if errors.Is(err, finance.ErrNotConfigured) {
 		return ConnectFinance503Response{}, nil
+	}
+	if errors.Is(err, finance.ErrContactEmailRequired) {
+		return ConnectFinance400Response{}, nil
 	}
 	if errors.Is(err, finance.ErrAccountCreationIntentExpired) {
 		return ConnectFinance409Response{}, nil

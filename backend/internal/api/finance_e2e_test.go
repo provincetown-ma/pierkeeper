@@ -255,10 +255,43 @@ func TestStripeConnectE2E(t *testing.T) {
 		t.Fatalf("pre-connect status: %+v", st)
 	}
 
+	// Creating the account requires an explicit municipal contact email. It is NEVER
+	// defaulted from the signed-in admin: it becomes the town's Stripe sign-in identity
+	// and Harbor Master cannot change it afterward.
+	if r := admin.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 400 {
+		t.Fatalf("connect without a contact email expected 400, got %d", r.StatusCode)
+	}
+	// NB: a display-name form ("Town <finance@town.gov>") is NOT rejected here — the
+	// generated openapi_types.Email unmarshals to the parsed addr-spec, so the service
+	// only ever sees the bare address. validContactEmail still rejects that form for
+	// any direct (non-HTTP) caller; see its unit test.
+	for _, bad := range []string{"", "   ", "not-an-email", "a@b", "a@b.c, d@e.f"} {
+		if r := admin.post("/api/v1/admin/finance/connect", obj("contactEmail", bad)); r.StatusCode != 400 {
+			t.Fatalf("connect with contactEmail %q expected 400, got %d", bad, r.StatusCode)
+		}
+	}
+	var intents int
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT count(*) FROM tenant_stripe_account_creation_intents WHERE tenant_id=$1`, e.tenantID).Scan(&intents); err != nil {
+		t.Fatalf("count intents after refusals: %v", err)
+	}
+	if intents != 0 {
+		t.Fatalf("a refused connect must not freeze an intent, got %d", intents)
+	}
+	if len(e.fakeStripe.AccountRequests) != 0 {
+		t.Fatalf("a refused connect must not call Stripe: %d", len(e.fakeStripe.AccountRequests))
+	}
+
+	// The deliberate municipal address — deliberately NOT the admin's own login.
+	const townEmail = "finance@provincetown.example.gov"
+	if townEmail == e.adminEmail {
+		t.Fatal("test must use an address distinct from the admin's login")
+	}
+
 	// Simulate Stripe creating the account while its response is lost. The first
 	// request must retain a durable creation intent, not a local account mapping.
 	e.fakeStripe.FailNextAccountResponse(errors.New("response lost after account creation"))
-	if r := admin.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 500 {
+	if r := admin.post("/api/v1/admin/finance/connect", obj("contactEmail", townEmail)); r.StatusCode != 500 {
 		t.Fatalf("lost create response expected 500, got %d", r.StatusCode)
 	}
 	var frozenName, frozenEmail string
@@ -267,8 +300,11 @@ func TestStripeConnectE2E(t *testing.T) {
 		Scan(&frozenName, &frozenEmail); err != nil {
 		t.Fatalf("durable account creation intent: %v", err)
 	}
-	if frozenName != "Provincetown" || frozenEmail != e.adminEmail {
+	if frozenName != "Provincetown" || frozenEmail != townEmail {
 		t.Fatalf("frozen creation fields = %q, %q", frozenName, frozenEmail)
+	}
+	if frozenEmail == e.adminEmail {
+		t.Fatal("the contact email must never be inferred from the signed-in admin")
 	}
 	if _, err := e.superPool.Exec(context.Background(),
 		`UPDATE tenants SET name='Renamed after Stripe response loss' WHERE id=$1`, e.tenantID); err != nil {
@@ -280,7 +316,9 @@ func TestStripeConnectE2E(t *testing.T) {
 	var conn struct {
 		ClientSecret string `json:"clientSecret"`
 	}
-	response := admin.post("/api/v1/admin/finance/connect", obj())
+	// Even if the retry carries a DIFFERENT email, the frozen intent wins — the
+	// idempotency key must address an identical request.
+	response := admin.post("/api/v1/admin/finance/connect", obj("contactEmail", "someone-else@example.gov"))
 	if response.Header.Get("Cache-Control") != "no-store" {
 		t.Fatal("onboarding credentials must not be cached")
 	}
@@ -314,8 +352,12 @@ func TestStripeConnectE2E(t *testing.T) {
 		t.Fatalf("successful recovery must delete the creation intent, got %d", n)
 	}
 
-	// A second connect reuses the SAME account (fresh link, no duplicate row).
+	// A second connect reuses the SAME account. The embedded component's session
+	// refresh posts an EMPTY body, which must succeed now that the account exists.
 	decode(t, admin.post("/api/v1/admin/finance/connect", obj()), &conn)
+	if conn.ClientSecret == "" {
+		t.Fatal("session refresh with no body must return a secret once connected")
+	}
 	if err := e.superPool.QueryRow(context.Background(),
 		`SELECT count(*) FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).Scan(&n); err != nil {
 		t.Fatalf("count rows: %v", err)

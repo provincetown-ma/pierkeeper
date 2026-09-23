@@ -121,7 +121,8 @@ func TestCheckoutE2E(t *testing.T) {
 	var conn struct {
 		ClientSecret string `json:"clientSecret"`
 	}
-	decode(t, admin.post("/api/v1/admin/finance/connect", obj()), &conn)
+	// Account creation requires the municipality's own contact email (never the admin's).
+	decode(t, admin.post("/api/v1/admin/finance/connect", obj("contactEmail", "finance@provincetown.example.gov")), &conn)
 	var acctID string
 	if err := e.superPool.QueryRow(ctx,
 		`SELECT stripe_account_id FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).Scan(&acctID); err != nil {

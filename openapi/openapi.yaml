@@ -810,8 +810,19 @@ paths:
     post:
       operationId: connectFinance
       summary: Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
+      description: >
+        On the FIRST call for a municipality this creates its Stripe account, and
+        contactEmail is required: it becomes the account's Stripe sign-in identity and
+        is frozen onto the creation intent. Once the account exists the body is ignored
+        and the call only mints a fresh Account Session (the embedded component's
+        refresh path posts an empty body).
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/ConnectRequest" } }
       responses:
         "200": { description: embedded onboarding session, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectResponse" } } } }
+        "400": { description: contactEmail missing or malformed while creating the account }
         "401": { description: unauth }
         "403": { description: forbidden }
         "409": { description: a prior account creation is unresolved and requires operator reconciliation }
@@ -2099,6 +2110,18 @@ components:
         requirementsDue: { type: integer, description: "current or past-due merchant requirements awaiting municipality action" }
         futureRequirementsDue: { type: integer, description: "eventual merchant requirements awaiting municipality action" }
         closed: { type: boolean, description: "Stripe has closed the connected account" }
+    ConnectRequest:
+      type: object
+      properties:
+        contactEmail:
+          type: string
+          format: email
+          description: >
+            The municipality's Stripe contact — required when creating the account,
+            ignored afterward. This becomes the Stripe sign-in identity for the town's
+            account and cannot be changed from Harbor Master once created, so the admin
+            enters it deliberately (a shared municipal address such as finance@town.gov
+            is preferable to a personal one). Never defaulted from the signed-in admin.
     ConnectResponse:
       type: object
       required: [clientSecret, publishableKey]

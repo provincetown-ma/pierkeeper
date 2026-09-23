@@ -3,6 +3,8 @@ package finance
 import (
 	"context"
 	"errors"
+	"net/mail"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +58,14 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 		accountID = row.StripeAccountID
 		_ = s.deleteAccountCreationIntent(ctx, tid) // crash-leftover cleanup
 	case errors.Is(err, pgx.ErrNoRows):
+		// Creating the account: the contact email is required and must be supplied
+		// deliberately by the administrator. It becomes the municipality's Stripe
+		// sign-in identity, is frozen onto the intent below, and cannot be changed
+		// from Harbor Master afterward — so never infer it from the current admin.
+		contactEmail = strings.TrimSpace(contactEmail)
+		if !validContactEmail(contactEmail) {
+			return "", ErrContactEmailRequired
+		}
 		var frozenName, frozenEmail string
 		var intentCreatedAt time.Time
 		if err = s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
@@ -116,6 +126,24 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 		return "", err
 	}
 	return s.provider.CreateAccountSession(ctx, accountID)
+}
+
+// validContactEmail is a deliberately plain check: a parseable single address whose
+// parsed form is the whole input (net/mail accepts display-name forms like
+// `Town <a@b.c>`, which would be wrong as a Stripe sign-in identity).
+func validContactEmail(v string) bool {
+	if v == "" || len(v) > 254 {
+		return false
+	}
+	addr, err := mail.ParseAddress(v)
+	if err != nil || addr.Address != v || strings.Count(v, "@") != 1 {
+		return false
+	}
+	// Require a dotted domain. net/mail accepts "a@b", but a dotless domain is a typo
+	// here, and this keeps the server aligned with the client-side check.
+	domain := v[strings.IndexByte(v, '@')+1:]
+	i := strings.IndexByte(domain, '.')
+	return i > 0 && i < len(domain)-1
 }
 
 func accountCreationIntentExpired(createdAt, now time.Time) bool {

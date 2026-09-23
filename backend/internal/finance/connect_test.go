@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,5 +79,36 @@ func TestAccountCreationIntentExpiresAtIdempotencyBoundary(t *testing.T) {
 				t.Fatalf("expired = %t, want %t", got, tt.expired)
 			}
 		})
+	}
+}
+
+// The contact email becomes the municipality's Stripe sign-in identity and cannot be
+// changed from Harbor Master once the account exists, so the validator is strict:
+// exactly one plain address, never a display-name or multi-address form.
+func TestValidContactEmail(t *testing.T) {
+	good := []string{
+		"finance@town.gov",
+		"harbor.master@provincetown.ma.us",
+		"a+tag@b.co",
+	}
+	for _, v := range good {
+		if !validContactEmail(v) {
+			t.Errorf("validContactEmail(%q) = false, want true", v)
+		}
+	}
+	bad := []string{
+		"",                                 // required
+		"   ",                              // whitespace only (caller trims, belt and braces)
+		"not-an-email",                     // no domain
+		"a@b",                              // no TLD-ish dot — net/mail allows it, we do not
+		"Town <finance@town.gov>",          // display-name form is not a sign-in identity
+		"a@b.c, d@e.f",                     // multiple addresses
+		"a@@b.c",                           // two @
+		strings.Repeat("a", 250) + "@b.co", // over 254
+	}
+	for _, v := range bad {
+		if validContactEmail(v) {
+			t.Errorf("validContactEmail(%q) = true, want false", v)
+		}
 	}
 }

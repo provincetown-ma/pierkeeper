@@ -35,6 +35,15 @@ Human validation (Arel), on staging:
       can create Accounts v2 merchants (complete any Connect/Accounts v2 registration Stripe
       presents) before testing Harbor Master's button. This is distinct from configuring the
       webhook destination below.
+- [ ] **Stripe contact email is deliberate**: Finances → the Connect form's email field is
+      **empty** (never prefilled with your own login) and refuses an empty/malformed address.
+      Enter the address the municipality should own — it becomes their Stripe **sign-in
+      identity** and cannot be changed from Harbor Master afterward. Use an email that has
+      **no existing Stripe account** if you want to exercise the create-a-Stripe-user path;
+      an address that already has one shows Stripe's "Welcome back" sign-in wall instead
+      (Stripe user authentication is mandatory for these full-Dashboard accounts and cannot
+      be disabled — `disable_stripe_user_authentication` is only permitted when
+      `requirement_collection` is `application`, which ours is not).
 - [ ] **Stripe TEST onboarding**: Finances → "Connect bank account" → complete the embedded
       test onboarding (fake data: SSN `000-00-0000`, routing `110000000`, account
       `000123456789`) → close the embedded form; status reaches **"Ready to accept payments"**

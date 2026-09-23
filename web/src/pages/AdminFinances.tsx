@@ -8,6 +8,7 @@ import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
+import { TextField } from "../ui/TextField";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 
 type GLCode = components["schemas"]["GLCode"];
@@ -67,12 +68,18 @@ export default function AdminFinances() {
     setLoaded(true);
   }, []);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (contactEmail?: string) => {
     setConnecting(true);
     try {
-      const { data, response } = await api.POST("/admin/finance/connect", {});
+      // Only the first call creates the account and carries the contact email; the
+      // embedded component refreshes its session against the account that exists.
+      const { data, response } = await api.POST("/admin/finance/connect", contactEmail ? { body: { contactEmail } } : {});
       if (response.status === 503) {
         flash.error("Online payments aren't configured on the server yet.");
+        return;
+      }
+      if (response.status === 400) {
+        flash.error("Enter a valid email address for the municipality's Stripe account.");
         return;
       }
       if (response.status === 409) {
@@ -169,16 +176,7 @@ export default function AdminFinances() {
         {connecting ? "Starting…" : label}
       </Button>
     );
-    if (st.readiness === "not_connected")
-      return (
-        <div className="space-y-3">
-          <p className="text-sm text-slate-600">
-            Connect the municipality's bank account so boaters can pay online. Stripe collects the bank
-            details and identity information; funds settle directly to the town's account.
-          </p>
-          {onboardingButton("Connect bank account")}
-        </div>
-      );
+    if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
     if (st.readiness === "action_required")
       return (
         <div className="space-y-3">
@@ -359,5 +357,58 @@ export default function AdminFinances() {
         </div>
       )}
     </PageShell>
+  );
+}
+
+// ConnectForm collects the municipality's Stripe contact email before the account is
+// created. It starts EMPTY on purpose and is never defaulted from the signed-in admin:
+// this address becomes the town's Stripe sign-in identity, is frozen onto the account,
+// and cannot be changed from Harbor Master afterward — so whoever sets payments up makes
+// a deliberate choice (typically a shared finance@ address that outlives one employee).
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function ConnectForm({ connecting, onConnect }: { connecting: boolean; onConnect: (email: string) => void | Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const trimmed = email.trim();
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        // Presentational only — the server re-validates and is the source of truth.
+        if (!EMAIL_RE.test(trimmed)) {
+          setError("Enter a valid email address.");
+          return;
+        }
+        setError("");
+        void onConnect(trimmed);
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        Connect the municipality's bank account so boaters can pay online. Stripe collects the bank
+        details and identity information; funds settle directly to the town's account.
+      </p>
+      <TextField
+        label="Municipality's Stripe email"
+        id="stripe-contact-email"
+        type="email"
+        name="email"
+        autoComplete="off"
+        placeholder="finance@yourtown.gov"
+        value={email}
+        error={error}
+        onChange={(e) => { setEmail(e.target.value); if (error) setError(""); }}
+      />
+      <p className="text-xs text-slate-500 -mt-2">
+        This becomes the sign-in for the municipality's Stripe account and <strong>can't be changed
+        from Harbor Master later</strong>. Use a shared municipal address (for example
+        finance@yourtown.gov) rather than one person's — whoever owns it controls the town's
+        payment account.
+      </p>
+      <Button type="submit" disabled={connecting}>
+        {connecting ? "Starting…" : "Connect bank account"}
+      </Button>
+    </form>
   );
 }

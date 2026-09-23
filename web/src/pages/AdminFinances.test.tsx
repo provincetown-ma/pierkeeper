@@ -56,7 +56,7 @@ function useHandlers(overrides: {
   status?: object;
   settings?: object;
   codes?: object[];
-  onConnect?: () => void;
+  onConnect?: (body: Record<string, unknown> | null) => void;
   connectStatus?: number;
   onGLPost?: (body: { code: string; description?: string }) => void;
   onGLPut?: (id: string, body: Record<string, unknown>) => void;
@@ -66,8 +66,10 @@ function useHandlers(overrides: {
     http.get("*/api/v1/admin/finance/status", () => HttpResponse.json(overrides.status ?? statusNotConnected)),
     http.get("*/api/v1/admin/finance-settings", () => HttpResponse.json(overrides.settings ?? defaultSettings)),
     http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json(overrides.codes ?? glList)),
-    http.post("*/api/v1/admin/finance/connect", () => {
-      overrides.onConnect?.();
+    http.post("*/api/v1/admin/finance/connect", async ({ request }) => {
+      let body: Record<string, unknown> | null = null;
+      try { body = (await request.json()) as Record<string, unknown>; } catch { body = null; }
+      overrides.onConnect?.(body);
       if (overrides.connectStatus) return new HttpResponse(null, { status: overrides.connectStatus });
       return HttpResponse.json({ clientSecret: "acct_1_secret_test", publishableKey: "pk_test_platform" });
     }),
@@ -88,6 +90,12 @@ function useHandlers(overrides: {
       return HttpResponse.json({ ...defaultSettings, ...body, convenienceFeeGlCode: "4300-CCFEE" });
     }),
   );
+}
+
+// Onboarding now requires the admin to type the municipality's Stripe email first.
+async function startOnboarding(user: ReturnType<typeof renderWithProviders>["user"], email = "finance@town.gov") {
+  await user.type(await screen.findByLabelText(/municipality's stripe email/i), email);
+  await user.click(screen.getByRole("button", { name: /connect bank account/i }));
 }
 
 describe("AdminFinances", () => {
@@ -111,7 +119,7 @@ describe("AdminFinances", () => {
     let connects = 0;
     useHandlers({ onConnect: () => connects++ });
     const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
-    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    await startOnboarding(user);
     expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
     expect(connects).toBe(1);
     expect(connectMocks.initialize).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: "pk_test_platform", fetchClientSecret: expect.any(Function) }));
@@ -129,7 +137,7 @@ describe("AdminFinances", () => {
     useHandlers({});
     server.use(http.post("*/api/v1/auth/logout", () => new HttpResponse(null, { status: 204 })));
     const { user } = renderWithProviders(<><AdminFinances /><SessionActions /></>, { route: "/admin/finances" });
-    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    await startOnboarding(user);
     expect(await screen.findByText(/Stripe may open a secure window/)).toBeInTheDocument();
     const connect = connectMocks.initialize.mock.results.at(-1)!.value;
     await user.click(screen.getByRole("button", { name: "Finish bank details" }));
@@ -145,8 +153,35 @@ describe("AdminFinances", () => {
     useHandlers({ connectStatus: 409 });
     const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
-    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    await startOnboarding(user);
     expect(await screen.findByText(/may have created this account/i)).toBeInTheDocument();
+  });
+
+  it("never prefills the Stripe email, requires it, and sends the entered address", async () => {
+    const bodies: (Record<string, unknown> | null)[] = [];
+    useHandlers({ onConnect: (b) => bodies.push(b) });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    // Empty by design: this becomes the town's Stripe sign-in identity, so it is a
+    // deliberate choice and is never defaulted from the signed-in admin.
+    const field = await screen.findByLabelText(/municipality's stripe email/i);
+    expect(field).toHaveValue("");
+
+    // Submitting empty is refused client-side and never reaches the API.
+    await user.click(screen.getByRole("button", { name: /connect bank account/i }));
+    expect(await screen.findByText(/enter a valid email address/i)).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    // A malformed address is refused too.
+    await user.type(field, "not-an-email");
+    await user.click(screen.getByRole("button", { name: /connect bank account/i }));
+    expect(bodies).toHaveLength(0);
+
+    await user.clear(field);
+    await user.type(field, "finance@provincetown.example.gov");
+    await user.click(screen.getByRole("button", { name: /connect bank account/i }));
+    expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
+    expect(bodies[0]).toEqual({ contactEmail: "finance@provincetown.example.gov" });
   });
 
   it("shows 'not configured' with no Connect button when the server has no Stripe keys", async () => {

@@ -1542,6 +1542,12 @@ type CheckoutStatus struct {
 // CheckoutStatusStatus defines model for CheckoutStatus.Status.
 type CheckoutStatusStatus string
 
+// ConnectRequest defines model for ConnectRequest.
+type ConnectRequest struct {
+	// ContactEmail The municipality's Stripe contact — required when creating the account, ignored afterward. This becomes the Stripe sign-in identity for the town's account and cannot be changed from Harbor Master once created, so the admin enters it deliberately (a shared municipal address such as finance@town.gov is preferable to a personal one). Never defaulted from the signed-in admin.
+	ContactEmail *openapi_types.Email `json:"contactEmail,omitempty"`
+}
+
 // ConnectResponse defines model for ConnectResponse.
 type ConnectResponse struct {
 	// ClientSecret short-lived Account Session secret; never persist or log
@@ -2970,6 +2976,9 @@ type UploadDepthSurveyMultipartRequestBody UploadDepthSurveyMultipartBody
 
 // SaveFinanceSettingsJSONRequestBody defines body for SaveFinanceSettings for application/json ContentType.
 type SaveFinanceSettingsJSONRequestBody = FinanceSettings
+
+// ConnectFinanceJSONRequestBody defines body for ConnectFinance for application/json ContentType.
+type ConnectFinanceJSONRequestBody = ConnectRequest
 
 // CreateGLCodeJSONRequestBody defines body for CreateGLCode for application/json ContentType.
 type CreateGLCodeJSONRequestBody = GLCodeInput
@@ -8925,6 +8934,7 @@ func (response SaveFinanceSettings403Response) VisitSaveFinanceSettingsResponse(
 }
 
 type ConnectFinanceRequestObject struct {
+	Body *ConnectFinanceJSONRequestBody
 }
 
 type ConnectFinanceResponseObject interface {
@@ -8943,6 +8953,14 @@ func (response ConnectFinance200JSONResponse) VisitConnectFinanceResponse(w http
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ConnectFinance400Response struct {
+}
+
+func (response ConnectFinance400Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
 }
 
 type ConnectFinance401Response struct {
@@ -14821,6 +14839,16 @@ func (sh *strictHandler) SaveFinanceSettings(w http.ResponseWriter, r *http.Requ
 // ConnectFinance operation middleware
 func (sh *strictHandler) ConnectFinance(w http.ResponseWriter, r *http.Request) {
 	var request ConnectFinanceRequestObject
+
+	var body ConnectFinanceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ConnectFinance(ctx, request.(ConnectFinanceRequestObject))

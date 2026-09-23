@@ -966,7 +966,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin) */
+        /**
+         * Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
+         * @description On the FIRST call for a municipality this creates its Stripe account, and contactEmail is required: it becomes the account's Stripe sign-in identity and is frozen onto the creation intent. Once the account exists the body is ignored and the call only mints a fresh Account Session (the embedded component's refresh path posts an empty body).
+         */
         post: operations["connectFinance"];
         delete?: never;
         options?: never;
@@ -2625,6 +2628,13 @@ export interface components {
             futureRequirementsDue: number;
             /** @description Stripe has closed the connected account */
             closed: boolean;
+        };
+        ConnectRequest: {
+            /**
+             * Format: email
+             * @description The municipality's Stripe contact — required when creating the account, ignored afterward. This becomes the Stripe sign-in identity for the town's account and cannot be changed from Harbor Master once created, so the admin enters it deliberately (a shared municipal address such as finance@town.gov is preferable to a personal one). Never defaulted from the signed-in admin.
+             */
+            contactEmail?: string;
         };
         ConnectResponse: {
             /** @description short-lived Account Session secret; never persist or log */
@@ -6175,7 +6185,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConnectRequest"];
+            };
+        };
         responses: {
             /** @description embedded onboarding session */
             200: {
@@ -6185,6 +6199,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConnectResponse"];
                 };
+            };
+            /** @description contactEmail missing or malformed while creating the account */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description unauth */
             401: {
