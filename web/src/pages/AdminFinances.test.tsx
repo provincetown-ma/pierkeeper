@@ -3,6 +3,12 @@ import { http, HttpResponse } from "msw";
 import AdminFinances from "./AdminFinances";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { useAuth } from "../auth/AuthProvider";
+
+function SessionActions() {
+  const { logout, refresh } = useAuth();
+  return <><button onClick={() => void logout()}>Sign out</button><button onClick={() => void refresh()}>Refresh identity</button></>;
+}
 
 const connectMocks = vi.hoisted(() => ({
   initialize: vi.fn((_options: { publishableKey: string; fetchClientSecret: () => Promise<string> }) => ({ logout: vi.fn(() => Promise.resolve()) })),
@@ -113,9 +119,25 @@ describe("AdminFinances", () => {
     expect(await initializeCall[0].fetchClientSecret()).toBe("acct_1_secret_test");
     expect(connects).toBe(2); // Connect.js can refresh a short-lived Account Session.
     await user.click(screen.getByRole("button", { name: "Finish bank details" }));
-    expect(connectMocks.initialize.mock.results.at(-1)!.value.logout).toHaveBeenCalled();
+    expect(connectMocks.initialize.mock.results.at(-1)!.value.logout).not.toHaveBeenCalled();
     expect(await screen.findByRole("button", { name: /connect bank account/i })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Bank account setup" })).toBeNull();
+  });
+
+  it.each(["sign out", "session expiry"])("clears Stripe authentication after %s even when onboarding has closed", async (action) => {
+    useHandlers({});
+    server.use(http.post("*/api/v1/auth/logout", () => new HttpResponse(null, { status: 204 })));
+    const { user } = renderWithProviders(<><AdminFinances /><SessionActions /></>, { route: "/admin/finances" });
+    await user.click(await screen.findByRole("button", { name: /connect bank account/i }));
+    expect(await screen.findByText(/Stripe may open a secure window/)).toBeInTheDocument();
+    const connect = connectMocks.initialize.mock.results.at(-1)!.value;
+    await user.click(screen.getByRole("button", { name: "Finish bank details" }));
+    expect(connect.logout).not.toHaveBeenCalled();
+    if (action === "session expiry") {
+      server.use(http.get("*/api/v1/auth/me", () => new HttpResponse(null, { status: 401 })));
+    }
+    await user.click(screen.getByRole("button", { name: action === "sign out" ? "Sign out" : "Refresh identity" }));
+    await waitFor(() => expect(connect.logout).toHaveBeenCalledOnce());
   });
 
   it("explains when a stale account-creation attempt needs support reconciliation", async () => {

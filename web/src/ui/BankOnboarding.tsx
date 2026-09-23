@@ -3,6 +3,7 @@ import { loadConnectAndInitialize, type StripeConnectInstance } from "@stripe/co
 import { ConnectAccountOnboarding, ConnectComponentsProvider } from "@stripe/react-connect-js";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
 import { Button } from "./Button";
 
@@ -10,6 +11,7 @@ type Session = components["schemas"]["ConnectResponse"];
 
 export function BankOnboarding({ session, onExit }: { session: Session; onExit: () => void }) {
   const brand = useBrand();
+  const { retainConnectInstance } = useAuth();
   const [instance, setInstance] = useState<StripeConnectInstance | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -34,11 +36,16 @@ export function BankOnboarding({ session, onExit }: { session: Session; onExit: 
         }
       },
     });
+    retainConnectInstance(connect);
     setInstance(connect);
-    return () => { active = false; void connect.logout().catch(() => {}); };
-  }, [session, brand]);
+    return () => { active = false; initialSecret = null; };
+  }, [session, brand, retainConnectInstance]);
   return (
     <section aria-label="Bank account setup" className="space-y-3">
+      <p className="text-sm text-slate-600">
+        Stripe may open a secure window to verify your access to the municipality's payment account.
+        After authentication, continue setup here. Payments settle directly to the municipality's bank account.
+      </p>
       {error && <p role="alert">Couldn't load bank account setup. Close it and try again.</p>}
       {instance && <ConnectComponentsProvider connectInstance={instance}>
         <ConnectAccountOnboarding onExit={onExit} onLoadError={() => setError(true)} collectionOptions={{ fields: "eventually_due", futureRequirements: "include" }} />

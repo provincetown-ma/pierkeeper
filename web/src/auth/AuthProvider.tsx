@@ -4,8 +4,10 @@ import {
   useEffect,
   useState,
   useCallback,
+  useRef,
   type ReactNode,
 } from "react";
+import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, resetCsrf } from "./csrf";
 
 export type Me = {
@@ -43,6 +45,7 @@ type AuthState = {
     displayName?: string,
   ) => Promise<{ ok: boolean; status: number }>;
   logout: () => Promise<void>;
+  retainConnectInstance: (instance: StripeConnectInstance) => void;
   requestReset: (email: string) => Promise<void>;
   setPassword: (token: string, password: string) => Promise<{ ok: boolean }>;
   verifyEmail: (token: string) => Promise<{ ok: boolean }>;
@@ -62,12 +65,26 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  // Closing onboarding must preserve Stripe authentication. Keep instances until
+  // the app session ends so sign-out also clears components that already unmounted.
+  const connectInstances = useRef(new Set<StripeConnectInstance>());
+  const identityId = useRef<string | null>(null);
+  const retainConnectInstance = useCallback((instance: StripeConnectInstance) => {
+    connectInstances.current.add(instance);
+  }, []);
+  const clearConnectSessions = useCallback(() => {
+    for (const instance of connectInstances.current) void instance.logout().catch(() => {});
+    connectInstances.current.clear();
+  }, []);
 
   const refresh = useCallback(async () => {
     const { data, response } = await api.GET("/auth/me");
-    setMe(response.status === 200 && data ? (data as Me) : null);
+    const next = response.status === 200 && data ? (data as Me) : null;
+    if (identityId.current !== next?.id) clearConnectSessions();
+    identityId.current = next?.id ?? null;
+    setMe(next);
     setLoading(false);
-  }, []);
+  }, [clearConnectSessions]);
 
   useEffect(() => {
     void refresh();
@@ -89,6 +106,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     await api.POST("/auth/logout");
+    clearConnectSessions();
+    identityId.current = null;
     resetCsrf();
     setMe(null);
   };
@@ -135,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        retainConnectInstance,
         requestReset,
         setPassword,
         verifyEmail,

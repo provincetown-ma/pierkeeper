@@ -2092,7 +2092,9 @@ Cart/instant purchase and reports remain future work.
   frozen creation intent, closing the provider-create/local-insert lost-response gap even if
   the municipality name or retrying admin changes. Embedded onboarding collects eventually-due
   and future requirements. Connect.js refreshes expired Account Sessions via the authenticated
-  endpoint; closing the component refreshes readiness and logs out the Connect instance.
+  endpoint; closing the component refreshes readiness and preserves Stripe authentication.
+  AuthProvider retains Connect instances and logs them out on Harbor Master sign-out or
+  an identity change detected by auth refresh, including already-closed components.
   Stripe-required authentication remains enabled and may open a popup. No recipient/
   transfers configuration is requested because payments are direct charges. `GET
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
