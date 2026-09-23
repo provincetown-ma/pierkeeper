@@ -2205,7 +2205,10 @@ Slice 3b (cart, instant-purchase types,
   resolves the tenant from `event.Account` via the non-RLS `GetTenantForStripeAccount`
   (its first consumer); unknown account/session → 200 ack, account-lookup or persistence
   failure → 500 so Stripe retries. Checkout explicitly requests **card only**; unpaid
-  completion remains pending. Stripe does not guarantee event order, so processing is keyed
+  completion remains pending. Every Session carries a stable
+  **`integration_identifier`** (`harbor-invoice-…`, required on API 2026-03-25.dahlia+)
+  so the Stripe Dashboard can group this integration's sessions; the 8-letter suffix is
+  a one-time tag, never regenerated. Stripe does not guarantee event order, so processing is keyed
   by immutable refund id and recomputes cumulative successful coverage on every transition.
 - **The admin refund action is whole-payment, full-amount.** Card refunds first commit an
   RLS-scoped `payment_refunds` attempt, then call Stripe outside the DB transaction with the

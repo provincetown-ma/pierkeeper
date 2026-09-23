@@ -65,6 +65,12 @@ func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID str
 	return session.ClientSecret, nil
 }
 
+// checkoutIntegrationIdentifier tags every Checkout Session this integration creates so
+// the Stripe Dashboard can group and compare them (required on API 2026-03-25.dahlia+).
+// The 8-letter suffix is a one-time random tag, NOT per-session — it is deliberately
+// stable, because changing it splits this integration's Dashboard history in two.
+const checkoutIntegrationIdentifier = "harbor-invoice-itirnfot"
+
 // CreateCheckoutSession opens an Elements payment session ON the connected account
 // (SetStripeAccount = a direct charge: the town is merchant of record, its balance pays
 // the Stripe fee, funds settle to its bank).
@@ -83,12 +89,13 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 		})
 	}
 	params := &stripe.CheckoutSessionCreateParams{
-		Mode:               stripe.String(string(stripe.CheckoutSessionModePayment)),
-		AdaptivePricing:    &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
-		LineItems:          items,
-		PaymentMethodTypes: stripe.StringSlice(req.PaymentMethodTypes),
-		UIMode:             stripe.String(string(stripe.CheckoutSessionUIModeElements)),
-		ReturnURL:          stripe.String(req.SuccessURL),
+		Mode:                  stripe.String(string(stripe.CheckoutSessionModePayment)),
+		IntegrationIdentifier: stripe.String(checkoutIntegrationIdentifier),
+		AdaptivePricing:       &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
+		LineItems:             items,
+		PaymentMethodTypes:    stripe.StringSlice(req.PaymentMethodTypes),
+		UIMode:                stripe.String(string(stripe.CheckoutSessionUIModeElements)),
+		ReturnURL:             stripe.String(req.SuccessURL),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
 	if req.Email != "" {
