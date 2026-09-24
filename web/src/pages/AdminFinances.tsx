@@ -100,9 +100,7 @@ export default function AdminFinances() {
     if (!window.confirm(
       "Disconnect this municipality's Stripe account?\n\n" +
       "The Stripe account is not deleted. It stays at Stripe and this municipality stops " +
-      "using it. You can then connect again with a different email address.\n\n" +
-      "Note: if you connected in the last 24 hours, Stripe returns the same account. Wait " +
-      "a day, or use a different municipality.",
+      "using it. You can then connect again with a different email address.",
     )) return;
     await apiCall(() => api.POST("/admin/finance/disconnect", {}), {
       flash,

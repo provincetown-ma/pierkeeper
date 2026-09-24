@@ -28,7 +28,7 @@ VALUES ($1, $2, $3)
 ON CONFLICT (tenant_id) DO NOTHING;
 
 -- name: GetStripeAccountCreationIntent :one
-SELECT tenant_id, municipality_name, contact_email, created_at
+SELECT tenant_id, municipality_name, contact_email, created_at, attempt_id
 FROM tenant_stripe_account_creation_intents
 WHERE tenant_id = $1;
 

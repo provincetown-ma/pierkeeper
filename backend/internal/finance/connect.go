@@ -68,6 +68,13 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 		}
 		var frozenName, frozenEmail string
 		var intentCreatedAt time.Time
+		// attemptID keys the idempotency of THIS attempt. A retry reads the same intent
+		// row and sends the same key, so Stripe replays the first account instead of
+		// creating a second one. A new attempt — after a disconnect, or after a success
+		// deletes the intent — gets a new key, so Stripe creates a new account. A key
+		// fixed per municipality cannot do both: Stripe refuses to reuse a key with
+		// different parameters, which made a reconnect impossible.
+		var attemptID uuid.UUID
 		if err = s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
 			if insertErr := tq.InsertStripeAccountCreationIntent(ctx, gen.InsertStripeAccountCreationIntentParams{
 				TenantID: tid, MunicipalityName: municipalityName, ContactEmail: contactEmail,
@@ -81,6 +88,7 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 			frozenName = intent.MunicipalityName
 			frozenEmail = intent.ContactEmail
 			intentCreatedAt = intent.CreatedAt.Time
+			attemptID = intent.AttemptID
 			return nil
 		}); err != nil {
 			return "", err
@@ -92,7 +100,7 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 			MunicipalityName: frozenName,
 			ContactEmail:     frozenEmail,
 			TenantID:         tid.String(),
-			IdempotencyKey:   "hm-connect-account:" + tid.String(),
+			IdempotencyKey:   "hm-connect-account:" + attemptID.String(),
 		})
 		if err != nil {
 			// A concurrent request might already have recovered the same account

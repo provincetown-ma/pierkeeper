@@ -48,7 +48,7 @@ func (q *Queries) DeleteStripeAccountForTenant(ctx context.Context, tenantID uui
 }
 
 const getStripeAccountCreationIntent = `-- name: GetStripeAccountCreationIntent :one
-SELECT tenant_id, municipality_name, contact_email, created_at
+SELECT tenant_id, municipality_name, contact_email, created_at, attempt_id
 FROM tenant_stripe_account_creation_intents
 WHERE tenant_id = $1
 `
@@ -61,6 +61,7 @@ func (q *Queries) GetStripeAccountCreationIntent(ctx context.Context, tenantID u
 		&i.MunicipalityName,
 		&i.ContactEmail,
 		&i.CreatedAt,
+		&i.AttemptID,
 	)
 	return i, err
 }

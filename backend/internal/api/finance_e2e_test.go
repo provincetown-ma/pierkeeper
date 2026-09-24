@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -339,9 +340,18 @@ func TestStripeConnectE2E(t *testing.T) {
 	}
 	created := e.fakeStripe.AccountRequests[0]
 	if created.MunicipalityName != frozenName || created.ContactEmail != frozenEmail ||
-		created.TenantID != e.tenantID.String() ||
-		created.IdempotencyKey != "hm-connect-account:"+e.tenantID.String() {
-		t.Fatalf("account create identity/idempotency: %+v", created)
+		created.TenantID != e.tenantID.String() {
+		t.Fatalf("account create identity: %+v", created)
+	}
+	// The key identifies THIS attempt, not the municipality. What must hold is that a
+	// retry of the same attempt sends the SAME key, so Stripe replays the first account
+	// instead of creating a second one. (A key fixed per municipality also held that, but
+	// then refused a later attempt with a different email — see the disconnect e2e.)
+	if !strings.HasPrefix(created.IdempotencyKey, "hm-connect-account:") {
+		t.Fatalf("unexpected idempotency key %q", created.IdempotencyKey)
+	}
+	if attempt := attemptIDFor(t, e); attempt != "" {
+		t.Fatalf("a successful create must delete the intent, still had attempt %s", attempt)
 	}
 	var n int
 	if err := e.superPool.QueryRow(context.Background(),
@@ -427,4 +437,18 @@ func TestStripeConnectExpiredCreationIntentFailsClosed(t *testing.T) {
 	if intentCount != 1 {
 		t.Fatalf("expired intent must remain for reconciliation, got %d rows", intentCount)
 	}
+}
+
+// attemptIDFor returns the municipality's pending account-creation attempt id, or "" when
+// no attempt is pending.
+func attemptIDFor(t *testing.T, e *mapEnv) string {
+	t.Helper()
+	var id string
+	err := e.superPool.QueryRow(context.Background(),
+		`SELECT attempt_id::text FROM tenant_stripe_account_creation_intents WHERE tenant_id=$1`,
+		e.tenantID).Scan(&id)
+	if err != nil {
+		return ""
+	}
+	return id
 }

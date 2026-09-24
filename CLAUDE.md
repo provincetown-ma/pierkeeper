@@ -2276,9 +2276,16 @@ Cart/instant purchase and reports remain future work.
   The dotted-domain rule is the one that does real work over HTTP: `a@b` parses fine and
   would otherwise become a town's permanent sign-in identity. The web
   form (`ConnectForm` in `AdminFinances`) starts **empty by design** and tells the admin to use
-  a shared municipal address rather than a personal one. Creation uses `hm-connect-account:<tenant UUID>` idempotency plus the durable
-  frozen creation intent, closing the provider-create/local-insert lost-response gap even if
-  the municipality name or retrying admin changes. Embedded onboarding collects eventually-due
+  a shared municipal address rather than a personal one. Creation uses **`hm-connect-account:<attempt UUID>`** idempotency (migration 0067) plus the
+  durable frozen creation intent, closing the provider-create/local-insert lost-response gap
+  even if the municipality name or retrying admin changes. **The key identifies the ATTEMPT,
+  not the municipality.** A retry reads the same intent row and sends the same key, so Stripe
+  replays the first account instead of creating a second one; a NEW attempt (the intent is
+  deleted on success and on disconnect) gets a new key, so Stripe creates a new account. A
+  key fixed per municipality could not do both — after a disconnect, the same key carried a
+  different email and Stripe answered `idempotency_error` ("Idempotency keys can only be
+  reused with the same parameters they were first used with"), so the municipality could
+  never connect again. Embedded onboarding collects eventually-due
   and future requirements, and the Account Session also enables the
   **`notification_banner`** component (features left at their defaults — these are
   full-Dashboard accounts where Stripe collects requirements, so Stripe user
@@ -2301,10 +2308,8 @@ Cart/instant purchase and reports remain future work.
   account. Two guards return **409** (`ErrAccountInUse`): the account is live (card
   payments AND payouts are both `active`, and it is not closed), or the municipality has
   taken any payment (`CountPaymentsForTenant`, RLS-scoped). The action also deletes any
-  creation intent, and it is logged (convention #11). **A reconnect inside 24 hours returns
-  the SAME Stripe account**, because the creation idempotency key
-  (`hm-connect-account:<tenant UUID>`) is stable for each municipality; the confirmation
-  text warns about this, or the button looks broken. The web offers the action in every
+  creation intent, and it is logged (convention #11). Reconnecting works at any time,
+  because each attempt carries its own idempotency key (see above). The web offers the action in every
   connected state — a municipality that cannot finish onboarding is the one that needs it. No recipient/
   transfers configuration is requested because payments are direct charges. `GET
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and

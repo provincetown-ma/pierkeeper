@@ -74,7 +74,10 @@ func TestDisconnectFinanceE2E(t *testing.T) {
 		t.Fatalf("the link must be removed, got %d rows", rows)
 	}
 
-	// The municipality can connect again, and gets a different account.
+	// The municipality connects again with a DIFFERENT email and gets a DIFFERENT
+	// account. This is the whole point of the repair. A key fixed per municipality made
+	// Stripe answer "Idempotency keys can only be reused with the same parameters they
+	// were first used with", and the municipality could never connect again.
 	decode(t, admin.post("/api/v1/admin/finance/connect", obj("contactEmail", "finance@provincetown.example.gov")), &conn)
 	var newAcct string
 	if err := e.superPool.QueryRow(context.Background(),
@@ -83,6 +86,20 @@ func TestDisconnectFinanceE2E(t *testing.T) {
 	}
 	if newAcct == "" {
 		t.Fatal("connecting again must create a new account")
+	}
+	if newAcct == acctID {
+		t.Fatalf("connecting again must create a DIFFERENT account, got %s twice", newAcct)
+	}
+	// Each attempt must carry its own idempotency key.
+	if len(e.fakeStripe.AccountRequests) != 2 {
+		t.Fatalf("expected two account create calls, got %d", len(e.fakeStripe.AccountRequests))
+	}
+	first, second := e.fakeStripe.AccountRequests[0], e.fakeStripe.AccountRequests[1]
+	if first.IdempotencyKey == second.IdempotencyKey {
+		t.Fatalf("a new attempt must use a new idempotency key, both were %s", first.IdempotencyKey)
+	}
+	if first.ContactEmail != "wrong@example.gov" || second.ContactEmail != "finance@provincetown.example.gov" {
+		t.Fatalf("each attempt must send its own frozen email: %q then %q", first.ContactEmail, second.ContactEmail)
 	}
 
 	// A boater must never be able to do this.

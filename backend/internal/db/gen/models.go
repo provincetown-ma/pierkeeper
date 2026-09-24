@@ -486,6 +486,7 @@ type TenantStripeAccountCreationIntent struct {
 	MunicipalityName string             `json:"municipality_name"`
 	ContactEmail     string             `json:"contact_email"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	AttemptID        uuid.UUID          `json:"attempt_id"`
 }
 
 type User struct {
