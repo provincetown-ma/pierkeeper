@@ -2319,8 +2319,15 @@ Cart/instant purchase and reports remain future work.
   the account is open, so a grace-period requirement can ask for action without stopping
   checkout. The status also carries **`requirements`** — WHAT Stripe still needs, taken from
   each `V2CoreAccountRequirementsEntry`'s `description` plus its `errors[].description`
-  (Stripe's own human-readable reason). The Finances page shows them under "What Stripe
-  still needs". Counting the entries and discarding the text left an administrator whose
+  (Stripe's own human-readable reason). The Finances page shows them under "Stripe still
+  needs N things from the municipality", translated into plain words by
+  **`web/src/lib/stripeRequirements.ts`** (`friendlyRequirements`, pure + unit-tested).
+  **Accounts v2 codes do NOT match Accounts v1 names** — v2 sends
+  `person.date_of_birth.day` where v1 sent `individual.dob.day` — so the table was built
+  from a real municipality account, not from memory. It also **collapses codes into human
+  tasks**: a birth date arrives as three codes (day, month, year) and a terms acceptance as
+  two (date, ip), but a person does one thing each. An unknown code still renders as a
+  sentence, never a dotted path. The reader is a treasurer, not an engineer. Counting the entries and discarding the text left an administrator whose
   embedded onboarding stalls with a number and a Continue button that does nothing, and
   **we cannot read the validation error inside Stripe's iframe** — the account-level
   requirement is the same information from the other side. Present only after a live

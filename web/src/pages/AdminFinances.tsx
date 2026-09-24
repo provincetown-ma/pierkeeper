@@ -10,6 +10,7 @@ import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
 import { TextField } from "../ui/TextField";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
+import { friendlyRequirements } from "../lib/stripeRequirements";
 
 type GLCode = components["schemas"]["GLCode"];
 type FinanceStatus = components["schemas"]["FinanceStatus"];
@@ -193,27 +194,39 @@ export default function AdminFinances() {
       </Button>
     );
     if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
-    // What Stripe still needs, in Stripe's own words. Without this an administrator whose
-    // embedded form stalls sees a count and a Continue button that does nothing, and has
-    // no way to learn why.
-    const outstanding = (st.requirements ?? []).length > 0 && (
-      <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-        <summary className="cursor-pointer text-sm text-slate-700">
-          What Stripe still needs ({st.requirements!.length})
-        </summary>
-        <ul className="mt-2 space-y-2">
-          {st.requirements!.map((r, i) => (
-            <li key={`${r.description}-${i}`} className="text-xs">
-              <span className="font-mono text-slate-700">{r.description}</span>
-              {r.error && <span className="block text-slate-600">{r.error}</span>}
+    // What Stripe still needs, in words a treasurer can act on. Stripe names each item
+    // with a machine code and often repeats one task across several codes (a birth date
+    // arrives as day, month and year), so translate and collapse before showing anything.
+    const tasks = friendlyRequirements((st.requirements ?? []).map((r) => r.description));
+    // Stripe's own reason, when it gave one. This is the only explanation available of a
+    // form that will not move on: we cannot read inside Stripe's iframe.
+    const reasons = (st.requirements ?? []).map((r) => r.error).filter(Boolean) as string[];
+    const outstanding = tasks.length > 0 && (
+      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3">
+        <p className="text-sm font-semibold text-amber-900">
+          Stripe still needs {tasks.length === 1 ? "one thing" : `${tasks.length} things`} from the municipality
+        </p>
+        <ul className="space-y-2">
+          {tasks.map((t) => (
+            <li key={t.key} className="text-sm text-amber-900">
+              <span className="font-medium">{t.label}</span>
+              {t.hint && <span className="block text-xs text-amber-800">{t.hint}</span>}
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">
-          Stripe collects these in the form above. If the form does not move on, one of
+        {reasons.length > 0 && (
+          <div className="text-xs text-amber-900">
+            <p className="font-medium">Stripe says:</p>
+            <ul className="list-disc pl-4">
+              {reasons.map((r, i) => <li key={i}>{r}</li>)}
+            </ul>
+          </div>
+        )}
+        <p className="text-xs text-amber-800">
+          Enter these in the Stripe form on this page. If the form will not move on, one of
           these items is the reason.
         </p>
-      </details>
+      </div>
     );
 
     // Offered in every connected state. A municipality that cannot finish onboarding is

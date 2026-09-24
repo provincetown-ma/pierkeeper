@@ -337,27 +337,37 @@ describe("AdminFinances", () => {
   });
 
 
-  it("shows what Stripe still needs, including Stripe's own reason", async () => {
-    // An administrator whose embedded onboarding stalls otherwise sees only a count and a
-    // Continue button that does nothing.
+  it("says what Stripe needs in plain words, not machine codes", async () => {
+    // These are the codes a real municipality account returned.
     useHandlers({
       status: {
         ...statusNotConnected,
         connected: true,
         readiness: "action_required",
-        requirementsDue: 2,
+        requirementsDue: 8,
         requirements: [
-          { description: "individual.verification.document", error: "The document was not readable." },
-          { description: "company.verification.document.letterhead" },
+          { description: "configuration.merchant.support.phone" },
+          { description: "external_account" },
+          { description: "identity.attestations.terms_of_service.account.date" },
+          { description: "identity.attestations.terms_of_service.account.ip" },
+          { description: "person.date_of_birth.day" },
+          { description: "person.date_of_birth.month" },
+          { description: "person.date_of_birth.year" },
+          { description: "person.id_numbers.us_ssn_last_4", error: "The number could not be verified." },
         ],
       },
     });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
-    await user.click(await screen.findByText(/what stripe still needs \(2\)/i));
-    expect(screen.getByText("individual.verification.document")).toBeInTheDocument();
-    expect(screen.getByText("The document was not readable.")).toBeInTheDocument();
-    expect(screen.getByText("company.verification.document.letterhead")).toBeInTheDocument();
+    // Eight codes describe five tasks. A birth date is one thing, not three.
+    expect(await screen.findByText(/stripe still needs 5 things/i)).toBeInTheDocument();
+    expect(screen.getByText("Bank account details")).toBeInTheDocument();
+    expect(screen.getByText("Date of birth for the account representative")).toBeInTheDocument();
+    // Stripe's own reason is shown, because we cannot read inside its form.
+    expect(screen.getByText("The number could not be verified.")).toBeInTheDocument();
+    // No raw code reaches the page.
+    expect(screen.queryByText(/person\.date_of_birth/)).toBeNull();
+    expect(screen.queryByText(/configuration\.merchant/)).toBeNull();
   });
 
   it("shows no requirements section when Stripe reports none", async () => {
