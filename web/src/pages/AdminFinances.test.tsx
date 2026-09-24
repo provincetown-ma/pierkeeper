@@ -228,7 +228,7 @@ describe("AdminFinances", () => {
     });
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
-    expect(await screen.findByText(/stripe is reviewing/i)).toBeInTheDocument();
+    expect(await screen.findByText(/stripe is checking/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /resume|provide/i })).toBeNull();
   });
 
@@ -375,6 +375,42 @@ describe("AdminFinances", () => {
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
     await screen.findByText(/ready to accept payments/i);
     expect(screen.queryByText(/what stripe still needs/i)).toBeNull();
+  });
+
+
+  it("says Stripe is checking, not that action is needed, while it processes", async () => {
+    // The state a real onboarding lands in: card restricted, payouts pending, nothing due.
+    useHandlers({
+      status: {
+        ...statusNotConnected,
+        connected: true,
+        readiness: "pending",
+        cardPaymentsStatus: "restricted",
+        payoutsStatus: "pending",
+        requirementsDue: 0,
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText(/stripe is checking/i)).toBeInTheDocument();
+    expect(screen.getByText(/nothing is needed from you/i)).toBeInTheDocument();
+    // No button that leads to a form with nothing in it.
+    expect(screen.queryByRole("button", { name: /review stripe setup/i })).toBeNull();
+  });
+
+  it("does not offer a form when Stripe restricts with nothing outstanding", async () => {
+    useHandlers({
+      status: {
+        ...statusNotConnected,
+        connected: true,
+        readiness: "restricted",
+        cardPaymentsStatus: "restricted",
+        payoutsStatus: "restricted",
+        requirementsDue: 0,
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText(/contact stripe support/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /continue stripe setup/i })).toBeNull();
   });
 
 });

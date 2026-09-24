@@ -253,12 +253,27 @@ export default function AdminFinances() {
         </div>
       );
     if (st.readiness === "pending")
-      return <p className="text-sm text-amber-700">Stripe is reviewing the municipality's information. No action is needed right now.</p>;
-    if (st.readiness === "restricted")
       return (
+        <p className="text-sm text-amber-700">
+          Stripe is checking the municipality's details. This usually takes a few minutes,
+          and can take longer. Nothing is needed from you. Payments start once Stripe
+          finishes.
+        </p>
+      );
+    if (st.readiness === "restricted")
+      // With nothing outstanding there is no form to fill in, so do not send the
+      // administrator looking for one.
+      return st.requirementsDue === 0 ? (
         <div className="space-y-3">
-          <p className="text-sm text-red-700">Stripe has restricted card payments or payouts. Review the Stripe setup for next steps.</p>
-          {onboardingButton("Review Stripe setup")}
+          <p className="text-sm text-red-700">
+            Stripe has stopped card payments or payouts for this municipality, and has not
+            asked for anything further. Contact Stripe support to find out why.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-red-700">Stripe has stopped card payments or payouts. Provide what Stripe asks for below.</p>
+          {onboardingButton("Continue Stripe setup")}
         </div>
       );
     if (st.readiness === "unsupported")

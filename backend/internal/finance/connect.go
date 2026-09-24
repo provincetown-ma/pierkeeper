@@ -222,10 +222,16 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 		st.Readiness = ReadinessUnsupported
 	case acct.RequirementsDue > 0:
 		st.Readiness = ReadinessActionRequired
-	case acct.CardPaymentsStatus == CapabilityRestricted || acct.PayoutsStatus == CapabilityRestricted:
-		st.Readiness = ReadinessRestricted
+	// Pending is checked BEFORE restricted, and only reaches here when nothing is due.
+	// Stripe restricts a capability while it works, so "card restricted, payouts pending,
+	// 0 requirements" means Stripe is still processing — the municipality has nothing to
+	// do. Reporting that as `restricted` told an administrator to review next steps that
+	// did not exist. CanAcceptPayments stays false either way, so this never lets a town
+	// take money early; it only changes what we ask of them.
 	case acct.CardPaymentsStatus == CapabilityPending || acct.PayoutsStatus == CapabilityPending:
 		st.Readiness = ReadinessPending
+	case acct.CardPaymentsStatus == CapabilityRestricted || acct.PayoutsStatus == CapabilityRestricted:
+		st.Readiness = ReadinessRestricted
 	case acct.CardPaymentsStatus == CapabilityActive && acct.PayoutsStatus == CapabilityActive:
 		st.Readiness = ReadinessReady
 	default:

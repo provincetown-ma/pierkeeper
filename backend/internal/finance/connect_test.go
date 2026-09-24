@@ -31,6 +31,12 @@ func TestConnectStatusReadiness(t *testing.T) {
 		{"payouts pending", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityPending}, ReadinessPending, false},
 		{"action before restriction", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityActive, RequirementsDue: 1}, ReadinessActionRequired, false},
 		{"restricted", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityActive}, ReadinessRestricted, false},
+		// Stripe restricts a capability while it works. With nothing due, the town has no
+		// next step, so telling them to review the setup sends them looking for a form
+		// that does not exist. This is the state a real onboarding lands in.
+		{"still processing", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityPending}, ReadinessPending, false},
+		// A requirement outranks both: there IS something to do.
+		{"due beats processing", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityPending, RequirementsDue: 2}, ReadinessActionRequired, false},
 		{"unsupported", Account{CardPaymentsStatus: CapabilityUnsupported, PayoutsStatus: CapabilityActive, RequirementsDue: 1}, ReadinessUnsupported, false},
 		{"closed", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, Closed: true}, ReadinessClosed, false},
 		{"unknown", Account{CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown}, ReadinessUnknown, false},

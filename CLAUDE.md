@@ -2317,7 +2317,14 @@ Cart/instant purchase and reports remain future work.
   payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin
   action; `canAcceptPayments` is separately true only when both capabilities are active and
   the account is open, so a grace-period requirement can ask for action without stopping
-  checkout. The status also carries **`requirements`** — WHAT Stripe still needs, taken from
+  checkout. **Order matters in `connectStatus`: `pending` is tested BEFORE `restricted`.**
+  Stripe restricts a capability *while it works*, so a freshly onboarded account sits at
+  card `restricted` + payouts `pending` + **0 requirements** — reporting that as
+  `restricted` told the administrator to "review the Stripe setup for next steps" when
+  there were none, and sent them looking for a form that did not exist. A due requirement
+  still outranks both. `canAcceptPayments` is unaffected, so the reorder never lets a town
+  take money early; it only changes what we ask of them. A genuine `restricted` with
+  `requirementsDue === 0` offers no form either — it says to contact Stripe. The status also carries **`requirements`** — WHAT Stripe still needs, taken from
   each `V2CoreAccountRequirementsEntry`'s `description` plus its `errors[].description`
   (Stripe's own human-readable reason). The Finances page shows them under "Stripe still
   needs N things from the municipality", translated into plain words by
