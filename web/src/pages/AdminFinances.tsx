@@ -193,6 +193,29 @@ export default function AdminFinances() {
       </Button>
     );
     if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
+    // What Stripe still needs, in Stripe's own words. Without this an administrator whose
+    // embedded form stalls sees a count and a Continue button that does nothing, and has
+    // no way to learn why.
+    const outstanding = (st.requirements ?? []).length > 0 && (
+      <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <summary className="cursor-pointer text-sm text-slate-700">
+          What Stripe still needs ({st.requirements!.length})
+        </summary>
+        <ul className="mt-2 space-y-2">
+          {st.requirements!.map((r, i) => (
+            <li key={`${r.description}-${i}`} className="text-xs">
+              <span className="font-mono text-slate-700">{r.description}</span>
+              {r.error && <span className="block text-slate-600">{r.error}</span>}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-slate-500">
+          Stripe collects these in the form above. If the form does not move on, one of
+          these items is the reason.
+        </p>
+      </details>
+    );
+
     // Offered in every connected state. A municipality that cannot finish onboarding is
     // exactly the one that needs to start again.
     const startOver = (
@@ -246,6 +269,7 @@ export default function AdminFinances() {
     return (
       <div className="space-y-3">
         {content}
+        {outstanding}
         {startOver}
       </div>
     );

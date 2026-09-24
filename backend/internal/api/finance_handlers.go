@@ -157,7 +157,8 @@ func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequest
 		CardPaymentsStatus: FinanceStatusCardPaymentsStatus(st.CardPaymentsStatus),
 		PayoutsStatus:      FinanceStatusPayoutsStatus(st.PayoutsStatus),
 		RequirementsDue:    st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
-		Closed: st.Closed,
+		Closed:       st.Closed,
+		Requirements: financeRequirementsToAPI(st.Requirements),
 	}), nil
 }
 
@@ -220,4 +221,31 @@ func (s *Server) ConnectFinance(ctx context.Context, req ConnectFinanceRequestOb
 		return nil, err
 	}
 	return ConnectFinance200JSONResponse(ConnectResponse{ClientSecret: secret, PublishableKey: s.stripePublishableKey}), nil
+}
+
+// financeRequirementsToAPI exposes what Stripe still needs. It returns nil when there is
+// nothing to say, so the page renders no empty section.
+func financeRequirementsToAPI(in []finance.Requirement) *[]struct {
+	Description string  `json:"description"`
+	Error       *string `json:"error,omitempty"`
+} {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]struct {
+		Description string  `json:"description"`
+		Error       *string `json:"error,omitempty"`
+	}, 0, len(in))
+	for _, r := range in {
+		item := struct {
+			Description string  `json:"description"`
+			Error       *string `json:"error,omitempty"`
+		}{Description: r.Description}
+		if r.Error != "" {
+			e := r.Error
+			item.Error = &e
+		}
+		out = append(out, item)
+	}
+	return &out
 }

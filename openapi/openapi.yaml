@@ -2138,6 +2138,19 @@ components:
         payoutsStatus:
           type: string
           enum: [active, pending, restricted, unsupported, unknown]
+        requirements:
+          type: array
+          description: >
+            What Stripe still needs from the municipality, when a live refresh supplied it.
+            The stored snapshot keeps only counts, so this is absent when Stripe is
+            unreachable. Without it an administrator whose embedded onboarding stalls sees
+            only a count and a Continue button that does nothing.
+          items:
+            type: object
+            required: [description]
+            properties:
+              description: { type: string, description: "Stripe's name for the item, e.g. individual.verification.document" }
+              error: { type: string, description: "Stripe's human-readable reason, when Stripe gives one" }
         requirementsDue: { type: integer, description: "current or past-due merchant requirements awaiting municipality action" }
         futureRequirementsDue: { type: integer, description: "eventual merchant requirements awaiting municipality action" }
         closed: { type: boolean, description: "Stripe has closed the connected account" }

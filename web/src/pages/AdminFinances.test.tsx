@@ -336,4 +336,35 @@ describe("AdminFinances", () => {
     expect(screen.queryByRole("button", { name: /disconnect and start over/i })).toBeNull();
   });
 
+
+  it("shows what Stripe still needs, including Stripe's own reason", async () => {
+    // An administrator whose embedded onboarding stalls otherwise sees only a count and a
+    // Continue button that does nothing.
+    useHandlers({
+      status: {
+        ...statusNotConnected,
+        connected: true,
+        readiness: "action_required",
+        requirementsDue: 2,
+        requirements: [
+          { description: "individual.verification.document", error: "The document was not readable." },
+          { description: "company.verification.document.letterhead" },
+        ],
+      },
+    });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await user.click(await screen.findByText(/what stripe still needs \(2\)/i));
+    expect(screen.getByText("individual.verification.document")).toBeInTheDocument();
+    expect(screen.getByText("The document was not readable.")).toBeInTheDocument();
+    expect(screen.getByText("company.verification.document.letterhead")).toBeInTheDocument();
+  });
+
+  it("shows no requirements section when Stripe reports none", async () => {
+    useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "ready" } });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await screen.findByText(/ready to accept payments/i);
+    expect(screen.queryByText(/what stripe still needs/i)).toBeNull();
+  });
+
 });

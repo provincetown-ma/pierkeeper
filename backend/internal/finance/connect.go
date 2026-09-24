@@ -40,6 +40,9 @@ type ConnectStatus struct {
 	RequirementsDue       int    `json:"requirementsDue"`
 	FutureRequirementsDue int    `json:"futureRequirementsDue"`
 	Closed                bool   `json:"closed"`
+	// Requirements says WHAT Stripe still needs, so an administrator whose embedded form
+	// stalls can see the reason instead of a count and a button that does nothing.
+	Requirements []Requirement `json:"requirements"`
 }
 
 // Connect creates (once) the tenant's Accounts v2 merchant account and returns
@@ -207,6 +210,8 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 		CardPaymentsStatus: acct.CardPaymentsStatus, PayoutsStatus: acct.PayoutsStatus,
 		RequirementsDue: acct.RequirementsDue, FutureRequirementsDue: acct.FutureRequirementsDue,
 		Closed: acct.Closed,
+		// Only present after a live refresh: the stored snapshot keeps counts, not text.
+		Requirements: acct.Requirements,
 	}
 	switch {
 	case !configured:

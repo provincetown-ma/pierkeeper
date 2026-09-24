@@ -166,6 +166,20 @@ type Account struct {
 	RequirementsDue       int
 	FutureRequirementsDue int
 	Closed                bool
+	// Requirements says WHAT Stripe still needs. Without it, an administrator stuck in
+	// the embedded form sees only a count and a Continue button that does nothing, and
+	// neither they nor we can tell why.
+	Requirements []Requirement
+}
+
+// Requirement is one outstanding item on the connected account.
+type Requirement struct {
+	// Description is Stripe's machine-readable name for the item, for example
+	// "individual.verification.document".
+	Description string
+	// Error is Stripe's human-readable reason, when Stripe gives one: why it needs the
+	// item, or why what the municipality sent is not acceptable.
+	Error string
 }
 
 func (a Account) CanAcceptPayments() bool {

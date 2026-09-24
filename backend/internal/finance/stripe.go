@@ -204,6 +204,18 @@ func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, looku
 		return result, nil
 	}
 	for _, entry := range acct.Requirements.Entries {
+		// Keep the detail for the administrator, not only the count. Stripe's own error
+		// text is the only explanation of a stalled onboarding that we can obtain.
+		if entry != nil && entry.AwaitingActionFrom == stripe.V2CoreAccountRequirementsEntryAwaitingActionFromUser {
+			r := Requirement{Description: entry.Description}
+			for _, e := range entry.Errors {
+				if e != nil && e.Description != "" {
+					r.Error = e.Description
+					break
+				}
+			}
+			result.Requirements = append(result.Requirements, r)
+		}
 		if currentMerchantRequirement(entry) {
 			result.RequirementsDue++
 		}

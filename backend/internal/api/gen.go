@@ -1804,6 +1804,15 @@ type FinanceStatus struct {
 	// Readiness the administrator-facing Accounts v2 onboarding/readiness state
 	Readiness FinanceStatusReadiness `json:"readiness"`
 
+	// Requirements What Stripe still needs from the municipality, when a live refresh supplied it. The stored snapshot keeps only counts, so this is absent when Stripe is unreachable. Without it an administrator whose embedded onboarding stalls sees only a count and a Continue button that does nothing.
+	Requirements *[]struct {
+		// Description Stripe's name for the item, e.g. individual.verification.document
+		Description string `json:"description"`
+
+		// Error Stripe's human-readable reason, when Stripe gives one
+		Error *string `json:"error,omitempty"`
+	} `json:"requirements,omitempty"`
+
 	// RequirementsDue current or past-due merchant requirements awaiting municipality action
 	RequirementsDue int `json:"requirementsDue"`
 }

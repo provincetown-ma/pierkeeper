@@ -2654,6 +2654,13 @@ export interface components {
             cardPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
             /** @enum {string} */
             payoutsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
+            /** @description What Stripe still needs from the municipality, when a live refresh supplied it. The stored snapshot keeps only counts, so this is absent when Stripe is unreachable. Without it an administrator whose embedded onboarding stalls sees only a count and a Continue button that does nothing. */
+            requirements?: {
+                /** @description Stripe's name for the item, e.g. individual.verification.document */
+                description: string;
+                /** @description Stripe's human-readable reason, when Stripe gives one */
+                error?: string;
+            }[];
             /** @description current or past-due merchant requirements awaiting municipality action */
             requirementsDue: number;
             /** @description eventual merchant requirements awaiting municipality action */

@@ -2317,7 +2317,14 @@ Cart/instant purchase and reports remain future work.
   payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin
   action; `canAcceptPayments` is separately true only when both capabilities are active and
   the account is open, so a grace-period requirement can ask for action without stopping
-  checkout.
+  checkout. The status also carries **`requirements`** — WHAT Stripe still needs, taken from
+  each `V2CoreAccountRequirementsEntry`'s `description` plus its `errors[].description`
+  (Stripe's own human-readable reason). The Finances page shows them under "What Stripe
+  still needs". Counting the entries and discarding the text left an administrator whose
+  embedded onboarding stalls with a number and a Continue button that does nothing, and
+  **we cannot read the validation error inside Stripe's iframe** — the account-level
+  requirement is the same information from the other side. Present only after a live
+  refresh; the stored snapshot keeps counts, not text.
 - **Two Stripe event destinations, two signing secrets:** `POST /api/v1/webhooks/stripe`
   verifies `STRIPE_WEBHOOK_SECRET` and receives v1 Checkout/refund snapshots scoped to
   **Connected accounts**. `POST /api/v1/webhooks/stripe-v2` verifies
