@@ -413,4 +413,27 @@ describe("AdminFinances", () => {
     expect(screen.queryByRole("button", { name: /continue stripe setup/i })).toBeNull();
   });
 
+
+  it("lets the town collect while payouts are still being enabled, and says where the money is", async () => {
+    // The state a real account lands in: Stripe enables card payments before payouts.
+    useHandlers({
+      status: {
+        ...statusNotConnected,
+        connected: true,
+        readiness: "restricted",
+        canAcceptPayments: true,
+        cardPaymentsStatus: "active",
+        payoutsStatus: "restricted",
+        requirementsDue: 0,
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    // Not an alarm: the collecting side works.
+    expect(await screen.findByText(/card payments work/i)).toBeInTheDocument();
+    // But the treasurer must not assume the takings are arriving at the bank.
+    expect(screen.getByText(/not yet sending the money/i)).toBeInTheDocument();
+    expect(screen.queryByText(/stripe has stopped card payments/i)).toBeNull();
+  });
+
 });

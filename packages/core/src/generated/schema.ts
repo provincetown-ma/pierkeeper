@@ -2648,7 +2648,7 @@ export interface components {
              * @enum {string}
              */
             readiness: "not_configured" | "not_connected" | "action_required" | "pending" | "ready" | "restricted" | "unsupported" | "closed" | "unknown";
-            /** @description both card payments and payouts are active and the account is open */
+            /** @description the municipality may take a card payment: card payments are active and the account is open. Payouts are NOT required — Stripe enables the two independently, and with direct charges the money lands in the municipality's own Stripe balance until payouts are enabled. */
             canAcceptPayments: boolean;
             /** @enum {string} */
             cardPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";

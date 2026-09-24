@@ -28,9 +28,16 @@ func TestConnectStatusReadiness(t *testing.T) {
 	}{
 		{"ready", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive}, ReadinessReady, true},
 		{"grace period", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, RequirementsDue: 1}, ReadinessActionRequired, true},
-		{"payouts pending", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityPending}, ReadinessPending, false},
+		// Payable: card payments are active, so the town may collect while Stripe
+		// finishes enabling payouts to the bank.
+		{"payouts pending", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityPending}, ReadinessPending, true},
 		{"action before restriction", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityActive, RequirementsDue: 1}, ReadinessActionRequired, false},
 		{"restricted", Account{CardPaymentsStatus: CapabilityRestricted, PayoutsStatus: CapabilityActive}, ReadinessRestricted, false},
+		// Card active, payouts not yet: the town may collect. Stripe treats the two
+		// capabilities independently, and the money sits in the town's own balance until
+		// Stripe sweeps it to the bank.
+		{"collecting before payouts", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityRestricted}, ReadinessRestricted, true},
+		{"closed never collects", Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, Closed: true}, ReadinessClosed, false},
 		// Stripe restricts a capability while it works. With nothing due, the town has no
 		// next step, so telling them to review the setup sends them looking for a form
 		// that does not exist. This is the state a real onboarding lands in.

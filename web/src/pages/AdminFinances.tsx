@@ -194,6 +194,16 @@ export default function AdminFinances() {
       </Button>
     );
     if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
+    // The town may collect, but Stripe is not yet sending the money to the bank. Say so,
+    // or a treasurer reasonably assumes the takings are arriving.
+    const payoutsWaiting = st.canAcceptPayments && st.payoutsStatus !== "active" && (
+      <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        You can take card payments now. Stripe is not yet sending the money to the
+        municipality's bank account, so payments collect in the municipality's Stripe
+        balance. Stripe transfers the balance once it finishes enabling payouts.
+      </p>
+    );
+
     // What Stripe still needs, in words a treasurer can act on. Stripe names each item
     // with a machine code and often repeats one task across several codes (a birth date
     // arrives as day, month and year), so translate and collapse before showing anything.
@@ -263,11 +273,17 @@ export default function AdminFinances() {
     if (st.readiness === "restricted")
       // With nothing outstanding there is no form to fill in, so do not send the
       // administrator looking for one.
-      return st.requirementsDue === 0 ? (
+      return st.canAcceptPayments ? (
+        // Only payouts are held. The collecting side works, so this is not an alarm.
+        <p className="text-sm text-amber-700">
+          Stripe has not enabled payouts to the municipality's bank account yet. Card
+          payments work, and the money is held in the municipality's Stripe balance.
+        </p>
+      ) : st.requirementsDue === 0 ? (
         <div className="space-y-3">
           <p className="text-sm text-red-700">
-            Stripe has stopped card payments or payouts for this municipality, and has not
-            asked for anything further. Contact Stripe support to find out why.
+            Stripe has stopped card payments for this municipality, and has not asked for
+            anything further. Contact Stripe support to find out why.
           </p>
         </div>
       ) : (
@@ -297,6 +313,7 @@ export default function AdminFinances() {
     return (
       <div className="space-y-3">
         {content}
+        {payoutsWaiting}
         {outstanding}
         {startOver}
       </div>

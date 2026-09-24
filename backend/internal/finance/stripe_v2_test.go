@@ -146,8 +146,12 @@ func TestStripeV2GetAccountNormalizesCapabilitiesAndFiltersRequirements(t *testi
 	if stripeContext != "org_123/acct_context" || requestTrigger != "event=evt_v2_123" {
 		t.Fatalf("thin-event request context lost: context=%q trigger=%q", stripeContext, requestTrigger)
 	}
-	if account.CanAcceptPayments() {
-		t.Fatal("pending payouts must keep checkout disabled")
+	// Card payments active with payouts still pending: the municipality MAY collect.
+	// Stripe treats the two capabilities independently, and these are direct charges, so
+	// the money lands in the town's own Stripe balance. Payouts only decide whether
+	// Stripe sweeps that balance to the bank.
+	if !account.CanAcceptPayments() {
+		t.Fatal("active card payments must allow checkout, even while payouts are pending")
 	}
 }
 

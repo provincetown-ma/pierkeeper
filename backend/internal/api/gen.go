@@ -1784,7 +1784,7 @@ type FinanceSettingsConvenienceFeeMode string
 
 // FinanceStatus defines model for FinanceStatus.
 type FinanceStatus struct {
-	// CanAcceptPayments both card payments and payouts are active and the account is open
+	// CanAcceptPayments the municipality may take a card payment: card payments are active and the account is open. Payouts are NOT required — Stripe enables the two independently, and with direct charges the money lands in the municipality's own Stripe balance until payouts are enabled.
 	CanAcceptPayments  bool                            `json:"canAcceptPayments"`
 	CardPaymentsStatus FinanceStatusCardPaymentsStatus `json:"cardPaymentsStatus"`
 

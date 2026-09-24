@@ -2315,9 +2315,14 @@ Cart/instant purchase and reports remain future work.
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
   returns `{configured, connected, readiness, canAcceptPayments, cardPaymentsStatus,
   payoutsStatus, requirementsDue, futureRequirementsDue, closed}`. `readiness` drives admin
-  action; `canAcceptPayments` is separately true only when both capabilities are active and
-  the account is open, so a grace-period requirement can ask for action without stopping
-  checkout. **Order matters in `connectStatus`: `pending` is tested BEFORE `restricted`.**
+  action; **`canAcceptPayments` requires card payments active + not closed, NOT payouts.**
+  Stripe enables the two capabilities independently and a newly verified account commonly
+  sits at card `active` / payouts `restricted`; these are direct charges, so the money
+  lands in the municipality's OWN Stripe balance and payouts only decide when Stripe
+  sweeps it to the bank. Requiring both held a town up in a state Stripe considers normal.
+  The Finances page warns whenever `canAcceptPayments && payoutsStatus !== "active"`, so
+  nobody believes the takings are reaching the bank. A grace-period requirement can still
+  ask for action without stopping checkout. **Order matters in `connectStatus`: `pending` is tested BEFORE `restricted`.**
   Stripe restricts a capability *while it works*, so a freshly onboarded account sits at
   card `restricted` + payouts `pending` + **0 requirements** — reporting that as
   `restricted` told the administrator to "review the Stripe setup for next steps" when

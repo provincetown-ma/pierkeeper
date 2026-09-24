@@ -182,6 +182,17 @@ type Requirement struct {
 	Error string
 }
 
+// CanAcceptPayments reports whether the municipality may take a card payment.
+//
+// It deliberately does NOT require payouts. Stripe models the two capabilities
+// independently, and a newly verified account commonly has card payments active while
+// payouts are still being enabled. These are direct charges, so the municipality is the
+// merchant of record and the money lands in its OWN Stripe balance; payouts only control
+// whether Stripe sweeps that balance to the bank account. Blocking collection would hold
+// up a town in a state Stripe considers normal.
+//
+// The Finances page warns separately while payouts are not active, so nobody believes
+// money is reaching the bank when it is not.
 func (a Account) CanAcceptPayments() bool {
-	return !a.Closed && a.CardPaymentsStatus == CapabilityActive && a.PayoutsStatus == CapabilityActive
+	return !a.Closed && a.CardPaymentsStatus == CapabilityActive
 }
