@@ -27,3 +27,6 @@ web/vitest.config.d.ts
 .idea/
 .vscode/
 .superpowers/
+
+# pnpm content-addressable store (local package-manager cache)
+.pnpm-store/
