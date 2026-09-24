@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"log"
 	"net/http"
 
 	"github.com/alexedwards/scs/v2"
@@ -20,10 +22,33 @@ import (
 // session to the host) → CSRF. Handlers read tenant + identity from context only.
 func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string) http.Handler {
 	// The wrapper parses path/query params then calls the strict handler.
+	//
+	// Both generated defaults write err.Error() as PLAIN TEXT and log nothing, so a
+	// failure outside a handler — a body that won't bind (400) or a handler error (500)
+	// — reached the browser as an unparseable body and left no server-side trace at all.
+	// That combination makes a production failure undiagnosable: the UI can only say
+	// "Something went wrong" and there is nothing to read afterwards. Log both, and
+	// answer with the same ErrorResponse shape the rest of the API uses.
 	si := ServerInterfaceWrapper{
-		Handler: NewStrictHandler(server, nil),
-		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		Handler: NewStrictHandlerWithOptions(server, nil, StrictHTTPServerOptions{
+			// The request body could not be bound to the contract type. That is about
+			// the caller's input, so it is safe (and useful) to say what was rejected.
+			RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				log.Printf("api: bad request %s %s: %v", r.Method, r.URL.Path, err)
+				writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
+			},
+			// A handler returned a non-nil error. Log the detail; tell the caller
+			// something generic, since an internal error can carry schema or data
+			// details that shouldn't leave the server.
+			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				log.Printf("api: handler error %s %s: %v", r.Method, r.URL.Path, err)
+				writeAPIError(w, http.StatusInternalServerError,
+					"Something went wrong on our end. The harbormaster's team has been notified.")
+			},
+		}),
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			log.Printf("api: bad path/query %s %s: %v", r.Method, r.URL.Path, err)
+			writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
 		},
 	}
 
@@ -279,4 +304,12 @@ func noStore(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// writeAPIError emits the same ErrorResponse envelope handlers use, so a failure raised
+// by the generated wrapper is as readable to the client as one raised deliberately.
+func writeAPIError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message})
 }

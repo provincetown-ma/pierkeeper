@@ -64,6 +64,10 @@ export async function apiCall<T>(
  * Defensive: the body may be absent, a string, or some other shape entirely.
  */
 export function serverMessage(error: unknown): string | undefined {
+  // A plain-text body (some generated/middleware error paths don't emit JSON) arrives as
+  // a bare string. Surfacing it beats "Something went wrong" — a dropped body is how a
+  // failure becomes undiagnosable.
+  if (typeof error === "string") return error.trim() ? error.trim() : undefined;
   if (!error || typeof error !== "object") return undefined;
   const msg = (error as { message?: unknown }).message;
   return typeof msg === "string" && msg.trim() ? msg : undefined;

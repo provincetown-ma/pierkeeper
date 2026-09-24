@@ -97,8 +97,18 @@ need; do not share the UI layer.
    `web/src/lib/apiCall.ts` prefers the server's message over the generic
    "Something went wrong" — `serverMessage`/`serverField` pin it to the named input.
    `apiCall` passes the **error** body to `onError` (openapi-fetch parses a non-2xx body
-   into `error`, not `data`). Returning a bare bool from a validator collapses every
-   distinct rejection into one useless sentence; don't. Optimize for compile-time and
+   into `error`, not `data`) and surfaces a **plain-text** body too. Returning a bare bool
+   from a validator collapses every distinct rejection into one useless sentence; don't.
+   **The generated strict-handler wrapper has its OWN error paths** — `NewStrictHandler(
+   server, nil)` defaulted both to `http.Error(w, err.Error(), …)`: plain text, no log. A
+   body that wouldn't bind (400) or any handler error (500) therefore reached the browser
+   unparseable AND left no server-side trace, making every 500 in the whole API
+   undiagnosable. `router.go` now uses **`NewStrictHandlerWithOptions`** with
+   `RequestErrorHandlerFunc`/`ResponseErrorHandlerFunc` (plus the path/query
+   `ErrorHandlerFunc`) that **log method + path + cause** and answer with the same
+   `ErrorResponse` envelope via `writeAPIError`. Binding failures echo the rejected input
+   (it's the caller's own); handler errors log detail but return a generic message so
+   internals don't leak. Optimize for compile-time and
    query-time verification (strict Go, type-safe SQL, typed contract).
 10. **Branding is data, never code.** Per-tenant name/colors/logo come from tenant
     config; no tenant identity is hardcoded in a component.
