@@ -131,6 +131,10 @@ describe("PermitShow", () => {
     });
     expect(await screen.findByText("Outstanding requirements")).toBeInTheDocument();
     expect(screen.getByText("Insurance document")).toBeInTheDocument();
+    // The record has a linked application, so the page also loads the correspondence
+    // thread. Wait for it: otherwise that fetch lands after afterEach has reset the
+    // handlers, and MSW's "error" strategy turns it into an unhandled rejection.
+    expect(await screen.findByRole("button", { name: "Message the harbormaster" })).toBeInTheDocument();
   });
 
   it("shows a Review-your-information section with an add-insurance prompt to the holder", async () => {
