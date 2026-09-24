@@ -189,6 +189,18 @@ need; do not share the UI layer.
     appear (spinner gone) before interacting or asserting. Unit-testing individual components is
     discouraged (low value, high maintenance). The gate is `go test ./...` + `pnpm --filter web test`
     + `pnpm --filter web build`.
+18. **Never nest a `<form>` inside another `<form>`.** HTML forbids it: a real browser's
+    parser DROPS the inner form, so its `onSubmit` never fires and its submit button posts
+    the OUTER form instead. React renders the nesting happily and **jsdom does not
+    reproduce the parser fixup**, so clicking through in a unit test passes while the
+    feature is broken in production — the inline vessel form inside the Apply form looked
+    like it saved a boat while actually submitting the application, and `PolicyForm` inside
+    `VesselForm` had the same latent defect. A form component that can be embedded takes an
+    **`embedded`** prop and renders through **`web/src/ui/FormShell.tsx`** (a `<div>` when
+    embedded, the submit button switching to `type="button"` + `onClick`); `VesselForm` and
+    `PolicyForm` both do. Because jsdom can't catch the nesting by behavior, assert the
+    structure directly — `expect(document.querySelectorAll("form form")).toHaveLength(0)` —
+    which is the ONLY form of this check that fails on the bug.
 
 ## Multi-tenancy mechanics (the spine)
 

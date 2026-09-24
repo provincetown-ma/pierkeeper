@@ -5,6 +5,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
+import { FormShell } from "../ui/FormShell";
 
 type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 type InsurancePolicyInput = components["schemas"]["InsurancePolicyInput"];
@@ -25,6 +26,7 @@ export function PolicyForm({
   submitLabel,
   onSaved,
   onCancel,
+  embedded,
 }: {
   editing?: InsurancePolicy | null;
   brand: string;
@@ -32,6 +34,9 @@ export function PolicyForm({
   submitLabel?: string;
   onSaved: (p: InsurancePolicy) => void;
   onCancel?: () => void;
+  // True when rendered inside another <form> (the vessel form): nested forms are invalid
+  // HTML and the inner submit never fires.
+  embedded?: boolean;
 }) {
   const flash = useFlash();
   const fe = useFormErrors();
@@ -42,8 +47,8 @@ export function PolicyForm({
   const [expiryDate, setExpiryDate] = useState(editing?.expiryDate ?? "");
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
     if (busy) return;
     fe.clearAll();
 
@@ -85,7 +90,7 @@ export function PolicyForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+    <FormShell embedded={embedded} onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <label className="block">
         <span className="mb-1 block text-xs text-slate-500">
           Insured name<span className="text-red-500"> *</span>
@@ -152,7 +157,12 @@ export function PolicyForm({
       </div>
       <FieldError msg={fe.errors.expiryDate} />
       <div className="flex gap-2 pt-1">
-        <Button type="submit" disabled={busy} style={{ background: brand }}>
+        <Button
+          type={embedded ? "button" : "submit"}
+          onClick={embedded ? () => void submit() : undefined}
+          disabled={busy}
+          style={{ background: brand }}
+        >
           {busy ? "Saving…" : (submitLabel ?? "Save policy")}
         </Button>
         {onCancel && (
@@ -161,6 +171,6 @@ export function PolicyForm({
           </Button>
         )}
       </div>
-    </form>
+    </FormShell>
   );
 }

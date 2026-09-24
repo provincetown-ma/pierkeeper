@@ -104,6 +104,7 @@ export function VesselPicker({
             {vessels.length === 0 ? "Add your boat" : "Add a boat"}
           </p>
           <VesselForm
+            embedded
             types={types}
             policies={policies}
             editing={null}

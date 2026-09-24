@@ -8,6 +8,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
 import { PolicyForm } from "./PolicyForm";
+import { FormShell } from "../ui/FormShell";
 
 type Vessel = components["schemas"]["Vessel"];
 type VesselType = components["schemas"]["VesselType"];
@@ -35,6 +36,7 @@ export function VesselForm({
   reloadPolicies,
   onSaved,
   onCancel,
+  embedded,
 }: {
   types: VesselType[];
   policies: InsurancePolicy[];
@@ -43,6 +45,9 @@ export function VesselForm({
   onPolicyAdded: (p: InsurancePolicy) => void;
   reloadPolicies: () => Promise<void>;
   onSaved: (saved?: Vessel) => void;
+  // True when rendered inside another <form> (e.g. the Apply page): nested forms are
+  // invalid HTML and the inner submit never fires.
+  embedded?: boolean;
   onCancel: () => void;
 }) {
   const flash = useFlash();
@@ -84,8 +89,8 @@ export function VesselForm({
     setFieldValues((s) => ({ ...s, [key]: v }));
   };
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
     if (busy) return;
     fe.clearAll();
 
@@ -157,7 +162,7 @@ export function VesselForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-xl border bg-white p-5 text-sm">
+    <FormShell embedded={embedded} onSubmit={submit} className="space-y-4 rounded-xl border bg-white p-5 text-sm">
       <label className="block">
         <span className="mb-1 block text-slate-600">Vessel type</span>
         <select
@@ -263,7 +268,7 @@ export function VesselForm({
             Manage policies
           </Link>
           {showPolicyForm ? (
-            <PolicyForm
+            <PolicyForm embedded
               brand={brand}
               onCancel={() => setShowPolicyForm(false)}
               onSaved={(p) => {
@@ -288,13 +293,18 @@ export function VesselForm({
       )}
 
       <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={busy} style={{ background: brand }}>
+        <Button
+          type={embedded ? "button" : "submit"}
+          onClick={embedded ? () => void submit() : undefined}
+          disabled={busy}
+          style={{ background: brand }}
+        >
           {busy ? "Saving…" : "Save vessel"}
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
       </div>
-    </form>
+    </FormShell>
   );
 }

@@ -300,4 +300,51 @@ describe("Apply — profile capture (Phase 4)", () => {
     // leave the half-filled application to go create one.
     expect(await screen.findByText(/add your boat/i)).toBeInTheDocument();
   });
+
+  it("saves a boat from the inline form and selects it, without submitting the application", async () => {
+    const vesselType = { ...aType, id: "t9", name: "Dock Space", slug: "dock-space", requiresVessel: true, fields: [] };
+    let vesselPosts = 0;
+    let applicationPosts = 0;
+    let mine: unknown[] = [];
+    server.use(
+      emptyProfile,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([vesselType])),
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json(mine)),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([
+        { id: "vt1", name: "Powerboat", slug: "powerboat", insuranceShow: "never", insuranceRequired: "optional", fields: [] },
+      ])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+      http.post("*/api/v1/vessels", async () => {
+        vesselPosts++;
+        const saved = { id: "v-new", vesselTypeId: "vt1", typeName: "Powerboat", name: "Sea Biscuit", lengthFt: 24, commercial: false, fieldValues: {} };
+        mine = [saved];
+        return HttpResponse.json(saved, { status: 200 });
+      }),
+      http.post("*/api/v1/applications", () => { applicationPosts++; return HttpResponse.json({ id: "a1" }); }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply" });
+    await user.click(await screen.findByRole("button", { name: /apply/i }));
+    expect(await screen.findByText(/add your boat/i)).toBeInTheDocument();
+
+    // The structural invariant, asserted directly because jsdom will NOT reproduce it:
+    // a real browser's parser drops a <form> nested inside another <form>, so the inner
+    // onSubmit never fires and its button posts the OUTER form. Clicking through in jsdom
+    // therefore "passes" even when the markup is broken in production — only this check
+    // fails on the bug.
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText(/^name$/i), "Sea Biscuit");
+    await user.type(screen.getByLabelText(/length \(ft\)/i), "24");
+    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+
+    // The boat must actually save. Nested <form> elements are invalid HTML: the inner
+    // form is dropped and its button submits the OUTER form instead, so this used to
+    // submit the APPLICATION while appearing to add a boat.
+    await waitFor(() => expect(vesselPosts).toBe(1));
+    expect(applicationPosts).toBe(0);
+
+    // And the new boat becomes the selection, so the applicant can carry straight on.
+    await waitFor(() => expect(screen.getByLabelText(/^boat/i)).toHaveValue("v-new"));
+  });
 });
