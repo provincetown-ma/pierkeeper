@@ -130,6 +130,14 @@ Human validation (Arel), on staging:
       Pay-online means the key is too narrow.
 - [ ] Decide who at the town completes embedded onboarding (real EIN + bank details) and
       when — that action creates the real connected account.
+- [ ] **Plan for the organization letterhead (lead time: days, not minutes).** A
+      municipality is a government organization, so Stripe asks the account representative
+      to "Submit your organization letterhead" — a document that attests to their authority
+      to act for the town. Stripe states a first response within 24 hours and verification
+      2–3 days after a valid letterhead. Until it clears, card payments and payouts stay
+      **restricted**, so the town cannot take money. Ask the town to prepare the letterhead
+      BEFORE the onboarding session, or the launch stalls for several days at a step nobody
+      planned for. (Seen on staging 2026-09-24 with a test account.)
 
 ## E. Slice 3a (online invoice payment) — staging validation
 
