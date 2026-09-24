@@ -362,6 +362,44 @@ describe("AdminPermitTypes", () => {
     expect(screen.getByLabelText(/how it's priced/i)).toBeDisabled();
   });
 
+  it("shows the server's reason for a 400 instead of a generic apology", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json(
+          { message: "A fixed capacity must be at least 1.", field: "capacity" },
+          { status: 400 },
+        )),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    // The named field carries the reason inline, where the admin can act on it.
+    expect(await screen.findByText("A fixed capacity must be at least 1.")).toBeInTheDocument();
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+  });
+
+  it("flashes the server's message when the 400 names no field", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json({ message: "That GL code isn't in this municipality's registry." }, { status: 400 })),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText(/GL code isn't in this municipality's registry/i)).toBeInTheDocument();
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+  });
+
   it("round-trips calendar_year_end expiration", async () => {
     let posted: { expirationMode?: string; expirationIntervalMonths?: number; renewable?: boolean } | null = null;
     server.use(

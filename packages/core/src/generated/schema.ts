@@ -2629,6 +2629,13 @@ export interface components {
             /** @description Stripe has closed the connected account */
             closed: boolean;
         };
+        /** @description A refusal the caller can act on. Endpoints that validate a body return this on 400 so the UI can say WHAT was wrong instead of "something went wrong"; `field` names the offending input when one can be identified, so the form can highlight it. */
+        ErrorResponse: {
+            /** @description human-readable, safe to show the user */
+            message: string;
+            /** @description the input that caused it, when identifiable */
+            field?: string;
+        };
         ConnectRequest: {
             /**
              * Format: email
@@ -6325,7 +6332,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -6379,7 +6388,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -6549,7 +6560,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

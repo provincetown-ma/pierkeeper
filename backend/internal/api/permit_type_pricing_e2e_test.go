@@ -1,0 +1,68 @@
+package api_test
+
+import (
+	"testing"
+)
+
+// The web builder sends requiresVessel / pricingMode / minimumChargeCents on EVERY save,
+// including a plain flat type where they are all defaults. No existing e2e posted those
+// fields, so this exercises the exact payload the browser produces.
+func TestPermitTypeVesselPricingE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	admin := e.client(t, "provincetown.localhost")
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	gl := glCodeID(t, admin, "4300-DOCK")
+
+	// 1. A flat type with the new fields present at their defaults — what the builder
+	//    posts for an ordinary permit type.
+	flatBody := obj(
+		"name", "Dock Box", "priceCents", 5000, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"requiresVessel", false, "pricingMode", "flat", "minimumChargeCents", 0,
+	)
+	if c := admin.post("/api/v1/admin/permit-types", flatBody).StatusCode; c != 200 {
+		t.Fatalf("flat create with default vessel/pricing fields: want 200, got %d", c)
+	}
+
+	// 2. A per-foot type that collects a vessel — dock space priced by boat length.
+	perFoot := obj(
+		"name", "Dock Space", "priceCents", 800, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"requiresVessel", true, "pricingMode", "per_foot", "minimumChargeCents", 20000,
+	)
+	var created struct {
+		ID                 string `json:"id"`
+		RequiresVessel     bool   `json:"requiresVessel"`
+		PricingMode        string `json:"pricingMode"`
+		MinimumChargeCents int    `json:"minimumChargeCents"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", perFoot), &created)
+	if !created.RequiresVessel || created.PricingMode != "per_foot" || created.MinimumChargeCents != 20000 {
+		t.Fatalf("per-foot create did not round-trip: %+v", created)
+	}
+
+	// 3. per_foot without a vessel is incoherent — there is no length to price from, so
+	//    every applicant would be silently charged the minimum.
+	noVessel := obj(
+		"name", "Bad Type", "priceCents", 800, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"requiresVessel", false, "pricingMode", "per_foot",
+	)
+	if c := admin.post("/api/v1/admin/permit-types", noVessel).StatusCode; c != 400 {
+		t.Fatalf("per_foot without requiresVessel: want 400, got %d", c)
+	}
+
+	// 4. A negative minimum is refused.
+	negMin := obj(
+		"name", "Bad Min", "priceCents", 800, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"requiresVessel", true, "pricingMode", "per_foot", "minimumChargeCents", -1,
+	)
+	if c := admin.post("/api/v1/admin/permit-types", negMin).StatusCode; c != 400 {
+		t.Fatalf("negative minimum: want 400, got %d", c)
+	}
+}

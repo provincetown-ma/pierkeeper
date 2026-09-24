@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
@@ -358,13 +358,28 @@ export default function AdminPermitTypes() {
           void load();
           returnToList();
         },
-        onError: (status) => {
+        onError: (status, data) => {
           if (status === 409) {
             fe.setFieldError("slug", "That link is already taken — pick another.");
             const el = document.getElementById("pt-slug");
             el?.scrollIntoView({ block: "center" });
             el?.focus();
             return true; // suppress the generic flash — shown as an inline slug error
+          }
+          // A 400 names both what was wrong and (usually) which input. Pin it to that
+          // field so the fix is where the problem is, instead of a flash the admin has
+          // to translate back into a form field themselves.
+          if (status === 400) {
+            const msg = serverMessage(data);
+            const field = serverField(data);
+            if (field && msg) {
+              fe.setFieldError(field, msg);
+              const el = document.getElementById(`pt-${field}`);
+              el?.scrollIntoView({ block: "center" });
+              el?.focus();
+              return true;
+            }
+            return false; // no field named — let the flash show the server's message
           }
           return false;
         },

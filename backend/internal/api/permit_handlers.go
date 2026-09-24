@@ -65,19 +65,36 @@ func permitFieldToAPI(f permits.Field) PermitField {
 
 // buildPermitInput validates a PermitTypeInput and converts it to a service CreateInput.
 // ok=false means the input is invalid (handler returns 400).
-func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
+// inputError is a refusal the caller can act on: a message safe to show the user and,
+// where identifiable, the form field that caused it. Returning a bare false meant every
+// rejection surfaced as "Something went wrong", which told nobody anything.
+type inputError struct {
+	Message string
+	Field   string
+}
+
+// fieldPtr omits an empty field rather than sending "" — the UI treats a present field
+// as "highlight this input", and "" would point at nothing.
+func fieldPtr(f string) *string {
+	if f == "" {
+		return nil
+	}
+	return &f
+}
+
+func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 	if b.Name == "" || b.GlCodeId == uuid.Nil || b.PriceCents < 0 {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "Name, GL code and a price of 0 or more are required.", Field: "name"}
 	}
 	waitlistFee := 0
 	if b.WaitlistFeeCents != nil {
 		if *b.WaitlistFeeCents < 0 {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Waitlist fee must be 0 or more.", Field: "waitlistFeeDollars"}
 		}
 		waitlistFee = *b.WaitlistFeeCents
 	}
 	if !b.BillingPeriod.Valid() || !b.SpatialMode.Valid() {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "Choose a valid billing frequency and spatial mode.", Field: "billingPeriod"}
 	}
 
 	// Resolve the capacity/waitlist policy (server defaults), validate the enums, then
@@ -85,21 +102,21 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	waitlistMode := "none"
 	if b.WaitlistMode != nil {
 		if !b.WaitlistMode.Valid() {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Choose a valid waitlist mode.", Field: "waitlistMode"}
 		}
 		waitlistMode = string(*b.WaitlistMode)
 	}
 	capacityMode := "unlimited"
 	if b.CapacityMode != nil {
 		if !b.CapacityMode.Valid() {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Choose a valid capacity mode.", Field: "capacityMode"}
 		}
 		capacityMode = string(*b.CapacityMode)
 	}
 	capacity := 0
 	if b.Capacity != nil {
 		if *b.Capacity < 0 {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Capacity must be 0 or more.", Field: "capacity"}
 		}
 		capacity = *b.Capacity
 	}
@@ -108,13 +125,13 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	// Cross-field rules: when_full needs a real capacity; inventory needs spots; fixed
 	// needs a positive capacity.
 	if waitlistMode == "when_full" && capacityMode != "fixed" && capacityMode != "inventory" {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "“Only when full” needs a capacity — choose a fixed number or per-spot inventory.", Field: "capacityMode"}
 	}
 	if capacityMode == "inventory" && string(b.SpatialMode) != "spots" {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "Per-spot inventory only works with the “spots” spatial mode.", Field: "capacityMode"}
 	}
 	if capacityMode == "fixed" && capacity < 1 {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "A fixed capacity must be at least 1.", Field: "capacity"}
 	}
 
 	// Vessel requirement + pricing mode. requires_vessel is independent of spatial_mode:
@@ -129,17 +146,17 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	pricingMode := billing.PricingModeFlat
 	if b.PricingMode != nil {
 		if !b.PricingMode.Valid() {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Choose a valid pricing mode.", Field: "pricingMode"}
 		}
 		pricingMode = string(*b.PricingMode)
 	}
 	if pricingMode == billing.PricingModePerFoot && !requiresVessel {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "Per-foot pricing needs a boat to measure — turn on “Requires a vessel” first.", Field: "pricingMode"}
 	}
 	minimumCharge := 0
 	if b.MinimumChargeCents != nil {
 		if *b.MinimumChargeCents < 0 {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Minimum charge must be 0 or more.", Field: "minimumChargeDollars"}
 		}
 		minimumCharge = *b.MinimumChargeCents
 	}
@@ -148,26 +165,26 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	expirationMode := "billing_period"
 	if b.ExpirationMode != nil {
 		if !b.ExpirationMode.Valid() {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Choose a valid expiration mode.", Field: "expirationMode"}
 		}
 		expirationMode = string(*b.ExpirationMode)
 	}
 	expirationIntervalMonths := 0
 	if b.ExpirationIntervalMonths != nil {
 		if *b.ExpirationIntervalMonths < 0 {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Expiration interval must be 0 or more.", Field: "expirationInterval"}
 		}
 		expirationIntervalMonths = *b.ExpirationIntervalMonths
 	}
 	// interval mode requires a positive interval (>= 1 month).
 	if expirationMode == "interval" && expirationIntervalMonths < 1 {
-		return permits.CreateInput{}, false
+		return permits.CreateInput{}, &inputError{Message: "An “every N” expiration needs an interval of at least 1 month.", Field: "expirationInterval"}
 	}
 	renewable := b.Renewable != nil && *b.Renewable
 	renewalGraceDays := 0
 	if b.RenewalGraceDays != nil {
 		if *b.RenewalGraceDays < 0 {
-			return permits.CreateInput{}, false
+			return permits.CreateInput{}, &inputError{Message: "Renewal grace period must be 0 or more days.", Field: "renewalGraceDays"}
 		}
 		renewalGraceDays = *b.RenewalGraceDays
 	}
@@ -176,14 +193,14 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	if b.Fields != nil {
 		for _, f := range *b.Fields {
 			if f.Label == "" || !f.Type.Valid() {
-				return permits.CreateInput{}, false
+				return permits.CreateInput{}, &inputError{Message: "Every custom field needs a label and a valid type.", Field: "fields"}
 			}
 			opts := []string{}
 			if f.Options != nil {
 				opts = *f.Options
 			}
 			if f.Type == PermitFieldTypeSelect && len(opts) == 0 {
-				return permits.CreateInput{}, false // a dropdown needs choices
+				return permits.CreateInput{}, &inputError{Message: "A dropdown field needs at least one choice.", Field: "fields"}
 			}
 			req := ""
 			if f.Requirement != nil {
@@ -209,7 +226,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		}
 	case "area":
 		if b.AreaGeom == nil {
-			return permits.CreateInput{}, false // area mode requires a designated shape
+			return permits.CreateInput{}, &inputError{Message: "Area mode needs a designated area drawn on the map.", Field: "areaGeom"}
 		}
 		area = marshalGeomPtr(b.AreaGeom)
 	}
@@ -230,7 +247,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		Renewable: renewable, RenewalGraceDays: renewalGraceDays,
 		RequiresVessel: requiresVessel, PricingMode: pricingMode, MinimumChargeCents: minimumCharge,
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
-	}, true
+	}, nil
 }
 
 func (s *Server) permitByID(ctx context.Context, tid, id uuid.UUID) (PermitType, error) {
@@ -350,19 +367,30 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	in, valid := buildPermitInput(*req.Body)
-	if !valid {
-		return CreatePermitType400Response{}, nil
+	in, bad := buildPermitInput(*req.Body)
+	if bad != nil {
+		return CreatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
 	}
 	// The built-in 'mooring' type is seeded exactly once per tenant; the builder may edit
 	// it (Update) but must never mint another mooring type.
 	if in.SpatialMode == "mooring" {
-		return CreatePermitType400Response{}, nil
+		return CreatePermitType400JSONResponse{
+			Message: "Moorings are built in — this municipality already has its Mooring permit type. Edit that one instead.",
+			Field:   fieldPtr("spatialMode"),
+		}, nil
 	}
 	id, err := s.permits.Create(ctx, tid, in)
 	switch {
-	case errors.Is(err, permits.ErrInvalidSlug), errors.Is(err, permits.ErrGLCodeUnknown):
-		return CreatePermitType400Response{}, nil
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return CreatePermitType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrGLCodeUnknown):
+		return CreatePermitType400JSONResponse{
+			Message: "That GL code isn't in this municipality's registry.",
+			Field:   fieldPtr("glCode"),
+		}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return CreatePermitType409Response{}, nil
 	case err != nil:
@@ -380,9 +408,9 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
-	in, valid := buildPermitInput(*req.Body)
-	if !valid {
-		return UpdatePermitType400Response{}, nil
+	in, bad := buildPermitInput(*req.Body)
+	if bad != nil {
+		return UpdatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
 	}
 	// The builder always sends the full permit type, so update every field + replace
 	// the field/spot sets (core columns still go through COALESCE in the query).
@@ -406,8 +434,16 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		Fields: &fields, Spots: &spots,
 	})
 	switch {
-	case errors.Is(err, permits.ErrInvalidSlug), errors.Is(err, permits.ErrGLCodeUnknown):
-		return UpdatePermitType400Response{}, nil
+	case errors.Is(err, permits.ErrInvalidSlug):
+		return UpdatePermitType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrGLCodeUnknown):
+		return UpdatePermitType400JSONResponse{
+			Message: "That GL code isn't in this municipality's registry.",
+			Field:   fieldPtr("glCode"),
+		}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return UpdatePermitType409Response{}, nil
 	case err != nil:

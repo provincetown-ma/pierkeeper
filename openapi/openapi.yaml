@@ -841,7 +841,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PermitTypeInput" } } } }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
-        "400": { description: invalid input }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "409": { description: slug already in use }
@@ -852,7 +852,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PermitTypeInput" } } } }
       responses:
         "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/PermitType" } } } }
-        "400": { description: invalid }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "409": { description: slug already in use }
@@ -885,7 +885,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/VesselTypeInput" } } } }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVesselType" } } } }
-        "400": { description: invalid input }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "409": { description: slug already in use }
@@ -2110,6 +2110,16 @@ components:
         requirementsDue: { type: integer, description: "current or past-due merchant requirements awaiting municipality action" }
         futureRequirementsDue: { type: integer, description: "eventual merchant requirements awaiting municipality action" }
         closed: { type: boolean, description: "Stripe has closed the connected account" }
+    ErrorResponse:
+      type: object
+      description: >
+        A refusal the caller can act on. Endpoints that validate a body return this on
+        400 so the UI can say WHAT was wrong instead of "something went wrong"; `field`
+        names the offending input when one can be identified, so the form can highlight it.
+      required: [message]
+      properties:
+        message: { type: string, description: "human-readable, safe to show the user" }
+        field: { type: string, description: "the input that caused it, when identifiable" }
     ConnectRequest:
       type: object
       properties:

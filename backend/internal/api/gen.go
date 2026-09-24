@@ -1734,6 +1734,15 @@ type EmailRequest struct {
 	Email openapi_types.Email `json:"email"`
 }
 
+// ErrorResponse A refusal the caller can act on. Endpoints that validate a body return this on 400 so the UI can say WHAT was wrong instead of "something went wrong"; `field` names the offending input when one can be identified, so the form can highlight it.
+type ErrorResponse struct {
+	// Field the input that caused it, when identifiable
+	Field *string `json:"field,omitempty"`
+
+	// Message human-readable, safe to show the user
+	Message string `json:"message"`
+}
+
 // FinanceSettings defines model for FinanceSettings.
 type FinanceSettings struct {
 	// ConvenienceFeeFixedCents pass-through fee fixed part in cents (30 = $0.30)
@@ -9981,12 +9990,18 @@ func (response CreatePermitType200JSONResponse) VisitCreatePermitTypeResponse(w 
 	return err
 }
 
-type CreatePermitType400Response struct {
-}
+type CreatePermitType400JSONResponse ErrorResponse
 
-func (response CreatePermitType400Response) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
+func (response CreatePermitType400JSONResponse) VisitCreatePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreatePermitType401Response struct {
@@ -10122,12 +10137,18 @@ func (response UpdatePermitType200JSONResponse) VisitUpdatePermitTypeResponse(w 
 	return err
 }
 
-type UpdatePermitType400Response struct {
-}
+type UpdatePermitType400JSONResponse ErrorResponse
 
-func (response UpdatePermitType400Response) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+func (response UpdatePermitType400JSONResponse) VisitUpdatePermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdatePermitType401Response struct {
@@ -11704,12 +11725,18 @@ func (response CreateVesselType200JSONResponse) VisitCreateVesselTypeResponse(w 
 	return err
 }
 
-type CreateVesselType400Response struct {
-}
+type CreateVesselType400JSONResponse ErrorResponse
 
-func (response CreateVesselType400Response) VisitCreateVesselTypeResponse(w http.ResponseWriter) error {
+func (response CreateVesselType400JSONResponse) VisitCreateVesselTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateVesselType401Response struct {

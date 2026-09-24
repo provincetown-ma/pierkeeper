@@ -199,8 +199,15 @@ func (s *Server) CreateVesselType(ctx context.Context, req CreateVesselTypeReque
 	}
 	id, err := s.vessels.CreateType(ctx, tid, buildVesselTypeInput(*req.Body))
 	switch {
-	case errors.Is(err, vessels.ErrInvalidSlug), errors.Is(err, vessels.ErrBadRequest):
-		return CreateVesselType400Response{}, nil
+	case errors.Is(err, vessels.ErrInvalidSlug):
+		return CreateVesselType400JSONResponse{
+			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, vessels.ErrBadRequest):
+		return CreateVesselType400JSONResponse{
+			Message: "That vessel type isn't valid — check the field labels, types and dropdown choices.",
+		}, nil
 	case errors.Is(err, vessels.ErrDuplicateSlug):
 		return CreateVesselType409Response{}, nil
 	case err != nil:
