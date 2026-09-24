@@ -367,6 +367,9 @@ type PermitType struct {
 	Renewable                bool               `json:"renewable"`
 	RenewalGraceDays         int32              `json:"renewal_grace_days"`
 	GlCodeID                 uuid.UUID          `json:"gl_code_id"`
+	RequiresVessel           bool               `json:"requires_vessel"`
+	PricingMode              string             `json:"pricing_mode"`
+	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
 }
 
 type PermitTypeField struct {

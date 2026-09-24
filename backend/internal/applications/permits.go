@@ -2,11 +2,14 @@ package applications
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
@@ -130,4 +133,39 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		return uuid.Nil, ErrPermitNumberTaken
 	}
 	return id, err
+}
+
+// loaFtOrZero unwraps the application's snapshotted LOA. A nil length means "no vessel
+// recorded", which billing.PermitFeeCents treats as unknown (minimum, not a guess).
+func loaFtOrZero(loaFt *float64) float64 {
+	if loaFt == nil {
+		return 0
+	}
+	return *loaFt
+}
+
+// permitChargeDescription labels the invoice line. A flat type reads "Dock Box permit";
+// a per-foot type shows the arithmetic ("Mooring permit (32 ft @ $8.00/ft)") so the
+// holder can check the bill against their own boat without calling the harbormaster.
+func permitChargeDescription(typeName, mode string, rateCents int, loaFt *float64) string {
+	base := typeName + " permit"
+	if mode != billing.PricingModePerFoot || loaFt == nil || *loaFt <= 0 {
+		return base
+	}
+	return fmt.Sprintf("%s (%s ft @ %s/ft)", base, trimFloat(*loaFt), money(rateCents))
+}
+
+// trimFloat renders a length without trailing zeros: 32 not 32.00, 32.5 not 32.50.
+func trimFloat(v float64) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	return s
+}
+
+// money renders integer cents as dollars for a human-readable charge description.
+func money(cents int) string {
+	sign := ""
+	if cents < 0 {
+		sign, cents = "-", -cents
+	}
+	return fmt.Sprintf("%s$%d.%02d", sign, cents/100, cents%100)
 }

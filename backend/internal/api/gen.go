@@ -82,6 +82,24 @@ func (e ApplyPermitTypeCapacityMode) Valid() bool {
 	}
 }
 
+// Defines values for ApplyPermitTypePricingMode.
+const (
+	ApplyPermitTypePricingModeFlat    ApplyPermitTypePricingMode = "flat"
+	ApplyPermitTypePricingModePerFoot ApplyPermitTypePricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the ApplyPermitTypePricingMode enum.
+func (e ApplyPermitTypePricingMode) Valid() bool {
+	switch e {
+	case ApplyPermitTypePricingModeFlat:
+		return true
+	case ApplyPermitTypePricingModePerFoot:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApplyPermitTypeState.
 const (
 	ApplyPermitTypeStateClosed   ApplyPermitTypeState = "closed"
@@ -613,6 +631,24 @@ func (e PermitTypeExpirationMode) Valid() bool {
 	}
 }
 
+// Defines values for PermitTypePricingMode.
+const (
+	PermitTypePricingModeFlat    PermitTypePricingMode = "flat"
+	PermitTypePricingModePerFoot PermitTypePricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypePricingMode enum.
+func (e PermitTypePricingMode) Valid() bool {
+	switch e {
+	case PermitTypePricingModeFlat:
+		return true
+	case PermitTypePricingModePerFoot:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitTypeSpatialMode.
 const (
 	PermitTypeSpatialModeArea    PermitTypeSpatialMode = "area"
@@ -727,6 +763,24 @@ func (e PermitTypeInputExpirationMode) Valid() bool {
 	case PermitTypeInputExpirationModeInterval:
 		return true
 	case PermitTypeInputExpirationModeNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitTypeInputPricingMode.
+const (
+	Flat    PermitTypeInputPricingMode = "flat"
+	PerFoot PermitTypeInputPricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the PermitTypeInputPricingMode enum.
+func (e PermitTypeInputPricingMode) Valid() bool {
+	switch e {
+	case Flat:
+		return true
+	case PerFoot:
 		return true
 	default:
 		return false
@@ -1378,8 +1432,17 @@ type ApplyPermitType struct {
 	Description  *string                     `json:"description,omitempty"`
 	Fields       []PermitField               `json:"fields"`
 	Id           openapi_types.UUID          `json:"id"`
-	Name         string                      `json:"name"`
-	PriceCents   int                         `json:"priceCents"`
+
+	// MinimumChargeCents floor for per_foot pricing; 0 = no floor
+	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
+	Name               string `json:"name"`
+	PriceCents         int    `json:"priceCents"`
+
+	// PricingMode flat = priceCents is the fee; per_foot = priceCents is the rate per foot of the vessel's LOA
+	PricingMode *ApplyPermitTypePricingMode `json:"pricingMode,omitempty"`
+
+	// RequiresVessel true = the applicant must name a boat; the Apply form shows a vessel picker
+	RequiresVessel *bool `json:"requiresVessel,omitempty"`
 
 	// Slug URL slug, unique per municipality (for deep linking to /apply/{slug})
 	Slug string `json:"slug"`
@@ -1403,6 +1466,9 @@ type ApplyPermitType struct {
 
 // ApplyPermitTypeCapacityMode this type's capacity model (passthrough)
 type ApplyPermitTypeCapacityMode string
+
+// ApplyPermitTypePricingMode flat = priceCents is the fee; per_foot = priceCents is the rate per foot of the vessel's LOA
+type ApplyPermitTypePricingMode string
 
 // ApplyPermitTypeState open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
 type ApplyPermitTypeState string
@@ -2300,16 +2366,25 @@ type PermitType struct {
 	// GlCodeId the GL registry entry this type bills to
 	GlCodeId openapi_types.UUID `json:"glCodeId"`
 	Id       openapi_types.UUID `json:"id"`
-	Name     string             `json:"name"`
+
+	// MinimumChargeCents Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee.
+	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
+	Name               string `json:"name"`
 
 	// PriceCents price in cents, USD, per billing period
 	PriceCents int `json:"priceCents"`
+
+	// PricingMode How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+	PricingMode *PermitTypePricingMode `json:"pricingMode,omitempty"`
 
 	// Renewable whether a permit of this type can be renewed (the renewal action is a later slice)
 	Renewable bool `json:"renewable"`
 
 	// RenewalGraceDays days after expiry a holder may still renew before losing the spot (used by later slices; >= 0)
 	RenewalGraceDays int `json:"renewalGraceDays"`
+
+	// RequiresVessel Whether applying for this type means naming a boat (kayak rack, dry storage, dock space, dinghy dock, mooring). Independent of spatialMode: "is about a boat" and "is placed on the harbor map" are different questions.
+	RequiresVessel *bool `json:"requiresVessel,omitempty"`
 
 	// Slug URL slug, unique per municipality (for deep linking)
 	Slug string `json:"slug"`
@@ -2341,6 +2416,9 @@ type PermitTypeCapacityMode string
 // PermitTypeExpirationMode how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year
 type PermitTypeExpirationMode string
 
+// PermitTypePricingMode How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+type PermitTypePricingMode string
+
 // PermitTypeSpatialMode defines model for PermitType.SpatialMode.
 type PermitTypeSpatialMode string
 
@@ -2368,15 +2446,24 @@ type PermitTypeInput struct {
 	Fields         *[]PermitField                 `json:"fields,omitempty"`
 
 	// GlCodeId a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
-	GlCodeId   openapi_types.UUID `json:"glCodeId"`
-	Name       string             `json:"name"`
-	PriceCents int                `json:"priceCents"`
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+
+	// MinimumChargeCents Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee.
+	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
+	Name               string `json:"name"`
+	PriceCents         int    `json:"priceCents"`
+
+	// PricingMode How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+	PricingMode *PermitTypeInputPricingMode `json:"pricingMode,omitempty"`
 
 	// Renewable whether permits of this type can renew (default false)
 	Renewable *bool `json:"renewable,omitempty"`
 
 	// RenewalGraceDays days after expiry a holder may still renew (>= 0; default 0)
 	RenewalGraceDays *int `json:"renewalGraceDays,omitempty"`
+
+	// RequiresVessel Whether applying for this type means naming a boat (kayak rack, dry storage, dock space, dinghy dock, mooring). Independent of spatialMode: "is about a boat" and "is placed on the harbor map" are different questions.
+	RequiresVessel *bool `json:"requiresVessel,omitempty"`
 
 	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
 	Slug        *string                    `json:"slug,omitempty"`
@@ -2401,6 +2488,9 @@ type PermitTypeInputCapacityMode string
 
 // PermitTypeInputExpirationMode how a granted permit expires (default billing_period = unchanged behavior)
 type PermitTypeInputExpirationMode string
+
+// PermitTypeInputPricingMode How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+type PermitTypeInputPricingMode string
 
 // PermitTypeInputSpatialMode defines model for PermitTypeInput.SpatialMode.
 type PermitTypeInputSpatialMode string

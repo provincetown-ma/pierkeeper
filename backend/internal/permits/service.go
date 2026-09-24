@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
@@ -62,22 +63,27 @@ type Spot struct {
 
 // PermitType is the full aggregate: core row + its fields + its spots.
 type PermitType struct {
-	ID                uuid.UUID `json:"id"`
-	Name              string    `json:"name"`
-	Slug              string    `json:"slug"`
-	Description       string    `json:"description"`
-	PriceCents        int       `json:"priceCents"`
-	GLCodeID          uuid.UUID `json:"glCodeId"`
-	GLCode            string    `json:"glCode"` // resolved registry code text (read-only)
-	Active            bool      `json:"active"`
-	BillingPeriod     string    `json:"billingPeriod"`
-	SpatialMode       string    `json:"spatialMode"`
-	AreaGeomJSON      string    `json:"areaGeom"` // "" = none
-	WaitlistFeeCents  int       `json:"waitlistFeeCents"`
-	WaitlistMode      string    `json:"waitlistMode"` // none | always | when_full
-	CapacityMode      string    `json:"capacityMode"` // unlimited | fixed | inventory
-	Capacity          int       `json:"capacity"`     // >= 0
-	WaitlistAutoOffer bool      `json:"waitlistAutoOffer"`
+	ID               uuid.UUID `json:"id"`
+	Name             string    `json:"name"`
+	Slug             string    `json:"slug"`
+	Description      string    `json:"description"`
+	PriceCents       int       `json:"priceCents"`
+	GLCodeID         uuid.UUID `json:"glCodeId"`
+	GLCode           string    `json:"glCode"` // resolved registry code text (read-only)
+	Active           bool      `json:"active"`
+	BillingPeriod    string    `json:"billingPeriod"`
+	SpatialMode      string    `json:"spatialMode"`
+	AreaGeomJSON     string    `json:"areaGeom"` // "" = none
+	WaitlistFeeCents int       `json:"waitlistFeeCents"`
+	// RequiresVessel: applying means naming a boat. Independent of SpatialMode.
+	RequiresVessel bool `json:"requiresVessel"`
+	// PricingMode reinterprets PriceCents: flat = the fee, per_foot = the rate per foot.
+	PricingMode        string `json:"pricingMode"`
+	MinimumChargeCents int    `json:"minimumChargeCents"`
+	WaitlistMode       string `json:"waitlistMode"` // none | always | when_full
+	CapacityMode       string `json:"capacityMode"` // unlimited | fixed | inventory
+	Capacity           int    `json:"capacity"`     // >= 0
+	WaitlistAutoOffer  bool   `json:"waitlistAutoOffer"`
 	// Expiration & renewal policy (slice 2a). ExpirationMode: billing_period (default;
 	// unchanged behavior) | none | interval | calendar_year_end. ExpirationIntervalMonths
 	// applies to interval mode. Renewable/RenewalGraceDays configure the (later) renewal slices.
@@ -116,6 +122,9 @@ type CreateInput struct {
 	Slug                       string    // optional; empty → derived from Name
 	PriceCents                 int
 	WaitlistFeeCents           int
+	RequiresVessel             bool
+	PricingMode                string
+	MinimumChargeCents         int
 	Active                     bool
 	BillingPeriod, SpatialMode string
 	WaitlistMode, CapacityMode string
@@ -136,6 +145,9 @@ type UpdateInput struct {
 	Slug                       *string    // non-nil = set the slug
 	PriceCents                 *int
 	WaitlistFeeCents           *int
+	RequiresVessel             *bool
+	PricingMode                *string
+	MinimumChargeCents         *int
 	Active                     *bool
 	BillingPeriod, SpatialMode *string
 	WaitlistMode, CapacityMode *string
@@ -191,8 +203,11 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: int(r.PriceCents),
 				GLCodeID: r.GlCodeID, GLCode: r.GlCode, Active: r.Active, BillingPeriod: r.BillingPeriod,
 				SpatialMode: r.SpatialMode, AreaGeomJSON: asString(r.AreaGeomJson),
-				WaitlistFeeCents: int(r.WaitlistFeeCents),
-				WaitlistMode:     r.WaitlistMode, CapacityMode: r.CapacityMode,
+				WaitlistFeeCents:   int(r.WaitlistFeeCents),
+				RequiresVessel:     r.RequiresVessel,
+				PricingMode:        r.PricingMode,
+				MinimumChargeCents: int(r.MinimumChargeCents),
+				WaitlistMode:       r.WaitlistMode, CapacityMode: r.CapacityMode,
 				Capacity: int(r.Capacity), WaitlistAutoOffer: r.WaitlistAutoOffer,
 				ExpirationMode: r.ExpirationMode, ExpirationIntervalMonths: int(r.ExpirationIntervalMonths),
 				Renewable: r.Renewable, RenewalGraceDays: int(r.RenewalGraceDays),
@@ -342,6 +357,15 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 // with the given slug exists in the current tenant.
 var ErrPermitTypeNotFound = errors.New("permit type not found")
 
+// pricingModeOr defaults an empty pricing mode to flat, so an older client that omits
+// the field keeps the pre-per-foot behavior instead of writing an invalid enum.
+func pricingModeOr(mode string) string {
+	if mode == "" {
+		return billing.PricingModeFlat
+	}
+	return mode
+}
+
 // GetApplyPermitTypeBySlug returns the single ACTIVE permit type with the given slug as the
 // public Apply page sees it (fields + only-available spots + live availability). An unknown
 // slug or an inactive type → ErrPermitTypeNotFound. Runs inside one WithTenantTx (RLS).
@@ -442,6 +466,10 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 			GlCodeID: gl.ID, Active: true, BillingPeriod: "seasonal",
 			SpatialMode: "mooring", WaitlistMode: "none", CapacityMode: "unlimited",
 			ExpirationMode: "billing_period",
+			// A mooring application has always collected vessel name/type/LOA, so the
+			// built-in type says so explicitly (migration 0066 backfills existing rows).
+			RequiresVessel: true,
+			PricingMode:    billing.PricingModeFlat,
 			AreaGeom:       nil,
 		})
 		return err
@@ -472,9 +500,11 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			TenantID: tid, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: int32(in.PriceCents),
 			GlCodeID: in.GLCodeID, Active: in.Active, BillingPeriod: in.BillingPeriod,
 			SpatialMode: in.SpatialMode, WaitlistFeeCents: int32(in.WaitlistFeeCents),
-			WaitlistMode: defaultStr(in.WaitlistMode, "none"),
-			CapacityMode: defaultStr(in.CapacityMode, "unlimited"),
-			Capacity:     int32(in.Capacity), WaitlistAutoOffer: in.WaitlistAutoOffer,
+			RequiresVessel: in.RequiresVessel, PricingMode: pricingModeOr(in.PricingMode),
+			MinimumChargeCents: int32(in.MinimumChargeCents),
+			WaitlistMode:       defaultStr(in.WaitlistMode, "none"),
+			CapacityMode:       defaultStr(in.CapacityMode, "unlimited"),
+			Capacity:           int32(in.Capacity), WaitlistAutoOffer: in.WaitlistAutoOffer,
 			ExpirationMode:           defaultStr(in.ExpirationMode, "billing_period"),
 			ExpirationIntervalMonths: int32(in.ExpirationIntervalMonths),
 			Renewable:                in.Renewable,
@@ -503,6 +533,16 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 	if in.PriceCents != nil {
 		v := int32(*in.PriceCents)
 		price = &v
+	}
+	var pricingMode *string
+	if in.PricingMode != nil {
+		v := pricingModeOr(*in.PricingMode)
+		pricingMode = &v
+	}
+	var minimumCharge *int32
+	if in.MinimumChargeCents != nil {
+		v := int32(*in.MinimumChargeCents)
+		minimumCharge = &v
 	}
 	var waitlistFee *int32
 	if in.WaitlistFeeCents != nil {
@@ -559,7 +599,9 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
 			ExpirationMode: in.ExpirationMode, ExpirationIntervalMonths: expInterval,
 			Renewable: in.Renewable, RenewalGraceDays: graceDays,
-			AreaGeom: areaArg(mode, in.AreaGeomJSON),
+			RequiresVessel: in.RequiresVessel, PricingMode: pricingMode,
+			MinimumChargeCents: minimumCharge,
+			AreaGeom:           areaArg(mode, in.AreaGeomJSON),
 		}); e != nil {
 			return e
 		}

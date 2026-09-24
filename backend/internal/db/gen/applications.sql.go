@@ -505,7 +505,8 @@ func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpo
 
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
 SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
-       pt.expiration_mode, pt.expiration_interval_months
+       pt.expiration_mode, pt.expiration_interval_months,
+       pt.pricing_mode, pt.minimum_charge_cents
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1
 `
@@ -518,6 +519,8 @@ type GetPermitTypeGrantInfoRow struct {
 	Name                     string `json:"name"`
 	ExpirationMode           string `json:"expiration_mode"`
 	ExpirationIntervalMonths int32  `json:"expiration_interval_months"`
+	PricingMode              string `json:"pricing_mode"`
+	MinimumChargeCents       int32  `json:"minimum_charge_cents"`
 }
 
 // The spatial/billing/expiration facts needed when granting an application of this type
@@ -534,6 +537,8 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 		&i.Name,
 		&i.ExpirationMode,
 		&i.ExpirationIntervalMonths,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
 	)
 	return i, err
 }

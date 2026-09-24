@@ -23,7 +23,8 @@ FROM permit_types WHERE id = $1;
 -- (RLS-scoped). billing_period drives pricing; expiration_mode/expiration_interval_months
 -- drive the granted permit's period_end (expiry) via permitExpiry.
 SELECT pt.spatial_mode, pt.billing_period, pt.price_cents, g.code AS gl_code, pt.name,
-       pt.expiration_mode, pt.expiration_interval_months
+       pt.expiration_mode, pt.expiration_interval_months,
+       pt.pricing_mode, pt.minimum_charge_cents
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.id = $1;
 

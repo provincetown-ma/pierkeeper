@@ -286,10 +286,18 @@ const getPermitForRenewal = `-- name: GetPermitForRenewal :one
 SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
        pt.name AS permit_type_name, pt.price_cents, g.code AS gl_code, pt.billing_period,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.pricing_mode, pt.minimum_charge_cents,
+       -- The trailing 0 matters: a backfilled permit has no application and no vessel, so
+       -- both sides are NULL. sqlc infers COALESCE as NOT NULL, and scanning NULL into
+       -- float64 would fail and break renewal outright. 0 = "length unknown", which
+       -- billing.PermitFeeCents treats as the minimum rather than a guess.
+       COALESCE(v.length_ft, a.vessel_loa_ft, 0) AS charge_loa_ft,
        i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 JOIN gl_codes g ON g.id = pt.gl_code_id
+LEFT JOIN permit_applications a ON a.id = pm.application_id
+LEFT JOIN vessels v ON v.id = a.vessel_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE pm.id = $1 AND pm.holder_user_id = $2
@@ -313,6 +321,9 @@ type GetPermitForRenewalRow struct {
 	ExpirationIntervalMonths int32       `json:"expiration_interval_months"`
 	Renewable                bool        `json:"renewable"`
 	RenewalGraceDays         int32       `json:"renewal_grace_days"`
+	PricingMode              string      `json:"pricing_mode"`
+	MinimumChargeCents       int32       `json:"minimum_charge_cents"`
+	ChargeLoaFt              float64     `json:"charge_loa_ft"`
 	HolderName               *string     `json:"holder_name"`
 }
 
@@ -322,6 +333,11 @@ type GetPermitForRenewalRow struct {
 // renewable/renewal_grace_days gate the window), the type price/GL (snapshotted onto the
 // renewal charge), the holder's display name + the source application (for the HM-notify +
 // audit event). Returns pgx.ErrNoRows when the id isn't the caller's permit (→ 404).
+// Per-foot renewal re-reads the CURRENT vessel length (v.length_ft) rather than the
+// length frozen at grant, so swapping to a bigger boat reprices the next term. vessels is
+// global/non-RLS (0053), reached via the source application's vessel_id. When that vessel
+// is gone (ON DELETE SET NULL) we fall back to the application's snapshotted
+// vessel_loa_ft, so a deleted boat degrades to the grant-time price instead of $0.
 func (q *Queries) GetPermitForRenewal(ctx context.Context, arg GetPermitForRenewalParams) (GetPermitForRenewalRow, error) {
 	row := q.db.QueryRow(ctx, getPermitForRenewal, arg.ID, arg.HolderUserID)
 	var i GetPermitForRenewalRow
@@ -338,6 +354,9 @@ func (q *Queries) GetPermitForRenewal(ctx context.Context, arg GetPermitForRenew
 		&i.ExpirationIntervalMonths,
 		&i.Renewable,
 		&i.RenewalGraceDays,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
+		&i.ChargeLoaFt,
 		&i.HolderName,
 	)
 	return i, err

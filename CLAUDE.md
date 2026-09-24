@@ -1503,6 +1503,49 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   - `permit_type_fields`: the typed custom-field schema — `label, field_type
     (text|number|date|select|boolean), required, options jsonb (dropdown choices),
     **hm_assigned** (migration 0040, default false), position`.
+- **Vessel requirement + per-foot pricing (migration 0066).** `permit_types` carries
+  **`requires_vessel`** (bool), **`pricing_mode`** (`flat|per_foot`) and
+  **`minimum_charge_cents`**.
+  - **`requires_vessel` is independent of `spatial_mode`.** Vessel intake used to be
+    hardcoded to `spatial_mode='mooring'`, which conflated "is about a boat" with "is
+    placed on the harbor map". Kayak rack, dry storage, dock space and dinghy dock all
+    name a boat without being map features. 0066 **backfills `true` for mooring types**
+    (and the Go seeder + both seed SQL files set it, since seeds run after the migration),
+    so behavior is unchanged — the rule just moved out of code onto the row.
+  - **`pricing_mode` reinterprets `price_cents`:** `flat` → the whole fee (default,
+    every existing type); `per_foot` → the rate PER FOOT of the vessel's LOA.
+    `minimum_charge_cents` is the municipal floor ("$8/ft, minimum $200"; 0 = none) and
+    applies to `per_foot` only — a **flat type ignores it**, because a flat fee IS the
+    price and quietly raising it to a "minimum" would misprice every existing type.
+  - **`per_foot` requires `requires_vessel`** — rejected at create/update (400), because
+    otherwise there is no length and every applicant is silently charged the minimum. A
+    `spatial_mode='mooring'` type forces `requires_vessel` true regardless of input.
+  - **`billing.PermitFeeCents(mode, priceCents, loaFt, minimumCents)`** (pure,
+    `internal/billing/pricing.go`) is the single source of truth, called by BOTH the grant
+    (`service.go` grant arm) and renewal (`renewal.go`) paths so a renewal can never price
+    differently from its grant. Half-up at the cent. **An unknown/zero LOA yields the
+    minimum, not a guess** — better to visibly under-charge and have the HM correct it than
+    invent a length and bill a resident for it.
+  - **Grant** prices off the LOA snapshotted onto the application at submit
+    (`permit_applications.vessel_loa_ft`); **renewal re-reads the CURRENT vessel length**
+    (`GetPermitForRenewal` joins application → `vessels.length_ft`, falling back to the
+    snapshot via `COALESCE(v.length_ft, a.vessel_loa_ft, 0)` — the trailing `0` matters:
+    a backfilled permit has neither, sqlc infers COALESCE as NOT NULL, and scanning NULL
+    into `float64` would break renewal outright). So a bigger boat reprices next term.
+  - Invoice lines spell the arithmetic out — `Mooring permit (32 ft @ $8.00/ft)` — so a
+    holder can check the bill against their own boat.
+  - **`CreatePermitType` normalizes an empty `pricing_mode` to `flat`**
+    (`COALESCE(NULLIF(...,''),'flat')`): the mooring seeder omits it, and an empty string
+    overrides the column default and trips the CHECK, which broke tenant creation entirely.
+  - **Web:** the builder has a **Requires a vessel** checkbox (locked on for moorings), a
+    **How it's priced** select (disabled until a vessel is required), a **Minimum charge**
+    input shown only for per-foot, and the price field re-labels to **"Rate (USD per
+    foot)"**. Unchecking the vessel requirement drops pricing back to flat so the form can
+    never compose the pairing the server rejects.
+  - *(Not yet built: the generic Apply form has no vessel picker, so a non-mooring
+    `requires_vessel` type currently has no way to collect one — per-foot works end to end
+    for moorings only. Submit-side validation + snapshot for non-mooring types is the
+    companion piece.)*
 - **HM-assigned fields (migration 0040):** a custom field can be flagged **`hm_assigned`** — the
   applicant does NOT fill it; the **harbormaster fills it when granting** the permit, and the
   applicant sees the value afterward on their granted permit (e.g. a "Sticker color" / "Slip

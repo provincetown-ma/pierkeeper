@@ -42,8 +42,14 @@ type Draft = {
   slug: string;
   slugTouched: boolean;
   description: string;
-  priceDollars: string;
+  priceDollars: string; // flat: the fee; per_foot: the rate per foot
   waitlistFeeDollars: string;
+  // Whether applying names a boat. Independent of spatialMode — kayak rack and dry
+  // storage need a vessel without being placed on the harbor map.
+  requiresVessel: boolean;
+  pricingMode: string; // "flat" | "per_foot"
+  minimumChargeDollars: string; // per_foot floor; ignored when flat
+
   glCodeId: string | null; // a gl_codes registry entry (picked/created via GLCodeSelect)
   active: boolean;
   billingPeriod: string;
@@ -82,6 +88,7 @@ const waitlistLabel = (m: WaitlistMode) =>
 function blankDraft(): Draft {
   return {
     id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: true,
+    requiresVessel: false, pricingMode: "flat", minimumChargeDollars: "",
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
     expirationMode: "billing_period", expirationInterval: "1", expirationIntervalUnit: "years", renewable: false, renewalGraceDays: "0",
@@ -92,6 +99,9 @@ function blankDraft(): Draft {
 function toDraft(p: PermitType): Draft {
   return {
     id: p.id, name: p.name, slug: p.slug, slugTouched: true, description: p.description ?? "", priceDollars: centsToDollars(p.priceCents),
+    requiresVessel: p.requiresVessel ?? false,
+    pricingMode: p.pricingMode ?? "flat",
+    minimumChargeDollars: centsToDollars(p.minimumChargeCents ?? 0),
     waitlistFeeDollars: centsToDollars(p.waitlistFeeCents ?? 0),
     glCodeId: p.glCodeId, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
@@ -230,7 +240,15 @@ export default function AdminPermitTypes() {
     const priceCents = dollarsToCents(draft.priceDollars);
     if (!draft.name.trim()) errs.name = "Name is required.";
     if (!draft.glCodeId) errs.glCode = "GL code is required.";
-    if (Number.isNaN(priceCents) || priceCents < 0) errs.priceDollars = "Enter a valid price (0 or more).";
+    if (Number.isNaN(priceCents) || priceCents < 0) {
+      errs.priceDollars = draft.pricingMode === "per_foot"
+        ? "Enter a valid per-foot rate (0 or more)."
+        : "Enter a valid price (0 or more).";
+    }
+    const minimumChargeCents = dollarsToCents(draft.minimumChargeDollars || "0");
+    if (draft.pricingMode === "per_foot" && (Number.isNaN(minimumChargeCents) || minimumChargeCents < 0)) {
+      errs.minimumChargeDollars = "Enter a valid minimum (0 or more).";
+    }
 
     const waitlistFeeCents = dollarsToCents(draft.waitlistFeeDollars || "0");
     if (draft.waitlistEnabled && (Number.isNaN(waitlistFeeCents) || waitlistFeeCents < 0)) {
@@ -303,6 +321,10 @@ export default function AdminPermitTypes() {
       active: draft.active,
       billingPeriod: draft.billingPeriod as PermitTypeInput["billingPeriod"],
       spatialMode: draft.spatialMode,
+      // Moorings always collect a boat; the server forces this too.
+      requiresVessel: draft.requiresVessel || draft.spatialMode === "mooring",
+      pricingMode: draft.pricingMode as PermitTypeInput["pricingMode"],
+      minimumChargeCents: draft.pricingMode === "per_foot" ? minimumChargeCents : 0,
       areaGeom: draft.spatialMode === "area" ? draft.areaGeom : undefined,
       capacityMode,
       capacity: capacityMode === "fixed" ? capacityNum : 0,
@@ -451,7 +473,7 @@ export default function AdminPermitTypes() {
                 )}
               </label>
               <TextField
-                label="Price (USD)"
+                label={draft.pricingMode === "per_foot" ? "Rate (USD per foot)" : "Price (USD)"}
                 id="pt-priceDollars"
                 required
                 type="number"
@@ -468,6 +490,65 @@ export default function AdminPermitTypes() {
                   {PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </label>
+
+              {/* Vessel + pricing. A mooring type always collects a boat, so the checkbox
+                  is locked on for it. Per-foot pricing needs a boat to measure, so
+                  turning the vessel requirement off also drops back to flat pricing —
+                  the server rejects the incoherent pairing, and the form shouldn't be
+                  able to compose it in the first place. */}
+              <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+                <label className="flex items-start gap-2">
+                  <input
+                    id="pt-requiresVessel"
+                    type="checkbox"
+                    className="mt-1"
+                    checked={draft.requiresVessel || draft.spatialMode === "mooring"}
+                    disabled={draft.spatialMode === "mooring"}
+                    onChange={(e) => up(e.target.checked
+                      ? { requiresVessel: true }
+                      : { requiresVessel: false, pricingMode: "flat" })}
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-slate-700">Requires a vessel</span>
+                    <span className="block text-xs text-slate-500">
+                      The applicant names a boat (kayak rack, dry storage, dock space, dinghy dock).
+                      {draft.spatialMode === "mooring" && " Always on for moorings."}
+                    </span>
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">How it's priced</span>
+                  <select
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 disabled:bg-slate-50 disabled:text-slate-400"
+                    value={draft.pricingMode}
+                    disabled={!(draft.requiresVessel || draft.spatialMode === "mooring")}
+                    onChange={(e) => up({ pricingMode: e.target.value })}
+                  >
+                    <option value="flat">Flat fee</option>
+                    <option value="per_foot">Per foot of boat length</option>
+                  </select>
+                  {!(draft.requiresVessel || draft.spatialMode === "mooring") && (
+                    <span className="block text-xs text-slate-400 mt-1">
+                      Per-foot pricing needs a boat to measure — turn on “Requires a vessel” first.
+                    </span>
+                  )}
+                </label>
+
+                {draft.pricingMode === "per_foot" && (
+                  <TextField
+                    label="Minimum charge (USD)"
+                    id="pt-minimumCharge"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={draft.minimumChargeDollars}
+                    onChange={(e) => { fe.clearField("minimumChargeDollars"); up({ minimumChargeDollars: e.target.value }); }}
+                    placeholder="0.00"
+                    error={fe.errors.minimumChargeDollars}
+                  />
+                )}
+              </div>
               <label className="block">
                 <span className="block text-sm text-slate-600 mb-1">GL code *</span>
                 <GLCodeSelect

@@ -2715,6 +2715,15 @@ export interface components {
             } | null;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /** @description Whether applying for this type means naming a boat (kayak rack, dry storage, dock space, dinghy dock, mooring). Independent of spatialMode: "is about a boat" and "is placed on the harbor map" are different questions. */
+            requiresVessel?: boolean;
+            /**
+             * @description How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+             * @enum {string}
+             */
+            pricingMode?: "flat" | "per_foot";
+            /** @description Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee. */
+            minimumChargeCents?: number;
             /**
              * @description waitlist policy: never, always queue, or only when capacity is full
              * @enum {string}
@@ -2760,6 +2769,15 @@ export interface components {
             priceCents: number;
             billingPeriod: string;
             spatialMode: string;
+            /** @description true = the applicant must name a boat; the Apply form shows a vessel picker */
+            requiresVessel?: boolean;
+            /**
+             * @description flat = priceCents is the fee; per_foot = priceCents is the rate per foot of the vessel's LOA
+             * @enum {string}
+             */
+            pricingMode?: "flat" | "per_foot";
+            /** @description floor for per_foot pricing; 0 = no floor */
+            minimumChargeCents?: number;
             /**
              * @description this type's waitlist policy (passthrough)
              * @enum {string}
@@ -2808,6 +2826,15 @@ export interface components {
             } | null;
             /** @description fee in cents charged when an application auto-joins this type's waitlist (0 = none) */
             waitlistFeeCents?: number;
+            /** @description Whether applying for this type means naming a boat (kayak rack, dry storage, dock space, dinghy dock, mooring). Independent of spatialMode: "is about a boat" and "is placed on the harbor map" are different questions. */
+            requiresVessel?: boolean;
+            /**
+             * @description How priceCents is read. flat = priceCents is the whole fee. per_foot = priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires requiresVessel (there is otherwise no length to price from).
+             * @enum {string}
+             */
+            pricingMode?: "flat" | "per_foot";
+            /** @description Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee. */
+            minimumChargeCents?: number;
             /**
              * @description waitlist policy (default none)
              * @enum {string}

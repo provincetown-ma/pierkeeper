@@ -11,6 +11,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 ORDER BY pt.created_at;
@@ -22,6 +23,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.slug = $1;
@@ -35,10 +37,16 @@ INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_co
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
+                          requires_vessel, pricing_mode, minimum_charge_cents,
                           area_geom)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
         sqlc.arg(expiration_mode), sqlc.arg(expiration_interval_months),
         sqlc.arg(renewable), sqlc.arg(renewal_grace_days),
+        sqlc.arg(requires_vessel),
+        -- Empty means "caller didn't set it" (e.g. the mooring seeder), which would
+        -- otherwise override the column default and trip the CHECK. Normalize to flat.
+        COALESCE(NULLIF(sqlc.arg(pricing_mode), ''), 'flat'),
+        sqlc.arg(minimum_charge_cents),
         CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END)
 RETURNING id;
@@ -62,6 +70,9 @@ UPDATE permit_types SET
   expiration_interval_months = COALESCE(sqlc.narg(expiration_interval_months), expiration_interval_months),
   renewable      = COALESCE(sqlc.narg(renewable), renewable),
   renewal_grace_days = COALESCE(sqlc.narg(renewal_grace_days), renewal_grace_days),
+  requires_vessel = COALESCE(sqlc.narg(requires_vessel), requires_vessel),
+  pricing_mode   = COALESCE(sqlc.narg(pricing_mode), pricing_mode),
+  minimum_charge_cents = COALESCE(sqlc.narg(minimum_charge_cents), minimum_charge_cents),
   area_geom      = CASE WHEN sqlc.narg(area_geom)::text IS NULL THEN area_geom
                         ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(area_geom)::text), 4326) END
 WHERE id = $1;

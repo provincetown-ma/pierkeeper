@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -29,6 +30,9 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		ExpirationIntervalMonths: p.ExpirationIntervalMonths,
 		Renewable:                p.Renewable,
 		RenewalGraceDays:         p.RenewalGraceDays,
+		RequiresVessel:           &p.RequiresVessel,
+		PricingMode:              (*PermitTypePricingMode)(&p.PricingMode),
+		MinimumChargeCents:       &p.MinimumChargeCents,
 		Sold:                     p.Sold,
 		CapacityTotal:            p.CapacityTotal,
 		WaitlistCount:            p.WaitlistCount,
@@ -111,6 +115,33 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 	}
 	if capacityMode == "fixed" && capacity < 1 {
 		return permits.CreateInput{}, false
+	}
+
+	// Vessel requirement + pricing mode. requires_vessel is independent of spatial_mode:
+	// kayak rack, dry storage and dinghy dock all name a boat without being placed on the
+	// harbor map. per_foot prices off the vessel's LOA, so it is only coherent when a
+	// vessel is actually collected — reject the pairing rather than silently charging
+	// every applicant the minimum.
+	requiresVessel := b.RequiresVessel != nil && *b.RequiresVessel
+	if string(b.SpatialMode) == "mooring" {
+		requiresVessel = true // a mooring application has always required vessel details
+	}
+	pricingMode := billing.PricingModeFlat
+	if b.PricingMode != nil {
+		if !b.PricingMode.Valid() {
+			return permits.CreateInput{}, false
+		}
+		pricingMode = string(*b.PricingMode)
+	}
+	if pricingMode == billing.PricingModePerFoot && !requiresVessel {
+		return permits.CreateInput{}, false
+	}
+	minimumCharge := 0
+	if b.MinimumChargeCents != nil {
+		if *b.MinimumChargeCents < 0 {
+			return permits.CreateInput{}, false
+		}
+		minimumCharge = *b.MinimumChargeCents
 	}
 
 	// Expiration & renewal policy (slice 2a). Default 'billing_period' = unchanged behavior.
@@ -197,6 +228,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, bool) {
 		WaitlistMode: waitlistMode, CapacityMode: capacityMode, Capacity: capacity, WaitlistAutoOffer: autoOffer,
 		ExpirationMode: expirationMode, ExpirationIntervalMonths: expirationIntervalMonths,
 		Renewable: renewable, RenewalGraceDays: renewalGraceDays,
+		RequiresVessel: requiresVessel, PricingMode: pricingMode, MinimumChargeCents: minimumCharge,
 		AreaGeomJSON: area, Fields: fields, Spots: spots,
 	}, true
 }

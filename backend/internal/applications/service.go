@@ -1138,20 +1138,25 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			// it in a fresh system invoice (one lifecycle event → one invoice → one email
 			// post-commit). Skip entirely when the type is free ($0). The charge references
 			// the new permit; application_id is left null.
-			if gi.PriceCents > 0 {
+			// A per-foot type prices off the LOA snapshotted onto the application at
+			// submit; a flat type ignores it. The description spells the arithmetic out
+			// so the invoice line is self-explaining to boater and auditor alike.
+			feeCents := billing.PermitFeeCents(gi.PricingMode, int(gi.PriceCents), loaFtOrZero(app.VesselLoaFt), int(gi.MinimumChargeCents))
+			if feeCents > 0 {
+				desc := permitChargeDescription(gi.Name, gi.PricingMode, int(gi.PriceCents), app.VesselLoaFt)
 				chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 					TenantID:     tenantID,
 					HolderUserID: app.UserID,
 					Kind:         "permit_fee",
 					PermitID:     pgUUID(&permitID),
-					Description:  gi.Name + " permit",
-					AmountCents:  gi.PriceCents,
+					Description:  desc,
+					AmountCents:  int32(feeCents),
 					GlCode:       gi.GlCode,
 				})
 				if e != nil {
 					return e
 				}
-				if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, gi.Name+" permit"); e != nil {
+				if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, desc); e != nil {
 					return e
 				}
 			}

@@ -20,8 +20,10 @@ INSERT INTO gl_codes (tenant_id, code, description)
 SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t
 ON CONFLICT (tenant_id, code) DO NOTHING;
 
-INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
-SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring'
+-- requires_vessel: a mooring application collects vessel name/type/LOA. Migration 0066
+-- backfills existing rows, but this seed runs afterwards, so it sets the flag itself.
+INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
+SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring', true
 FROM tenants t
 JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
 WHERE NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');

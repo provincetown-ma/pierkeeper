@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
@@ -111,20 +112,30 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 		// Raise the renewal permit_fee charge (offline; 'owed') for the new term, snapshotting the
 		// type price + GL code — same shape as the grant charge, wrapped in a fresh system
 		// invoice (emailed post-commit). Skip a free ($0) type.
-		if p.PriceCents > 0 {
+		// Per-foot renewals reprice against the holder's CURRENT vessel length (the query
+		// re-reads it, falling back to the grant-time snapshot if the boat is gone), so a
+		// bigger boat costs more next term without the HM re-issuing the permit.
+		var renewLoa *float64
+		if p.ChargeLoaFt > 0 {
+			l := p.ChargeLoaFt
+			renewLoa = &l
+		}
+		feeCents := billing.PermitFeeCents(p.PricingMode, int(p.PriceCents), p.ChargeLoaFt, int(p.MinimumChargeCents))
+		if feeCents > 0 {
+			desc := permitChargeDescription(p.PermitTypeName, p.PricingMode, int(p.PriceCents), renewLoa) + " renewal"
 			chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 				TenantID:     tenantID,
 				HolderUserID: holder,
 				Kind:         "permit_fee",
 				PermitID:     pgUUID(&permitID),
-				Description:  p.PermitTypeName + " permit renewal",
-				AmountCents:  p.PriceCents,
+				Description:  desc,
+				AmountCents:  int32(feeCents),
 				GlCode:       p.GlCode,
 			})
 			if e != nil {
 				return e
 			}
-			if renewInvoiceID, e = invoiceForCharge(ctx, q, tenantID, holder, chargeID, p.PermitTypeName+" permit renewal"); e != nil {
+			if renewInvoiceID, e = invoiceForCharge(ctx, q, tenantID, holder, chargeID, desc); e != nil {
 				return e
 			}
 		}

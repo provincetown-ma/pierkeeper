@@ -298,6 +298,70 @@ describe("AdminPermitTypes", () => {
     expect(posted!.renewalGraceDays).toBe(45);
   });
 
+  it("round-trips per-foot pricing with a vessel requirement and minimum charge", async () => {
+    let posted: {
+      requiresVessel?: boolean;
+      pricingMode?: string;
+      priceCents?: number;
+      minimumChargeCents?: number;
+    } | null = null;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json({ ...aPermitType, id: "11", slug: "dock-space" }, { status: 200 });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+
+    // Per-foot is unavailable until the type collects a boat — there'd be nothing to measure.
+    expect(screen.getByLabelText(/how it's priced/i)).toBeDisabled();
+
+    await user.click(document.getElementById("pt-requiresVessel") as HTMLInputElement);
+    await user.selectOptions(screen.getByLabelText(/how it's priced/i), "per_foot");
+
+    // The price field re-labels: the number now means dollars PER FOOT, not a total.
+    expect(screen.getByLabelText(/rate \(usd per foot\)/i)).toBeInTheDocument();
+
+    const minimum = document.getElementById("pt-minimumCharge") as HTMLInputElement;
+    await user.clear(minimum);
+    await user.type(minimum, "200");
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted).not.toBeNull();
+    expect(posted!.requiresVessel).toBe(true);
+    expect(posted!.pricingMode).toBe("per_foot");
+    expect(posted!.minimumChargeCents).toBe(20000);
+  });
+
+  it("drops back to flat pricing when the vessel requirement is turned off", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+
+    const vessel = document.getElementById("pt-requiresVessel") as HTMLInputElement;
+    await user.click(vessel);
+    await user.selectOptions(screen.getByLabelText(/how it's priced/i), "per_foot");
+    expect(screen.getByLabelText(/how it's priced/i)).toHaveValue("per_foot");
+
+    // Unchecking must not leave a per-foot type with no boat to measure — the server
+    // rejects that pairing, so the form can't be left holding it either.
+    await user.click(vessel);
+    expect(screen.getByLabelText(/how it's priced/i)).toHaveValue("flat");
+    expect(screen.getByLabelText(/how it's priced/i)).toBeDisabled();
+  });
+
   it("round-trips calendar_year_end expiration", async () => {
     let posted: { expirationMode?: string; expirationIntervalMonths?: number; renewable?: boolean } | null = null;
     server.use(

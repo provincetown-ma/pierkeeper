@@ -38,35 +38,44 @@ INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_co
                           billing_period, spatial_mode, waitlist_fee_cents,
                           waitlist_mode, capacity_mode, capacity, waitlist_auto_offer,
                           expiration_mode, expiration_interval_months, renewable, renewal_grace_days,
+                          requires_vessel, pricing_mode, minimum_charge_cents,
                           area_geom)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
         $15, $16,
         $17, $18,
-        CASE WHEN $19::text IS NULL THEN NULL
-             ELSE ST_SetSRID(ST_GeomFromGeoJSON($19::text), 4326) END)
+        $19,
+        -- Empty means "caller didn't set it" (e.g. the mooring seeder), which would
+        -- otherwise override the column default and trip the CHECK. Normalize to flat.
+        COALESCE(NULLIF($20, ''), 'flat'),
+        $21,
+        CASE WHEN $22::text IS NULL THEN NULL
+             ELSE ST_SetSRID(ST_GeomFromGeoJSON($22::text), 4326) END)
 RETURNING id
 `
 
 type CreatePermitTypeParams struct {
-	TenantID                 uuid.UUID `json:"tenant_id"`
-	Name                     string    `json:"name"`
-	Slug                     string    `json:"slug"`
-	Description              string    `json:"description"`
-	PriceCents               int32     `json:"price_cents"`
-	GlCodeID                 uuid.UUID `json:"gl_code_id"`
-	Active                   bool      `json:"active"`
-	BillingPeriod            string    `json:"billing_period"`
-	SpatialMode              string    `json:"spatial_mode"`
-	WaitlistFeeCents         int32     `json:"waitlist_fee_cents"`
-	WaitlistMode             string    `json:"waitlist_mode"`
-	CapacityMode             string    `json:"capacity_mode"`
-	Capacity                 int32     `json:"capacity"`
-	WaitlistAutoOffer        bool      `json:"waitlist_auto_offer"`
-	ExpirationMode           string    `json:"expiration_mode"`
-	ExpirationIntervalMonths int32     `json:"expiration_interval_months"`
-	Renewable                bool      `json:"renewable"`
-	RenewalGraceDays         int32     `json:"renewal_grace_days"`
-	AreaGeom                 *string   `json:"area_geom"`
+	TenantID                 uuid.UUID   `json:"tenant_id"`
+	Name                     string      `json:"name"`
+	Slug                     string      `json:"slug"`
+	Description              string      `json:"description"`
+	PriceCents               int32       `json:"price_cents"`
+	GlCodeID                 uuid.UUID   `json:"gl_code_id"`
+	Active                   bool        `json:"active"`
+	BillingPeriod            string      `json:"billing_period"`
+	SpatialMode              string      `json:"spatial_mode"`
+	WaitlistFeeCents         int32       `json:"waitlist_fee_cents"`
+	WaitlistMode             string      `json:"waitlist_mode"`
+	CapacityMode             string      `json:"capacity_mode"`
+	Capacity                 int32       `json:"capacity"`
+	WaitlistAutoOffer        bool        `json:"waitlist_auto_offer"`
+	ExpirationMode           string      `json:"expiration_mode"`
+	ExpirationIntervalMonths int32       `json:"expiration_interval_months"`
+	Renewable                bool        `json:"renewable"`
+	RenewalGraceDays         int32       `json:"renewal_grace_days"`
+	RequiresVessel           bool        `json:"requires_vessel"`
+	PricingMode              interface{} `json:"pricing_mode"`
+	MinimumChargeCents       int32       `json:"minimum_charge_cents"`
+	AreaGeom                 *string     `json:"area_geom"`
 }
 
 func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypeParams) (uuid.UUID, error) {
@@ -89,6 +98,9 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 		arg.ExpirationIntervalMonths,
 		arg.Renewable,
 		arg.RenewalGraceDays,
+		arg.RequiresVessel,
+		arg.PricingMode,
+		arg.MinimumChargeCents,
 		arg.AreaGeom,
 	)
 	var id uuid.UUID
@@ -129,6 +141,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 WHERE pt.slug = $1
@@ -155,6 +168,9 @@ type GetPermitTypeBySlugRow struct {
 	ExpirationIntervalMonths int32              `json:"expiration_interval_months"`
 	Renewable                bool               `json:"renewable"`
 	RenewalGraceDays         int32              `json:"renewal_grace_days"`
+	RequiresVessel           bool               `json:"requires_vessel"`
+	PricingMode              string             `json:"pricing_mode"`
+	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -183,6 +199,9 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 		&i.ExpirationIntervalMonths,
 		&i.Renewable,
 		&i.RenewalGraceDays,
+		&i.RequiresVessel,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -333,6 +352,7 @@ SELECT pt.id, pt.name, pt.slug, pt.description, pt.price_cents, pt.gl_code_id, g
        COALESCE(ST_AsGeoJSON(pt.area_geom)::text, '') AS area_geom_json,
        pt.waitlist_fee_cents, pt.waitlist_mode, pt.capacity_mode, pt.capacity, pt.waitlist_auto_offer,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
+       pt.requires_vessel, pt.pricing_mode, pt.minimum_charge_cents,
        pt.created_at
 FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
 ORDER BY pt.created_at
@@ -359,6 +379,9 @@ type ListPermitTypesRow struct {
 	ExpirationIntervalMonths int32              `json:"expiration_interval_months"`
 	Renewable                bool               `json:"renewable"`
 	RenewalGraceDays         int32              `json:"renewal_grace_days"`
+	RequiresVessel           bool               `json:"requires_vessel"`
+	PricingMode              string             `json:"pricing_mode"`
+	MinimumChargeCents       int32              `json:"minimum_charge_cents"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -398,6 +421,9 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 			&i.ExpirationIntervalMonths,
 			&i.Renewable,
 			&i.RenewalGraceDays,
+			&i.RequiresVessel,
+			&i.PricingMode,
+			&i.MinimumChargeCents,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -449,8 +475,11 @@ UPDATE permit_types SET
   expiration_interval_months = COALESCE($16, expiration_interval_months),
   renewable      = COALESCE($17, renewable),
   renewal_grace_days = COALESCE($18, renewal_grace_days),
-  area_geom      = CASE WHEN $19::text IS NULL THEN area_geom
-                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($19::text), 4326) END
+  requires_vessel = COALESCE($19, requires_vessel),
+  pricing_mode   = COALESCE($20, pricing_mode),
+  minimum_charge_cents = COALESCE($21, minimum_charge_cents),
+  area_geom      = CASE WHEN $22::text IS NULL THEN area_geom
+                        ELSE ST_SetSRID(ST_GeomFromGeoJSON($22::text), 4326) END
 WHERE id = $1
 `
 
@@ -473,6 +502,9 @@ type UpdatePermitTypeParams struct {
 	ExpirationIntervalMonths *int32      `json:"expiration_interval_months"`
 	Renewable                *bool       `json:"renewable"`
 	RenewalGraceDays         *int32      `json:"renewal_grace_days"`
+	RequiresVessel           *bool       `json:"requires_vessel"`
+	PricingMode              *string     `json:"pricing_mode"`
+	MinimumChargeCents       *int32      `json:"minimum_charge_cents"`
 	AreaGeom                 *string     `json:"area_geom"`
 }
 
@@ -496,6 +528,9 @@ func (q *Queries) UpdatePermitType(ctx context.Context, arg UpdatePermitTypePara
 		arg.ExpirationIntervalMonths,
 		arg.Renewable,
 		arg.RenewalGraceDays,
+		arg.RequiresVessel,
+		arg.PricingMode,
+		arg.MinimumChargeCents,
 		arg.AreaGeom,
 	)
 	return err

@@ -2174,6 +2174,24 @@ components:
         spatialMode: { type: string, enum: [none, area, spots, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        requiresVessel:
+          type: boolean
+          description: >
+            Whether applying for this type means naming a boat (kayak rack, dry storage,
+            dock space, dinghy dock, mooring). Independent of spatialMode: "is about a
+            boat" and "is placed on the harbor map" are different questions.
+        pricingMode:
+          type: string
+          enum: [flat, per_foot]
+          description: >
+            How priceCents is read. flat = priceCents is the whole fee. per_foot =
+            priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires
+            requiresVessel (there is otherwise no length to price from).
+        minimumChargeCents:
+          type: integer
+          description: >
+            Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by
+            flat types, whose price IS the fee.
         waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy: never, always queue, or only when capacity is full" }
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
@@ -2199,6 +2217,9 @@ components:
         priceCents: { type: integer }
         billingPeriod: { type: string }
         spatialMode: { type: string }
+        requiresVessel: { type: boolean, description: "true = the applicant must name a boat; the Apply form shows a vessel picker" }
+        pricingMode: { type: string, enum: [flat, per_foot], description: "flat = priceCents is the fee; per_foot = priceCents is the rate per foot of the vessel's LOA" }
+        minimumChargeCents: { type: integer, description: "floor for per_foot pricing; 0 = no floor" }
         waitlistMode: { type: string, enum: [none, always, when_full], description: "this type's waitlist policy (passthrough)" }
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "this type's capacity model (passthrough)" }
         available: { type: integer, nullable: true, description: "remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)" }
@@ -2228,6 +2249,24 @@ components:
         spatialMode: { type: string, enum: [none, area, spots, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
+        requiresVessel:
+          type: boolean
+          description: >
+            Whether applying for this type means naming a boat (kayak rack, dry storage,
+            dock space, dinghy dock, mooring). Independent of spatialMode: "is about a
+            boat" and "is placed on the harbor map" are different questions.
+        pricingMode:
+          type: string
+          enum: [flat, per_foot]
+          description: >
+            How priceCents is read. flat = priceCents is the whole fee. per_foot =
+            priceCents is the rate PER FOOT of the vessel's LOA. per_foot requires
+            requiresVessel (there is otherwise no length to price from).
+        minimumChargeCents:
+          type: integer
+          description: >
+            Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by
+            flat types, whose price IS the fee.
         waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy (default none)" }
         capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "capacity model (default unlimited)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0; default 0)" }
