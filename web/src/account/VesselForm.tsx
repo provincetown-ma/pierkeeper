@@ -264,7 +264,7 @@ export function VesselForm({
             </select>
             <FieldError msg={fe.errors.insurance} />
           </label>
-          <Link to="/account/insurance" className="text-xs underline" style={{ color: brand }}>
+          <Link to="/account/insurance" className="text-xs underline mr-3" style={{ color: brand }}>
             Manage policies
           </Link>
           {showPolicyForm ? (

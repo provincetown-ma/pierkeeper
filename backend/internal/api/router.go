@@ -34,26 +34,27 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// The request body could not be bound to the contract type. That is about
 			// the caller's input, so it is safe (and useful) to say what was rejected.
 			RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.Printf("api: bad request %s %s: %v", r.Method, r.URL.Path, err)
+				log.Printf("api: req=%s bad request %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
 				writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
 			},
 			// A handler returned a non-nil error. Log the detail; tell the caller
 			// something generic, since an internal error can carry schema or data
 			// details that shouldn't leave the server.
 			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.Printf("api: handler error %s %s: %v", r.Method, r.URL.Path, err)
+				log.Printf("api: req=%s handler error %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
 				writeAPIError(w, http.StatusInternalServerError,
 					"Something went wrong on our end. The harbormaster's team has been notified.")
 			},
 		}),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("api: bad path/query %s %s: %v", r.Method, r.URL.Path, err)
+			log.Printf("api: req=%s bad path/query %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
 			writeAPIError(w, http.StatusBadRequest, "We couldn't read that request: "+err.Error())
 		},
 	}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(logRefusals)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -312,4 +313,31 @@ func writeAPIError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message})
+}
+
+// logRefusals logs every non-2xx response with its method, path and status.
+//
+// Two outages tonight were invisible for the same reason: nothing recorded that a request
+// had been refused. Wrapper-level errors are logged at their handlers, but a handler that
+// answers 400/403/409 directly still left no trace, so "the save does nothing" could not
+// be told apart from "the request never arrived". GETs are skipped (a 404 probe is noise);
+// a refused mutation is always worth a line.
+//
+// Every line carries the chi request id. That id is the seam for automatic error
+// reporting later: a user-reported failure, a log line and (once the header is surfaced
+// to the client) the browser's own record can all be tied to the same request without
+// anyone guessing from timestamps.
+func logRefusals(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Echo the id so it is visible in the browser's network tab and can be quoted in
+		// a bug report. Set before the handler writes, or it never reaches the response.
+		if id := middleware.GetReqID(r.Context()); id != "" {
+			w.Header().Set("X-Request-Id", id)
+		}
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		if status := ww.Status(); status >= 400 && r.Method != http.MethodGet {
+			log.Printf("api: req=%s %s %s -> %d", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, status)
+		}
+	})
 }

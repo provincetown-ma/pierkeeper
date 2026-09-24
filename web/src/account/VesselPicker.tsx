@@ -70,6 +70,15 @@ export function VesselPicker({
         <span className="block text-sm text-slate-600 mb-1">
           Boat{required ? " *" : ""}
         </span>
+        {vessels.length === 0 && (
+          // Without this the empty state reads as a broken picker: a "Boat *" label with
+          // no dropdown under it and an add-form appearing unbidden.
+          <p className="text-xs text-slate-500 mb-2">
+            You don't have any boats saved yet — add one below and it'll be selected for
+            this application. It's saved to your account for next time, at every
+            municipality you apply to.
+          </p>
+        )}
         {vessels.length > 0 && (
           <select
             className="w-full rounded-lg border border-slate-300 px-3 py-2"
