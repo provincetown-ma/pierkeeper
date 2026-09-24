@@ -233,6 +233,10 @@ type ApplySpot struct {
 	Label string    `json:"label"`
 }
 
+// SpatialModeMooring is the built-in reserved mode: a mooring is placed on the harbor
+// map AND always collects a boat.
+const SpatialModeMooring = "mooring"
+
 // ApplyPermitType is a permit type as the public Apply page sees it: the core facts + its
 // custom fields + only the spots that are still available.
 type ApplyPermitType struct {
@@ -246,13 +250,18 @@ type ApplyPermitType struct {
 	// Live availability (computed). WaitlistMode/CapacityMode are passthrough; Available is
 	// the remaining count (nil = unbounded/unlimited); SoldOut is true at capacity; State is
 	// the boater-facing action: open | waitlist | closed (see availabilityState).
-	WaitlistMode string      `json:"waitlistMode"`
-	CapacityMode string      `json:"capacityMode"`
-	Available    *int        `json:"available"`
-	SoldOut      bool        `json:"soldOut"`
-	State        string      `json:"state"`
-	Fields       []Field     `json:"fields"`
-	Spots        []ApplySpot `json:"spots"`
+	WaitlistMode string `json:"waitlistMode"`
+	CapacityMode string `json:"capacityMode"`
+	Available    *int   `json:"available"`
+	SoldOut      bool   `json:"soldOut"`
+	State        string `json:"state"`
+	// RequiresVessel drives the Apply form's boat picker; PricingMode/MinimumChargeCents
+	// let it show what the permit will actually cost for the chosen boat.
+	RequiresVessel     bool        `json:"requiresVessel"`
+	PricingMode        string      `json:"pricingMode"`
+	MinimumChargeCents int         `json:"minimumChargeCents"`
+	Fields             []Field     `json:"fields"`
+	Spots              []ApplySpot `json:"spots"`
 }
 
 // applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
@@ -268,6 +277,11 @@ type applyTypeCore struct {
 	WaitlistMode  string
 	CapacityMode  string
 	Capacity      int32
+	// Carried through to the boater read so the Apply form knows to collect a boat and
+	// can price a per-foot type. Omitting these silently disabled the vessel picker.
+	RequiresVessel     bool
+	PricingMode        string
+	MinimumChargeCents int32
 }
 
 // assembleApplyPermitType builds ONE ApplyPermitType: it computes the type's live
@@ -300,8 +314,15 @@ func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r
 		BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 		WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode,
 		Available: snap.Available, SoldOut: snap.Full,
-		State:  availabilityState(r.WaitlistMode, snap.Full),
-		Fields: fields, Spots: avail,
+		State: availabilityState(r.WaitlistMode, snap.Full),
+		// Derived exactly as Submit gates it (requires_vessel OR mooring), so the form
+		// and the server can never disagree about whether a boat is needed. Reading the
+		// column alone would let a mooring row that predates 0066 — or one inserted by
+		// direct SQL — report false while Submit still rejects the application.
+		RequiresVessel:     r.RequiresVessel || r.SpatialMode == SpatialModeMooring,
+		PricingMode:        pricingModeOr(r.PricingMode),
+		MinimumChargeCents: int(r.MinimumChargeCents),
+		Fields:             fields, Spots: avail,
 	}, nil
 }
 
@@ -342,6 +363,8 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
 				BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+				RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
+				MinimumChargeCents: r.MinimumChargeCents,
 			}, byField[r.ID], bySpot[r.ID])
 			if e != nil {
 				return e
@@ -411,6 +434,8 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
 			BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
+			RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
+			MinimumChargeCents: r.MinimumChargeCents,
 		}, myFields, mySpots)
 		if e != nil {
 			return e

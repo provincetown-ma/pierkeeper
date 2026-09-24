@@ -1569,6 +1569,15 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     `requires_vessel` (a mooring still always requires it), not on `spatial_mode` — the
     vessel *resolution* already ran for every type, only the requirement check was
     hardcoded. `GetActivePermitType`/`GetMooringPermitTypeID` now select `requires_vessel`.
+    **The boater read DERIVES it as `requires_vessel OR spatial_mode='mooring'`** — exactly
+    how `Submit` gates it — so the form and the server can never disagree about whether a
+    boat is needed. Reading the column alone let a mooring row that predates 0066's
+    backfill (or one inserted by direct SQL, e.g. the seed files and the map e2e fixture)
+    report false while `Submit` still rejected the application. `ApplyPermitType` must
+    carry `requiresVessel`/`pricingMode`/`minimumChargeCents` through the **permits DTO,
+    BOTH `assembleApplyPermitType` call sites, AND `applyPermitTypeToAPI`** — adding the
+    field to the OpenAPI schema and the admin mapper alone left the boater read returning
+    null, which silently disabled the Apply vessel picker.
   - **Web — the shared vessel picker.** `VesselForm` was extracted out of `MyVessels` into
     **`web/src/account/VesselForm.tsx`** (exported, along with the `effVisible`/`effRequired`
     helpers; `onSaved` now hands back the saved vessel) and **`web/src/account/VesselPicker.tsx`**

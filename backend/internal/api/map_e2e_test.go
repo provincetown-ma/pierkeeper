@@ -71,8 +71,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 		  INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-MOORING')
 		  ON CONFLICT (tenant_id, code) DO UPDATE SET code = EXCLUDED.code RETURNING id
 		)
-		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode)
-		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring' FROM g`, tid); err != nil {
+		INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_code_id, active, billing_period, spatial_mode, requires_vessel)
+		SELECT $1, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring', true FROM g`, tid); err != nil {
 		t.Fatal(err)
 	}
 	hash, err := auth.Hash("adminpassword12")

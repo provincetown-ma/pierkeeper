@@ -311,7 +311,12 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 		Available:    p.Available,
 		SoldOut:      p.SoldOut,
 		State:        ApplyPermitTypeState(p.State),
-		Fields:       make([]PermitField, 0, len(p.Fields)),
+		// Without these the Apply form can't know to collect a boat, and a per-foot type
+		// can't show what it will cost.
+		RequiresVessel:     &p.RequiresVessel,
+		PricingMode:        (*ApplyPermitTypePricingMode)(&p.PricingMode),
+		MinimumChargeCents: &p.MinimumChargeCents,
+		Fields:             make([]PermitField, 0, len(p.Fields)),
 	}
 	for _, f := range p.Fields {
 		out.Fields = append(out.Fields, permitFieldToAPI(f))
