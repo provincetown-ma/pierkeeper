@@ -91,7 +91,14 @@ need; do not share the UI layer.
 7. **Explicit state machines** for lifecycles (applications, payments) — no boolean soup.
 8. **Security:** strict CORS, API key for programmatic access, validate/sanitize all
    input, permitted params only.
-9. **Verbose and checkable beats clever and implicit.** Optimize for compile-time and
+9. **Verbose and checkable beats clever and implicit.** A refusal must say WHAT was
+   wrong: endpoints that validate a body return **`ErrorResponse { message, field }`** on
+   400 (see `inputError`/`fieldPtr` in `internal/api/permit_handlers.go`), and
+   `web/src/lib/apiCall.ts` prefers the server's message over the generic
+   "Something went wrong" — `serverMessage`/`serverField` pin it to the named input.
+   `apiCall` passes the **error** body to `onError` (openapi-fetch parses a non-2xx body
+   into `error`, not `data`). Returning a bare bool from a validator collapses every
+   distinct rejection into one useless sentence; don't. Optimize for compile-time and
    query-time verification (strict Go, type-safe SQL, typed contract).
 10. **Branding is data, never code.** Per-tenant name/colors/logo come from tenant
     config; no tenant identity is hardcoded in a component.
@@ -1542,10 +1549,23 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     input shown only for per-foot, and the price field re-labels to **"Rate (USD per
     foot)"**. Unchecking the vessel requirement drops pricing back to flat so the form can
     never compose the pairing the server rejects.
-  - *(Not yet built: the generic Apply form has no vessel picker, so a non-mooring
-    `requires_vessel` type currently has no way to collect one — per-foot works end to end
-    for moorings only. Submit-side validation + snapshot for non-mooring types is the
-    companion piece.)*
+  - **Apply collects the vessel (built).** `Submit` gates vessel intake on the TYPE's
+    `requires_vessel` (a mooring still always requires it), not on `spatial_mode` — the
+    vessel *resolution* already ran for every type, only the requirement check was
+    hardcoded. `GetActivePermitType`/`GetMooringPermitTypeID` now select `requires_vessel`.
+  - **Web — the shared vessel picker.** `VesselForm` was extracted out of `MyVessels` into
+    **`web/src/account/VesselForm.tsx`** (exported, along with the `effVisible`/`effRequired`
+    helpers; `onSaved` now hands back the saved vessel) and **`web/src/account/VesselPicker.tsx`**
+    wraps it: pick a saved boat OR add one **inline**. A single saved boat is auto-selected
+    (no decision to make), no saved boats opens the add form straight away, and a boat added
+    inline is selected automatically — the applicant never leaves a half-filled application
+    to go create a vessel. `Apply.tsx` renders it for `requiresVessel` types and submits
+    **only `vesselId`**; the server re-reads the vessel holder-scoped and snapshots
+    name/type/length, so a client can never supply the length that sets its own price.
+    **Anonymous applicants** are asked to sign in instead of getting free-text vessel fields
+    (a self-reported LOA would set their own bill on a per-foot type, and a saved vessel is
+    reusable across municipalities) — the mooring map flow's anonymous free-text path is
+    unchanged.
 - **HM-assigned fields (migration 0040):** a custom field can be flagged **`hm_assigned`** — the
   applicant does NOT fill it; the **harbormaster fills it when granting** the permit, and the
   applicant sees the value afterward on their granted permit (e.g. a "Sticker color" / "Slip

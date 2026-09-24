@@ -252,4 +252,52 @@ describe("Apply — profile capture (Phase 4)", () => {
       mailing_address: { street: "2 Wharf Rd", city: "Provincetown", state: "MA", zip: "02657" },
     });
   });
+
+  it("requires a boat for a requires_vessel type and submits the chosen vesselId", async () => {
+    const vesselType = { ...aType, id: "t9", name: "Dock Space", slug: "dock-space", requiresVessel: true, fields: [] };
+    let posted: { vesselId?: string } | null = null;
+    server.use(
+      emptyProfile,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([vesselType])),
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json([
+        { id: "v1", vesselTypeId: "vt1", typeName: "Powerboat", name: "Nauti Buoy", lengthFt: 32, commercial: false, fieldValues: {} },
+      ])),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+      http.post("*/api/v1/applications", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json({ id: "a1" }, { status: 200 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply" });
+    await user.click(await screen.findByRole("button", { name: /apply/i }));
+
+    // A single saved boat is selected for them — there is no decision to make.
+    await waitFor(() => expect(screen.getByLabelText(/^boat/i)).toHaveValue("v1"));
+    await user.click(screen.getByRole("button", { name: /submit application/i }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted!.vesselId).toBe("v1");
+  });
+
+  it("offers to add a boat inline when the applicant has none saved", async () => {
+    const vesselType = { ...aType, id: "t9", name: "Dock Space", slug: "dock-space", requiresVessel: true, fields: [] };
+    server.use(
+      emptyProfile,
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([vesselType])),
+      http.get("*/api/v1/vessels/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([
+        { id: "vt1", name: "Powerboat", slug: "powerboat", insuranceShow: "never", insuranceRequired: "optional", fields: [] },
+      ])),
+      http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+    );
+
+    const { user } = renderWithProviders(<Apply />, { route: "/apply" });
+    await user.click(await screen.findByRole("button", { name: /apply/i }));
+
+    // No saved boats → the add form opens straight away, so the applicant never has to
+    // leave the half-filled application to go create one.
+    expect(await screen.findByText(/add your boat/i)).toBeInTheDocument();
+  });
 });

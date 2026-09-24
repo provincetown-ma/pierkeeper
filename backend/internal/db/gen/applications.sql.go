@@ -289,18 +289,20 @@ func (q *Queries) ExpirePermit(ctx context.Context, id uuid.UUID) error {
 }
 
 const getActivePermitType = `-- name: GetActivePermitType :one
-SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity
+SELECT id, name, spatial_mode, active, waitlist_mode, capacity_mode, capacity,
+       requires_vessel
 FROM permit_types WHERE id = $1
 `
 
 type GetActivePermitTypeRow struct {
-	ID           uuid.UUID `json:"id"`
-	Name         string    `json:"name"`
-	SpatialMode  string    `json:"spatial_mode"`
-	Active       bool      `json:"active"`
-	WaitlistMode string    `json:"waitlist_mode"`
-	CapacityMode string    `json:"capacity_mode"`
-	Capacity     int32     `json:"capacity"`
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	SpatialMode    string    `json:"spatial_mode"`
+	Active         bool      `json:"active"`
+	WaitlistMode   string    `json:"waitlist_mode"`
+	CapacityMode   string    `json:"capacity_mode"`
+	Capacity       int32     `json:"capacity"`
+	RequiresVessel bool      `json:"requires_vessel"`
 }
 
 // An explicitly-requested permit type (RLS-scoped to the tenant). Must be active.
@@ -317,6 +319,7 @@ func (q *Queries) GetActivePermitType(ctx context.Context, id uuid.UUID) (GetAct
 		&i.WaitlistMode,
 		&i.CapacityMode,
 		&i.Capacity,
+		&i.RequiresVessel,
 	)
 	return i, err
 }
@@ -443,16 +446,17 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 
 const getMooringPermitTypeID = `-- name: GetMooringPermitTypeID :one
 
-SELECT id, name, waitlist_mode, capacity_mode, capacity
+SELECT id, name, waitlist_mode, capacity_mode, capacity, requires_vessel
 FROM permit_types WHERE spatial_mode = 'mooring' LIMIT 1
 `
 
 type GetMooringPermitTypeIDRow struct {
-	ID           uuid.UUID `json:"id"`
-	Name         string    `json:"name"`
-	WaitlistMode string    `json:"waitlist_mode"`
-	CapacityMode string    `json:"capacity_mode"`
-	Capacity     int32     `json:"capacity"`
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	WaitlistMode   string    `json:"waitlist_mode"`
+	CapacityMode   string    `json:"capacity_mode"`
+	Capacity       int32     `json:"capacity"`
+	RequiresVessel bool      `json:"requires_vessel"`
 }
 
 // Mooring application + lifecycle queries. Run inside WithTenantTx (RLS scopes them).
@@ -472,6 +476,7 @@ func (q *Queries) GetMooringPermitTypeID(ctx context.Context) (GetMooringPermitT
 		&i.WaitlistMode,
 		&i.CapacityMode,
 		&i.Capacity,
+		&i.RequiresVessel,
 	)
 	return i, err
 }

@@ -14,6 +14,7 @@ import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useProfileCapture, ProfileCapture } from "./ProfileCapture";
+import { VesselPicker } from "../account/VesselPicker";
 
 type PermitType = components["schemas"]["ApplyPermitType"];
 
@@ -173,6 +174,7 @@ function ApplyForm({
   const cap = useProfileCapture(loggedIn, authReady);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [spotId, setSpotId] = useState("");
+  const [vesselId, setVesselId] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -184,6 +186,10 @@ function ApplyForm({
   // excluded from inputs/validation/submit and shown read-only below so the applicant sees them.
   const fields = useMemo(() => type.fields.filter((f) => f.id && !f.hmAssigned), [type.fields]);
   const hmFields = useMemo(() => type.fields.filter((f) => f.id && f.hmAssigned), [type.fields]);
+
+  // A requires_vessel type needs a boat named before it can be judged, and for per-foot
+  // pricing the boat's length IS the price.
+  const needsVessel = !!type.requiresVessel;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -201,6 +207,7 @@ function ApplyForm({
       }
     }
     if (type.spatialMode === "spots" && spotId === "") errs.spot = "Choose a spot.";
+    if (needsVessel && !vesselId) errs.vessel = "Choose a boat, or add one.";
     if (!loggedIn && email.trim() === "") errs.email = "Email is required.";
 
     // Required profile fields (still-missing only). These write directly into `fe`.
@@ -243,6 +250,9 @@ function ApplyForm({
 
     const body: components["schemas"]["ApplyRequest"] = { permitTypeId: type.id, fieldValues };
     if (type.spatialMode === "spots") body.permitSpotId = spotId;
+    // The server re-reads the vessel holder-scoped and snapshots its name/type/length
+    // onto the application — we send only the id, never a client-supplied length.
+    if (needsVessel && vesselId) body.vesselId = vesselId;
     if (!loggedIn) body.applicant = { email: email.trim() };
     const profile = cap.payload();
     if (Object.keys(profile).length > 0) body.profile = profile;
@@ -300,6 +310,23 @@ function ApplyForm({
       ))}
 
       <ProfileCapture cap={cap} fe={fe} />
+
+      {needsVessel && loggedIn && (
+        <div className="mb-4">
+          <VesselPicker
+            value={vesselId}
+            onChange={(id: string | null) => { fe.clearField("vessel"); setVesselId(id); }}
+            required
+          />
+          <FieldError msg={fe.errors.vessel} />
+        </div>
+      )}
+      {needsVessel && !loggedIn && (
+        <p className="mb-4 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+          This permit is for a specific boat. Sign in or create an account so your boat is
+          saved to your profile and reusable next season.
+        </p>
+      )}
 
       {type.spatialMode === "spots" && (
         <label className="block">

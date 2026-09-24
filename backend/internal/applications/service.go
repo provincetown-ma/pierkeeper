@@ -289,6 +289,9 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		spatialMode := spatialMooring
 		var waitlistMode, capacityMode string
 		var capacity int
+		// requiresVessel comes from the permit TYPE, not the spatial mode: kayak rack, dry
+		// storage, dock space and dinghy dock all name a boat without being map features.
+		var requiresVessel bool
 		if in.PermitTypeID != nil {
 			pt, e := q.GetActivePermitType(ctx, *in.PermitTypeID)
 			if errors.Is(e, pgx.ErrNoRows) {
@@ -301,6 +304,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 			permitTypeID, spatialMode, permitTypeName = pt.ID, pt.SpatialMode, pt.Name
 			waitlistMode, capacityMode, capacity = pt.WaitlistMode, pt.CapacityMode, int(pt.Capacity)
+			requiresVessel = pt.RequiresVessel
 		} else {
 			mt, e := q.GetMooringPermitTypeID(ctx)
 			if e != nil {
@@ -308,6 +312,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 			permitTypeID, permitTypeName = mt.ID, mt.Name
 			waitlistMode, capacityMode, capacity = mt.WaitlistMode, mt.CapacityMode, int(mt.Capacity)
+			requiresVessel = mt.RequiresVessel
 		}
 
 		// Capacity-driven decision: is the type full (sold = active permits), and given its
@@ -359,10 +364,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			}
 		}
 
-		// Mooring-specific intake (vessel) is required only for the mooring type. Phone is no
-		// longer gated here — it's captured via the applicant profile (a profile field), so the
-		// tenant's profile-required policy governs it instead of a hardcoded apply gate.
-		if spatialMode == spatialMooring {
+		// Vessel intake is required when the TYPE says so (migration 0066), which a mooring
+		// always does. Phone is no longer gated here — it's captured via the applicant
+		// profile, so the tenant's profile-required policy governs it instead of a
+		// hardcoded apply gate.
+		if requiresVessel || spatialMode == spatialMooring {
 			if in.VesselName == "" || in.VesselType == "" || in.VesselLoaFt == nil || *in.VesselLoaFt <= 0 {
 				return ErrBadRequest
 			}
