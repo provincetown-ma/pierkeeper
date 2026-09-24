@@ -352,6 +352,24 @@ func (e FinanceStatusReadiness) Valid() bool {
 	}
 }
 
+// Defines values for HealthStatus.
+const (
+	Degraded HealthStatus = "degraded"
+	Ok       HealthStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the HealthStatus enum.
+func (e HealthStatus) Valid() bool {
+	switch e {
+	case Degraded:
+		return true
+	case Ok:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IngestJobStatus.
 const (
 	IngestJobStatusFailed    IngestJobStatus = "failed"
@@ -1858,8 +1876,19 @@ type HarborUpdate struct {
 
 // Health defines model for Health.
 type Health struct {
-	Status string `json:"status"`
+	// Database the app database answers a trivial query
+	Database *bool `json:"database,omitempty"`
+
+	// Detail what failed, when something did
+	Detail *string `json:"detail,omitempty"`
+
+	// Postgis PostGIS is callable — the spatial domain (maps, permit areas, moorings) is unusable without it
+	Postgis *bool        `json:"postgis,omitempty"`
+	Status  HealthStatus `json:"status"`
 }
+
+// HealthStatus defines model for Health.Status.
+type HealthStatus string
 
 // IngestJob An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress.
 type IngestJob struct {
@@ -3573,7 +3602,7 @@ type ServerInterface interface {
 	// Poll a checkout session's payment status (holder)
 	// (GET /checkout/status)
 	GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams)
-	// Liveness check (no tenant required)
+	// Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 	// Create an insurance policy for the authenticated user
@@ -4353,7 +4382,7 @@ func (_ Unimplemented) GetCheckoutStatus(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Liveness check (no tenant required)
+// Liveness + dependency readiness (no tenant required)
 // (GET /health)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12922,6 +12951,20 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type GetHealth503JSONResponse Health
+
+func (response GetHealth503JSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateInsuranceRequestObject struct {
 	Body *CreateInsuranceJSONRequestBody
 }
@@ -14243,7 +14286,7 @@ type StrictServerInterface interface {
 	// Poll a checkout session's payment status (holder)
 	// (GET /checkout/status)
 	GetCheckoutStatus(ctx context.Context, request GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error)
-	// Liveness check (no tenant required)
+	// Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 	// Create an insurance policy for the authenticated user

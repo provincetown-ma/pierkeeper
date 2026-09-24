@@ -108,7 +108,13 @@ need; do not share the UI layer.
    `ErrorHandlerFunc`) that **log method + path + cause** and answer with the same
    `ErrorResponse` envelope via `writeAPIError`. Binding failures echo the rejected input
    (it's the caller's own); handler errors log detail but return a generic message so
-   internals don't leak. Optimize for compile-time and
+   internals don't leak.
+   **`GET /api/v1/health` checks its dependencies** — a trivial DB query AND
+   `postgis_version()` — and returns **503** `{status, database, postgis, detail}` (plus a
+   server log) when either fails. It used to return a hardcoded `"ok"`, which let a total
+   PostGIS outage look green for hours while every map/permit/application read 500'd. A
+   check that touches nothing verifies nothing. No `healthcheckPath` is configured on the
+   Railway `web` service, so a 503 cannot deadlock deploys. Optimize for compile-time and
    query-time verification (strict Go, type-safe SQL, typed contract).
 10. **Branding is data, never code.** Per-tenant name/colors/logo come from tenant
     config; no tenant identity is hardcoded in a component.
@@ -2542,7 +2548,21 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `railway link --environment …`) → `railway config apply` for BOTH `production` and
   `staging`.
 - **Database:** the `postgis/postgis` image as a Railway service (managed Postgres lacks
-  PostGIS). **`PGDATA=/var/lib/postgresql/data/pgdata`** — a subdir of the mounted
+  PostGIS). **The image MUST stay a PostGIS one — `postgis/postgis:16-3.4` matches the
+  registered extension 3.4.3.** On 2026-09-24 opting into Railway's **point-in-time
+  recovery** silently switched `harbor-db` to `ghcr.io/railwayapp-templates/postgres-ssl:16`
+  (PITR requires Railway's own image), which has **no PostGIS**: the volume kept the
+  extension's catalog rows but the `postgis-3` library was gone, so every spatial query
+  failed with `could not access file "$libdir/postgis-3"` (SQLSTATE 58P01) in BOTH
+  environments — a silent production outage, because `/health` didn't touch the DB.
+  **PITR and PostGIS are mutually exclusive on the stock images**; daily volume backups are
+  independent and unaffected. Restoring the image fixes it without touching the volume
+  (data survives). Two aftereffects to watch: the round-trip leaves a **collation version
+  mismatch** (catalog glibc 2.41 vs library 2.31 — remediate with `REINDEX DATABASE harbor;`
+  then `ALTER DATABASE harbor REFRESH COLLATION VERSION;`, and note unique text indexes such
+  as `identities.email` are in scope), and `postgis/postgis:16-3.4` is Postgres **16.4**
+  while postgres-ssl was 16.15 (`16-3.5` is current but would need `ALTER EXTENSION postgis
+  UPDATE`). **`PGDATA=/var/lib/postgresql/data/pgdata`** — a subdir of the mounted
   volume, because Postgres refuses to `initdb` into a non-empty volume root
   (`lost+found`). Reached privately at `harbor-db.railway.internal:5432`.
 - **Migrate on release:** `preDeployCommand=/migrate` runs with the superuser

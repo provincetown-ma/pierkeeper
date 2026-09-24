@@ -8,10 +8,20 @@ paths:
   /health:
     get:
       operationId: getHealth
-      summary: Liveness check (no tenant required)
+      summary: Liveness + dependency readiness (no tenant required)
+      description: >
+        Checks the dependencies the app cannot serve without, so an outage can't look
+        green. A hardcoded "ok" once hid a total PostGIS outage: /health returned 200
+        while every map and permit read 500'd, because nothing in the check touched the
+        database. Returns 503 when a dependency is down so uptime monitoring sees it.
       responses:
         "200":
-          description: OK
+          description: all dependencies healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: a required dependency is unavailable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
@@ -1564,7 +1574,10 @@ components:
       type: object
       required: [status]
       properties:
-        status: { type: string, example: ok }
+        status: { type: string, enum: [ok, degraded], example: ok }
+        database: { type: boolean, description: "the app database answers a trivial query" }
+        postgis: { type: boolean, description: "PostGIS is callable — the spatial domain (maps, permit areas, moorings) is unusable without it" }
+        detail: { type: string, description: "what failed, when something did" }
     Theme:
       type: object
       required: [primaryColor]

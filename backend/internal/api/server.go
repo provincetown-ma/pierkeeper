@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
+	"time"
 
 	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
@@ -84,8 +86,41 @@ func (l *Lookup) TenantForHost(ctx context.Context, host string) (*tenancy.Tenan
 	}, nil
 }
 
-func (s *Server) GetHealth(_ context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
-	return GetHealth200JSONResponse{Status: "ok"}, nil
+// GetHealth reports whether the app can actually serve, not merely whether the process
+// is running. It used to return a hardcoded "ok", which let a total PostGIS outage look
+// green for hours: /health answered 200 while every map, permit and application read
+// failed with `could not access file "$libdir/postgis-3"`. A check that touches nothing
+// verifies nothing.
+//
+// Both probes are cheap and unauthenticated, and the handler is deliberately tolerant of
+// a slow database: a 3s ceiling keeps a hung pool from hanging the check itself.
+func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	body := Health{Status: "ok"}
+	dbOK, postgisOK := true, true
+	var detail string
+
+	if err := s.store.Pool().QueryRow(ctx, "SELECT 1").Scan(new(int)); err != nil {
+		dbOK, postgisOK = false, false
+		detail = "database unreachable: " + err.Error()
+	} else if err := s.store.Pool().QueryRow(ctx, "SELECT postgis_version()").Scan(new(string)); err != nil {
+		// The spatial domain — maps, mooring placement, permit areas — is unusable
+		// without PostGIS, so a reachable database with no PostGIS is still degraded.
+		postgisOK = false
+		detail = "postgis unavailable: " + err.Error()
+	}
+
+	body.Database, body.Postgis = &dbOK, &postgisOK
+	if !dbOK || !postgisOK {
+		body.Status = "degraded"
+		body.Detail = &detail
+		log.Printf("health: degraded — %s", detail)
+		// 503 so uptime monitoring and Railway see the outage instead of a green tick.
+		return GetHealth503JSONResponse(body), nil
+	}
+	return GetHealth200JSONResponse(body), nil
 }
 
 func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTenantResponseObject, error) {

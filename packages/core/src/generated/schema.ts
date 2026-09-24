@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness check (no tenant required) */
+        /**
+         * Liveness + dependency readiness (no tenant required)
+         * @description Checks the dependencies the app cannot serve without, so an outage can't look green. A hardcoded "ok" once hid a total PostGIS outage: /health returned 200 while every map and permit read 500'd, because nothing in the check touched the database. Returns 503 when a dependency is down so uptime monitoring sees it.
+         */
         get: operations["getHealth"];
         put?: never;
         post?: never;
@@ -2009,8 +2012,17 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Health: {
-            /** @example ok */
-            status: string;
+            /**
+             * @example ok
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
+            /** @description the app database answers a trivial query */
+            database?: boolean;
+            /** @description PostGIS is callable — the spatial domain (maps, permit areas, moorings) is unusable without it */
+            postgis?: boolean;
+            /** @description what failed, when something did */
+            detail?: string;
         };
         Theme: {
             /** @example #0ea5e9 */
@@ -3523,8 +3535,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description all dependencies healthy */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description a required dependency is unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
