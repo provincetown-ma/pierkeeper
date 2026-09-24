@@ -151,15 +151,35 @@ export default function MyApplications() {
         ) : (
           <>
             {/* Balance due up top — fees are also shown inline under the item they're for. */}
-            {balanceCents > 0 && (
-              <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                <p className="font-semibold text-amber-900">Balance due: {money(balanceCents)}</p>
-                <p className="mt-0.5 text-sm text-amber-800">
-                  Pay your harbormaster directly (check or cash); they'll mark it paid. Each fee shows
-                  under the permit or application it's for, below.
-                </p>
-              </div>
-            )}
+            {balanceCents > 0 && (() => {
+              // The banner must offer a way to pay. It previously told the boater to find
+              // the harbormaster, while an unpaid invoice sat one click away.
+              const owedInvoices = [...new Set(charges.filter((c) => c.status === "owed" && c.invoiceId).map((c) => c.invoiceId!))];
+              return (
+                <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                  <p className="font-semibold text-amber-900">Balance due: {money(balanceCents)}</p>
+                  <p className="mt-0.5 text-sm text-amber-800">
+                    {owedInvoices.length > 0
+                      ? "Pay by card from the invoice, or pay the harbormaster directly. Each fee shows under the permit or application it's for, below."
+                      : "Pay your harbormaster directly (check or cash); they'll mark it paid. Each fee shows under the permit or application it's for, below."}
+                  </p>
+                  {owedInvoices.length === 1 && (
+                    <Link
+                      to={`/invoices/${owedInvoices[0]}`}
+                      className="mt-3 inline-block rounded-lg px-4 py-2 text-white text-sm font-medium"
+                      style={{ background: brand }}
+                    >
+                      Pay {money(balanceCents)}
+                    </Link>
+                  )}
+                  {owedInvoices.length > 1 && (
+                    <p className="mt-2 text-sm text-amber-900">
+                      You have {owedInvoices.length} unpaid invoices. Open each fee below to pay it.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* A conditionally-granted permit needs the holder to finish their profile;
                 completing it clears `conditional` server-side, so a refetch removes this. */}
@@ -336,7 +356,12 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
   return (
     <ul className="mt-2 rounded-lg border bg-slate-50 divide-y">
       {charges.map((c) => {
-        const target = linkify ? (c.invoiceId ? `/invoices/${c.invoiceId}` : c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null) : null;
+        const payable = c.status === "owed" && c.invoiceId;
+        const target = payable
+          ? `/invoices/${c.invoiceId}`
+          : linkify
+            ? (c.invoiceId ? `/invoices/${c.invoiceId}` : c.permitId ? `/permits/${c.permitId}` : c.applicationId ? `/permits/${c.applicationId}` : null)
+            : null;
         const body = (
           <>
             <div className="flex items-center justify-between gap-3">
@@ -352,7 +377,9 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
             </div>
             {c.status === "owed" && (
               <div className="mt-0.5 text-xs text-slate-500">
-                Pay your harbormaster directly (check or cash); they'll mark it paid.
+                {c.invoiceId
+                  ? "Open the invoice to pay by card, or pay the harbormaster directly."
+                  : "Pay your harbormaster directly (check or cash); they'll mark it paid."}
               </div>
             )}
             {c.status === "paid" && (c.method || c.paidAt) && (

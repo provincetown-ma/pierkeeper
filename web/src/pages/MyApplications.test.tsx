@@ -384,4 +384,34 @@ describe("MyApplications — clickable records (follow-up)", () => {
     const charge = await screen.findByText("Dock repair fee");
     expect(charge.closest("a")).toHaveAttribute("href", "/invoices/inv-7");
   });
+
+  it("gives the boater a way to pay an owed fee, not just an instruction to find the harbormaster", async () => {
+    // The page showed "Balance due: $170.00 — pay your harbormaster directly" while two
+    // open invoices sat one click away, unreachable.
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json([
+        { id: "p1", permitTypeName: "Dock Box", status: "active", permitNumber: "101", periodStart: "2026-09-24", periodEnd: "2027-03-24", fieldValues: {}, conditional: false },
+      ])),
+      http.get("*/api/v1/charges/mine", () => HttpResponse.json({
+        balanceCents: 5000,
+        charges: [
+          { id: "c1", kind: "permit_fee", description: "Dock Box permit", amountCents: 5000, glCode: "4300-DOCK", status: "owed", createdAt: "2026-09-24T12:00:00Z", permitId: "p1", invoiceId: "inv-1" },
+        ],
+      })),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+
+    // A primary action on the banner, because one invoice covers the whole balance.
+    const pay = await screen.findByRole("link", { name: /pay \$50\.00/i });
+    expect(pay).toHaveAttribute("href", "/invoices/inv-1");
+
+    // And the fee listed under the permit reaches the same invoice.
+    const feeLinks = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/invoices/inv-1");
+    expect(feeLinks.length).toBeGreaterThan(1);
+
+    // The copy no longer claims cash or cheque is the only route.
+    expect(screen.queryByText(/pay your harbormaster directly \(check or cash\); they'll mark it paid\. Each fee/i)).toBeNull();
+  });
+
 });
