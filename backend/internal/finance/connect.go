@@ -256,3 +256,51 @@ func (s *Service) RefreshAccount(ctx context.Context, accountID string, lookup A
 func (s *Service) HandleAccountClosed(ctx context.Context, accountID string) error {
 	return s.store.Queries().CloseStripeAccount(ctx, accountID)
 }
+
+// Disconnect removes the link between the municipality and its Stripe account.
+//
+// An administrator who connects with the wrong contact email has no other way back: the
+// email becomes the Stripe sign-in identity, Stripe locks the field once it resolves to
+// an existing Stripe user, and Harbor Master creates the account only once. Before this
+// action, the only repair was a manual edit of the database.
+//
+// The Stripe account is NOT deleted. It stays at Stripe, abandoned. The municipality can
+// then connect again and Stripe creates a new account.
+//
+// Two guards protect a real merchant:
+//  1. The municipality must not have taken any money through the account. Payments are
+//     tenant-scoped (RLS), so this check runs in a tenant transaction.
+//  2. The account must not be able to accept payments. An account with an active card
+//     capability and active payouts is live, and a live merchant is never detached by a
+//     button.
+func (s *Service) Disconnect(ctx context.Context, tid uuid.UUID) error {
+	q := s.store.Queries()
+	row, err := q.GetStripeAccountForTenant(ctx, tid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Nothing is linked. Deleting the intent still helps a retry that failed midway.
+		return s.deleteAccountCreationIntent(ctx, tid)
+	}
+	if err != nil {
+		return err
+	}
+	if row.CardPaymentsStatus == CapabilityActive && row.PayoutsStatus == CapabilityActive && !row.Closed {
+		return ErrAccountInUse
+	}
+
+	var payments int64
+	if err := s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
+		n, e := tq.CountPaymentsForTenant(ctx)
+		payments = n
+		return e
+	}); err != nil {
+		return err
+	}
+	if payments > 0 {
+		return ErrAccountInUse
+	}
+
+	if _, err := q.DeleteStripeAccountForTenant(ctx, tid); err != nil {
+		return err
+	}
+	return s.deleteAccountCreationIntent(ctx, tid)
+}

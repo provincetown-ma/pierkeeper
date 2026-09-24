@@ -70,6 +70,29 @@ validation). The web app consumes it today; a future Expo app could too. **No
 web-specific UI goes in `packages/core`.** Native (Expo) is deferred until a real
 need; do not share the UI layer.
 
+## How to write (Simplified Technical English)
+
+Write all chat replies, commit messages, code comments, and documentation in **Simplified
+Technical English (ASD-STE100)**. The readers are municipal staff, not only engineers.
+
+Rules:
+
+- Write short sentences. Use a maximum of 20 words in a procedure. Use a maximum of 25
+  words in a description.
+- Write one instruction in one sentence.
+- Use the active voice. Write "the server rejects the request", not "the request is
+  rejected".
+- Use the simple present tense when you can.
+- Use one word for one meaning. Do not change "vessel" to "boat" in the same document.
+- Do not use idioms, metaphors, or slang. Write "we did not find the cause", not "we drew
+  a blank".
+- Do not use more than three nouns together. Write "the status of the Stripe account", not
+  "the Stripe account status value".
+- Keep the articles. Write "the harbormaster", not "harbormaster".
+- Write numbers and identifiers exactly. Do not abbreviate them.
+
+This rule applies to new text. Do not rewrite old text only to change the style.
+
 ## Non-negotiable conventions
 
 1. **OpenAPI spec first.** Change `openapi/openapi.yaml`, then regenerate BOTH ends
@@ -2269,7 +2292,20 @@ Cart/instant purchase and reports remain future work.
   endpoint; closing the component refreshes readiness and preserves Stripe authentication.
   AuthProvider retains Connect instances and logs them out on Harbor Master sign-out or
   an identity change detected by auth refresh, including already-closed components.
-  Stripe-required authentication remains enabled and may open a popup. No recipient/
+  Stripe-required authentication remains enabled and may open a popup.
+  **`POST /admin/finance/disconnect`** removes the link between the municipality and its
+  Stripe account, so an administrator who connected with the wrong contact email can start
+  again. Without it the only repair is a manual change to the database, because the email
+  is the Stripe sign-in identity, Stripe locks the field, and the account is created once.
+  The Stripe account is NOT deleted; it stays at Stripe and a new connect creates a new
+  account. Two guards return **409** (`ErrAccountInUse`): the account is live (card
+  payments AND payouts are both `active`, and it is not closed), or the municipality has
+  taken any payment (`CountPaymentsForTenant`, RLS-scoped). The action also deletes any
+  creation intent, and it is logged (convention #11). **A reconnect inside 24 hours returns
+  the SAME Stripe account**, because the creation idempotency key
+  (`hm-connect-account:<tenant UUID>`) is stable for each municipality; the confirmation
+  text warns about this, or the button looks broken. The web offers the action in every
+  connected state — a municipality that cannot finish onboarding is the one that needs it. No recipient/
   transfers configuration is requested because payments are direct charges. `GET
   /admin/finance/status` refreshes an include-complete v2 account snapshot best-effort and
   returns `{configured, connected, readiness, canAcceptPayments, cardPaymentsStatus,

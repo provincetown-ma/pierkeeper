@@ -259,3 +259,8 @@ WHERE p.status IN ('succeeded', 'refunded')
   )
   AND (sqlc.narg(holder_user_id)::uuid IS NULL OR p.holder_user_id = sqlc.narg(holder_user_id))
 ORDER BY p.created_at DESC, i.issued_at, c.created_at;
+
+-- name: CountPaymentsForTenant :one
+-- Guards the disconnect action: a municipality that has taken money must keep the link
+-- to the Stripe account that holds the record. RLS scopes this to the tenant.
+SELECT COUNT(*) FROM payments;

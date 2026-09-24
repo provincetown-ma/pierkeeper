@@ -3305,6 +3305,9 @@ type ServerInterface interface {
 	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(w http.ResponseWriter, r *http.Request)
+	// Remove the link to the municipality's Stripe account (admin)
+	// (POST /admin/finance/disconnect)
+	DisconnectFinance(w http.ResponseWriter, r *http.Request)
 	// Stripe Connect status for this municipality (admin)
 	// (GET /admin/finance/status)
 	GetFinanceStatus(w http.ResponseWriter, r *http.Request)
@@ -3809,6 +3812,12 @@ func (_ Unimplemented) SaveFinanceSettings(w http.ResponseWriter, r *http.Reques
 // Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 // (POST /admin/finance/connect)
 func (_ Unimplemented) ConnectFinance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Remove the link to the municipality's Stripe account (admin)
+// (POST /admin/finance/disconnect)
+func (_ Unimplemented) DisconnectFinance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5001,6 +5010,20 @@ func (siw *ServerInterfaceWrapper) ConnectFinance(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ConnectFinance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectFinance operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectFinance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectFinance(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7834,6 +7857,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/finance/connect", wrapper.ConnectFinance)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/finance/disconnect", wrapper.DisconnectFinance)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/finance/status", wrapper.GetFinanceStatus)
 	})
 	r.Group(func(r chi.Router) {
@@ -9119,6 +9145,59 @@ type ConnectFinance503Response struct {
 }
 
 func (response ConnectFinance503Response) VisitConnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
+	return nil
+}
+
+type DisconnectFinanceRequestObject struct {
+}
+
+type DisconnectFinanceResponseObject interface {
+	VisitDisconnectFinanceResponse(w http.ResponseWriter) error
+}
+
+type DisconnectFinance204Response struct {
+}
+
+func (response DisconnectFinance204Response) VisitDisconnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DisconnectFinance401Response struct {
+}
+
+func (response DisconnectFinance401Response) VisitDisconnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DisconnectFinance403Response struct {
+}
+
+func (response DisconnectFinance403Response) VisitDisconnectFinanceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DisconnectFinance409JSONResponse ErrorResponse
+
+func (response DisconnectFinance409JSONResponse) VisitDisconnectFinanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectFinance503Response struct {
+}
+
+func (response DisconnectFinance503Response) VisitDisconnectFinanceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(503)
 	return nil
 }
@@ -13989,6 +14068,9 @@ type StrictServerInterface interface {
 	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(ctx context.Context, request ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error)
+	// Remove the link to the municipality's Stripe account (admin)
+	// (POST /admin/finance/disconnect)
+	DisconnectFinance(ctx context.Context, request DisconnectFinanceRequestObject) (DisconnectFinanceResponseObject, error)
 	// Stripe Connect status for this municipality (admin)
 	// (GET /admin/finance/status)
 	GetFinanceStatus(ctx context.Context, request GetFinanceStatusRequestObject) (GetFinanceStatusResponseObject, error)
@@ -15023,6 +15105,30 @@ func (sh *strictHandler) ConnectFinance(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ConnectFinanceResponseObject); ok {
 		if err := validResponse.VisitConnectFinanceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisconnectFinance operation middleware
+func (sh *strictHandler) DisconnectFinance(w http.ResponseWriter, r *http.Request) {
+	var request DisconnectFinanceRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisconnectFinance(ctx, request.(DisconnectFinanceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisconnectFinance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisconnectFinanceResponseObject); ok {
+		if err := validResponse.VisitDisconnectFinanceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

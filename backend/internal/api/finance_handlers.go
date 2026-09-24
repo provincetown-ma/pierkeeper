@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 
 	"github.com/google/uuid"
@@ -158,6 +159,34 @@ func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequest
 		RequirementsDue:    st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
 		Closed: st.Closed,
 	}), nil
+}
+
+// DisconnectFinance removes the link to the municipality's Stripe account so the
+// administrator can connect again with a different contact email. Convention #11: the
+// action is logged, because it changes which Stripe account the municipality owns.
+func (s *Server) DisconnectFinance(ctx context.Context, _ DisconnectFinanceRequestObject) (DisconnectFinanceResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	err := s.finance.Disconnect(ctx, t.ID)
+	switch {
+	case errors.Is(err, finance.ErrNotConfigured):
+		return DisconnectFinance503Response{}, nil
+	case errors.Is(err, finance.ErrAccountInUse):
+		return DisconnectFinance409JSONResponse{
+			Message: "This municipality has already taken payments through its Stripe account, " +
+				"or the account is live. Contact support to change it.",
+		}, nil
+	case err != nil:
+		return nil, err
+	}
+	log.Printf("finance: tenant %s disconnected its stripe account (by %s)", t.ID, id.Email)
+	return DisconnectFinance204Response{}, nil
 }
 
 func (s *Server) ConnectFinance(ctx context.Context, req ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error) {

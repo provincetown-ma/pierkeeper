@@ -32,6 +32,21 @@ func (q *Queries) DeleteStripeAccountCreationIntent(ctx context.Context, tenantI
 	return err
 }
 
+const deleteStripeAccountForTenant = `-- name: DeleteStripeAccountForTenant :execrows
+DELETE FROM tenant_stripe_accounts WHERE tenant_id = $1
+`
+
+// Removes the link between the municipality and its Stripe account, so the
+// administrator can connect again with a different contact email. The Stripe account
+// itself stays at Stripe. The caller must check the guards first.
+func (q *Queries) DeleteStripeAccountForTenant(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStripeAccountForTenant, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getStripeAccountCreationIntent = `-- name: GetStripeAccountCreationIntent :one
 SELECT tenant_id, municipality_name, contact_email, created_at
 FROM tenant_stripe_account_creation_intents

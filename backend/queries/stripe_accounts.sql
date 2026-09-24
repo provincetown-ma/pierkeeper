@@ -13,6 +13,12 @@ SELECT tenant_id FROM tenant_stripe_accounts WHERE stripe_account_id = $1;
 -- name: InsertStripeAccount :exec
 INSERT INTO tenant_stripe_accounts (tenant_id, stripe_account_id) VALUES ($1, $2);
 
+-- name: DeleteStripeAccountForTenant :execrows
+-- Removes the link between the municipality and its Stripe account, so the
+-- administrator can connect again with a different contact email. The Stripe account
+-- itself stays at Stripe. The caller must check the guards first.
+DELETE FROM tenant_stripe_accounts WHERE tenant_id = $1;
+
 -- Creation intents are tenant-scoped RLS state. These three queries must only
 -- run through Store.WithTenantTx, never Store.Queries.
 

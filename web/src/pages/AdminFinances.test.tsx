@@ -307,4 +307,33 @@ describe("AdminFinances", () => {
     expect(await screen.findByText("Stripe notifications")).toBeInTheDocument();
   });
 
+
+  it("lets the administrator disconnect and start over after using the wrong email", async () => {
+    // The contact email becomes the Stripe sign-in identity and cannot be changed, so
+    // without this action the only repair is a manual change to the database.
+    let disconnects = 0;
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "action_required" } });
+    server.use(
+      http.post("*/api/v1/admin/finance/disconnect", () => {
+        disconnects++;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await user.click(await screen.findByRole("button", { name: /disconnect and start over/i }));
+    await waitFor(() => expect(disconnects).toBe(1));
+    // The warning must say the Stripe account is kept, not deleted.
+    expect(confirmSpy.mock.calls[0][0]).toMatch(/not deleted/i);
+    confirmSpy.mockRestore();
+  });
+
+  it("does not offer to disconnect before an account exists", async () => {
+    useHandlers({});
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await screen.findByRole("button", { name: /connect bank account/i });
+    expect(screen.queryByRole("button", { name: /disconnect and start over/i })).toBeNull();
+  });
+
 });

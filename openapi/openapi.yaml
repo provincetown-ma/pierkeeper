@@ -837,6 +837,24 @@ paths:
         "403": { description: forbidden }
         "409": { description: a prior account creation is unresolved and requires operator reconciliation }
         "503": { description: payments not configured on the server }
+  /admin/finance/disconnect:
+    post:
+      operationId: disconnectFinance
+      summary: Remove the link to the municipality's Stripe account (admin)
+      description: >
+        Lets the administrator start again after connecting with the wrong contact email.
+        The email becomes the Stripe sign-in identity and cannot be changed later, and the
+        account is created only once, so without this action the only repair is a manual
+        change to the database. The Stripe account is NOT deleted; it stays at Stripe and
+        the municipality connects again to get a new one. Refused with 409 when the
+        municipality has taken payments, or when the account is live (card payments and
+        payouts are both active).
+      responses:
+        "204": { description: the link is removed }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: the account has payments or is live, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: payments not configured on the server }
   /admin/permit-types:
     get:
       operationId: listPermitTypes

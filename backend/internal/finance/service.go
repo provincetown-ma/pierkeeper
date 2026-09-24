@@ -37,6 +37,10 @@ var (
 	// admin: the value becomes the town's Stripe sign-in identity and is frozen onto
 	// the creation intent, and Harbor Master offers no way to change it afterward.
 	ErrContactEmailRequired = errors.New("a municipal contact email is required to create the stripe account")
+	// ErrAccountInUse means the municipality has already taken money through this Stripe
+	// account, or the account is live. The link must stay, because the account holds the
+	// record of those payments.
+	ErrAccountInUse = errors.New("the stripe account is in use and cannot be disconnected")
 )
 
 type Service struct {

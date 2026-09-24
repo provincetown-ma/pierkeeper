@@ -93,6 +93,24 @@ export default function AdminFinances() {
     } finally { setConnecting(false); }
   }, [flash]);
 
+  // Disconnect is the repair for a municipality that connected with the wrong contact
+  // email. The email becomes the Stripe sign-in identity and cannot be changed, so
+  // without this the only way back is a manual change to the database.
+  const disconnect = useCallback(async () => {
+    if (!window.confirm(
+      "Disconnect this municipality's Stripe account?\n\n" +
+      "The Stripe account is not deleted. It stays at Stripe and this municipality stops " +
+      "using it. You can then connect again with a different email address.\n\n" +
+      "Note: if you connected in the last 24 hours, Stripe returns the same account. Wait " +
+      "a day, or use a different municipality.",
+    )) return;
+    await apiCall(() => api.POST("/admin/finance/disconnect", {}), {
+      flash,
+      success: "Disconnected. You can connect again with a different email address.",
+      onSuccess: () => { setOnboarding(null); void load(); },
+    });
+  }, [flash, load]);
+
   useEffect(() => { void load(); }, [load]);
 
   // The combobox's inline create (shared with the fee form below).
@@ -177,6 +195,18 @@ export default function AdminFinances() {
       </Button>
     );
     if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
+    // Offered in every connected state. A municipality that cannot finish onboarding is
+    // exactly the one that needs to start again.
+    const startOver = (
+      <p className="text-xs text-slate-500 pt-2">
+        Connected with the wrong email address?{" "}
+        <button type="button" className="underline" onClick={() => void disconnect()}>
+          Disconnect and start over
+        </button>
+      </p>
+    );
+    // Every branch below is a connected state, so each one offers the repair.
+    const content = (() => {
     if (st.readiness === "action_required")
       return (
         <div className="space-y-3">
@@ -214,6 +244,13 @@ export default function AdminFinances() {
         </div>
       );
     return <p className="text-sm text-slate-500">Stripe account status is temporarily unavailable. Try again shortly.</p>;
+    })();
+    return (
+      <div className="space-y-3">
+        {content}
+        {startOver}
+      </div>
+    );
   };
 
   return (

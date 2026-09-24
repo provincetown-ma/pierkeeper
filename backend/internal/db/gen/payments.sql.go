@@ -55,6 +55,19 @@ func (q *Queries) AttachObservedCheckoutSession(ctx context.Context, arg AttachO
 	return result.RowsAffected(), nil
 }
 
+const countPaymentsForTenant = `-- name: CountPaymentsForTenant :one
+SELECT COUNT(*) FROM payments
+`
+
+// Guards the disconnect action: a municipality that has taken money must keep the link
+// to the Stripe account that holds the record. RLS scopes this to the tenant.
+func (q *Queries) CountPaymentsForTenant(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countPaymentsForTenant)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDashboardRefundAttempt = `-- name: CreateDashboardRefundAttempt :one
 INSERT INTO payment_refunds (tenant_id, payment_id, stripe_refund_id, amount_cents, currency, status, source)
 VALUES ($1, $2, $3,
