@@ -214,7 +214,19 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     appear (spinner gone) before interacting or asserting. Unit-testing individual components is
     discouraged (low value, high maintenance). The gate is `go test ./...` + `pnpm --filter web test`
     + `pnpm --filter web build`.
-18. **Never nest a `<form>` inside another `<form>`.** HTML forbids it: a real browser's
+18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
+    the form looking exactly as it did before, so the person cannot tell later whether the
+    change was kept. Every form therefore changes state on success, by kind:
+    - **Edit in place** (settings panels such as the convenience fee): the Save control is
+      **`web/src/ui/SaveButton.tsx`**. It is disabled while the form matches what was last
+      saved, reads "Saving…" in flight, and "Saved ✓" briefly afterwards. The page keeps a
+      snapshot of the last accepted values and passes `dirty`. The disabled state is the
+      lasting answer; the label is only the moment of confirmation.
+    - **Add or create** (New invoice, Add a policy, Add a boat): collapse the form and show
+      the new item in the list.
+    - **Single-form detail page**: return to the list (`returnToList()`, convention #15).
+    Do not leave a form unchanged after a successful save.
+19. **Never nest a `<form>` inside another `<form>`.** HTML forbids it: a real browser's
     parser DROPS the inner form, so its `onSubmit` never fires and its submit button posts
     the OUTER form instead. React renders the nesting happily and **jsdom does not
     reproduce the parser fixup**, so clicking through in a unit test passes while the

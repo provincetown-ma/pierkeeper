@@ -8,6 +8,7 @@ import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
+import { SaveButton } from "../ui/SaveButton";
 import { TextField } from "../ui/TextField";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { friendlyRequirements } from "../lib/stripeRequirements";
@@ -45,6 +46,13 @@ export default function AdminFinances() {
   const [feePercent, setFeePercent] = useState(bpToPercent(290));
   const [feeFixed, setFeeFixed] = useState(centsToDollarStr(30));
   const [feeGlCodeId, setFeeGlCodeId] = useState<string | null>(null);
+  // The last values the server accepted. The Save button compares against these, so it
+  // can say "nothing to save" instead of leaving the form looking unchanged after a flash
+  // has faded.
+  const [savedFee, setSavedFee] = useState("");
+  const [savingFee, setSavingFee] = useState(false);
+  const feeSnapshot = [feeMode, feePercent, feeFixed, feeGlCodeId ?? ""].join("|");
+  const feeDirty = savedFee !== "" && feeSnapshot !== savedFee;
 
   const load = useCallback(async () => {
     const [st, gl, fs] = await Promise.all([
@@ -65,6 +73,10 @@ export default function AdminFinances() {
       setFeePercent(bpToPercent(s.convenienceFeePercentBp));
       setFeeFixed(centsToDollarStr(s.convenienceFeeFixedCents));
       setFeeGlCodeId(s.convenienceFeeGlCodeId ?? null);
+      setSavedFee([s.convenienceFeeMode, bpToPercent(s.convenienceFeePercentBp), centsToDollarStr(s.convenienceFeeFixedCents), s.convenienceFeeGlCodeId ?? ""].join("|"));
+    } else {
+      // No row yet: the form holds the server's defaults, so it starts clean too.
+      setSavedFee([feeMode, feePercent, feeFixed, feeGlCodeId ?? ""].join("|"));
     }
     setLoaded(true);
   }, []);
@@ -167,6 +179,7 @@ export default function AdminFinances() {
       flash.error("Enter a valid fee (0 or more).");
       return;
     }
+    setSavingFee(true);
     await apiCall(
       () =>
         api.PUT("/admin/finance-settings", {
@@ -181,8 +194,10 @@ export default function AdminFinances() {
         flash,
         success: "Convenience fee saved.",
         errors: { 400: "Pass-through needs a GL code for the fee." },
+        onSuccess: () => setSavedFee(feeSnapshot),
       },
     );
+    setSavingFee(false);
   }
 
   const statusLine = (st: FinanceStatus) => {
@@ -463,7 +478,7 @@ export default function AdminFinances() {
                   </div>
                 </div>
               )}
-              <Button type="submit">Save convenience fee</Button>
+              <SaveButton dirty={feeDirty} busy={savingFee} label="Save convenience fee" />
             </form>
           </section>
         </div>

@@ -436,4 +436,32 @@ describe("AdminFinances", () => {
     expect(screen.queryByText(/stripe has stopped card payments/i)).toBeNull();
   });
 
+
+  it("shows the fee form is saved by disabling Save, not only by a flash", async () => {
+    // A flash disappears. The form must still answer "is my change kept?" afterwards.
+    // Start from pass-through, where the fee amounts are editable.
+    useHandlers({
+      settings: {
+        ...defaultSettings,
+        convenienceFeeMode: "pass_through",
+        convenienceFeeGlCodeId: "gl1",
+        convenienceFeeGlCode: "4300-CCFEE",
+      },
+    });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    const save = await screen.findByRole("button", { name: /save convenience fee/i });
+    expect(save).toBeDisabled(); // nothing edited yet
+
+    const fixed = screen.getByLabelText("Fee fixed part");
+    await user.clear(fixed);
+    await user.type(fixed, "0.45");
+    expect(screen.getByRole("button", { name: /save convenience fee/i })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
+
+    // The form itself confirms, and cannot be submitted again unchanged.
+    expect(await screen.findByRole("button", { name: /saved/i })).toBeDisabled();
+  });
+
 });
