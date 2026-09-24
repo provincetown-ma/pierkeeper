@@ -9,7 +9,20 @@ import { Button } from "./Button";
 
 type Session = components["schemas"]["ConnectResponse"];
 
-export function BankOnboarding({ session, onExit }: { session: Session; onExit: () => void }) {
+export function BankOnboarding({
+  session,
+  onExit,
+  showNotifications,
+}: {
+  session: Session;
+  onExit: () => void;
+  // Stripe's notification banner only renders for an account that has ALREADY completed
+  // onboarding — during first-time setup it renders nothing and logs "The account has not
+  // been onboarded yet" on every query. So mount it only when returning to an account
+  // that's already connected, where it carries real notices (documents requested, a
+  // capability at risk) that our own readiness summary doesn't spell out.
+  showNotifications?: boolean;
+}) {
   const brand = useBrand();
   const { retainConnectInstance } = useAuth();
   const [instance, setInstance] = useState<StripeConnectInstance | null>(null);
@@ -48,9 +61,8 @@ export function BankOnboarding({ session, onExit }: { session: Session; onExit: 
       </p>
       {error && <p role="alert">Couldn't load bank account setup. Close it and try again.</p>}
       {instance && <ConnectComponentsProvider connectInstance={instance}>
-        {/* Stripe's own authoritative prompts (new requirements, a capability about to
-            lapse). It shares this Connect instance, so it costs no extra Account Session. */}
-        <ConnectNotificationBanner onLoadError={() => setError(true)} />
+        {/* Shares this Connect instance, so it costs no extra Account Session. */}
+        {showNotifications && <ConnectNotificationBanner onLoadError={() => setError(true)} />}
         <ConnectAccountOnboarding onExit={onExit} onLoadError={() => setError(true)} collectionOptions={{ fields: "eventually_due", futureRequirements: "include" }} />
       </ConnectComponentsProvider>}
       <Button type="button" variant="secondary" onClick={onExit}>Close bank account setup</Button>

@@ -231,7 +231,15 @@ export default function AdminFinances() {
         <div className="space-y-6">
           <section className="rounded-xl border bg-white p-5 space-y-3">
             <h2 className="font-semibold text-slate-800">Online payments</h2>
-            {onboarding ? <BankOnboarding session={onboarding} onExit={() => { setOnboarding(null); void load(); }} /> : status && statusLine(status)}
+            {onboarding ? (
+              <BankOnboarding
+                session={onboarding}
+                // Only meaningful once the account exists and has been onboarded; during
+                // first-time setup Stripe renders nothing and logs a notice per query.
+                showNotifications={!!status?.connected && status.readiness !== "not_connected"}
+                onExit={() => { setOnboarding(null); void load(); }}
+              />
+            ) : status && statusLine(status)}
           </section>
 
           <section className="rounded-xl border bg-white p-5 space-y-4">

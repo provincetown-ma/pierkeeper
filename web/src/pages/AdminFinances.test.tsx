@@ -287,4 +287,24 @@ describe("AdminFinances", () => {
       convenienceFeeGlCodeId: "gl-new",
     });
   });
+
+  it("hides Stripe's notification banner during first-time onboarding", async () => {
+    // Stripe renders nothing for a not-yet-onboarded account and logs a notice on every
+    // query, so mounting it here is dead UI plus console noise.
+    useHandlers({});
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await startOnboarding(user);
+    expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
+    expect(screen.queryByText("Stripe notifications")).toBeNull();
+  });
+
+  it("shows Stripe's notification banner when returning to a connected account", async () => {
+    // Here the banner carries real notices — documents requested, a capability at risk —
+    // that our own readiness summary doesn't spell out.
+    useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "action_required" } });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    await user.click(await screen.findByRole("button", { name: /provide stripe details/i }));
+    expect(await screen.findByText("Stripe notifications")).toBeInTheDocument();
+  });
+
 });

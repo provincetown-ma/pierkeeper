@@ -2261,7 +2261,11 @@ Cart/instant purchase and reports remain future work.
   full-Dashboard accounts where Stripe collects requirements, so Stripe user
   authentication stays enabled). `BankOnboarding` mounts the banner above
   `ConnectAccountOnboarding` on the SAME Connect instance, so Stripe's own
-  "action required" prompts cost no extra Account Session. Connect.js refreshes expired Account Sessions via the authenticated
+  "action required" prompts cost no extra Account Session — but **only when
+  `showNotifications` is set** (the account is already connected). Stripe renders the
+  banner ONLY for an account that has finished onboarding; during first-time setup it
+  renders nothing and logs "The account has not been onboarded yet" on every query, so
+  mounting it there is dead UI plus console noise. Connect.js refreshes expired Account Sessions via the authenticated
   endpoint; closing the component refreshes readiness and preserves Stripe authentication.
   AuthProvider retains Connect instances and logs them out on Harbor Master sign-out or
   an identity change detected by auth refresh, including already-closed components.
