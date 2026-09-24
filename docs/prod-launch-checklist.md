@@ -44,6 +44,24 @@ Human validation (Arel), on staging:
       (Stripe user authentication is mandatory for these full-Dashboard accounts and cannot
       be disabled — `disable_stripe_user_authentication` is only permitted when
       `requirement_collection` is `application`, which ours is not).
+> **Stripe test-mode magic values (use these, or verification never succeeds).** Stripe
+> matches specific values only; its docs state that for the date of birth "any other DOB
+> results in a no-match", so a realistic birth date leaves the representative stuck at
+> Incomplete forever.
+>
+> | Field | Value | Effect |
+> |---|---|---|
+> | Date of birth | `1901-01-01` | successful match |
+> | Date of birth | `1902-01-01` | successful, returned immediately (no webhook wait) |
+> | Date of birth | `1900-01-01` | triggers an OFAC alert (test a failure) |
+> | ID number / SSN | `000000000` (or `0000` for last 4) | successful match |
+> | ID number | `111111111` | identity mismatch (test a failure) |
+> | Identity document | file token `file_identity_document_success` | document accepted |
+> | Letterhead / relationship document | file token `file_relationship_document_success` | document accepted |
+>
+> Bank account: routing `110000000`, account `000123456789`. File tokens are API-level;
+> the embedded form takes an upload instead.
+
 - [ ] **Stripe TEST onboarding**: Finances → "Connect bank account" → complete the embedded
       test onboarding (fake data: SSN `000-00-0000`, routing `110000000`, account
       `000123456789`) → close the embedded form; status reaches **"Ready to accept payments"**
