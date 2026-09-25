@@ -179,6 +179,14 @@ aren't payable (that's the correct behavior, and worth confirming).
       `/admin/finances`, then start a payment on a fresh invoice → the invoice gains ONE
       "Card processing fee" line and Stripe shows it as its own line item. **Restart check:**
       back out, start again → still exactly ONE fee line, same amount (never a fee on a fee).
+      **The fee is grossed up**, so at 2.9% + $0.30 a $350.00 invoice takes a $10.77 fee, not
+      $10.45. After the payment settles, open the Stripe dashboard and confirm the
+      municipality nets the invoice subtotal: Stripe's own fee should equal the fee line, to
+      within a cent.
+- [ ] **Restricted payouts still collect:** while the connected account shows card payments
+      active and payouts restricted (the normal state for a freshly verified account), the
+      invoice must offer Pay online AND complete. A 409 here means the payable check and the
+      Checkout gate disagree again.
 - [ ] **Cancel:** start a payment, select "Cancel payment" in Harbor Master → "Payment canceled", the
       invoice is **open again at its original balance** (the fee line is gone, the real
       lines still owed), nothing charged.

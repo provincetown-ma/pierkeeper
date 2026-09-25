@@ -142,7 +142,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if inv.Status != "open" {
 			return ErrNothingOwed
 		}
-		if account.Closed || account.CardPaymentsStatus != CapabilityActive || account.PayoutsStatus != CapabilityActive {
+		if !CanAcceptPaymentsWith(account.CardPaymentsStatus, account.Closed) {
 			return ErrPaymentsUnavailable
 		}
 

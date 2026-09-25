@@ -2241,9 +2241,9 @@ Cart/instant purchase and reports remain future work.
   `convenience_fee_mode` (`absorb`|`pass_through`), `convenience_fee_percent_bp` (default
   290 = 2.9%), `convenience_fee_fixed_cents` (default 30), `convenience_fee_gl_code_id`
   (nullable FK). `GET/PUT /admin/finance-settings` (admin): GET returns the defaults when no
-  row exists; PUT validates (bad enum / negatives → 400; **`pass_through` requires an
-  existing registry `glCodeId`** → 400) and upserts, echoing the resolved fee GL text. The
-  fee itself is charged at online checkout — slice 3.
+  row exists; PUT validates (bad enum / negatives / **`percentBp >= 10000`** → 400;
+  **`pass_through` requires an existing registry `glCodeId`** → 400) and upserts, echoing
+  the resolved fee GL text. The fee itself is charged at online checkout — slice 3.
 - **`tenant_stripe_accounts` (migration 0062 + Accounts v2 migration 0065; NON-RLS
   platform table, mirrors `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE,
   card_payments_status, payouts_status, requirements_due, future_requirements_due,
@@ -2415,15 +2415,35 @@ Slice 3b (cart, instant-purchase types,
   money loop without Stripe**.
 - **Who can pay:** the invoice's **holder only** (an HM records offline payments instead).
   Unknown invoice or not yours → **404**, the no-leak rule. Payable iff `status='open'`,
-  `balanceCents > 0`, and the tenant's Accounts v2 card + payout capabilities are both
-  active — surfaced as **`Invoice.payable`**
-  so the web shows the button without a second round-trip. **`Invoice.payments[]`** carries
+  `balanceCents > 0`, and the municipality can accept cards — surfaced as
+  **`Invoice.payable`** so the web shows the button without a second round-trip.
+  **"Can accept cards" is ONE rule, stated once, in `finance.CanAcceptPaymentsWith(
+  cardPaymentsStatus, closed)`:** card payments active AND the account not closed.
+  **Payouts are NOT required** (see the Connect section). `Account.CanAcceptPayments()`
+  delegates to it, the status read uses that, and the Checkout gate calls the predicate
+  directly on its database row. They were once two hand-written copies and they drifted —
+  the status read dropped the payouts requirement while the Checkout gate kept it, so a
+  municipality with card payments active and payouts restricted (the normal state for a
+  freshly verified account) saw a Pay-online button that answered **409** on every click.
+  `FakeProvider.SetFlags` sets both capabilities together, which is why no test caught it;
+  `checkout_e2e_test.go` now drives a session with payouts explicitly `restricted`. **`Invoice.payments[]`** carries
   payment-scoped refund summaries (actual amount/method/status plus every covered invoice
   line); `Charge.paymentId` remains the line-level allocation source.
 - **Convenience fee is a real invoice line.** In `pass_through` mode session creation raises
   ONE `convenience_fee` charge on the invoice (GL = the configured fee code, description
   "Card processing fee", **`payment_id` = that session's payment**) so the invoice always
-  states what's being charged. Math is the pure `ConvenienceFeeCents` (bp + fixed, half-up).
+  states what's being charged. Math is the pure `ConvenienceFeeCents`, and the fee is
+  **GROSSED UP, not added**: Stripe charges its percentage on the total the payer pays, and
+  that total includes the fee line, so `percent × subtotal` leaves the municipality short by
+  a percentage of the fee itself ($0.15 on a $170 invoice at 2.9% + $0.30, and it grows with
+  the amount). It solves `T = (subtotal + fixed) ÷ (1 − percent)` and returns `T − subtotal`,
+  **rounding UP at the cent** so a rounding difference never leaves the municipality short
+  (at worst the payer pays one cent more than Stripe charges). `fee_test.go` asserts the
+  invariant directly — across a range of rates and amounts, the municipality nets at least
+  the subtotal after Stripe's cut, and never more than a cent over. A rate of **100% or more
+  cannot be recovered at all** (every cent added is taken again, so no finite total nets the
+  subtotal): `SaveSettings` rejects `percentBp >= 10000` with 400, and the pure function
+  falls back to the additive fee rather than divide by zero.
   **Restart safety:** invoice + owed lines are locked while pricing; the payment attempt,
   fee, original URLs/email/account, and UUID idempotency key commit before the Stripe call.
   A lost Stripe response or failed session-attachment commit is resumed with that same key,

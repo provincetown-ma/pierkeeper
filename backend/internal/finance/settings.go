@@ -66,6 +66,12 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 	if in.PercentBp < 0 || in.FixedCents < 0 {
 		return FinanceSettings{}, ErrBadRequest
 	}
+	// A rate of 100% or more cannot be passed through: the fee is grossed up so the
+	// municipality nets the invoice, and at 100% every cent added is taken again, so no
+	// finite total ever nets it. Reject it here rather than let the fee silently fall back.
+	if in.PercentBp >= 10000 {
+		return FinanceSettings{}, ErrBadRequest
+	}
 	if in.Mode == FeeModePassThrough && in.GLCodeID == nil {
 		return FinanceSettings{}, ErrBadRequest
 	}

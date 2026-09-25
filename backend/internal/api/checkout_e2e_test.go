@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 )
 
 // TestCheckoutE2E drives the whole online-payment loop against the FakeProvider: session
@@ -136,6 +138,35 @@ func TestCheckoutE2E(t *testing.T) {
 	if !st.CanAcceptPayments {
 		t.Fatal("payments should be enabled after onboarding")
 	}
+
+	// --- 2b. card payments active, payouts still restricted ---
+	// A freshly verified account commonly sits here, and it CAN collect: these are direct
+	// charges, so the money lands in the municipality's own Stripe balance and payouts only
+	// decide when Stripe sweeps it to the bank. The rule was written twice and drifted —
+	// the status read dropped the payouts requirement, the Checkout gate kept it — so the
+	// invoice showed a Pay-online button that answered 409 every time. SetFlags sets both
+	// capabilities together, which is why nothing caught it.
+	e.fakeStripe.SetAccountState(acctID, "active", "restricted", 0, 0, false)
+	decode(t, admin.get("/api/v1/admin/finance/status"), &st) // persists the restricted payouts
+	if !st.CanAcceptPayments {
+		t.Fatal("restricted payouts must not stop a municipality collecting card payments")
+	}
+	var payableCheck struct {
+		Payable bool `json:"payable"`
+	}
+	decode(t, holder.get("/api/v1/invoices/"+inv1.ID), &payableCheck)
+	if !payableCheck.Payable {
+		t.Fatal("invoice should read payable while payouts are restricted")
+	}
+	if r := holder.post("/api/v1/invoices/"+inv1.ID+"/checkout", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("checkout with restricted payouts: got %d, want 200", r.StatusCode)
+	}
+	// Leave the invoice as it was found: absorb mode is still set, so no fee line exists.
+	if r := holder.post("/api/v1/checkout/cancel", obj("invoiceId", inv1.ID)); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("cancel the restricted-payouts attempt: got %d, want 204", r.StatusCode)
+	}
+	e.fakeStripe.SetFlags(acctID, true, true)
+	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
 
 	// --- 3. absorb mode: session lines mirror the invoice exactly, no fee ---
 	var start struct {
@@ -275,7 +306,12 @@ func TestCheckoutE2E(t *testing.T) {
 		SessionId string `json:"sessionId"`
 	}
 	decode(t, holder2.post("/api/v1/invoices/"+inv2.ID+"/checkout", nil), &feeStart)
-	wantFee := 35000*290/10000 + 30 // 1045
+	// Grossed up so the municipality nets the invoice after Stripe takes its cut of the
+	// fee-inclusive total: (35000 + 30) ÷ (1 − 0.029) − 35000, rounded up at the cent.
+	wantFee := finance.ConvenienceFeeCents(35000, 290, 30) // 1077
+	if wantFee != 1077 {
+		t.Fatalf("fee math changed: got %d, want 1077", wantFee)
+	}
 	feeSess := e.fakeStripe.Session(feeStart.SessionId)
 	if len(feeSess.Lines) != 2 || feeSess.Lines[1].AmountCents != wantFee {
 		t.Fatalf("pass-through should append one fee line of %d: %+v", wantFee, feeSess.Lines)

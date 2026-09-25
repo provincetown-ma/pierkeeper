@@ -194,5 +194,16 @@ type Requirement struct {
 // The Finances page warns separately while payouts are not active, so nobody believes
 // money is reaching the bank when it is not.
 func (a Account) CanAcceptPayments() bool {
-	return !a.Closed && a.CardPaymentsStatus == CapabilityActive
+	return CanAcceptPaymentsWith(a.CardPaymentsStatus, a.Closed)
+}
+
+// CanAcceptPaymentsWith is the same rule over the stored columns, for callers that hold a
+// database row rather than a provider Account.
+//
+// It exists because the rule was once written twice and the copies drifted: the status
+// read dropped the payouts requirement, the Checkout gate kept it, and a municipality with
+// card payments active but payouts still restricted saw a Pay-online button that answered
+// 409 every time. State the rule once.
+func CanAcceptPaymentsWith(cardPaymentsStatus string, closed bool) bool {
+	return !closed && cardPaymentsStatus == CapabilityActive
 }
