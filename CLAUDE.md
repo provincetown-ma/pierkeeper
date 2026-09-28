@@ -214,6 +214,19 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     appear (spinner gone) before interacting or asserting. Unit-testing individual components is
     discouraged (low value, high maintenance). The gate is `go test ./...` + `pnpm --filter web test`
     + `pnpm --filter web build`.
+    **The wait budget is set centrally, and 1000ms is not enough.** Testing Library's default
+    `findBy*` timeout is 1s, but these are INTEGRATION tests: each mounts a page with its real
+    providers and waits on an MSW round-trip, so on a quiet machine the median test already runs
+    ~680ms with a p90 of ~1.4s. The suite therefore sat ON the default, and any load — a second
+    suite, a database, a busy laptop — pushed a RANDOM subset over it. That produced failures
+    that moved between files run to run (AdminFinances, Municipalities, PermitShow, InvoiceShow,
+    Harbor nav) and passed when run alone, which is the signature of too tight a budget, NOT of
+    broken pages. `src/test/setup.ts` sets `configure({ asyncUtilTimeout: 5000 })` and
+    `vitest.config.ts` sets `testTimeout`/`hookTimeout` to 15000 (a test must outlive the longest
+    wait inside it, or it dies before the useful "Unable to find X" + DOM dump is printed).
+    This hides nothing: a wait ends the moment the element appears, so a passing test costs no
+    extra time, and an element that never renders still never renders. **Do not "fix" a moving
+    failure by retrying it or by adding a sleep** — measure the durations first.
 18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
     the form looking exactly as it did before, so the person cannot tell later whether the
     change was kept. Every form therefore changes state on success, by kind:
@@ -2921,6 +2934,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows
   are already recorded), municipality soft-disable/delete, richer user management.
 - ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
-  marketing page (nav, hero + SVG harbor-map art, features, how-it-works, "built for
-  municipalities", CTA, footer; "Request a demo" mailto + "Sign in"). Tenant apex / hosts
+  marketing page with scoped `Landing.css` styles. It includes an interactive product
+  illustration with map, application, and payment views. All preview records use example
+  data. Staff and resident sections, setup steps, and expandable FAQs explain the product.
+  Demo links use email; sign-in links open `/login`. Tenant apex / hosts
   render the full-bleed harbor map.

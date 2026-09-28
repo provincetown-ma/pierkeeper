@@ -1,264 +1,708 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { usePageTitle } from "../usePageTitle";
+import "./Landing.css";
 
-// The platform apex landing page (PLATFORM_HOST): the public marketing front door,
-// shown to logged-out visitors. A signed-in super-admin is redirected to the console by
-// Root (App.tsx); municipality hosts render the harbor map. No self-serve signup —
-// municipalities are provisioned by the platform team, so the prospect CTA is a demo
-// request and staff use "Sign in".
 const DEMO_MAILTO =
-  "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20inquiry&body=Tell%20us%20about%20your%20harbor%3A";
+  "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
+const VIEWS = ["Harbor map", "Applications", "Payments"] as const;
+type View = (typeof VIEWS)[number];
+
+function Arrow() {
+  return <span aria-hidden="true">↗</span>;
+}
+function Mark() {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path
+        d="M16 5v20M10 12h12M5 19c0 7 11 9 11 9s11-2 11-9M5 19l-2 4m24-4 2 4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="16" cy="5" r="3" fill="currentColor" />
+    </svg>
+  );
+}
+function Brand() {
+  return (
+    <span className="landing-brand">
+      <Mark />
+      HarborMaster<span className="brand-dot">.</span>
+    </span>
+  );
+}
+function DemoLink({ light = false }: { light?: boolean }) {
+  return (
+    <a
+      className={`landing-button${light ? " landing-button-light" : ""}`}
+      href={DEMO_MAILTO}
+    >
+      Request a demo <Arrow />
+    </a>
+  );
+}
 
 export default function Landing() {
   usePageTitle("Municipal harbor & mooring management");
   return (
-    <div className="min-h-screen bg-white text-slate-900">
-      <Nav />
-      <Hero />
-      <Features />
-      <HowItWorks />
-      <ForMunicipalities />
-      <FinalCTA />
-      <Footer />
-    </div>
-  );
-}
-
-function Wordmark({ className = "" }: { className?: string }) {
-  return (
-    <span className={`font-bold tracking-tight ${className}`}>
-      Harbor<span className="text-sky-600">Master</span>
-    </span>
-  );
-}
-
-function Nav() {
-  return (
-    <header className="sticky top-0 z-20 border-b border-slate-100 bg-white/80 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-        <Wordmark className="text-xl" />
-        <nav className="flex items-center gap-2 sm:gap-4 text-sm">
-          <a href="#features" className="hidden sm:inline text-slate-600 hover:text-slate-900">Features</a>
-          <a href="#how" className="hidden sm:inline text-slate-600 hover:text-slate-900">How it works</a>
-          <Link to="/login" className="rounded-lg px-3 py-2 text-slate-700 hover:bg-slate-100">Sign in</Link>
-          <a href={DEMO_MAILTO} className="rounded-lg bg-sky-600 px-3.5 py-2 font-medium text-white hover:bg-sky-700">Request a demo</a>
-        </nav>
-      </div>
-    </header>
-  );
-}
-
-function Hero() {
-  return (
-    <section className="relative overflow-hidden">
-      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-sky-50 to-white" />
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-2 md:py-28">
-        <div>
-          <span className="inline-block rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-700">
-            For towns, harbors &amp; waterfronts
-          </span>
-          <h1 className="mt-5 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">
-            The modern way to run a municipal harbor.
-          </h1>
-          <p className="mt-5 max-w-xl text-lg text-slate-600">
-            HarborMaster puts your moorings, permits, and applications on one interactive
-            map — the harbor your boaters and your office actually want to use. No more
-            spreadsheets or paper waitlists.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a href={DEMO_MAILTO} className="rounded-lg bg-sky-600 px-5 py-3 font-medium text-white shadow-sm hover:bg-sky-700">
-              Request a demo
-            </a>
-            <Link to="/login" className="rounded-lg border border-slate-300 px-5 py-3 font-medium text-slate-700 hover:bg-slate-50">
-              Sign in
-            </Link>
-          </div>
-        </div>
-        <HarborArt />
-      </div>
-    </section>
-  );
-}
-
-// A self-contained SVG "harbor map" — water, a dashed boundary, restricted zone, and
-// mooring pins. No external images (keeps the page fast and offline-safe).
-function HarborArt() {
-  return (
-    <div className="relative">
-      <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
-        <svg viewBox="0 0 400 280" className="h-auto w-full rounded-xl" role="img" aria-label="Harbor map illustration">
-          <rect width="400" height="280" fill="#e0f2fe" />
-          {[40, 90, 140, 190, 240].map((y) => (
-            <path key={y} d={`M0 ${y} q 50 -10 100 0 t 100 0 t 100 0 t 100 0`} fill="none" stroke="#bae6fd" strokeWidth="2" />
-          ))}
-          {/* land */}
-          <path d="M0 0 H400 V40 q-120 30 -200 5 T0 60 Z" fill="#fef3c7" opacity="0.7" />
-          {/* harbor boundary */}
-          <path d="M70 90 H330 V210 H70 Z" fill="#0284c7" fillOpacity="0.07" stroke="#0284c7" strokeWidth="2.5" strokeDasharray="2 0" />
-          {/* restricted area */}
-          <rect x="250" y="110" width="60" height="50" fill="#dc2626" fillOpacity="0.18" stroke="#dc2626" strokeWidth="1.5" />
-          {/* moorings */}
-          {[
-            [110, 130, true], [150, 170, false], [120, 195, true], [200, 140, true],
-            [185, 185, false], [225, 195, true], [95, 160, false],
-          ].map(([x, y, occ], i) => (
-            <circle key={i} cx={x as number} cy={y as number} r="6" fill={occ ? "#0284c7" : "#ffffff"} stroke="#0284c7" strokeWidth="2" />
-          ))}
-        </svg>
-      </div>
-      <div className="absolute -bottom-4 -left-4 hidden rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-lg sm:block">
-        <div className="font-semibold">🛥 Sea Breeze</div>
-        <div className="text-slate-500">Permit #PT-2026-014</div>
-      </div>
-    </div>
-  );
-}
-
-const FEATURES = [
-  {
-    icon: MapIcon,
-    title: "Interactive harbor map",
-    body: "Draw your harbor boundaries, restricted areas, and every mooring on a live map — street or satellite. Adjust points by dragging or exact lat/long.",
-  },
-  {
-    icon: DocIcon,
-    title: "Online mooring applications",
-    body: "Boaters apply for a spot in minutes. Your harbor master reviews on a map, moves or proposes a location, and issues a permit — all in one place.",
-  },
-  {
-    icon: PinIcon,
-    title: "Permits at a glance",
-    body: "Every assigned mooring shows its vessel, permit holder, and permit number. Click any pin to see who's where; staff see the full record.",
-  },
-];
-
-function Features() {
-  return (
-    <section id="features" className="mx-auto max-w-6xl px-6 py-20">
-      <h2 className="text-center text-3xl font-bold tracking-tight">Everything your harbor office needs</h2>
-      <p className="mx-auto mt-3 max-w-2xl text-center text-slate-600">
-        Replace the binder, the spreadsheet, and the phone tag with one shared source of truth.
-      </p>
-      <div className="mt-12 grid gap-8 sm:grid-cols-3">
-        {FEATURES.map((f) => (
-          <div key={f.title} className="rounded-2xl border border-slate-200 p-6">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
-              <f.icon />
-            </div>
-            <h3 className="mt-4 text-lg font-semibold">{f.title}</h3>
-            <p className="mt-2 text-slate-600">{f.body}</p>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-const STEPS = [
-  ["Map your harbor", "Define harbors, restricted zones, and moorings — by drawing on the map or entering exact coordinates."],
-  ["Open applications", "Boaters request a mooring online with their vessel details. Your office is notified instantly."],
-  ["Review & assign", "Approve, move, or propose a location, add a permit number — and it's live on the public map."],
-];
-
-function HowItWorks() {
-  return (
-    <section id="how" className="bg-slate-50 py-20">
-      <div className="mx-auto max-w-6xl px-6">
-        <h2 className="text-center text-3xl font-bold tracking-tight">From paper to live map in three steps</h2>
-        <div className="mt-12 grid gap-8 sm:grid-cols-3">
-          {STEPS.map(([title, body], i) => (
-            <div key={title} className="relative rounded-2xl bg-white p-6 shadow-sm">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-600 font-bold text-white">{i + 1}</div>
-              <h3 className="mt-4 text-lg font-semibold">{title}</h3>
-              <p className="mt-2 text-slate-600">{body}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const POINTS = [
-  ["Your town, your brand", "Each municipality gets its own domain, name, and colors — boaters see your harbor, not ours."],
-  ["Secure by design", "Role-based sign-in for staff and boaters, isolated per municipality, with an audit trail on admin changes."],
-  ["The map is the source of truth", "Placement is validated server-side — inside approved waters, clear of restricted areas and other moorings."],
-  ["No spreadsheets", "Applications, permits, ownership, and the waitlist live in one system everyone can see."],
-];
-
-function ForMunicipalities() {
-  return (
-    <section className="mx-auto max-w-6xl px-6 py-20">
-      <h2 className="text-3xl font-bold tracking-tight">Built for municipalities</h2>
-      <div className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2">
-        {POINTS.map(([title, body]) => (
-          <div key={title} className="flex gap-4">
-            <CheckIcon />
-            <div>
-              <h3 className="font-semibold">{title}</h3>
-              <p className="mt-1 text-slate-600">{body}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function FinalCTA() {
-  return (
-    <section className="bg-sky-600">
-      <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-6 py-16 text-center">
-        <h2 className="text-3xl font-bold tracking-tight text-white">Bring your harbor online.</h2>
-        <p className="max-w-xl text-sky-100">
-          We'll set up your municipality, map your harbor, and have you taking applications in days.
-        </p>
-        <a href={DEMO_MAILTO} className="rounded-lg bg-white px-6 py-3 font-medium text-sky-700 hover:bg-sky-50">
-          Request a demo
+    <div className="landing">
+      <a className="landing-skip" href="#main">
+        Skip to content
+      </a>
+      <header className="landing-nav landing-container">
+        <a href="#" aria-label="HarborMaster home">
+          <Brand />
         </a>
-      </div>
-    </section>
+        <nav aria-label="Main navigation">
+          <a className="landing-nav-section" href="#product">
+            The platform
+          </a>
+          <a className="landing-nav-section" href="#municipalities">
+            For municipalities
+          </a>
+          <Link to="/login">Sign in</Link>
+          <DemoLink />
+        </nav>
+      </header>
+      <main id="main">
+        <section className="landing-hero landing-container">
+          <div className="hero-copy">
+            <p className="landing-eyebrow">
+              <span className="status-dot" /> BUILT FOR MUNICIPAL WATERFRONTS
+            </p>
+            <h1>
+              A clearer view.
+              <br />A better-run <span>harbor.</span>
+            </h1>
+            <p className="hero-description">
+              Moorings, permits, applications, and payments. Give your office
+              one place to manage the waterfront—and your residents an easier
+              way to use it.
+            </p>
+            <div className="hero-actions">
+              <DemoLink />
+              <a className="landing-text-link" href="#product">
+                Explore the platform <span aria-hidden="true">↓</span>
+              </a>
+            </div>
+            <p className="hero-note">
+              Your municipality. Your branding. One connected workspace.
+            </p>
+          </div>
+          <div className="hero-coordinate" aria-hidden="true">
+            <span>OFFICE ↔ WATERFRONT</span>
+            <span>ONE SHARED VIEW</span>
+          </div>
+          <ProductPreview />
+        </section>
+        <section
+          className="landing-scope"
+          aria-label="Supported waterfront services"
+        >
+          <div className="landing-container">
+            <p>
+              ONE PLATFORM.
+              <br />
+              <strong>YOUR WHOLE WATERFRONT.</strong>
+            </p>
+            <span>Mooring permits</span>
+            <span>Kayak storage</span>
+            <span>Waitlists</span>
+            <span>Vessel records</span>
+            <span>Online payments</span>
+          </div>
+        </section>
+        <section id="product" className="landing-container landing-section">
+          <div className="section-intro">
+            <p className="landing-eyebrow">LESS ADMIN. MORE VISIBILITY.</p>
+            <h2>
+              Everything connected.
+              <br />
+              <span>Every record in its place.</span>
+            </h2>
+            <p>
+              Move from scattered records to a shared view of your harbor. Find
+              the application, vessel, permit, and payment together.
+            </p>
+          </div>
+          <div className="landing-feature-grid">
+            <article className="feature-map">
+              <div className="feature-number">01 / KNOW YOUR HARBOR</div>
+              <h3>
+                Every mooring.
+                <br />
+                The full picture.
+              </h3>
+              <p>
+                See assigned locations, harbor boundaries, and restricted
+                waters. Open a mooring to find its permit and vessel details.
+              </p>
+              <div className="map-detail-art" aria-hidden="true">
+                <div className="detail-orbit orbit-one" />
+                <div className="detail-orbit orbit-two" />
+                <div className="detail-point">M–042</div>
+                <div className="detail-label">
+                  <span className="status-dot" /> Assigned mooring
+                  <span>Sea Breeze · 28 ft</span>
+                </div>
+                <span className="detail-map-label">HARBOR BOUNDARY</span>
+              </div>
+            </article>
+            <article className="feature-review">
+              <div className="feature-number">02 / KEEP WORK MOVING</div>
+              <h3>
+                From application
+                <br />
+                to assigned permit.
+              </h3>
+              <p>
+                Review requests, manage waitlists, and keep messages with the
+                application. Give residents a clear view of their progress.
+              </p>
+              <div
+                className="workflow-art"
+                aria-label="Example application workflow"
+              >
+                {["Application received", "Staff review", "Permit issued"].map(
+                  (step, i) => (
+                    <div key={step}>
+                      <span>{i === 2 ? "✓" : `0${i + 1}`}</span>
+                      <strong>{step}</strong>
+                      <small>
+                        {
+                          [
+                            "Vessel details attached",
+                            "One shared record",
+                            "Ready for the season",
+                          ][i]
+                        }
+                      </small>
+                    </div>
+                  ),
+                )}
+              </div>
+            </article>
+            <article className="feature-payments">
+              <div>
+                <div className="feature-number">03 / SIMPLIFY PAYMENTS</div>
+                <h3>
+                  Town revenue.
+                  <br />
+                  Straight to the town.
+                </h3>
+                <p>
+                  Residents pay invoices online. Payments settle to the
+                  municipality’s connected bank account, with charges organized
+                  by your GL codes.
+                </p>
+              </div>
+              <div
+                className="payment-art"
+                aria-label="Illustrative paid invoice"
+              >
+                <div className="receipt-top">
+                  <Mark />
+                  <span>
+                    HARBOR PERMIT<small>Example invoice</small>
+                  </span>
+                  <span className="paid-pill">Paid</span>
+                </div>
+                <div className="receipt-amount">
+                  $450<span>.00</span>
+                </div>
+                <div className="receipt-line">
+                  <span>Seasonal mooring permit</span>
+                  <strong>$450.00</strong>
+                </div>
+                <div className="receipt-line">
+                  <span>Balance due</span>
+                  <strong>$0.00</strong>
+                </div>
+                <div className="receipt-bottom">
+                  ✓ Payment recorded against the permit
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+        <section id="municipalities" className="landing-municipalities">
+          <div className="landing-container landing-section">
+            <div className="municipal-heading">
+              <div>
+                <p className="landing-eyebrow">
+                  FOR MUNICIPAL STAFF AND RESIDENTS
+                </p>
+                <h2>
+                  A better day for your team.
+                  <br />
+                  <span>A simpler experience for residents.</span>
+                </h2>
+              </div>
+              <Mark />
+            </div>
+            <div className="audience-grid">
+              <article>
+                <span className="audience-label">FOR YOUR HARBOR OFFICE</span>
+                <h3>One place to get the work done.</h3>
+                <p>
+                  Review applications, find vessel records, manage permits, and
+                  track payments without switching between separate systems.
+                </p>
+                <ul>
+                  <li>Staff access based on assigned roles</li>
+                  <li>Configurable permit types and application fields</li>
+                  <li>A history of administrative changes</li>
+                </ul>
+              </article>
+              <article>
+                <span className="audience-label">FOR YOUR RESIDENTS</span>
+                <h3>Your town. Your resident portal.</h3>
+                <p>
+                  Give residents a municipal portal with your branding. They can
+                  apply, share documents, check progress, and pay their invoices
+                  online.
+                </p>
+                <ul>
+                  <li>Your municipality’s name, colors, and domain</li>
+                  <li>Vessel and insurance records in one account</li>
+                  <li>Application messages and status updates</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+        <section className="landing-container landing-section landing-start">
+          <div>
+            <p className="landing-eyebrow">
+              A PRACTICAL PATH TO GETTING STARTED
+            </p>
+            <h2>
+              Your harbor.
+              <br />
+              <span>Set up your way.</span>
+            </h2>
+            <p>
+              Start with a conversation about your waterfront, your current
+              process, and the services your municipality offers.
+            </p>
+            <DemoLink />
+          </div>
+          <ol>
+            {[
+              [
+                "Tell us about your waterfront",
+                "Walk through your permits, mooring areas, and day-to-day work with us.",
+              ],
+              [
+                "Configure your municipality",
+                "Set up your branding, staff access, permit types, and harbor map.",
+              ],
+              [
+                "Bring your community online",
+                "Give residents a place to apply and your staff a place to manage the work.",
+              ],
+            ].map(([title, text], i) => (
+              <li key={title}>
+                <span>0{i + 1}</span>
+                <div>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="landing-container landing-faq">
+          <p className="landing-eyebrow">A FEW USEFUL DETAILS</p>
+          {[
+            [
+              "Can we use it for more than moorings?",
+              "Yes. Configure permit types for services such as kayak storage and other waterfront permits. Each type can have its own fields, pricing, and location requirements.",
+            ],
+            [
+              "Where do online payments go?",
+              "Payments are processed through the municipality’s connected Stripe account and paid out to its bank account. Municipal permit revenue does not pass through a HarborMaster bank account.",
+            ],
+            [
+              "Do residents need to contact the office to apply?",
+              "Residents can submit applications, provide vessel information, and check application progress through the municipal portal. Staff manage reviews and follow-up messages in HarborMaster.",
+            ],
+          ].map(([q, a]) => (
+            <details key={q}>
+              <summary>
+                {q}
+                <span aria-hidden="true">+</span>
+              </summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </section>
+        <section className="landing-cta">
+          <div className="landing-container">
+            <p className="landing-eyebrow">LET’S TAKE A LOOK AT YOUR HARBOR</p>
+            <h2>
+              Less paperwork.
+              <br />
+              More waterfront.
+            </h2>
+            <DemoLink light />
+            <p>See how HarborMaster fits your municipality.</p>
+            <div className="cta-rings" aria-hidden="true" />
+          </div>
+        </section>
+      </main>
+      <footer className="landing-container landing-footer">
+        <Brand />
+        <p>Built for the people who manage the waterfront.</p>
+        <Link to="/login">
+          Sign in <Arrow />
+        </Link>
+        <small>© {new Date().getFullYear()} HarborMaster</small>
+      </footer>
+    </div>
   );
 }
 
-function Footer() {
+function ProductPreview() {
+  const [view, setView] = useState<View>("Harbor map");
   return (
-    <footer className="border-t border-slate-100">
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 py-10 text-sm text-slate-500 sm:flex-row">
-        <Wordmark className="text-slate-700" />
-        <span>Municipal harbor &amp; mooring management.</span>
-        <span>© {new Date().getFullYear()} HarborMaster</span>
+    <div
+      className="product-preview"
+      aria-label="Interactive product illustration"
+    >
+      <div className="preview-top">
+        <span className="preview-town">
+          <Mark /> Northport Harbor{" "}
+          <span className="preview-demo">PRODUCT PREVIEW · EXAMPLE DATA</span>
+        </span>
+        <span className="preview-avatar" aria-hidden="true">
+          NH
+        </span>
       </div>
-    </footer>
+      <div className="preview-layout">
+        <div className="preview-sidebar">
+          <p>WORKSPACE</p>
+          {VIEWS.map((item, i) => (
+            <button
+              key={item}
+              aria-pressed={view === item}
+              onClick={() => setView(item)}
+            >
+              <span aria-hidden="true">{["⌖", "▤", "$ "][i]}</span>
+              {item}
+              <span className="sidebar-chevron" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          ))}
+          <div className="preview-season">
+            <span className="status-dot" /> Your waterfront,
+            <br />
+            all in one place.
+          </div>
+        </div>
+        <div className="preview-content" aria-live="polite">
+          <div className="preview-heading">
+            <div>
+              <p>MUNICIPAL WORKSPACE</p>
+              <h2>
+                {view === "Harbor map"
+                  ? "Your harbor, at a glance."
+                  : view === "Applications"
+                    ? "Every request, in view."
+                    : "A clear record of every payment."}
+              </h2>
+            </div>
+            <span className="preview-live">
+              {view === "Harbor map" ? "Harbor overview" : "Example records"}
+            </span>
+          </div>
+          {view === "Harbor map" ? (
+            <HarborMap />
+          ) : view === "Applications" ? (
+            <PreviewRecords payments={false} />
+          ) : (
+            <PreviewRecords payments />
+          )}
+        </div>
+      </div>
+      <div className="preview-caption">
+        <span>
+          <span className="status-dot" /> Moorings, permits, and people.
+          Connected.
+        </span>
+        <span>Illustrative product view</span>
+      </div>
+    </div>
   );
 }
 
-/* ---------- inline icons ---------- */
-function MapIcon() {
+function HarborMap() {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z" /><path d="M9 4v14" /><path d="M15 6v14" />
-    </svg>
+    <div className="harbor-preview-map">
+      <svg
+        viewBox="0 0 920 430"
+        role="img"
+        aria-label="Illustrative harbor chart showing moorings, coastline, and a marked navigation channel"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <defs>
+          <pattern
+            id="landing-grid"
+            width="46"
+            height="43"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M46 0H0V43"
+              fill="none"
+              stroke="#b7cecc"
+              strokeWidth=".5"
+            />
+          </pattern>
+          <pattern
+            id="landing-land"
+            width="14"
+            height="14"
+            patternUnits="userSpaceOnUse"
+          >
+            <circle cx="3" cy="3" r="1" fill="#c6cebb" />
+          </pattern>
+        </defs>
+        <rect width="920" height="430" fill="#dfecea" />
+        <rect width="920" height="430" fill="url(#landing-grid)" />
+        {[0, 1, 2, 3].map((i) => (
+          <path
+            key={i}
+            d={`M${90 + i * 42} -30 C${190 + i * 45} 90 ${90 + i * 60} 110 ${225 + i * 40} 190 S${540 + i * 60} 280 ${435 + i * 100} 470`}
+            fill="none"
+            stroke="#c5d9d6"
+            strokeWidth="1.5"
+          />
+        ))}
+        <path
+          d="M0 0H250L236 40 187 67 175 110 202 151 193 187 231 223 266 241 278 287 243 311 185 290 137 243 112 192 61 174 0 186Z"
+          fill="#f0efe3"
+          stroke="#b8c5b7"
+          strokeWidth="2"
+        />
+        <path
+          d="M0 0H250L236 40 187 67 175 110 202 151 193 187 231 223 266 241 278 287 243 311 185 290 137 243 112 192 61 174 0 186Z"
+          fill="url(#landing-land)"
+        />
+        <path
+          d="M920 258L866 275 838 312 785 337 774 385 720 430H920Z"
+          fill="#f0efe3"
+          stroke="#b8c5b7"
+          strokeWidth="2"
+        />
+        <path
+          d="M36 -10L71 74 142 94 151 159 189 207 226 258"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="10"
+        />
+        <path
+          d="M36 -10L71 74 142 94 151 159 189 207 226 258"
+          fill="none"
+          stroke="#cbd1c2"
+          strokeWidth="2"
+        />
+        <path d="M0 122L145 130M72 75L155 20" stroke="#fff" strokeWidth="7" />
+        <g fill="#d1d2c3" stroke="#b9c0b2">
+          {[
+            [80, 95],
+            [102, 99],
+            [105, 144],
+            [118, 160],
+            [146, 190],
+            [168, 216],
+            [49, 101],
+            [76, 147],
+          ].map(([x, y]) => (
+            <rect
+              key={x + ":" + y}
+              x={x}
+              y={y}
+              width="14"
+              height="10"
+              rx="1"
+              transform={`rotate(20 ${x} ${y})`}
+            />
+          ))}
+        </g>
+        <path
+          d="M181 146L286 111M215 226L327 189"
+          stroke="#879b91"
+          strokeWidth="6"
+        />
+        <path
+          d="M244 121l14 35m13-43 14 35m-11 59 14 35m13-43 14 35"
+          stroke="#879b91"
+          strokeWidth="4"
+        />
+        <path
+          d="M365 58L729 100 758 256 449 309 309 206Z"
+          fill="#7ca79f"
+          fillOpacity=".07"
+          stroke="#568b7f"
+          strokeWidth="1.5"
+          strokeDasharray="6 6"
+        />
+        <path
+          d="M316 430L382 328 772 42"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="40"
+          opacity=".45"
+        />
+        <path
+          d="M316 430L382 328 772 42"
+          fill="none"
+          stroke="#739a9c"
+          strokeWidth="1"
+          strokeDasharray="9 8"
+        />
+        {Array.from({ length: 28 }, (_, i) => {
+          const x = 370 + (i % 7) * 48 + (Math.floor(i / 7) % 2) * 18;
+          const y = 105 + Math.floor(i / 7) * 45;
+          return (
+            <g key={i}>
+              <circle
+                cx={x}
+                cy={y}
+                r="13"
+                fill="none"
+                stroke="#84aaa1"
+                strokeWidth=".8"
+              />
+              <circle
+                cx={x}
+                cy={y}
+                r="4"
+                fill={i % 6 === 0 ? "#f7faf7" : "#367868"}
+                stroke="#367868"
+                strokeWidth="1.5"
+              />
+            </g>
+          );
+        })}
+        <circle cx="532" cy="150" r="21" fill="#e78953" opacity=".22" />
+        <circle
+          cx="532"
+          cy="150"
+          r="7"
+          fill="#db642c"
+          stroke="white"
+          strokeWidth="3"
+        />
+        <g
+          fill="#5b7875"
+          fontFamily="sans-serif"
+          fontSize="10"
+          letterSpacing="3"
+        >
+          <text x="390" y="354">
+            NORTHPORT HARBOR
+          </text>
+          <text x="51" y="51" fontSize="8">
+            WATERFRONT
+          </text>
+          <text x="710" y="202" fontSize="8" transform="rotate(-38 710 202)">
+            CHANNEL
+          </text>
+        </g>
+        <g transform="translate(862 38)" fill="none" stroke="#315e5a">
+          <path d="M0 0V38M-10 26L0 0 10 26" />
+          <text y="-9" x="-4" fill="#315e5a" stroke="none" fontSize="11">
+            N
+          </text>
+        </g>
+      </svg>
+      <div className="map-selected">
+        <div>
+          <span className="selected-id">M–042</span>
+          <span className="paid-pill">Assigned</span>
+        </div>
+        <h3>Sea Breeze</h3>
+        <p>28 ft sailing vessel</p>
+        <div className="selected-bottom">
+          <span>Seasonal mooring</span>
+          <span>Permit linked</span>
+        </div>
+      </div>
+      <div className="map-legend">
+        <span>
+          <i /> Assigned
+        </span>
+        <span>
+          <i /> Available
+        </span>
+        <span className="map-scale">0 ─── 100 m</span>
+      </div>
+    </div>
   );
 }
-function DocIcon() {
+function PreviewRecords({ payments }: { payments: boolean }) {
+  const records = payments
+    ? [
+        ["HM–1042", "Sea Breeze", "$450.00", "Paid"],
+        ["HM–1043", "Windward", "$450.00", "Open"],
+        ["HM–1044", "Kayak storage", "$125.00", "Paid"],
+      ]
+    : [
+        [
+          "Sea Breeze",
+          "Mooring permit",
+          "Vessel details received",
+          "In review",
+        ],
+        ["Windward", "Mooring permit", "Application received", "Submitted"],
+        ["Kayak storage", "Storage permit", "Permit issued", "Approved"],
+      ];
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M14 3v6h6" /><path d="M8 13h8" /><path d="M8 17h5" />
-    </svg>
-  );
-}
-function PinIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
-    </svg>
-  );
-}
-function CheckIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" className="mt-0.5 shrink-0 text-sky-600" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m20 6-11 11-5-5" />
-    </svg>
+    <div className="preview-records">
+      <div className="records-summary">
+        <span>{payments ? "INVOICE RECORDS" : "APPLICATION QUEUE"}</span>
+        <strong>
+          {payments ? "From invoice to receipt." : "Ready for your review."}
+        </strong>
+        <p>
+          {payments
+            ? "Track online and offline payments against each invoice."
+            : "Keep applicant details, messages, and decisions together."}
+        </p>
+      </div>
+      <div className="preview-table">
+        <div className="preview-table-header">
+          <span>{payments ? "Invoice" : "Application"}</span>
+          <span>{payments ? "Description" : "Permit type"}</span>
+          <span>{payments ? "Amount" : "Latest update"}</span>
+          <span>Status</span>
+        </div>
+        {records.map(([name, type, detail, status]) => (
+          <div className="preview-table-row" key={name}>
+            <strong>{name}</strong>
+            <span>{type}</span>
+            <span>{detail}</span>
+            <span>
+              <b
+                className={
+                  status === "Paid" || status === "Approved"
+                    ? "paid-pill"
+                    : "review-pill"
+                }
+              >
+                {status}
+              </b>
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="records-footnote">
+        Example records · No live municipal data
+      </p>
+    </div>
   );
 }
