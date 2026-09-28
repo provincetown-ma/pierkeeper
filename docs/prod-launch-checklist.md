@@ -256,7 +256,23 @@ aren't payable (that's the correct behavior, and worth confirming).
       from the Postmark dashboard). A DNS probe here found nothing, but Postmark's selector
       is per-domain and unguessable, so the dashboard is the authority, not a `dig`.
       Authenticated mail therefore meets the Gmail/Yahoo 2024 requirement.
-- [ ] **DMARC — free, optional today, worth publishing for anti-spoofing.** Not in place on
+- [x] **DMARC published on `harbormaster.boats` (2026-09-28):**
+      `v=DMARC1; p=none; rua=mailto:dmarc@harbormaster.boats`, verified authoritative at
+      name.com. **NB a wildcard CNAME (`*.harbormaster.boats` → Railway, which serves the
+      tenant subdomains) swallows every name not explicitly created, including `_dmarc`** —
+      a receiver would follow it to a Railway host with no TXT and conclude there was no
+      policy. An explicit record beats a wildcard, which is why this one works; remember it
+      for any future `_`-prefixed verification record.
+      **Still to do, and this is where the value is:** (1) confirm
+      `dmarc@harbormaster.boats` actually receives, or the reports go nowhere and `p=none`
+      buys nothing; (2) read the reports for a few weeks; (3) move to `p=quarantine` then
+      `p=reject` once every legitimate source shows aligned. `p=none` is MONITORING ONLY and
+      provides NO anti-spoofing protection — that starts at quarantine/reject.
+      **DMARC currently rests on DKIM alone:** SPF is `v=spf1 a mx ~all`, so Postmark's mail
+      passes SPF against Postmark's bounce domain, not ours, and is therefore unaligned.
+      DKIM aligns, so DMARC passes — but on one leg. A Postmark custom Return-Path (a CNAME)
+      would add SPF alignment as the second leg, free.
+- [ ] **(superseded, kept for the reasoning) DMARC — free, optional today.** Not in place on
       `harbormaster.boats` or `staging.harbormaster.boats`. Two separate things share the
       name: PUBLISHING the record is a free DNS TXT entry, while Postmark's paid product is
       report AGGREGATION (parsing the raw XML receivers send back). Gmail/Yahoo require
