@@ -410,6 +410,10 @@ Key mechanics (`backend/internal/auth`):
   (`internal/auth/allowlist.go`) wraps whichever one is chosen** and bounds who this
   deployment may email: **`EMAIL_ALLOWLIST`** is a comma-separated list of addresses
   (`dockmaster@town.example.gov`) or domains (`@harbormaster.boats`, or the bare domain).
+  A domain entry is an exact-domain suffix match, so it does **NOT** cover subdomains —
+  `@harbormaster.boats` permits `arel@harbormaster.boats` but not
+  `x@staging.harbormaster.boats`, and the lookalike `x@notharbormaster.boats` is rejected
+  too (the leading `@` is what stops it). List a subdomain separately if you need it.
   **Empty ⇒ no restriction and no wrapper**, which is production's setting, so production
   behavior is unchanged. A blocked message is **logged in full and reported as sent**
   (`"", nil`) — every caller treats mail as best-effort, so returning an error would be
@@ -2699,9 +2703,15 @@ slice adds its checklist entries there in the same change (convention #12 applie
   Stripe test docs). Every key and signing secret is staging-only.
 - **Email ON, but bounded by the allowlist (since 2026-09-28).** Staging sends through its
   **own Postmark server** ("HBDB Staging", id 21043734) with its own `POSTMARK_API_TOKEN`,
-  its own webhook, and a **staging sender** in `EMAIL_FROM` — never production's server,
+  its **own webhook** (id **25900945** → `https://web-staging-9cb1.up.railway.app/api/v1/
+  webhooks/postmark`, `MessageStream:"outbound"`, all five triggers, basic auth `postmark` /
+  `POSTMARK_WEBHOOK_SECRET`; open + link tracking enabled on the server), and the sender
+  **`no-reply@staging.harbormaster.boats`** in `EMAIL_FROM` — never production's server,
   token or sender, because sender signatures are per Postmark ACCOUNT, so a staging bounce
   would otherwise land on the reputation production's municipal mail depends on.
+  **Order matters when setting this up:** the webhook endpoint answers **503 while
+  `POSTMARK_WEBHOOK_SECRET` is empty**, so set the secret and let staging redeploy BEFORE
+  creating the webhook, or Postmark cannot verify the endpoint.
   **`EMAIL_ALLOWLIST` must stay set on staging** (see the allowlist under Auth → Email):
   staging is reachable by anyone and its anonymous apply form emails whatever address a
   visitor types. Anything off the list is logged in full instead of sent, so claim/reset
