@@ -14,24 +14,27 @@ describe("Landing", () => {
     );
     await user.click(screen.getByRole("button", { name: /Applications/ }));
     expect(
-      screen.getByRole("heading", { name: "Every request, in view." }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Example records · No live municipal data"),
-    ).toBeInTheDocument();
+      screen.getByRole("img", {
+        name: /HarborMaster Permits & applications page/,
+      }),
+    ).toHaveAttribute("src", "/product/applications.jpg");
     expect(screen.getByRole("button", { name: /Harbor map/ })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
     await user.click(screen.getByRole("button", { name: /Payments/ }));
     expect(
-      screen.getByRole("heading", { name: "A clear record of every payment." }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("HM–1042")).toBeInTheDocument();
+      screen.getByRole("img", { name: /HarborMaster Payments tab/ }),
+    ).toHaveAttribute("src", "/product/payments.jpg");
+    expect(
+      screen.getByRole("link", { name: /Open full-size payments/ }),
+    ).toHaveAttribute("href", "/product/payments.jpg");
     await user.click(screen.getByRole("button", { name: /Harbor map/ }));
     expect(
-      screen.getByRole("img", { name: /Illustrative harbor chart/ }),
-    ).toBeInTheDocument();
+      screen.getByRole("img", {
+        name: /HarborMaster harbor map with municipal/,
+      }),
+    ).toHaveAttribute("src", "/product/harbor.jpg");
   });
 
   it("provides demo and sign-in links and expandable answers", async () => {

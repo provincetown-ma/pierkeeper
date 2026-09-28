@@ -138,16 +138,10 @@ export default function Landing() {
                 See assigned locations, harbor boundaries, and restricted
                 waters. Open a mooring to find its permit and vessel details.
               </p>
-              <div className="map-detail-art" aria-hidden="true">
-                <div className="detail-orbit orbit-one" />
-                <div className="detail-orbit orbit-two" />
-                <div className="detail-point">M–042</div>
-                <div className="detail-label">
-                  <span className="status-dot" /> Assigned mooring
-                  <span>Sea Breeze · 28 ft</span>
-                </div>
-                <span className="detail-map-label">HARBOR BOUNDARY</span>
-              </div>
+              <ProductImage
+                name="harbor"
+                alt="HarborMaster map with its actual navigation and mooring markers"
+              />
             </article>
             <article className="feature-review">
               <div className="feature-number">02 / KEEP WORK MOVING</div>
@@ -160,28 +154,10 @@ export default function Landing() {
                 Review requests, manage waitlists, and keep messages with the
                 application. Give residents a clear view of their progress.
               </p>
-              <div
-                className="workflow-art"
-                aria-label="Example application workflow"
-              >
-                {["Application received", "Staff review", "Permit issued"].map(
-                  (step, i) => (
-                    <div key={step}>
-                      <span>{i === 2 ? "✓" : `0${i + 1}`}</span>
-                      <strong>{step}</strong>
-                      <small>
-                        {
-                          [
-                            "Vessel details attached",
-                            "One shared record",
-                            "Ready for the season",
-                          ][i]
-                        }
-                      </small>
-                    </div>
-                  ),
-                )}
-              </div>
+              <ProductImage
+                name="applications"
+                alt="Actual application queue with review actions and sample applicants"
+              />
             </article>
             <article className="feature-payments">
               <div>
@@ -197,32 +173,10 @@ export default function Landing() {
                   by your GL codes.
                 </p>
               </div>
-              <div
-                className="payment-art"
-                aria-label="Illustrative paid invoice"
-              >
-                <div className="receipt-top">
-                  <Mark />
-                  <span>
-                    HARBOR PERMIT<small>Example invoice</small>
-                  </span>
-                  <span className="paid-pill">Paid</span>
-                </div>
-                <div className="receipt-amount">
-                  $450<span>.00</span>
-                </div>
-                <div className="receipt-line">
-                  <span>Seasonal mooring permit</span>
-                  <strong>$450.00</strong>
-                </div>
-                <div className="receipt-line">
-                  <span>Balance due</span>
-                  <strong>$0.00</strong>
-                </div>
-                <div className="receipt-bottom">
-                  ✓ Payment recorded against the permit
-                </div>
-              </div>
+              <ProductImage
+                name="invoice"
+                alt="Actual HarborMaster paid invoice with sample permit charges"
+              />
             </article>
           </div>
         </section>
@@ -364,345 +318,94 @@ export default function Landing() {
   );
 }
 
+const SCREENSHOTS: Record<
+  View,
+  { name: string; alt: string; description: string }
+> = {
+  "Harbor map": {
+    name: "harbor",
+    alt: "HarborMaster harbor map with municipal navigation, map controls, and sample moorings",
+    description:
+      "The harbor map, with the same navigation and controls your staff use.",
+  },
+  Applications: {
+    name: "applications",
+    alt: "HarborMaster Permits & applications page showing the queue and staff review actions",
+    description:
+      "The application queue, with applicant details and review actions together.",
+  },
+  Payments: {
+    name: "payments",
+    alt: "HarborMaster Payments tab showing invoices, payment status, and balances",
+    description:
+      "The Payments tab, with invoice status, balances, and payment records.",
+  },
+};
+
+function ProductImage({ name, alt }: { name: string; alt: string }) {
+  return (
+    <figure className="product-feature-image">
+      <img
+        src={`/product/${name}.jpg`}
+        alt={alt}
+        width="1200"
+        height="800"
+        loading="lazy"
+      />
+      <figcaption>Actual product screen · Fictional sample data</figcaption>
+    </figure>
+  );
+}
+
 function ProductPreview() {
   const [view, setView] = useState<View>("Harbor map");
+  const screen = SCREENSHOTS[view];
   return (
-    <div
-      className="product-preview"
-      aria-label="Interactive product illustration"
+    <section
+      className="product-preview product-screenshots"
+      aria-label="Product screenshots"
     >
-      <div className="preview-top">
-        <span className="preview-town">
-          <Mark /> Northport Harbor{" "}
-          <span className="preview-demo">PRODUCT PREVIEW · EXAMPLE DATA</span>
-        </span>
-        <span className="preview-avatar" aria-hidden="true">
-          NH
-        </span>
-      </div>
-      <div className="preview-layout">
-        <div className="preview-sidebar">
-          <p>WORKSPACE</p>
-          {VIEWS.map((item, i) => (
+      <div className="screenshot-toolbar">
+        <span>INSIDE HARBORMASTER</span>
+        <div role="group" aria-label="Choose a product screen">
+          {VIEWS.map((item) => (
             <button
               key={item}
               aria-pressed={view === item}
               onClick={() => setView(item)}
             >
-              <span aria-hidden="true">{["⌖", "▤", "$ "][i]}</span>
               {item}
-              <span className="sidebar-chevron" aria-hidden="true">
-                ›
-              </span>
             </button>
           ))}
-          <div className="preview-season">
-            <span className="status-dot" /> Your waterfront,
-            <br />
-            all in one place.
-          </div>
-        </div>
-        <div className="preview-content" aria-live="polite">
-          <div className="preview-heading">
-            <div>
-              <p>MUNICIPAL WORKSPACE</p>
-              <h2>
-                {view === "Harbor map"
-                  ? "Your harbor, at a glance."
-                  : view === "Applications"
-                    ? "Every request, in view."
-                    : "A clear record of every payment."}
-              </h2>
-            </div>
-            <span className="preview-live">
-              {view === "Harbor map" ? "Harbor overview" : "Example records"}
-            </span>
-          </div>
-          {view === "Harbor map" ? (
-            <HarborMap />
-          ) : view === "Applications" ? (
-            <PreviewRecords payments={false} />
-          ) : (
-            <PreviewRecords payments />
-          )}
         </div>
       </div>
-      <div className="preview-caption">
-        <span>
-          <span className="status-dot" /> Moorings, permits, and people.
-          Connected.
-        </span>
-        <span>Illustrative product view</span>
-      </div>
-    </div>
-  );
-}
-
-function HarborMap() {
-  return (
-    <div className="harbor-preview-map">
-      <svg
-        viewBox="0 0 920 430"
-        role="img"
-        aria-label="Illustrative harbor chart showing moorings, coastline, and a marked navigation channel"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          <pattern
-            id="landing-grid"
-            width="46"
-            height="43"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M46 0H0V43"
-              fill="none"
-              stroke="#b7cecc"
-              strokeWidth=".5"
-            />
-          </pattern>
-          <pattern
-            id="landing-land"
-            width="14"
-            height="14"
-            patternUnits="userSpaceOnUse"
-          >
-            <circle cx="3" cy="3" r="1" fill="#c6cebb" />
-          </pattern>
-        </defs>
-        <rect width="920" height="430" fill="#dfecea" />
-        <rect width="920" height="430" fill="url(#landing-grid)" />
-        {[0, 1, 2, 3].map((i) => (
-          <path
-            key={i}
-            d={`M${90 + i * 42} -30 C${190 + i * 45} 90 ${90 + i * 60} 110 ${225 + i * 40} 190 S${540 + i * 60} 280 ${435 + i * 100} 470`}
-            fill="none"
-            stroke="#c5d9d6"
-            strokeWidth="1.5"
-          />
-        ))}
-        <path
-          d="M0 0H250L236 40 187 67 175 110 202 151 193 187 231 223 266 241 278 287 243 311 185 290 137 243 112 192 61 174 0 186Z"
-          fill="#f0efe3"
-          stroke="#b8c5b7"
-          strokeWidth="2"
-        />
-        <path
-          d="M0 0H250L236 40 187 67 175 110 202 151 193 187 231 223 266 241 278 287 243 311 185 290 137 243 112 192 61 174 0 186Z"
-          fill="url(#landing-land)"
-        />
-        <path
-          d="M920 258L866 275 838 312 785 337 774 385 720 430H920Z"
-          fill="#f0efe3"
-          stroke="#b8c5b7"
-          strokeWidth="2"
-        />
-        <path
-          d="M36 -10L71 74 142 94 151 159 189 207 226 258"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="10"
-        />
-        <path
-          d="M36 -10L71 74 142 94 151 159 189 207 226 258"
-          fill="none"
-          stroke="#cbd1c2"
-          strokeWidth="2"
-        />
-        <path d="M0 122L145 130M72 75L155 20" stroke="#fff" strokeWidth="7" />
-        <g fill="#d1d2c3" stroke="#b9c0b2">
-          {[
-            [80, 95],
-            [102, 99],
-            [105, 144],
-            [118, 160],
-            [146, 190],
-            [168, 216],
-            [49, 101],
-            [76, 147],
-          ].map(([x, y]) => (
-            <rect
-              key={x + ":" + y}
-              x={x}
-              y={y}
-              width="14"
-              height="10"
-              rx="1"
-              transform={`rotate(20 ${x} ${y})`}
-            />
-          ))}
-        </g>
-        <path
-          d="M181 146L286 111M215 226L327 189"
-          stroke="#879b91"
-          strokeWidth="6"
-        />
-        <path
-          d="M244 121l14 35m13-43 14 35m-11 59 14 35m13-43 14 35"
-          stroke="#879b91"
-          strokeWidth="4"
-        />
-        <path
-          d="M365 58L729 100 758 256 449 309 309 206Z"
-          fill="#7ca79f"
-          fillOpacity=".07"
-          stroke="#568b7f"
-          strokeWidth="1.5"
-          strokeDasharray="6 6"
-        />
-        <path
-          d="M316 430L382 328 772 42"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="40"
-          opacity=".45"
-        />
-        <path
-          d="M316 430L382 328 772 42"
-          fill="none"
-          stroke="#739a9c"
-          strokeWidth="1"
-          strokeDasharray="9 8"
-        />
-        {Array.from({ length: 28 }, (_, i) => {
-          const x = 370 + (i % 7) * 48 + (Math.floor(i / 7) % 2) * 18;
-          const y = 105 + Math.floor(i / 7) * 45;
-          return (
-            <g key={i}>
-              <circle
-                cx={x}
-                cy={y}
-                r="13"
-                fill="none"
-                stroke="#84aaa1"
-                strokeWidth=".8"
-              />
-              <circle
-                cx={x}
-                cy={y}
-                r="4"
-                fill={i % 6 === 0 ? "#f7faf7" : "#367868"}
-                stroke="#367868"
-                strokeWidth="1.5"
-              />
-            </g>
-          );
-        })}
-        <circle cx="532" cy="150" r="21" fill="#e78953" opacity=".22" />
-        <circle
-          cx="532"
-          cy="150"
-          r="7"
-          fill="#db642c"
-          stroke="white"
-          strokeWidth="3"
-        />
-        <g
-          fill="#5b7875"
-          fontFamily="sans-serif"
-          fontSize="10"
-          letterSpacing="3"
+      <figure aria-live="polite">
+        <a
+          href={`/product/${screen.name}.jpg`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open full-size ${view.toLowerCase()} screenshot (new tab)`}
         >
-          <text x="390" y="354">
-            NORTHPORT HARBOR
-          </text>
-          <text x="51" y="51" fontSize="8">
-            WATERFRONT
-          </text>
-          <text x="710" y="202" fontSize="8" transform="rotate(-38 710 202)">
-            CHANNEL
-          </text>
-        </g>
-        <g transform="translate(862 38)" fill="none" stroke="#315e5a">
-          <path d="M0 0V38M-10 26L0 0 10 26" />
-          <text y="-9" x="-4" fill="#315e5a" stroke="none" fontSize="11">
-            N
-          </text>
-        </g>
-      </svg>
-      <div className="map-selected">
-        <div>
-          <span className="selected-id">M–042</span>
-          <span className="paid-pill">Assigned</span>
-        </div>
-        <h3>Sea Breeze</h3>
-        <p>28 ft sailing vessel</p>
-        <div className="selected-bottom">
-          <span>Seasonal mooring</span>
-          <span>Permit linked</span>
-        </div>
-      </div>
-      <div className="map-legend">
-        <span>
-          <i /> Assigned
-        </span>
-        <span>
-          <i /> Available
-        </span>
-        <span className="map-scale">0 ─── 100 m</span>
-      </div>
-    </div>
-  );
-}
-function PreviewRecords({ payments }: { payments: boolean }) {
-  const records = payments
-    ? [
-        ["HM–1042", "Sea Breeze", "$450.00", "Paid"],
-        ["HM–1043", "Windward", "$450.00", "Open"],
-        ["HM–1044", "Kayak storage", "$125.00", "Paid"],
-      ]
-    : [
-        [
-          "Sea Breeze",
-          "Mooring permit",
-          "Vessel details received",
-          "In review",
-        ],
-        ["Windward", "Mooring permit", "Application received", "Submitted"],
-        ["Kayak storage", "Storage permit", "Permit issued", "Approved"],
-      ];
-  return (
-    <div className="preview-records">
-      <div className="records-summary">
-        <span>{payments ? "INVOICE RECORDS" : "APPLICATION QUEUE"}</span>
-        <strong>
-          {payments ? "From invoice to receipt." : "Ready for your review."}
-        </strong>
-        <p>
-          {payments
-            ? "Track online and offline payments against each invoice."
-            : "Keep applicant details, messages, and decisions together."}
+          <img
+            src={`/product/${screen.name}.jpg`}
+            alt={screen.alt}
+            width="1200"
+            height="800"
+          />
+        </a>
+        <figcaption>
+          <p>{screen.description}</p>
+          <span>Actual product · Sample data · Click to enlarge</span>
+        </figcaption>
+      </figure>
+      {view === "Harbor map" && (
+        <p className="screenshot-attribution">
+          Map data ©{" "}
+          <a href="https://www.openstreetmap.org/copyright">
+            OpenStreetMap contributors
+          </a>
         </p>
-      </div>
-      <div className="preview-table">
-        <div className="preview-table-header">
-          <span>{payments ? "Invoice" : "Application"}</span>
-          <span>{payments ? "Description" : "Permit type"}</span>
-          <span>{payments ? "Amount" : "Latest update"}</span>
-          <span>Status</span>
-        </div>
-        {records.map(([name, type, detail, status]) => (
-          <div className="preview-table-row" key={name}>
-            <strong>{name}</strong>
-            <span>{type}</span>
-            <span>{detail}</span>
-            <span>
-              <b
-                className={
-                  status === "Paid" || status === "Approved"
-                    ? "paid-pill"
-                    : "review-pill"
-                }
-              >
-                {status}
-              </b>
-            </span>
-          </div>
-        ))}
-      </div>
-      <p className="records-footnote">
-        Example records · No live municipal data
-      </p>
-    </div>
+      )}
+    </section>
   );
 }
