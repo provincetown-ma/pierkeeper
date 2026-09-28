@@ -2431,6 +2431,41 @@ Cart/instant purchase and reports remain future work.
   report not configured and offline flows still work. Empty signing secret makes only its
   webhook return 503; bad signatures return 401. Never share test/live keys or destination
   secrets between staging and production.
+- **Rotating the Stripe secrets (runbook).** All four are read **at boot**
+  (`cmd/server/main.go` builds the provider from config), so a Railway variable change needs a
+  redeploy — setting the variable triggers one. Do these one at a time and verify between.
+  **Every step is per-environment: production and staging have their own values, and a
+  rotation in one must never touch the other.**
+  - **`STRIPE_SECRET_KEY`** (restricted key; needs Accounts v2, Account Sessions, Checkout
+    Sessions and Refunds). Create a NEW restricted key with the same permissions → set the
+    variable → wait for the deploy → check `/admin/finances` still reports the account's
+    status → THEN revoke the old key. Revoking first breaks Connect status, checkout and
+    refunds until the deploy lands. A wrong or empty key degrades rather than breaks: payment
+    features report not configured and offline settlement still works.
+  - **`STRIPE_PUBLISHABLE_KEY`** is not secret; it only ever changes to stay MATCHED to the
+    secret key's account and mode. A mismatch fails in the browser, not the server, so it
+    shows up as Stripe.js refusing to mount rather than as a server error.
+  - **`STRIPE_WEBHOOK_SECRET` (v1, Connected accounts).** Stripe supports a zero-downtime
+    roll and we can use it: Workbench → Webhooks → the endpoint → ⋯ → **Roll secret**, and
+    choose to **delay the old secret's expiry by up to 24 hours**. During the overlap Stripe
+    signs each delivery with BOTH secrets, one `v1=` signature per secret in the same
+    `Stripe-Signature` header, and `webhook.ConstructEventWithOptions` checks EVERY `v1`
+    signature against our single secret — so old and new both verify while we switch.
+    **Order: roll with a delay FIRST, then set the variable, then let the old expire.**
+    Setting the variable first means every event 401s until the roll, and Stripe retries
+    into a wall.
+  - **`STRIPE_V2_WEBHOOK_SECRET` (v2, thin, Your account).** If the destination offers a
+    secret roll, use it exactly as above. If it does not, create a SECOND destination on the
+    same URL with the same events, set the variable, deploy, verify, then delete the old one.
+    No event is lost, because the new destination delivers everything the old one does; the
+    old one's deliveries simply 401 until it is removed. Duplicates are safe — ingestion is
+    idempotent by design (see the settlement re-delivery and refund-lifecycle tests).
+  - **Verify a rotation before walking away.** Send a correctly signed probe and expect
+    **200**, and an unsigned one and expect **401** (a 503 means the variable is empty):
+    build `t=<unix>.<raw body>`, HMAC-SHA256 it with the secret, and POST with
+    `Stripe-Signature: t=<unix>,v1=<hex>`. An unknown account or id is fine — the handler
+    200-acks it deliberately so Stripe does not retry-storm. Failures are visible as
+    `api: req=… POST /api/v1/webhooks/stripe -> 401` in the deploy logs (`logRefusals`).
 - **Web:** **`/admin/finances`** ("Finances", Setup nav group) — Stripe connection status/CTA
   (Connect → embedded `BankOnboarding`; action-required/review/restricted/closed states; "Ready to
   accept payments"), the GL registry

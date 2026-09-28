@@ -281,9 +281,13 @@ aren't payable (that's the correct behavior, and worth confirming).
       `harbormaster.boats` to residents who are used to receiving permit and money mail from
       it. `p=none` changes no delivery behaviour.
 - [ ] Postmark invoice emails delivering (not spam-foldered) for real boaters.
-- [ ] Rotate `POSTMARK_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/
-      `STRIPE_V2_WEBHOOK_SECRET` procedure documented (see
-      CLAUDE.md email-tracking + finance sections).
+- [x] **Rotation procedures documented (2026-09-28).** Postmark's is in CLAUDE.md's
+      email-tracking section (reset the variable AND update the webhook's `HttpAuth.Password`).
+      All four Stripe secrets now have a runbook in CLAUDE.md's finance section, including the
+      ordering that matters: roll the v1 signing secret at Stripe FIRST with a delayed expiry
+      (Stripe signs with both secrets during the overlap and our verifier checks every `v1`
+      signature, so the switch is zero-downtime), and revoke a restricted API key only AFTER
+      the new one is deployed and verified. Both include a signed-probe check.
 
 ### Embedded billing verification (2026-09-22)
 
