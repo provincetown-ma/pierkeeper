@@ -1667,6 +1667,22 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     into `float64` would break renewal outright). So a bigger boat reprices next term.
   - Invoice lines spell the arithmetic out — `Mooring permit (32 ft @ $8.00/ft)` — so a
     holder can check the bill against their own boat.
+  - **`UpdatePermitType` MUST thread `requiresVessel`/`pricingMode`/`minimumChargeCents`.**
+    It once parsed and validated them and then left them out of `UpdateInput`, so the
+    query's `COALESCE(sqlc.narg(...), existing)` kept the old columns and a type stayed
+    `flat` however the builder was set. The built-in mooring type is SEEDED and only ever
+    edited, never created, so a mooring permit could not be priced per foot at all. Covered
+    by `permit_type_pricing_e2e_test.go` (update round-trip + re-read, and the mooring type
+    specifically) — the create-only tests could not see it.
+  - **Never render `priceCents` as the cost.** On a per-foot type it is the RATE: a 90 ft
+    boat on an $8/ft mooring showed "$8.00" for a $720 permit. `PermitView` carries
+    **`estimatedFeeCents`**, computed server-side by `setEstimatedFee` (`permit_view.go`)
+    via the same pure `billing.PermitFeeCents` the grant bills from, so the applicant can
+    never be shown a different number from the one they owe. It runs ONCE on the way out for
+    BOTH phases — the granted and application phases load pricing from different queries,
+    and computing it in each is how they drift. `PermitShow` renders it with the rate
+    beneath as the explanation; the Apply card says "per foot" (it cannot know the boat yet,
+    so it must not present a rate as a price).
   - **`CreatePermitType` normalizes an empty `pricing_mode` to `flat`**
     (`COALESCE(NULLIF(...,''),'flat')`): the mooring seeder omits it, and an empty string
     overrides the column default and trips the CHECK, which broke tenant creation entirely.

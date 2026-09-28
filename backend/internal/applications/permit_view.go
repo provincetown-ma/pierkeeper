@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 )
@@ -68,7 +69,14 @@ type PermitRecord struct {
 	AppliedAt     *time.Time
 	PriceCents    int
 	BillingPeriod string
-	Insurance     *PermitInsurance
+	// PricingMode says how to read PriceCents: "flat" = the whole fee, "per_foot" = the RATE.
+	// EstimatedFeeCents is what the fee actually comes to for THIS record's vessel, computed by
+	// billing.PermitFeeCents — the same pure function the grant bills from, so the applicant can
+	// never be shown a different number from the one they owe. Nil when the type is unknown.
+	PricingMode        string
+	MinimumChargeCents int
+	EstimatedFeeCents  *int
+	Insurance          *PermitInsurance
 	// Outstanding is the required-to-approve applicant-profile fields not yet satisfied (application
 	// phase). Empty when everything's in order or the record is granted.
 	Outstanding []OutstandingItem
@@ -119,7 +127,26 @@ func (s *Service) GetPermitRecord(ctx context.Context, tenantID, viewerUserID uu
 		}
 		return ErrNotFound
 	})
+	setEstimatedFee(&out)
 	return out, err
+}
+
+// setEstimatedFee fills EstimatedFeeCents from the record's own pricing policy and vessel.
+//
+// It runs ONCE, on the way out, for BOTH phases. The application phase and the granted phase
+// load their pricing from different queries, and computing this in each of them is how the two
+// drift apart. The page must never render PriceCents as the cost: on a per-foot type that is the
+// RATE, so a 90 ft boat on an $8/ft mooring showed "$8.00" where the real fee is $720.
+func setEstimatedFee(out *PermitRecord) {
+	if out.BillingPeriod == "" && out.PriceCents == 0 && out.PricingMode == "" {
+		return // no permit type resolved; leave it nil rather than assert a cost
+	}
+	loa := 0.0
+	if out.VesselLoaFt != nil {
+		loa = *out.VesselLoaFt
+	}
+	fee := billing.PermitFeeCents(out.PricingMode, out.PriceCents, loa, out.MinimumChargeCents)
+	out.EstimatedFeeCents = &fee
 }
 
 // grantedRow is the field-identical projection shared by the three GetPermitViewBy* rows, so
@@ -140,6 +167,8 @@ type grantedRow struct {
 	PermitTypeName         string
 	PriceCents             int32
 	BillingPeriod          string
+	PricingMode            string
+	MinimumChargeCents     int32
 	Renewable              bool
 	RenewalGraceDays       int32
 	HolderEmail            *string
@@ -175,29 +204,31 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 	}
 	permitID := r.ID
 	rec := PermitRecord{
-		Phase:            "granted",
-		PermitID:         &permitID,
-		ApplicationID:    pgUUIDPtr(r.ApplicationID),
-		PermitTypeName:   r.PermitTypeName,
-		PermitNumber:     r.PermitNumber,
-		Status:           r.Status,
-		Conditional:      r.Conditional,
-		PeriodStart:      dateStr(r.PeriodStart),
-		PeriodEnd:        dateStr(r.PeriodEnd),
-		Location:         grantedLocation(r),
-		VesselName:       emptyToNil(r.VesselName),
-		VesselType:       emptyToNil(r.VesselType),
-		VesselLoaFt:      r.VesselLoaFt,
-		HolderName:       r.HolderName,
-		HolderEmail:      r.HolderEmail,
-		FieldValues:      decodeFieldValues(r.FieldValues),
-		Renewable:        r.Renewable,
-		RenewalGraceDays: int(r.RenewalGraceDays),
-		RenewableNow:     renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
-		AppliedAt:        tsStr(r.AppliedAt, r.CreatedAt),
-		PriceCents:       int(r.PriceCents),
-		BillingPeriod:    r.BillingPeriod,
-		Insurance:        insuranceFrom(r.InsuranceInsuredName, r.InsuranceProvider, r.InsurancePolicyNumber, r.InsuranceEffectiveDate, r.InsuranceExpiryDate),
+		Phase:              "granted",
+		PermitID:           &permitID,
+		ApplicationID:      pgUUIDPtr(r.ApplicationID),
+		PermitTypeName:     r.PermitTypeName,
+		PermitNumber:       r.PermitNumber,
+		Status:             r.Status,
+		Conditional:        r.Conditional,
+		PeriodStart:        dateStr(r.PeriodStart),
+		PeriodEnd:          dateStr(r.PeriodEnd),
+		Location:           grantedLocation(r),
+		VesselName:         emptyToNil(r.VesselName),
+		VesselType:         emptyToNil(r.VesselType),
+		VesselLoaFt:        r.VesselLoaFt,
+		HolderName:         r.HolderName,
+		HolderEmail:        r.HolderEmail,
+		FieldValues:        decodeFieldValues(r.FieldValues),
+		Renewable:          r.Renewable,
+		RenewalGraceDays:   int(r.RenewalGraceDays),
+		RenewableNow:       renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
+		AppliedAt:          tsStr(r.AppliedAt, r.CreatedAt),
+		PriceCents:         int(r.PriceCents),
+		BillingPeriod:      r.BillingPeriod,
+		PricingMode:        r.PricingMode,
+		MinimumChargeCents: int(r.MinimumChargeCents),
+		Insurance:          insuranceFrom(r.InsuranceInsuredName, r.InsuranceProvider, r.InsurancePolicyNumber, r.InsuranceEffectiveDate, r.InsuranceExpiryDate),
 	}
 	// Best-effort "approved by": the admin actor on the grant event.
 	if rec.ApplicationID != nil {
@@ -254,6 +285,8 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 	if gi, e := q.GetPermitTypeGrantInfo(ctx, a.PermitTypeID); e == nil {
 		out.PriceCents = int(gi.PriceCents)
 		out.BillingPeriod = gi.BillingPeriod
+		out.PricingMode = gi.PricingMode
+		out.MinimumChargeCents = int(gi.MinimumChargeCents)
 	} else if !errors.Is(e, pgx.ErrNoRows) {
 		return e
 	}

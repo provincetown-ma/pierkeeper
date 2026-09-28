@@ -291,13 +291,26 @@ export default function PermitShow() {
       <section>
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Cost</h2>
         <div className="rounded-xl border bg-white">
-          {/* The permit type's price — what this permit costs. Charges (below) are raised at grant. */}
-          {view.priceCents != null && view.priceCents > 0 && (
+          {/* What this permit costs. The server computes it: on a per-foot type priceCents is
+              the RATE, so rendering it here showed a 90 ft boat "$8.00" for a $720 permit.
+              Charges (below) are raised at grant. */}
+          {view.estimatedFeeCents != null && view.estimatedFeeCents > 0 && (
             <div className="flex items-baseline justify-between px-4 py-3 border-b">
               <span className="text-sm font-medium text-slate-600">{granted ? "Permit fee" : "Estimated cost"}</span>
-              <span className="text-sm font-semibold text-slate-800">
-                {money(view.priceCents)}
-                {view.billingPeriod ? ` / ${periodLabel(view.billingPeriod)}` : ""}
+              <span className="text-right">
+                <span className="block text-sm font-semibold text-slate-800">
+                  {money(view.estimatedFeeCents)}
+                  {view.billingPeriod ? ` / ${periodLabel(view.billingPeriod)}` : ""}
+                </span>
+                {view.pricingMode === "per_foot" && view.priceCents != null && (
+                  <span className="block text-xs text-slate-500">
+                    {money(view.priceCents)} per foot
+                    {view.vesselLoaFt != null ? ` × ${view.vesselLoaFt} ft` : ""}
+                    {view.minimumChargeCents != null && view.minimumChargeCents > 0
+                      ? ` · minimum ${money(view.minimumChargeCents)}`
+                      : ""}
+                  </span>
+                )}
               </span>
             </div>
           )}

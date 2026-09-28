@@ -408,6 +408,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
@@ -447,6 +448,8 @@ type GetPermitViewByApplicationIDRow struct {
 	PermitTypeName         string             `json:"permit_type_name"`
 	PriceCents             int32              `json:"price_cents"`
 	BillingPeriod          string             `json:"billing_period"`
+	PricingMode            string             `json:"pricing_mode"`
+	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
 	Renewable              bool               `json:"renewable"`
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
@@ -487,6 +490,8 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.PermitTypeName,
 		&i.PriceCents,
 		&i.BillingPeriod,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
 		&i.Renewable,
 		&i.RenewalGraceDays,
 		&i.HolderEmail,
@@ -512,6 +517,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
@@ -549,6 +555,8 @@ type GetPermitViewByIDRow struct {
 	PermitTypeName         string             `json:"permit_type_name"`
 	PriceCents             int32              `json:"price_cents"`
 	BillingPeriod          string             `json:"billing_period"`
+	PricingMode            string             `json:"pricing_mode"`
+	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
 	Renewable              bool               `json:"renewable"`
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
@@ -590,6 +598,8 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.PermitTypeName,
 		&i.PriceCents,
 		&i.BillingPeriod,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
 		&i.Renewable,
 		&i.RenewalGraceDays,
 		&i.HolderEmail,
@@ -615,6 +625,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
+       pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
        COALESCE(ps.label, '') AS permit_spot_label,
@@ -652,6 +663,8 @@ type GetPermitViewByNumberRow struct {
 	PermitTypeName         string             `json:"permit_type_name"`
 	PriceCents             int32              `json:"price_cents"`
 	BillingPeriod          string             `json:"billing_period"`
+	PricingMode            string             `json:"pricing_mode"`
+	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
 	Renewable              bool               `json:"renewable"`
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
@@ -691,6 +704,8 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.PermitTypeName,
 		&i.PriceCents,
 		&i.BillingPeriod,
+		&i.PricingMode,
+		&i.MinimumChargeCents,
 		&i.Renewable,
 		&i.RenewalGraceDays,
 		&i.HolderEmail,

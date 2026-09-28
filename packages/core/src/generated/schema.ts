@@ -3095,8 +3095,17 @@ export interface components {
              * @description the original application date/time (RFC3339)
              */
             appliedAt?: string | null;
-            /** @description the permit type's price (the expected cost) */
+            /** @description the permit type's price: the whole fee when pricingMode is flat, the RATE PER FOOT when it is per_foot — never show it as the cost without checking pricingMode */
             priceCents?: number;
+            /**
+             * @description how priceCents is interpreted
+             * @enum {string}
+             */
+            pricingMode?: "flat" | "per_foot";
+            /** @description municipal floor for a per_foot type (0 = none); ignored for flat */
+            minimumChargeCents?: number;
+            /** @description what this record's permit fee actually comes to — priceCents for a flat type, rate x vessel length (floored at minimumChargeCents) for per_foot. Computed server-side by the same pure function the grant uses, so the applicant is never shown a different number from the one they are billed. Null when the type is unknown. */
+            estimatedFeeCents?: number | null;
             /** @description the permit type's billing period (one_time|seasonal|annual|…) */
             billingPeriod?: string;
             /** @description the insurance policy linked to the application's vessel (null when none) */

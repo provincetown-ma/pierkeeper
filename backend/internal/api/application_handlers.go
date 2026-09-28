@@ -372,6 +372,15 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 	out.AppliedAt = rec.AppliedAt
 	price := rec.PriceCents
 	out.PriceCents = &price
+	// PriceCents is the RATE on a per-foot type, so the page must never render it as the
+	// cost. EstimatedFeeCents is what this record's vessel actually comes to.
+	if rec.PricingMode != "" {
+		pm := PermitViewPricingMode(rec.PricingMode)
+		out.PricingMode = &pm
+	}
+	minCharge := rec.MinimumChargeCents
+	out.MinimumChargeCents = &minCharge
+	out.EstimatedFeeCents = rec.EstimatedFeeCents
 	if rec.BillingPeriod != "" {
 		bp := rec.BillingPeriod
 		out.BillingPeriod = &bp

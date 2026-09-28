@@ -102,7 +102,13 @@ export default function Apply() {
                   <div className="font-semibold text-slate-800">
                     <Link to={`/apply/${t.slug}`} className="hover:underline">{t.name}</Link>{" "}
                     <span className="font-normal text-slate-500">
-                      · {money(t.priceCents)} {periodLabel(t.billingPeriod)}
+                      {/* On a per-foot type priceCents is the RATE. The card cannot know the
+                          boat yet, so say "per foot" rather than present a rate as the price. */}
+                      · {money(t.priceCents)}
+                      {t.pricingMode === "per_foot" ? " per foot" : ""} {periodLabel(t.billingPeriod)}
+                      {t.pricingMode === "per_foot" && (t.minimumChargeCents ?? 0) > 0
+                        ? ` (minimum ${money(t.minimumChargeCents as number)})`
+                        : ""}
                     </span>
                   </div>
                   {t.description && <p className="text-sm text-slate-500 mt-1">{t.description}</p>}

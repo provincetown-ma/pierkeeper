@@ -424,6 +424,12 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	waitlistFee := in.WaitlistFeeCents
 	wlMode, capMode, capacity, autoOffer := in.WaitlistMode, in.CapacityMode, in.Capacity, in.WaitlistAutoOffer
 	expMode, expInterval, renewable, graceDays := in.ExpirationMode, in.ExpirationIntervalMonths, in.Renewable, in.RenewalGraceDays
+	// Vessel requirement + per-foot pricing. These were once omitted here while Create
+	// passed them, so the builder's "How it's priced" and "Minimum charge" were parsed,
+	// validated, and then silently dropped: the COALESCE in UpdatePermitType left the
+	// columns untouched and the type stayed flat. The built-in mooring type is only ever
+	// edited, never created, so a mooring permit could never be priced per foot at all.
+	requiresVessel, pricingMode, minimumCharge := in.RequiresVessel, in.PricingMode, in.MinimumChargeCents
 	fields, spots := in.Fields, in.Spots
 	// Carry the slug through only when the client sent one — omitting it leaves the slug
 	// unchanged (a rename without a slug keeps the existing slug).
@@ -436,6 +442,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
+		RequiresVessel: &requiresVessel, PricingMode: &pricingMode, MinimumChargeCents: &minimumCharge,
 		Fields: &fields, Spots: &spots,
 	})
 	switch {

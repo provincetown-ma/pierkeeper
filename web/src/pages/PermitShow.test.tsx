@@ -43,6 +43,11 @@ const grantedView = {
   renewalGraceDays: 0,
   appliedAt: "2026-01-02T15:04:05Z",
   priceCents: 12000,
+  // The server computes the fee; the page must render THAT, never priceCents (which is the
+  // rate on a per-foot type). Keep the fixture shaped like the real response.
+  pricingMode: "flat",
+  minimumChargeCents: 0,
+  estimatedFeeCents: 12000,
   billingPeriod: "seasonal",
   insurance: {
     insuredName: "Jane B. Trust",
@@ -135,6 +140,29 @@ describe("PermitShow", () => {
     // thread. Wait for it: otherwise that fetch lands after afterEach has reset the
     // handlers, and MSW's "error" strategy turns it into an unhandled rejection.
     expect(await screen.findByRole("button", { name: "Message the harbormaster" })).toBeInTheDocument();
+  });
+
+  it("shows a per-foot permit's real cost, not the per-foot rate", async () => {
+    // A 90 ft boat on an $8/ft mooring owes $720. The page showed "$8.00" until the server
+    // started computing the fee, because priceCents is the RATE on a per-foot type.
+    mountKey("MOOR-9", {
+      ...grantedView,
+      permitNumber: "MOOR-9",
+      permitTypeName: "Mooring permit",
+      priceCents: 800,
+      pricingMode: "per_foot",
+      minimumChargeCents: 20000,
+      vesselLoaFt: 90,
+      estimatedFeeCents: 72000,
+    });
+    expect(await screen.findByText("Permit fee")).toBeInTheDocument();
+    expect(screen.getByText(/\$720\.00/)).toBeInTheDocument();
+    // The rate is still shown, as the explanation of where $720 came from.
+    expect(screen.getByText(/\$8\.00 per foot/)).toBeInTheDocument();
+    expect(screen.getByText(/× 90 ft/)).toBeInTheDocument();
+    expect(screen.getByText(/minimum \$200\.00/)).toBeInTheDocument();
+    // The rate must never stand alone as the cost.
+    expect(screen.queryByText("$8.00 / Seasonal")).not.toBeInTheDocument();
   });
 
   it("shows a Review-your-information section with an add-insurance prompt to the holder", async () => {

@@ -789,16 +789,16 @@ func (e PermitTypeInputExpirationMode) Valid() bool {
 
 // Defines values for PermitTypeInputPricingMode.
 const (
-	Flat    PermitTypeInputPricingMode = "flat"
-	PerFoot PermitTypeInputPricingMode = "per_foot"
+	PermitTypeInputPricingModeFlat    PermitTypeInputPricingMode = "flat"
+	PermitTypeInputPricingModePerFoot PermitTypeInputPricingMode = "per_foot"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputPricingMode enum.
 func (e PermitTypeInputPricingMode) Valid() bool {
 	switch e {
-	case Flat:
+	case PermitTypeInputPricingModeFlat:
 		return true
-	case PerFoot:
+	case PermitTypeInputPricingModePerFoot:
 		return true
 	default:
 		return false
@@ -844,6 +844,24 @@ func (e PermitTypeInputWaitlistMode) Valid() bool {
 	case PermitTypeInputWaitlistModeNone:
 		return true
 	case PermitTypeInputWaitlistModeWhenFull:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PermitViewPricingMode.
+const (
+	PermitViewPricingModeFlat    PermitViewPricingMode = "flat"
+	PermitViewPricingModePerFoot PermitViewPricingMode = "per_foot"
+)
+
+// Valid indicates whether the value is a known member of the PermitViewPricingMode enum.
+func (e PermitViewPricingMode) Valid() bool {
+	switch e {
+	case PermitViewPricingModeFlat:
+		return true
+	case PermitViewPricingModePerFoot:
 		return true
 	default:
 		return false
@@ -2566,6 +2584,9 @@ type PermitView struct {
 	// Conditional granted while the holder's required profile was incomplete
 	Conditional *bool `json:"conditional,omitempty"`
 
+	// EstimatedFeeCents what this record's permit fee actually comes to — priceCents for a flat type, rate x vessel length (floored at minimumChargeCents) for per_foot. Computed server-side by the same pure function the grant uses, so the applicant is never shown a different number from the one they are billed. Null when the type is unknown.
+	EstimatedFeeCents *int `json:"estimatedFeeCents,omitempty"`
+
 	// FieldValues the type's custom field values
 	FieldValues map[string]interface{} `json:"fieldValues"`
 
@@ -2578,6 +2599,9 @@ type PermitView struct {
 	// Insurance the insurance policy linked to the application's vessel (null when none)
 	Insurance *PermitInsurance `json:"insurance,omitempty"`
 	Location  *PermitLocation  `json:"location,omitempty"`
+
+	// MinimumChargeCents municipal floor for a per_foot type (0 = none); ignored for flat
+	MinimumChargeCents *int `json:"minimumChargeCents,omitempty"`
 
 	// Outstanding required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)
 	Outstanding *[]OutstandingItem `json:"outstanding,omitempty"`
@@ -2598,8 +2622,11 @@ type PermitView struct {
 	// Phase application | granted
 	Phase string `json:"phase"`
 
-	// PriceCents the permit type's price (the expected cost)
+	// PriceCents the permit type's price: the whole fee when pricingMode is flat, the RATE PER FOOT when it is per_foot — never show it as the cost without checking pricingMode
 	PriceCents *int `json:"priceCents,omitempty"`
+
+	// PricingMode how priceCents is interpreted
+	PricingMode *PermitViewPricingMode `json:"pricingMode,omitempty"`
 
 	// Reference human-readable application reference (e.g. 2026-0001), when in the application phase
 	Reference *string `json:"reference,omitempty"`
@@ -2617,6 +2644,9 @@ type PermitView struct {
 	VesselName       *string  `json:"vesselName,omitempty"`
 	VesselType       *string  `json:"vesselType,omitempty"`
 }
+
+// PermitViewPricingMode how priceCents is interpreted
+type PermitViewPricingMode string
 
 // PickerUser defines model for PickerUser.
 type PickerUser struct {

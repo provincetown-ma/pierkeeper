@@ -65,6 +65,62 @@ func TestPermitTypeVesselPricingE2E(t *testing.T) {
 	if c := admin.post("/api/v1/admin/permit-types", negMin).StatusCode; c != 400 {
 		t.Fatalf("negative minimum: want 400, got %d", c)
 	}
+
+	// 5. UPDATE must persist these too. The update handler once parsed and validated them
+	//    and then dropped them, so the COALESCE left the columns untouched and a type
+	//    stayed flat however the builder was set. Switch the flat Dock Box to per-foot.
+	var box struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.get("/api/v1/admin/permit-types/by-slug/dock-box"), &box)
+	updated := obj(
+		"name", "Dock Box", "priceCents", 800, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "none",
+		"requiresVessel", true, "pricingMode", "per_foot", "minimumChargeCents", 20000,
+	)
+	var afterPut struct {
+		RequiresVessel     bool   `json:"requiresVessel"`
+		PricingMode        string `json:"pricingMode"`
+		MinimumChargeCents int    `json:"minimumChargeCents"`
+	}
+	decode(t, admin.put("/api/v1/admin/permit-types/"+box.ID, updated), &afterPut)
+	if !afterPut.RequiresVessel || afterPut.PricingMode != "per_foot" || afterPut.MinimumChargeCents != 20000 {
+		t.Fatalf("update dropped the vessel/pricing fields: %+v", afterPut)
+	}
+	// Re-read rather than trust the PUT response, so a stale echo cannot hide a lost write.
+	var reread struct {
+		RequiresVessel     bool   `json:"requiresVessel"`
+		PricingMode        string `json:"pricingMode"`
+		MinimumChargeCents int    `json:"minimumChargeCents"`
+	}
+	decode(t, admin.get("/api/v1/admin/permit-types/by-slug/dock-box"), &reread)
+	if !reread.RequiresVessel || reread.PricingMode != "per_foot" || reread.MinimumChargeCents != 20000 {
+		t.Fatalf("per-foot pricing did not persist: %+v", reread)
+	}
+
+	// 6. The built-in mooring type is SEEDED, never created, so editing is the only way it
+	//    can ever be priced per foot. This is the case the municipality actually hit.
+	var mooring struct {
+		ID   string `json:"id"`
+		Slug string `json:"slug"`
+	}
+	decode(t, admin.get("/api/v1/admin/permit-types/by-slug/mooring-permit"), &mooring)
+	moorUpdate := obj(
+		"name", "Mooring permit", "priceCents", 800, "glCodeId", gl, "active", true,
+		"billingPeriod", "seasonal", "spatialMode", "mooring",
+		"requiresVessel", true, "pricingMode", "per_foot", "minimumChargeCents", 20000,
+	)
+	if c := admin.put("/api/v1/admin/permit-types/"+mooring.ID, moorUpdate).StatusCode; c != 200 {
+		t.Fatalf("mooring per-foot update: want 200, got %d", c)
+	}
+	var moorAfter struct {
+		PricingMode        string `json:"pricingMode"`
+		MinimumChargeCents int    `json:"minimumChargeCents"`
+	}
+	decode(t, admin.get("/api/v1/admin/permit-types/by-slug/mooring-permit"), &moorAfter)
+	if moorAfter.PricingMode != "per_foot" || moorAfter.MinimumChargeCents != 20000 {
+		t.Fatalf("the built-in mooring type could not be priced per foot: %+v", moorAfter)
+	}
 }
 
 // The BOATER-facing read must carry requiresVessel/pricingMode, not just the admin one.
