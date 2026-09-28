@@ -2689,22 +2689,43 @@ slice adds its checklist entries there in the same change (convention #12 applie
   with `backend/seed/prod_ptown.sql` (ptown demo tenant) + a staging-only admin
   identity. Prod identities/credentials don't exist there, so no real user can log into
   staging with their production password (fresh accounts only).
-- **Hosts:** apex/`PLATFORM_HOST` = `web-staging-9cb1.up.railway.app` (the generated
-  Railway domain — always routable); tenant = `provincetown-staging.harbormaster.boats`
-  (custom domain on the staging service; needs the CNAME + `_railway-verify` TXT in DNS
-  — exact-match beats prod's `*.harbormaster.boats` wildcard once verified).
+- **Hosts (restructured 2026-09-28 to MIRROR production exactly):** apex/`PLATFORM_HOST` =
+  **`staging.harbormaster.boats`**; tenants are its first-level subdomains, e.g.
+  **`provincetown.staging.harbormaster.boats`**. Both are custom domains on the staging
+  service (`staging.harbormaster.boats` + the wildcard `*.staging.harbormaster.boats`),
+  the same shape as production's `harbormaster.boats` + `*.harbormaster.boats`.
+  **Keep the municipality label identical to production and change only the parent**, so
+  every per-environment difference is one substitution (`harbormaster.boats` ↔
+  `staging.harbormaster.boats`) and the two configurations can be compared by eye. The
+  wildcard means **adding a municipality to staging needs no DNS work** — insert a
+  `tenant_domains` row and it serves, exactly as in production.
+  **Why this replaced `provincetown-staging.harbormaster.boats`:** that host is a
+  first-level subdomain of `harbormaster.boats`, so it sits INSIDE production's
+  `*.harbormaster.boats` wildcard and reaches staging only because an exact-match custom
+  domain beats a wildcard — delete the custom domain and the host silently resolves to
+  PRODUCTION. Under the new scheme every tenant host is two levels deep, where production's
+  wildcard can never match it. (`staging.harbormaster.boats` itself still relies on
+  exact-match winning; only a separate registrable domain would remove that, which is not
+  worth another domain, certificate and email sender domain.) The old tenant host + the
+  Railway-generated domain still resolve during the transition; the old host's
+  `tenant_domains` row is retained but **not primary**.
+  **There is NO staging-specific code, and none is needed** — the only environment branch
+  in the whole codebase is `Config.IsProduction()`, which picks the URL scheme and the
+  session-cookie `Secure` flag. Tenancy resolves a host by looking it up in
+  `tenant_domains`, so hostnames are DATA. Keep it that way: when something must differ per
+  deployment, make it a config VALUE (`EMAIL_ALLOWLIST` is the model — a general capability
+  that is simply empty in production), never a branch on the environment's name.
 - **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is the sandbox `sk_test_…`;
   `STRIPE_PUBLISHABLE_KEY` is the matching platform sandbox `pk_test_…`;
   `STRIPE_WEBHOOK_SECRET` is from the dedicated v1 Connected-accounts destination pointed
-  at `https://web-staging-9cb1.up.railway.app/api/v1/webhooks/stripe`, while
+  at `https://staging.harbormaster.boats/api/v1/webhooks/stripe`, while
   `STRIPE_V2_WEBHOOK_SECRET` is from a separate Accounts v2 **Your account / thin payload**
   destination pointed at `/api/v1/webhooks/stripe-v2`. Connect onboarding creates TEST
   Accounts v2 merchants with full Stripe Dashboard access (fake bank/identity data per
   Stripe test docs). Every key and signing secret is staging-only.
 - **Email ON, but bounded by the allowlist (since 2026-09-28).** Staging sends through its
   **own Postmark server** ("HBDB Staging", id 21043734) with its own `POSTMARK_API_TOKEN`,
-  its **own webhook** (id **25900945** → `https://web-staging-9cb1.up.railway.app/api/v1/
-  webhooks/postmark`, `MessageStream:"outbound"`, all five triggers, basic auth `postmark` /
+  its **own webhook** (id **25900945** → `https://staging.harbormaster.boats/api/v1/webhooks/postmark`, `MessageStream:"outbound"`, all five triggers, basic auth `postmark` /
   `POSTMARK_WEBHOOK_SECRET`; open + link tracking enabled on the server), and the sender
   **`no-reply@staging.harbormaster.boats`** in `EMAIL_FROM` — never production's server,
   token or sender, because sender signatures are per Postmark ACCOUNT, so a staging bounce
