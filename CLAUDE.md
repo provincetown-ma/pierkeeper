@@ -214,6 +214,19 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     appear (spinner gone) before interacting or asserting. Unit-testing individual components is
     discouraged (low value, high maintenance). The gate is `go test ./...` + `pnpm --filter web test`
     + `pnpm --filter web build`.
+    **The wait budget is set centrally, and 1000ms is not enough.** Testing Library's default
+    `findBy*` timeout is 1s, but these are INTEGRATION tests: each mounts a page with its real
+    providers and waits on an MSW round-trip, so on a quiet machine the median test already runs
+    ~680ms with a p90 of ~1.4s. The suite therefore sat ON the default, and any load — a second
+    suite, a database, a busy laptop — pushed a RANDOM subset over it. That produced failures
+    that moved between files run to run (AdminFinances, Municipalities, PermitShow, InvoiceShow,
+    Harbor nav) and passed when run alone, which is the signature of too tight a budget, NOT of
+    broken pages. `src/test/setup.ts` sets `configure({ asyncUtilTimeout: 5000 })` and
+    `vitest.config.ts` sets `testTimeout`/`hookTimeout` to 15000 (a test must outlive the longest
+    wait inside it, or it dies before the useful "Unable to find X" + DOM dump is printed).
+    This hides nothing: a wait ends the moment the element appears, so a passing test costs no
+    extra time, and an element that never renders still never renders. **Do not "fix" a moving
+    failure by retrying it or by adding a sleep** — measure the durations first.
 18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
     the form looking exactly as it did before, so the person cannot tell later whether the
     change was kept. Every form therefore changes state on success, by kind:
@@ -1683,6 +1696,13 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     and computing it in each is how they drift. `PermitShow` renders it with the rate
     beneath as the explanation; the Apply card says "per foot" (it cannot know the boat yet,
     so it must not present a rate as a price).
+  - **A zero balance has TWO meanings, and the page must not confuse them.** Charges are
+    raised at GRANT, so a submitted application has none: zero there means "not billed yet",
+    not "settled". `PermitShow` therefore branches on `charges.length`, not on the balance
+    alone — balance > 0 → "Balance due" (amber); zero WITH charges → "Paid up — $0.00"
+    (green); zero with NO charges → "Nothing due yet" (slate) plus "The harbormaster raises
+    this fee when your application is approved." It previously said "Paid up" in green for an
+    application the harbormaster had not even seen.
   - **`CreatePermitType` normalizes an empty `pricing_mode` to `flat`**
     (`COALESCE(NULLIF(...,''),'flat')`): the mooring seeder omits it, and an empty string
     overrides the column default and trips the CHECK, which broke tenant creation entirely.

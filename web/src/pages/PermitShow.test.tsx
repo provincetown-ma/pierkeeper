@@ -142,6 +142,43 @@ describe("PermitShow", () => {
     expect(await screen.findByRole("button", { name: "Message the harbormaster" })).toBeInTheDocument();
   });
 
+  it("does not claim an unbilled application is paid up", async () => {
+    // Charges are raised at GRANT. A submitted application has none, so a zero balance
+    // means "not billed yet", not "settled" — saying "Paid up" told an applicant their
+    // permit was square before the harbormaster had even seen it.
+    mountKey("77777777-7777-7777-7777-777777777777", {
+      phase: "application",
+      applicationId: "77777777-7777-7777-7777-777777777777",
+      reference: "2026-0005",
+      permitTypeName: "Mooring permit",
+      status: "submitted",
+      conditional: false,
+      priceCents: 800,
+      pricingMode: "per_foot",
+      minimumChargeCents: 0,
+      vesselLoaFt: 90,
+      estimatedFeeCents: 72000,
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+    });
+    expect(await screen.findByText("Nothing due yet")).toBeInTheDocument();
+    expect(screen.queryByText(/Paid up/)).not.toBeInTheDocument();
+    expect(screen.getByText(/nothing to pay yet/i)).toBeInTheDocument();
+    // The estimate still shows, so the applicant knows what it will come to.
+    expect(screen.getByText(/\$720\.00/)).toBeInTheDocument();
+  });
+
+  it("still says paid up once a charge exists and is settled", async () => {
+    mountKey("PAID-1", {
+      ...grantedView,
+      permitNumber: "PAID-1",
+      balanceCents: 0,
+      charges: [{ ...grantedView.charges[0], status: "paid" }],
+    });
+    expect(await screen.findByText("Paid up — $0.00")).toBeInTheDocument();
+  });
+
   it("shows a per-foot permit's real cost, not the per-foot rate", async () => {
     // A 90 ft boat on an $8/ft mooring owes $720. The page showed "$8.00" until the server
     // started computing the fee, because priceCents is the RATE on a per-foot type.

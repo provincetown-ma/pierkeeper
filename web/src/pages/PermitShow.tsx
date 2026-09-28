@@ -316,17 +316,32 @@ export default function PermitShow() {
           )}
           <div className="flex items-baseline justify-between px-4 py-3 border-b">
             <span className="text-sm font-medium text-slate-600">
-              {view.balanceCents > 0 ? "Balance due" : "Balance"}
+              {/* Three states, not two. A zero balance with NO charges has not been paid —
+                  nothing has been billed yet, because the fee is raised at grant. Saying
+                  "Paid up" there tells an applicant their permit is settled when the
+                  harbormaster has not even approved it. */}
+              {view.balanceCents > 0 ? "Balance due" : charges.length > 0 ? "Balance" : "Nothing due yet"}
             </span>
             <span
               className="text-xl font-bold"
-              style={{ color: view.balanceCents > 0 ? "#b45309" : "#15803d" }}
+              style={{
+                color:
+                  view.balanceCents > 0 ? "#b45309" : charges.length > 0 ? "#15803d" : "#475569",
+              }}
             >
-              {view.balanceCents > 0 ? money(view.balanceCents) : "Paid up — $0.00"}
+              {view.balanceCents > 0
+                ? money(view.balanceCents)
+                : charges.length > 0
+                  ? "Paid up — $0.00"
+                  : "$0.00"}
             </span>
           </div>
           {charges.length === 0 ? (
-            <p className="px-4 py-3 text-slate-500">No charges for this permit.</p>
+            <p className="px-4 py-3 text-slate-500">
+              {granted
+                ? "No charges for this permit."
+                : "The harbormaster raises this fee when your application is approved. There is nothing to pay yet."}
+            </p>
           ) : (
             <ul className="divide-y">
               {charges.map((c: Charge) => (
