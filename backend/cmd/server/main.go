@@ -59,6 +59,11 @@ func main() {
 	} else {
 		log.Println("email: POSTMARK_API_TOKEN unset — links will be logged, not sent")
 	}
+	// An allowlist bounds who this deployment may email. Empty (production) wraps nothing.
+	if wrapped := auth.NewAllowlistMailer(mailer, cfg.EmailAllowlist); wrapped != mailer {
+		mailer = wrapped
+		log.Printf("email: allowlist active — only %s will be mailed, everything else is logged", cfg.EmailAllowlist)
+	}
 
 	scheme := "http"
 	if cfg.IsProduction() {

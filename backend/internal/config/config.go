@@ -17,6 +17,12 @@ type Config struct {
 	// Set the same value as the basic-auth password on the Postmark webhook config. Empty ⇒ the
 	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
 	PostmarkWebhookSecret string
+	// EmailAllowlist bounds who this deployment may email, as a comma-separated list of
+	// addresses ("dockmaster@town.example.gov") or domains ("@harbormaster.boats").
+	// EMPTY means no restriction, which is production's setting. Staging sets it, because
+	// that site is public and its anonymous apply form mails whatever address a visitor
+	// types — without it a stranger could send mail from our sending domain.
+	EmailAllowlist string
 
 	// Stripe (finance module). StripeSecretKey may be a full secret key (sk_) or a
 	// restricted key (rk_) with Accounts v2, Account Sessions, Checkout Sessions, and
@@ -54,6 +60,7 @@ func Load() Config {
 		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
+		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
 		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),

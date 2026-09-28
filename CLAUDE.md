@@ -406,7 +406,18 @@ Key mechanics (`backend/internal/auth`):
   claim and forgot-password; tokens are single-use, expiring, **identity-wide** (consumable at any
   host), and never issued for deactivated identities.
 - **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
-  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. All transactional mail is
+  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. **`AllowlistMailer`
+  (`internal/auth/allowlist.go`) wraps whichever one is chosen** and bounds who this
+  deployment may email: **`EMAIL_ALLOWLIST`** is a comma-separated list of addresses
+  (`dockmaster@town.example.gov`) or domains (`@harbormaster.boats`, or the bare domain).
+  **Empty ⇒ no restriction and no wrapper**, which is production's setting, so production
+  behavior is unchanged. A blocked message is **logged in full and reported as sent**
+  (`"", nil`) — every caller treats mail as best-effort, so returning an error would be
+  logged as a real failure, and the full log is how a tester reads a claim or reset link
+  for an address that is not on the list. **Any public non-production deployment MUST set
+  it:** the anonymous apply form emails whatever address a visitor types, so an unguarded
+  staging site lets a stranger send mail from our sending domain and spend the reputation
+  the municipalities' real mail depends on. All transactional mail is
   rendered by **`internal/email`** (`email.Render(Message)` → branded, inline-styled,
   email-client-safe HTML + a plaintext alternative that keeps link URLs). The package has
   no auth/applications deps (no import cycle). **Branding is per-municipality:** auth mail
@@ -2686,9 +2697,17 @@ slice adds its checklist entries there in the same change (convention #12 applie
   destination pointed at `/api/v1/webhooks/stripe-v2`. Connect onboarding creates TEST
   Accounts v2 merchants with full Stripe Dashboard access (fake bank/identity data per
   Stripe test docs). Every key and signing secret is staging-only.
-- **Email OFF:** `POSTMARK_API_TOKEN`/`POSTMARK_WEBHOOK_SECRET` are empty → LogMailer —
-  staging never emails real people; claim/reset links print to the staging deploy logs
-  (`railway logs` / dashboard, environment staging).
+- **Email ON, but bounded by the allowlist (since 2026-09-28).** Staging sends through its
+  **own Postmark server** ("HBDB Staging", id 21043734) with its own `POSTMARK_API_TOKEN`,
+  its own webhook, and a **staging sender** in `EMAIL_FROM` — never production's server,
+  token or sender, because sender signatures are per Postmark ACCOUNT, so a staging bounce
+  would otherwise land on the reputation production's municipal mail depends on.
+  **`EMAIL_ALLOWLIST` must stay set on staging** (see the allowlist under Auth → Email):
+  staging is reachable by anyone and its anonymous apply form emails whatever address a
+  visitor types. Anything off the list is logged in full instead of sent, so claim/reset
+  links for other addresses still appear in the staging deploy logs (`railway logs` /
+  dashboard, environment staging) exactly as they did under LogMailer. Leaving
+  `POSTMARK_API_TOKEN` empty still falls back to LogMailer and remains a safe state.
 - **DB access:** TCP proxy `altaria.proxy.rlwy.net:32689` → staging `harbor-db:5432`
   (password = the env's `DATABASE_URL`). Staging's postgres + harbor_app passwords were
   **rotated on 2026-09-18** (no longer shared with prod); current values live only in the
@@ -2748,7 +2767,9 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `APP_DATABASE_URL` (harbor_app), `HARBOR_APP_DB_PASSWORD`, `PLATFORM_HOST`,
   `ALLOWED_ORIGINS`, `EMAIL_FROM` (+ `POSTMARK_API_TOKEN` for real email; unset → dev
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
-  the webhook 503s / tracking ingest disabled — see "Email delivery tracking"). `PORT` is
+  the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
+  **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
+  on any public non-production deployment — see the allowlist under Auth → Email). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the
