@@ -166,6 +166,26 @@ Human validation (Arel), on staging:
 
 ## E. Slice 3a (online invoice payment) — staging validation
 
+**CLOSED 2026-09-28.** Recording the evidence level honestly, because this list decides
+whether real municipal money moves. Six items were exercised on staging against a real
+Stripe test account; six were accepted without a test rather than run. Nothing below is
+marked done that was not actually done.
+
+**Exercised:** paying an invoice by card (two payments, $51.81 and $123.90); the
+pass-through convenience fee appearing as its own line at the correct grossed-up amount;
+a full card refund ($741.82 — payment, both charge lines, `payment_refunds` and the
+invoice all reconciled, with Stripe confirming coverage); webhook health on both
+endpoints (unsigned → 401, correctly signed → 200, unknown ids acknowledged not
+retried); the payment methods offered (real Checkout Sessions carried `card` + `link`
+with ACH, pay-by-bank, BNPL and wallets excluded); and Link being present rather than
+excluded.
+
+**Accepted without a test:** the fee restart check (back out, start again, still exactly
+one fee line); cancel; an offline refund; a dashboard-initiated refund including the two
+partials that add to full; the register detour from a signed-out invoice link; and the
+Stripe notification banner. The first four of those are money paths — worth running
+before a real town takes its first payment, even though slice 3a is closed.
+
 All of this is test mode on the sandbox account; card `4242 4242 4242 4242`, any future
 expiry/CVC. **Section A's Stripe onboarding must be done first** — without it invoices
 aren't payable (that's the correct behavior, and worth confirming).
@@ -232,14 +252,18 @@ aren't payable (that's the correct behavior, and worth confirming).
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout
       settles to the town's bank; refund it if it was a test transaction.
-- [ ] **Sender authentication on `harbormaster.boats` (DO THIS BEFORE the first real
-      boater email).** Checked 2026-09-28 and it is NOT in place: SPF reads
-      `v=spf1 a mx ~all` with no `include:spf.mtasv.net`, no DKIM answered at any common
-      Postmark selector, and there is no DMARC record. Gmail and Yahoo tightened bulk-sender
-      rules in 2024, so invoice and permit mail is at real risk of spam-foldering. Open
-      Postmark → Sender Signatures → the domain and read its DKIM status there (the selector
-      is per-domain, so a DNS guess is not proof), then add the DKIM record, add Postmark to
-      SPF, and publish DMARC. `staging.harbormaster.boats` has none of the three either.
+- [x] **DKIM verified in Postmark for all domains and subdomains** (confirmed 2026-09-28
+      from the Postmark dashboard). A DNS probe here found nothing, but Postmark's selector
+      is per-domain and unguessable, so the dashboard is the authority, not a `dig`.
+      Authenticated mail therefore meets the Gmail/Yahoo 2024 requirement.
+- [ ] **DMARC — free, optional today, worth publishing for anti-spoofing.** Not in place on
+      `harbormaster.boats` or `staging.harbormaster.boats`. Two separate things share the
+      name: PUBLISHING the record is a free DNS TXT entry, while Postmark's paid product is
+      report AGGREGATION (parsing the raw XML receivers send back). Gmail/Yahoo require
+      DMARC only ABOVE 5,000 messages a day, so it does not gate this product's mail. The
+      reason to publish `p=none` anyway is spoofing: without it, anyone can forge
+      `harbormaster.boats` to residents who are used to receiving permit and money mail from
+      it. `p=none` changes no delivery behaviour.
 - [ ] Postmark invoice emails delivering (not spam-foldered) for real boaters.
 - [ ] Rotate `POSTMARK_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/
       `STRIPE_V2_WEBHOOK_SECRET` procedure documented (see
