@@ -23,6 +23,10 @@ type Config struct {
 	// that site is public and its anonymous apply form mails whatever address a visitor
 	// types — without it a stranger could send mail from our sending domain.
 	EmailAllowlist string
+	// EnvironmentBanner names this deployment on every page (a fixed red bar). EMPTY in
+	// production; set on staging so a non-technical reviewer can never mistake one for the
+	// other. A value, never a branch on the environment's name.
+	EnvironmentBanner string
 
 	// Stripe (finance module). StripeSecretKey may be a full secret key (sk_) or a
 	// restricted key (rk_) with Accounts v2, Account Sessions, Checkout Sessions, and
@@ -61,6 +65,7 @@ func Load() Config {
 		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
+		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
 		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
 		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),

@@ -20,7 +20,7 @@ import (
 //
 // Middleware order matters: session load → tenant resolution → identity (binds the
 // session to the host) → CSRF. Handlers read tenant + identity from context only.
-func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string) http.Handler {
+func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string, envBanner string) http.Handler {
 	// The wrapper parses path/query params then calls the strict handler.
 	//
 	// Both generated defaults write err.Error() as PLAIN TEXT and log nothing, so a
@@ -295,7 +295,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	// Everything that isn't an API route serves the embedded SPA (static assets +
 	// index.html fallback). chi calls NotFound only when no route matched, so the
 	// /api/v1/* routes above always take precedence.
-	r.NotFound(webui.Handler().ServeHTTP)
+	r.NotFound(webui.Handler(envBanner).ServeHTTP)
 
 	return r
 }

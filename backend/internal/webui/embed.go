@@ -29,7 +29,11 @@ const (
 // routes. Register it as chi's NotFound handler so /api/v1 routes always take
 // precedence. The index.html head is rewritten per request (renderHead) so link
 // previews are absolute and municipality-branded.
-func Handler() http.Handler {
+// Handler serves the embedded SPA. banner is the environment banner text: when non-empty
+// every page gets a fixed red bar naming the environment. It is a VALUE, not a branch on the
+// environment's name — production simply leaves it empty (see CLAUDE.md, Auth → Email for the
+// same pattern). Non-technical reviewers could not tell staging from production otherwise.
+func Handler(banner string) http.Handler {
 	sub, err := fs.Sub(assets, "public")
 	if err != nil {
 		panic(err)
@@ -68,7 +72,7 @@ func Handler() http.Handler {
 		// this host (the tenant was resolved by tenancy.Middleware upstream).
 		tenant, _ := tenancy.FromContext(r.Context())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant))
+		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant, banner))
 	})
 }
 
@@ -152,7 +156,7 @@ func segMatch(pattern, segs []string) bool {
 // renderHead rewrites the embedded index.html head for this request: og:url → the actual
 // deep link, og:image/base → this origin, and the title + description → page-specific
 // (known route) or the per-host municipality default (root / unknown path).
-func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant) []byte {
+func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant, banner string) []byte {
 	// 1. og:url → the actual deep link. MUST precede the base→origin pass (which would
 	//    otherwise consume this anchor and leave og:url at the bare origin). `path` already
 	//    has a leading slash, so it's origin+path (origin has no trailing slash).
@@ -179,7 +183,23 @@ func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant) []byt
 		out = bytes.ReplaceAll(out, []byte(defaultDesc), []byte(desc))
 	}
 	// Root / unknown on the apex: leave the index.html defaults (marketing).
-	return out
+	return injectBanner(out, banner)
+}
+
+// injectBanner puts a fixed bar above the app naming this environment. It is rendered by the
+// SERVER, ahead of the React bundle, so it is on screen from the first paint and cannot be
+// missed while a page loads. pointer-events:none means it never swallows a click on whatever
+// sits beneath it, and being fixed it shifts no layout, so the full-bleed harbour map is
+// unaffected. Empty banner = nothing injected, which is production.
+func injectBanner(out []byte, banner string) []byte {
+	if strings.TrimSpace(banner) == "" {
+		return out
+	}
+	bar := `<div style="position:fixed;top:0;left:0;right:0;z-index:2147483647;` +
+		`background:#dc2626;color:#fff;font:700 12px/22px system-ui,sans-serif;` +
+		`height:22px;text-align:center;letter-spacing:.08em;pointer-events:none">` +
+		html.EscapeString(strings.ToUpper(strings.TrimSpace(banner))) + `</div>`
+	return bytes.Replace(out, []byte(`<div id="root">`), []byte(bar+`<div id="root">`), 1)
 }
 
 // requestOrigin reconstructs the public origin (scheme://host); Railway terminates TLS

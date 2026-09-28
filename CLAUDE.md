@@ -2816,7 +2816,9 @@ slice adds its checklist entries there in the same change (convention #12 applie
   LogMailer), `POSTMARK_WEBHOOK_SECRET` (basic-auth password for the open/click webhook; unset →
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
-  on any public non-production deployment — see the allowlist under Auth → Email). `PORT` is
+  on any public non-production deployment — see the allowlist under Auth → Email),
+  **`ENVIRONMENT_BANNER`** (names this deployment in a fixed red bar on every page; EMPTY in
+  production). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the

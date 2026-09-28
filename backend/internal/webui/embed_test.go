@@ -17,7 +17,7 @@ const sampleIndex = `<title>HarborMaster — municipal harbor and mooring manage
 	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
 func TestRenderHeadApex(t *testing.T) {
-	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/", nil))
+	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/", nil, ""))
 	// no tenant: title/description stay default
 	if !strings.Contains(out, "HarborMaster — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
@@ -29,7 +29,7 @@ func TestRenderHeadApex(t *testing.T) {
 
 func TestRenderHeadTenant(t *testing.T) {
 	tn := &tenancy.Tenant{Name: "Provincetown"}
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/", tn))
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/", tn, ""))
 
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("tenant title not injected: %s", out)
@@ -48,7 +48,7 @@ func TestRenderHeadTenant(t *testing.T) {
 
 func TestRenderHeadPerPathTenant(t *testing.T) {
 	tn := &tenancy.Tenant{Name: "Provincetown"}
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels", tn))
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels", tn, ""))
 	if !strings.Contains(out, "My vessels · Provincetown") {
 		t.Fatalf("per-path title missing: %s", out)
 	}
@@ -72,12 +72,12 @@ func TestRenderHeadPerPathTenant(t *testing.T) {
 func TestRenderHeadDynamicAndTrailingSlash(t *testing.T) {
 	tn := &tenancy.Tenant{Name: "Provincetown"}
 	// dynamic route: slug NOT resolved → static "Apply for a permit".
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/apply/kayak-racks", tn))
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/apply/kayak-racks", tn, ""))
 	if !strings.Contains(out, "Apply for a permit · Provincetown") {
 		t.Fatalf("dynamic route title: %s", out)
 	}
 	// trailing slash decorates the same as the bare path.
-	out2 := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels/", tn))
+	out2 := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels/", tn, ""))
 	if !strings.Contains(out2, "My vessels · Provincetown") {
 		t.Fatalf("trailing slash not trimmed: %s", out2)
 	}
@@ -86,12 +86,12 @@ func TestRenderHeadDynamicAndTrailingSlash(t *testing.T) {
 func TestRenderHeadUnknownAndApexPath(t *testing.T) {
 	tn := &tenancy.Tenant{Name: "Provincetown"}
 	// unknown path on a tenant host → host default (marketing title).
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/nope", tn))
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/nope", tn, ""))
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("unknown path should fall back to host default: %s", out)
 	}
 	// per-path on the APEX (no tenant) → "· HarborMaster".
-	apex := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/account/vessels", nil))
+	apex := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/account/vessels", nil, ""))
 	if !strings.Contains(apex, "My vessels · HarborMaster") {
 		t.Fatalf("apex per-path title: %s", apex)
 	}

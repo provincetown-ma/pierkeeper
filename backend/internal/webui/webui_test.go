@@ -9,7 +9,7 @@ import (
 )
 
 func TestServesIndexAndFallback(t *testing.T) {
-	h := webui.Handler()
+	h := webui.Handler("")
 
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
