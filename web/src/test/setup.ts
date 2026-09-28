@@ -1,19 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { server } from "./server";
-
-// ── findBy* budget ─────────────────────────────────────────────────────────
-// Testing Library waits 1000ms by default. These are integration tests: each one mounts a
-// page with its real providers and waits on an MSW round-trip, and on a quiet machine the
-// median already runs ~680ms with a p90 of ~1.4s. The suite therefore sat ON the default,
-// and any load — a second suite, a database, a busy laptop — pushed a RANDOM subset over
-// it. Failures moved between files run to run and every one passed when run alone, which
-// is the signature of a budget that is too tight, not of broken pages.
-//
-// 5s costs nothing when a test passes: the wait ends as soon as the element appears. It
-// only lengthens a genuine failure, which still fails, because an element that never
-// renders never renders.
-configure({ asyncUtilTimeout: 5000 });
 
 // ── jsdom polyfills for map modules ────────────────────────────────────────
 // maplibre-gl calls window.URL.createObjectURL at module-init (to spin up its

@@ -14,10 +14,5 @@ export default defineConfig({
     globals: true,
     setupFiles: ["src/test/setup.ts"],
     css: false,
-    // A test must outlive the longest wait inside it. asyncUtilTimeout (setup.ts) is 5s, so
-    // this has to exceed that, or the test dies first and reports a timeout instead of the
-    // useful "Unable to find X" with the rendered DOM.
-    testTimeout: 15000,
-    hookTimeout: 15000,
   },
 });
