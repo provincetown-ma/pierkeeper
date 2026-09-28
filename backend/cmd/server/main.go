@@ -108,6 +108,12 @@ func main() {
 		paymentProvider = finance.NewStripeProvider(cfg.StripeSecretKey)
 	}
 	financesvc := finance.NewService(store, paymentProvider)
+	// The invoice email offers card payment only where the municipality can actually take
+	// one. Best-effort: any error reads as "no", which only ever omits a route.
+	appsvc.SetCardPaymentsAvailable(func(ctx context.Context, tenantID uuid.UUID) bool {
+		st, err := financesvc.Status(ctx, tenantID)
+		return err == nil && st.Configured && st.CanAcceptPayments
+	})
 
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -148,11 +149,26 @@ func loaFtOrZero(loaFt *float64) float64 {
 // a per-foot type shows the arithmetic ("Mooring permit (32 ft @ $8.00/ft)") so the
 // holder can check the bill against their own boat without calling the harbormaster.
 func permitChargeDescription(typeName, mode string, rateCents int, loaFt *float64) string {
-	base := typeName + " permit"
+	base := permitNoun(typeName)
 	if mode != billing.PricingModePerFoot || loaFt == nil || *loaFt <= 0 {
 		return base
 	}
 	return fmt.Sprintf("%s (%s ft @ %s/ft)", base, trimFloat(*loaFt), money(rateCents))
+}
+
+// permitNoun names the thing being charged for. Municipalities name their permit types both
+// ways — "Dock Box" and "Mooring permit" — so appending " permit" unconditionally produced
+// "Mooring permit permit" on a real invoice and a real invoice email. Append it only when the
+// name does not already say it.
+func permitNoun(typeName string) string {
+	name := strings.TrimSpace(typeName)
+	if name == "" {
+		return "Permit"
+	}
+	if strings.HasSuffix(strings.ToLower(name), "permit") {
+		return name
+	}
+	return name + " permit"
 }
 
 // trimFloat renders a length without trailing zeros: 32 not 32.00, 32.5 not 32.50.

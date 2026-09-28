@@ -346,13 +346,13 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 		if gi.PriceCents > 0 {
 			chargeID, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 				TenantID: tenantID, HolderUserID: app.UserID, Kind: "permit_fee",
-				PermitID: pgUUID(&permitID), Description: gi.Name + " permit",
+				PermitID: pgUUID(&permitID), Description: permitNoun(gi.Name),
 				AmountCents: gi.PriceCents, GlCode: gi.GlCode,
 			})
 			if e != nil {
 				return e
 			}
-			if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, gi.Name+" permit"); e != nil {
+			if grantInvoiceID, e = invoiceForCharge(ctx, q, tenantID, app.UserID, chargeID, permitNoun(gi.Name)); e != nil {
 				return e
 			}
 		}

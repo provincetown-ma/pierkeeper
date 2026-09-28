@@ -105,6 +105,20 @@ type Service struct {
 	mailer    auth.Mailer
 	resetLink func(host string) string
 	billing   *billing.Service
+	// cardPaymentsAvailable reports whether this municipality can take a card right now.
+	// Injected rather than importing finance, mirroring resetLink. NIL ⇒ false, so the
+	// invoice email never offers a payment route the town cannot actually accept.
+	cardPaymentsAvailable func(ctx context.Context, tenantID uuid.UUID) bool
+}
+
+// SetCardPaymentsAvailable wires the card-availability check used by the invoice email.
+func (s *Service) SetCardPaymentsAvailable(fn func(ctx context.Context, tenantID uuid.UUID) bool) {
+	s.cardPaymentsAvailable = fn
+}
+
+// acceptsCards is the nil-safe read: an unwired service says no.
+func (s *Service) acceptsCards(ctx context.Context, tenantID uuid.UUID) bool {
+	return s.cardPaymentsAvailable != nil && s.cardPaymentsAvailable(ctx, tenantID)
 }
 
 func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string) string, billingsvc *billing.Service) *Service {

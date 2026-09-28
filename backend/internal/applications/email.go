@@ -102,6 +102,19 @@ func (s *Service) applicationLink(host string, applicationID *uuid.UUID) string 
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + applicationID.String()
 }
 
+// paymentInstructions names every route this municipality accepts, card first when it can
+// take one. Pure, so the wording is checkable without a Stripe account or a database.
+func paymentInstructions(acceptsCards bool) []string {
+	const office = "You can also pay by check or cash at the harbormaster's office; they'll mark it paid."
+	if acceptsCards {
+		return []string{
+			"To pay by card, open the invoice using the button below and choose Pay online.",
+			office,
+		}
+	}
+	return []string{"You can pay by check or cash directly to the harbormaster's office; they'll mark it paid."}
+}
+
 // invoiceLink points at the boater invoice page for one invoice, mirroring permitLink.
 func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
@@ -109,9 +122,9 @@ func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
 
 // SendInvoiceEmail loads an invoice + its lines and emails the holder the invoice
 // document (kind "invoice", tracked — it's billing evidence). Called post-commit by
-// every auto-generating lifecycle flow AND by the admin resend endpoint. Slice 2 has
-// no online payment, so the copy points at pay-by-mail; the CTA opens the invoice
-// page. NOTE: email_messages has no invoice FK — the audit row links via the first
+// every auto-generating lifecycle flow AND by the admin resend endpoint. The copy names
+// every payment route the municipality accepts — card when its Stripe account can take one,
+// and always cheque/cash — and the CTA opens the invoice page. NOTE: email_messages has no invoice FK — the audit row links via the first
 // line's application/permit id when present (documented limitation).
 // Unknown id → billing.ErrInvoiceNotFound (the resend endpoint's 404).
 func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, host string) error {
@@ -128,9 +141,12 @@ func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid
 		body = append(body, fmt.Sprintf("%s — $%.2f", c.Description, float64(c.AmountCents)/100))
 	}
 	if inv.BalanceCents > 0 {
-		body = append(body,
-			fmt.Sprintf("Total due: $%.2f.", float64(inv.BalanceCents)/100),
-			"You can pay by check or cash directly to the harbormaster's office; they'll mark it paid.")
+		body = append(body, fmt.Sprintf("Total due: $%.2f.", float64(inv.BalanceCents)/100))
+		// Name every route the municipality actually accepts. The copy was written when
+		// there was no online payment and still said cheque-or-cash only, months after card
+		// payment went live — so boaters were told to post a cheque for an invoice they
+		// could have paid in a minute from the button below.
+		body = append(body, paymentInstructions(s.acceptsCards(ctx, tenantID))...)
 	} else {
 		body = append(body, "This invoice is settled — no payment is due.")
 	}

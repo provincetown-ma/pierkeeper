@@ -232,6 +232,14 @@ aren't payable (that's the correct behavior, and worth confirming).
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout
       settles to the town's bank; refund it if it was a test transaction.
+- [ ] **Sender authentication on `harbormaster.boats` (DO THIS BEFORE the first real
+      boater email).** Checked 2026-09-28 and it is NOT in place: SPF reads
+      `v=spf1 a mx ~all` with no `include:spf.mtasv.net`, no DKIM answered at any common
+      Postmark selector, and there is no DMARC record. Gmail and Yahoo tightened bulk-sender
+      rules in 2024, so invoice and permit mail is at real risk of spam-foldering. Open
+      Postmark → Sender Signatures → the domain and read its DKIM status there (the selector
+      is per-domain, so a DNS guess is not proof), then add the DKIM record, add Postmark to
+      SPF, and publish DMARC. `staging.harbormaster.boats` has none of the three either.
 - [ ] Postmark invoice emails delivering (not spam-foldered) for real boaters.
 - [ ] Rotate `POSTMARK_WEBHOOK_SECRET`/`STRIPE_WEBHOOK_SECRET`/
       `STRIPE_V2_WEBHOOK_SECRET` procedure documented (see
