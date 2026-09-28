@@ -381,6 +381,18 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 	minCharge := rec.MinimumChargeCents
 	out.MinimumChargeCents = &minCharge
 	out.EstimatedFeeCents = rec.EstimatedFeeCents
+	// What the charges amount to, by the same precedence the invoice uses. The page must not
+	// infer this from balanceCents: refunded charges leave a zero balance and have not been
+	// paid, and a record with no charges has not been paid either.
+	state := PermitViewPaymentStateUnbilled
+	if len(charges) > 0 {
+		statuses := make([]string, 0, len(charges))
+		for _, c := range charges {
+			statuses = append(statuses, c.Status)
+		}
+		state = PermitViewPaymentState(billing.StatusForLines(statuses))
+	}
+	out.PaymentState = &state
 	if rec.BillingPeriod != "" {
 		bp := rec.BillingPeriod
 		out.BillingPeriod = &bp

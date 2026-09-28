@@ -47,6 +47,13 @@ export const handlers = [
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
   // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
   http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
+  // PermitShow loads the correspondence thread whenever a record has a linked application.
+  // Several tests assert on something else and finish while that fetch is still in flight,
+  // so it lands after afterEach has reset the handlers and the "error" strategy turns it
+  // into an unhandled rejection that fails the WHOLE run — blamed on whichever test was
+  // unlucky enough to be running. An empty thread in the global set (which survives
+  // resetHandlers) ends that class of failure; tests that exercise messages override it.
+  http.get(`${API}/applications/:id/messages`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

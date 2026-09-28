@@ -3104,6 +3104,11 @@ export interface components {
             pricingMode?: "flat" | "per_foot";
             /** @description municipal floor for a per_foot type (0 = none); ignored for flat */
             minimumChargeCents?: number;
+            /**
+             * @description what this record's charges AMOUNT TO, using the same precedence an invoice uses (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as paid. Derive display from THIS, never from balanceCents alone: a refunded fee leaves a zero balance but has certainly not been paid.
+             * @enum {string}
+             */
+            paymentState?: "unbilled" | "open" | "paid" | "refunded" | "void";
             /** @description what this record's permit fee actually comes to — priceCents for a flat type, rate x vessel length (floored at minimumChargeCents) for per_foot. Computed server-side by the same pure function the grant uses, so the applicant is never shown a different number from the one they are billed. Null when the type is unknown. */
             estimatedFeeCents?: number | null;
             /** @description the permit type's billing period (one_time|seasonal|annual|…) */

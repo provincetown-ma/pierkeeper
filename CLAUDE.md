@@ -1696,7 +1696,15 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     and computing it in each is how they drift. `PermitShow` renders it with the rate
     beneath as the explanation; the Apply card says "per foot" (it cannot know the boat yet,
     so it must not present a rate as a price).
-  - **A zero balance has TWO meanings, and the page must not confuse them.** Charges are
+  - **A zero balance has FOUR meanings, and the page must not confuse them.** `PermitView`
+    carries **`paymentState`** (`unbilled|open|paid|refunded|void`), derived server-side by
+    **`billing.StatusForLines`** — the exported `invoiceStatusFor`, so a page that SHOWS a
+    set of charges describes them with exactly the precedence the ledger uses. Never infer
+    payment state from `balanceCents`: unbilled, refunded and void all leave a zero balance
+    and NONE of them is paid. A refunded $720 mooring fee read "Paid up — $0.00" in green
+    above a line marked refunded, because the page read the balance. `PermitShow` maps the
+    state through `BALANCE_LABEL`/`BALANCE_VALUE`/`BALANCE_COLOR`.
+  - **(superseded, kept for the reasoning) A zero balance has TWO meanings, and the page must not confuse them.** Charges are
     raised at GRANT, so a submitted application has none: zero there means "not billed yet",
     not "settled". `PermitShow` therefore branches on `charges.length`, not on the balance
     alone — balance > 0 → "Balance due" (amber); zero WITH charges → "Paid up — $0.00"

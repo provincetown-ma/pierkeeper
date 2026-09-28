@@ -24,6 +24,32 @@ type PermitField = components["schemas"]["PermitField"];
 // anywhere a permit or permit number appears. It resolves the record by permit number or UUID
 // (granted or in-progress application phase) via GET /permits/view/{key}, holder-or-admin
 // scoped. The only mutating affordance is the holder's Renew button (granted + renewable).
+type PayState = "unbilled" | "open" | "paid" | "refunded" | "void";
+
+// What a zero balance MEANS. Four of these five states show $0.00 and only one of them is
+// "paid" — which is why the page must read paymentState and never the balance alone.
+const BALANCE_LABEL: Record<PayState, string> = {
+  open: "Balance due",
+  paid: "Balance",
+  refunded: "Refunded",
+  void: "Cancelled",
+  unbilled: "Nothing due yet",
+};
+const BALANCE_VALUE: Record<PayState, string> = {
+  open: "$0.00",
+  paid: "Paid up — $0.00",
+  refunded: "Refunded in full",
+  void: "$0.00",
+  unbilled: "$0.00",
+};
+const BALANCE_COLOR: Record<PayState, string> = {
+  open: "#b45309", // amber: money is owed
+  paid: "#15803d", // green: settled
+  refunded: "#475569",
+  void: "#475569",
+  unbilled: "#475569",
+};
+
 export default function PermitShow() {
   const { key = "" } = useParams<{ key: string }>();
   const brand = useBrand();
@@ -115,6 +141,9 @@ export default function PermitShow() {
     ([, v]) => v !== null && v !== undefined && v !== "",
   );
   const charges = view.charges ?? [];
+  // Fall back to "unbilled" only when the server sent no state: a record with no charges
+  // has not been paid, which is the safe reading if the field is ever missing.
+  const payState: PayState = (view.paymentState as PayState | undefined) ?? "unbilled";
   const locPoint = parsePoint(view.location?.point);
 
   return (
@@ -316,24 +345,13 @@ export default function PermitShow() {
           )}
           <div className="flex items-baseline justify-between px-4 py-3 border-b">
             <span className="text-sm font-medium text-slate-600">
-              {/* Three states, not two. A zero balance with NO charges has not been paid —
-                  nothing has been billed yet, because the fee is raised at grant. Saying
-                  "Paid up" there tells an applicant their permit is settled when the
-                  harbormaster has not even approved it. */}
-              {view.balanceCents > 0 ? "Balance due" : charges.length > 0 ? "Balance" : "Nothing due yet"}
+              {/* Driven by paymentState, NOT by the balance. A refunded fee and a fee that
+                  was never raised both leave a zero balance, and neither has been paid.
+                  The server derives the state with the same precedence the invoice uses. */}
+              {BALANCE_LABEL[payState]}
             </span>
-            <span
-              className="text-xl font-bold"
-              style={{
-                color:
-                  view.balanceCents > 0 ? "#b45309" : charges.length > 0 ? "#15803d" : "#475569",
-              }}
-            >
-              {view.balanceCents > 0
-                ? money(view.balanceCents)
-                : charges.length > 0
-                  ? "Paid up — $0.00"
-                  : "$0.00"}
+            <span className="text-xl font-bold" style={{ color: BALANCE_COLOR[payState] }}>
+              {payState === "open" && view.balanceCents > 0 ? money(view.balanceCents) : BALANCE_VALUE[payState]}
             </span>
           </div>
           {charges.length === 0 ? (

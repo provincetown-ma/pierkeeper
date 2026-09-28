@@ -2444,6 +2444,14 @@ components:
         priceCents: { type: integer, description: "the permit type's price: the whole fee when pricingMode is flat, the RATE PER FOOT when it is per_foot — never show it as the cost without checking pricingMode" }
         pricingMode: { type: string, enum: [flat, per_foot], description: "how priceCents is interpreted" }
         minimumChargeCents: { type: integer, description: "municipal floor for a per_foot type (0 = none); ignored for flat" }
+        paymentState:
+          type: string
+          enum: [unbilled, open, paid, refunded, void]
+          description: >-
+            what this record's charges AMOUNT TO, using the same precedence an invoice uses
+            (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as
+            paid. Derive display from THIS, never from balanceCents alone: a refunded fee
+            leaves a zero balance but has certainly not been paid.
         estimatedFeeCents: { type: integer, nullable: true, description: "what this record's permit fee actually comes to — priceCents for a flat type, rate x vessel length (floored at minimumChargeCents) for per_foot. Computed server-side by the same pure function the grant uses, so the applicant is never shown a different number from the one they are billed. Null when the type is unknown." }
         billingPeriod: { type: string, description: "the permit type's billing period (one_time|seasonal|annual|…)" }
         insurance: { allOf: [{ $ref: "#/components/schemas/PermitInsurance" }], nullable: true, description: "the insurance policy linked to the application's vessel (null when none)" }

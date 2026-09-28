@@ -850,6 +850,33 @@ func (e PermitTypeInputWaitlistMode) Valid() bool {
 	}
 }
 
+// Defines values for PermitViewPaymentState.
+const (
+	PermitViewPaymentStateOpen     PermitViewPaymentState = "open"
+	PermitViewPaymentStatePaid     PermitViewPaymentState = "paid"
+	PermitViewPaymentStateRefunded PermitViewPaymentState = "refunded"
+	PermitViewPaymentStateUnbilled PermitViewPaymentState = "unbilled"
+	PermitViewPaymentStateVoid     PermitViewPaymentState = "void"
+)
+
+// Valid indicates whether the value is a known member of the PermitViewPaymentState enum.
+func (e PermitViewPaymentState) Valid() bool {
+	switch e {
+	case PermitViewPaymentStateOpen:
+		return true
+	case PermitViewPaymentStatePaid:
+		return true
+	case PermitViewPaymentStateRefunded:
+		return true
+	case PermitViewPaymentStateUnbilled:
+		return true
+	case PermitViewPaymentStateVoid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PermitViewPricingMode.
 const (
 	PermitViewPricingModeFlat    PermitViewPricingMode = "flat"
@@ -1218,22 +1245,22 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 
 // Defines values for ListInvoicesParamsStatus.
 const (
-	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
-	ListInvoicesParamsStatusPaid     ListInvoicesParamsStatus = "paid"
-	ListInvoicesParamsStatusRefunded ListInvoicesParamsStatus = "refunded"
-	ListInvoicesParamsStatusVoid     ListInvoicesParamsStatus = "void"
+	Open     ListInvoicesParamsStatus = "open"
+	Paid     ListInvoicesParamsStatus = "paid"
+	Refunded ListInvoicesParamsStatus = "refunded"
+	Void     ListInvoicesParamsStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
 func (e ListInvoicesParamsStatus) Valid() bool {
 	switch e {
-	case ListInvoicesParamsStatusOpen:
+	case Open:
 		return true
-	case ListInvoicesParamsStatusPaid:
+	case Paid:
 		return true
-	case ListInvoicesParamsStatusRefunded:
+	case Refunded:
 		return true
-	case ListInvoicesParamsStatusVoid:
+	case Void:
 		return true
 	default:
 		return false
@@ -2606,6 +2633,9 @@ type PermitView struct {
 	// Outstanding required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)
 	Outstanding *[]OutstandingItem `json:"outstanding,omitempty"`
 
+	// PaymentState what this record's charges AMOUNT TO, using the same precedence an invoice uses (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as paid. Derive display from THIS, never from balanceCents alone: a refunded fee leaves a zero balance but has certainly not been paid.
+	PaymentState *PermitViewPaymentState `json:"paymentState,omitempty"`
+
 	// PeriodEnd ISO date (YYYY-MM-DD) or null
 	PeriodEnd *string `json:"periodEnd,omitempty"`
 
@@ -2644,6 +2674,9 @@ type PermitView struct {
 	VesselName       *string  `json:"vesselName,omitempty"`
 	VesselType       *string  `json:"vesselType,omitempty"`
 }
+
+// PermitViewPaymentState what this record's charges AMOUNT TO, using the same precedence an invoice uses (billing.StatusForLines). "unbilled" = no charges yet, which is not the same as paid. Derive display from THIS, never from balanceCents alone: a refunded fee leaves a zero balance but has certainly not been paid.
+type PermitViewPaymentState string
 
 // PermitViewPricingMode how priceCents is interpreted
 type PermitViewPricingMode string

@@ -84,6 +84,16 @@ func InvoiceReference(issuedAt time.Time, n int) string {
 // invoiceStatusFor derives the stored invoice status from its line statuses:
 // all-void → void; any owed → open; otherwise any paid → paid (including a mixed
 // paid/refunded invoice); otherwise refunded → refunded. Anything else is open.
+// StatusForLines describes a set of charge statuses with the SAME precedence an invoice
+// uses. Exported so anything that SHOWS a set of charges — the permit page — cannot
+// describe them differently from the ledger. A permit page that called a refunded fee
+// "Paid up" is exactly what happens when this rule gets written twice.
+//
+// It returns "open" for an empty set, because an invoice with no lines is open. A caller
+// showing a record that has never been billed should handle empty itself: there, no
+// charges means "not billed yet", not "open".
+func StatusForLines(lineStatuses []string) string { return invoiceStatusFor(lineStatuses) }
+
 func invoiceStatusFor(lineStatuses []string) string {
 	if len(lineStatuses) == 0 {
 		return "open"

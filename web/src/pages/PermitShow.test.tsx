@@ -38,6 +38,7 @@ const grantedView = {
     },
   ],
   balanceCents: 12000,
+  paymentState: "open",
   renewable: false,
   renewableNow: false,
   renewalGraceDays: 0,
@@ -161,6 +162,7 @@ describe("PermitShow", () => {
       fieldValues: {},
       charges: [],
       balanceCents: 0,
+      paymentState: "unbilled",
     });
     expect(await screen.findByText("Nothing due yet")).toBeInTheDocument();
     expect(screen.queryByText(/Paid up/)).not.toBeInTheDocument();
@@ -174,9 +176,25 @@ describe("PermitShow", () => {
       ...grantedView,
       permitNumber: "PAID-1",
       balanceCents: 0,
+      paymentState: "paid",
       charges: [{ ...grantedView.charges[0], status: "paid" }],
     });
     expect(await screen.findByText("Paid up — $0.00")).toBeInTheDocument();
+  });
+
+  it("does not call a refunded permit fee paid up", async () => {
+    // A refund leaves a zero balance, exactly like a settled permit, so reading the balance
+    // alone showed "Paid up — $0.00" in green above a line marked refunded.
+    mountKey("REFUND-1", {
+      ...grantedView,
+      permitNumber: "REFUND-1",
+      balanceCents: 0,
+      paymentState: "refunded",
+      charges: [{ ...grantedView.charges[0], status: "refunded" }],
+    });
+    expect(await screen.findByText("Refunded")).toBeInTheDocument();
+    expect(screen.getByText("Refunded in full")).toBeInTheDocument();
+    expect(screen.queryByText(/Paid up/)).not.toBeInTheDocument();
   });
 
   it("shows a per-foot permit's real cost, not the per-foot rate", async () => {
