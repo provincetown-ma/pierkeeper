@@ -9007,12 +9007,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description illegal transition or spot unavailable */
+            /** @description refused. FOUR different things land here — illegal transition, spot taken, incomplete applicant profile, permit number already used — so the body NAMES which. It used to be a bare status and the web had to guess, which told a harbormaster to fix a profile that was already complete. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description invalid placement */
             422: {

@@ -8466,12 +8466,18 @@ func (response GrantApplication403Response) VisitGrantApplicationResponse(w http
 	return nil
 }
 
-type GrantApplication409Response struct {
-}
+type GrantApplication409JSONResponse ErrorResponse
 
-func (response GrantApplication409Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication409JSONResponse) VisitGrantApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GrantApplication422JSONResponse ValidationResult

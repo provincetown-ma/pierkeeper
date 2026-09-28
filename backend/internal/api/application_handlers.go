@@ -950,8 +950,26 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
 	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrPermitNumberRequired):
 		return GrantApplication400Response{}, nil
-	case errors.Is(err, applications.ErrIllegalTransition), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrProfileIncomplete), errors.Is(err, applications.ErrPermitNumberTaken):
-		return GrantApplication409Response{}, nil
+	// Four different refusals land on 409. Name the one that happened: a bare status forced
+	// the web to guess, and it guessed "incomplete profile" for a permit-number collision,
+	// which sent a harbormaster to check a profile that was already complete.
+	case errors.Is(err, applications.ErrPermitNumberTaken):
+		return GrantApplication409JSONResponse{
+			Message: "That permit number is already used by another permit in this municipality. Choose a different one.",
+			Field:   fieldPtr("permitNumber"),
+		}, nil
+	case errors.Is(err, applications.ErrProfileIncomplete):
+		return GrantApplication409JSONResponse{
+			Message: "The applicant's profile is missing something required before this permit can be approved. Open the application to fill it in, or grant conditionally.",
+		}, nil
+	case errors.Is(err, applications.ErrSpotUnavailable):
+		return GrantApplication409JSONResponse{
+			Message: "That spot has just been taken by another permit. Open the application to choose another.",
+		}, nil
+	case errors.Is(err, applications.ErrIllegalTransition):
+		return GrantApplication409JSONResponse{
+			Message: "This application can't be granted from its current status — it may have been decided already. Reload the queue.",
+		}, nil
 	case err != nil:
 		return nil, err
 	}

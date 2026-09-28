@@ -163,22 +163,26 @@ export default function AdminConsole() {
   }, [load]);
 
   async function act(id: string, verb: ActionVerb, permitNumber = "") {
-    // Approve grants directly with the HM-assigned permit number. A 409 means the applicant's
-    // profile is incomplete (or a spot raced) — send the HM to the workspace to grant
-    // conditionally / fill it in.
+    // Approve grants directly with the HM-assigned permit number.
+    //
+    // Deliberately NO 409 entry for approve: apiCall prefers an explicit map over the
+    // server's message, and four different refusals land on 409 — illegal transition, spot
+    // taken, incomplete profile, permit number already used. Guessing one of them here is
+    // what told a harbormaster to fix a profile that was already complete, when the real
+    // cause was a duplicate permit number. The server names it; show what it says.
+    const errorMap: Record<number, string> = {
+      422:
+        verb === "approve"
+          ? "That spot is no longer placeable (too close to another mooring, or outside a field). Open the application to move the pin or propose a new spot."
+          : "That action isn't allowed from the current status.",
+    };
+    if (verb !== "approve") {
+      errorMap[409] = "That action isn't allowed from the current status.";
+    }
     await apiCall(() => (verb === "approve" ? ACTION_ROUTES.approve(id, permitNumber) : ACTION_ROUTES[verb](id)), {
       flash,
       success: verb === "approve" ? "Permit granted." : "Application updated.",
-      errors: {
-        409:
-          verb === "approve"
-            ? "Open the application to grant conditionally or complete the applicant's profile."
-            : "That action isn't allowed from the current status.",
-        422:
-          verb === "approve"
-            ? "That spot is no longer placeable (too close to another mooring, or outside a field). Open the application to move the pin or propose a new spot."
-            : "That action isn't allowed from the current status.",
-      },
+      errors: errorMap,
       onSuccess: () => void load(),
     });
   }

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -188,7 +189,22 @@ func TestPermitViewE2E(t *testing.T) {
 	if app2.Id == "" {
 		t.Fatalf("apply2: empty id")
 	}
-	if r := admin.post("/api/v1/admin/applications/"+app2.Id+"/grant", obj("permitNumber", "PV-1")); r.StatusCode != 409 {
-		t.Fatalf("grant duplicate number want 409, got %d", r.StatusCode)
+	// The 409 must SAY it was the permit number. Four different refusals share this status,
+	// so a bare one made the web guess "incomplete profile" and sent a harbormaster to check
+	// a profile that was already complete.
+	dup := admin.post("/api/v1/admin/applications/"+app2.Id+"/grant", obj("permitNumber", "PV-1"))
+	if dup.StatusCode != 409 {
+		t.Fatalf("grant duplicate number want 409, got %d", dup.StatusCode)
+	}
+	var refusal struct {
+		Message string  `json:"message"`
+		Field   *string `json:"field"`
+	}
+	decode(t, dup, &refusal)
+	if !strings.Contains(strings.ToLower(refusal.Message), "permit number") {
+		t.Fatalf("409 must name the permit number as the cause, got %q", refusal.Message)
+	}
+	if refusal.Field == nil || *refusal.Field != "permitNumber" {
+		t.Fatalf("409 must point at the permitNumber input, got %v", refusal.Field)
 	}
 }

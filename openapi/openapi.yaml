@@ -1524,7 +1524,13 @@ paths:
       responses:
         "204": { description: ok }
         "400": { description: invalid HM-assigned field values }
-        "409": { description: illegal transition or spot unavailable }
+        "409":
+          description: >-
+            refused. FOUR different things land here — illegal transition, spot taken,
+            incomplete applicant profile, permit number already used — so the body NAMES
+            which. It used to be a bare status and the web had to guess, which told a
+            harbormaster to fix a profile that was already complete.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         "403": { description: forbidden }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
   /admin/applications/{id}/propose:
