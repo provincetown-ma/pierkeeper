@@ -51,7 +51,7 @@ const BALANCE_COLOR: Record<PayState, string> = {
   unbilled: "#475569",
 };
 
-// One dot colour per kind of entry (full class names so Tailwind keeps them).
+// One dot color for each kind of entry. Full class names, so Tailwind keeps them.
 const ACTIVITY_DOT: Record<ActivityEntry["kind"], string> = {
   status: "bg-sky-500",
   audit: "bg-amber-500",
@@ -156,6 +156,9 @@ export default function PermitShow() {
   const payState: PayState = (view.paymentState as PayState | undefined) ?? "unbilled";
   const locPoint = parsePoint(view.location?.point);
   const activity = view.activity ?? [];
+  // The server sends holderEmail to every viewer it lets in (the holder or an admin), so
+  // "the viewer is the holder" is one exact comparison, used by every gate on this page.
+  const viewerIsHolder = !!me && !!view.holderEmail && me.email === view.holderEmail;
 
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
@@ -193,7 +196,7 @@ export default function PermitShow() {
       {view.phase === "application" && (view.outstanding?.length ?? 0) > 0 && (
         <OutstandingRequirements
           items={view.outstanding ?? []}
-          editable={!!me && (!view.holderEmail || me.email === view.holderEmail)}
+          editable={viewerIsHolder}
           brand={brand}
           onSaved={() => void load()}
         />
@@ -239,7 +242,7 @@ export default function PermitShow() {
       {/* Review & update (application phase, the holder's own view): verify auto-filled details and
           jump to the editors. Vessel + insurance + contact info live on dedicated self-service pages
           (the rich, schema-driven editors), so this links out rather than re-embedding them. */}
-      {view.phase === "application" && !!me && (!view.holderEmail || me.email === view.holderEmail) && (
+      {view.phase === "application" && viewerIsHolder && (
         <section className="rounded-xl border bg-white p-5 mb-6">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-1">
             Review your information
@@ -409,7 +412,7 @@ export default function PermitShow() {
       {/* Activity: everything that happened to this record, newest first. The server composes
           it from the tables that already record it; the page only renders sentences. */}
       <section className="rounded-xl border bg-white p-5 mt-6">
-        <h2 id="activity-heading" className="text-sm font-semibold uppercase tracking-wide text-slate-400 mb-3">
+        <h2 id="activity-heading" className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">
           Activity
         </h2>
         {activity.length === 0 ? (
@@ -423,7 +426,7 @@ export default function PermitShow() {
                   <div className="text-sm font-medium text-slate-800">{a.summary}</div>
                   {a.detail && <div className="text-xs text-slate-500 break-words">{a.detail}</div>}
                   <div className="text-xs text-slate-400">
-                    {actorLabel(a, me?.email, view.holderEmail)} · {new Date(a.at).toLocaleString()}
+                    {actorLabel(a, viewerIsHolder, view.holderName)} · {new Date(a.at).toLocaleString()}
                   </div>
                 </div>
               </li>
@@ -560,13 +563,13 @@ function PermitLocationMap({ lng, lat, color }: { lng: number; lat: number; colo
   return <div ref={containerRef} className="rounded-xl border overflow-hidden" style={{ height: 240 }} />;
 }
 
-// actorLabel names who did a thing, from the reader's side. The holder reading their own
-// record sees "You" for their own actions. Anyone else sees the name. The system is
-// "System". The harbormaster is named when known, else just "Harbormaster".
-function actorLabel(a: ActivityEntry, viewerEmail?: string, holderEmail?: string | null): string {
+// actorLabel names the actor of an entry from the reader's side. The holder sees "You" for
+// their own actions. Other readers see the actor's name, or the holder's name when the
+// entry carries none. The system is "System". The harbormaster is named when known.
+function actorLabel(a: ActivityEntry, viewerIsHolder: boolean, holderName?: string | null): string {
   if (a.actorKind === "applicant") {
-    if (viewerEmail && holderEmail && viewerEmail === holderEmail) return "You";
-    return a.actorName || "Applicant";
+    if (viewerIsHolder) return "You";
+    return a.actorName || holderName || "Applicant";
   }
   if (a.actorKind === "harbormaster") return a.actorName ? `Harbormaster · ${a.actorName}` : "Harbormaster";
   return "System";

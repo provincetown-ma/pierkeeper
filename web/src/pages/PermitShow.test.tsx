@@ -312,8 +312,9 @@ describe("PermitShow", () => {
     expect(items[0]).toHaveTextContent("Returned to the original card");
     expect(items[0]).toHaveTextContent("Boss Admin");
     expect(items[1]).toHaveTextContent("Paid $720.00 by card");
-    // The default test viewer is an admin, not the holder, so the applicant is named as such.
-    expect(items[1]).toHaveTextContent("Applicant");
+    // The default test viewer is an admin, not the holder. The entry carries no actor name,
+    // so the page names the holder.
+    expect(items[1]).toHaveTextContent("Jane Boater");
     expect(items[2]).toHaveTextContent("Sent to jane@x.test");
     expect(items[4]).toHaveTextContent("Application submitted");
     expect(items[4]).toHaveTextContent("Jane Boater");
