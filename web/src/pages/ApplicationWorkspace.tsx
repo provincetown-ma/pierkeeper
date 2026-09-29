@@ -1,7 +1,7 @@
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
@@ -21,8 +21,11 @@ import { DynamicField, type FieldKind, type AddressValue } from "../ui/DynamicFi
 import { useFormErrors } from "../lib/formErrors";
 import { isEmptyProfileValue, coerceProfileValues, serializeProfileValues } from "../lib/profile";
 import { StatusBadge } from "./MyApplications";
+import { RecordPermitPanel } from "./RecordPermitPanel";
+import { ActivityList } from "../ui/ActivityList";
 
 type Detail = components["schemas"]["AdminApplicationDetail"];
+type PermitView = components["schemas"]["PermitView"];
 type EmailRecord = components["schemas"]["EmailRecord"];
 type ProposeRequest = components["schemas"]["ProposeRequest"];
 type AssignRequest = components["schemas"]["AssignRequest"];
@@ -71,9 +74,13 @@ const humanizeKey = (k: string): string => {
 // permit types have an empty/absent kind and render no map.
 const isMooring = (d: Detail) => !!d.kind;
 
-export default function ApplicationDetail() {
-  const { id = "" } = useParams();
-  const nav = useNavigate();
+// ApplicationDetail is the harbormaster's page for ONE permit record at every stage: the
+// review, the permit, its payments and its activity. It is reached at /admin/applications/:id
+// and, for an admin, at the record's own URL /permits/:key (PermitShow hands it the resolved
+// application id), so a permit number is a link an admin can type.
+export default function ApplicationDetail({ applicationId }: { applicationId?: string } = {}) {
+  const params = useParams();
+  const id = applicationId ?? params.id ?? "";
   const brand = useBrand();
   const flash = useFlash();
 
@@ -82,6 +89,8 @@ export default function ApplicationDetail() {
   const proposedMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   const [detail, setDetail] = useState<Detail | null>(null);
+  // The same record as the boater's permit page: the permit, its charges, and the activity.
+  const [record, setRecord] = useState<PermitView | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
   const [profileFields, setProfileFields] = useState<ProfileField[]>([]);
@@ -132,6 +141,11 @@ export default function ApplicationDetail() {
       const { data: md } = await api.GET("/map");
       if (md) setMapData(md as MapData);
     }
+
+    // The same record the boater's permit page reads: the permit, its charges, and the
+    // activity. Read last, so the review above never waits on it.
+    const { data: rv } = await api.GET("/permits/view/{key}", { params: { path: { key: id } } });
+    setRecord(rv ?? null);
   }, [id]);
 
   useEffect(() => {
@@ -221,10 +235,8 @@ export default function ApplicationDetail() {
       flash,
       success: successMsg,
       errors: { 409: "That action isn't allowed from the current status." },
-      onSuccess: () => {
-        if (verb === "reject") nav("/admin/permits?tab=queue");
-        else void load();
-      },
+      // Stay on the record: it is the one page for this permit at every stage.
+      onSuccess: () => void load(),
     });
   }
 
@@ -266,7 +278,8 @@ export default function ApplicationDetail() {
       flash.success(
         conditional ? "Granted conditionally — the applicant must complete their profile." : "Permit granted.",
       );
-      nav("/admin/permits?tab=queue");
+      // Stay on the record: the new permit number, its invoice and the activity appear here.
+      void load();
       return;
     }
     if (response.status === 422) {
@@ -288,13 +301,6 @@ export default function ApplicationDetail() {
       return;
     }
     flash.error("Could not grant the permit.");
-  }
-
-  function revoke() {
-    // The AdminApplicationDetail shape doesn't carry the granted permit id, and
-    // revoke is keyed on the permit (POST /admin/permits/{id}/revoke). Route the
-    // HM to the queue's Granted-permits list where the permit-scoped Revoke lives.
-    nav("/admin/permits?tab=permits");
   }
 
   async function send() {
@@ -381,7 +387,7 @@ export default function ApplicationDetail() {
   return (
     <PageShell
       title={detail.permitTypeName || (mooring ? "Mooring application" : "Permit application")}
-      backLink={{ to: "/admin/permits?tab=queue", label: "Review queue" }}
+      backLink={{ to: "/admin/permits?tab=queue", label: "Permits & applications" }}
       maxWidth="max-w-4xl"
     >
       {/* Header line */}
@@ -431,7 +437,7 @@ export default function ApplicationDetail() {
             </>
           )}
           {status === "granted" && (
-            <Button variant="secondary" onClick={() => revoke()}>Revoke</Button>
+            <span className="text-sm text-slate-500">Permit issued. Its number, payments and revoke are below.</span>
           )}
           {status === "proposed" && (
             <span className="text-sm text-slate-500">Proposed — awaiting the applicant's response.</span>
@@ -476,6 +482,8 @@ export default function ApplicationDetail() {
           </div>
         )}
       </Card>
+
+      {record && <RecordPermitPanel view={record} brand={brand} onChanged={load} />}
 
       <div className="grid gap-5 md:grid-cols-2">
         {/* Applicant */}
@@ -606,27 +614,14 @@ export default function ApplicationDetail() {
           )}
         </Card>
 
-        {/* History */}
-        <Card className="p-4 space-y-2">
-          <h2 className="text-sm font-semibold text-slate-500">History</h2>
-          {detail.events.length === 0 ? (
-            <p className="text-sm text-slate-400">No history yet.</p>
-          ) : (
-            <ul className="text-sm space-y-1.5">
-              {detail.events.map((e, i) => (
-                <li key={i} className="border-l-2 border-slate-200 pl-3">
-                  <div className="text-slate-700">
-                    {(e.fromStatus ?? "—").replace("_", " ")} → {e.toStatus.replace("_", " ")}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {e.actorName || e.actorKind} · {fmtDateTime(e.createdAt)}
-                  </div>
-                  {e.note && <div className="text-xs text-slate-500">{e.note}</div>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        {/* Activity: the same composed timeline the boater sees, with the admin-only detail
+            (email telemetry, the harbormaster's notes). Payments and refunds are on it too. */}
+        <ActivityList
+          activity={record?.activity ?? []}
+          viewerIsHolder={false}
+          holderName={record?.holderName}
+          className="rounded-xl border bg-white p-4"
+        />
       </div>
 
       {/* Placement map (mooring apps only) */}

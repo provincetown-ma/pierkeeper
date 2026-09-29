@@ -19,11 +19,16 @@ const submittedApp = {
 
 const permitTypes = [{ id: "t1", name: "Kayak rack", fields: [] }];
 
+// Permits behind the granted fixtures below, so a card can act on its permit (assign #).
+const permitsForQueue = [
+  { id: "p2", applicationId: "a2", permitTypeId: "t1", permitTypeName: "Kayak rack", permitNumber: "", status: "active", fieldValues: {} },
+];
+
 function mount(apps: unknown[] = [submittedApp], onGrant?: (id: string) => void) {
   server.use(
     http.get("*/api/v1/admin/applications", () => HttpResponse.json(apps)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
-    http.get("*/api/v1/admin/permits", () => HttpResponse.json([])),
+    http.get("*/api/v1/admin/permits", () => HttpResponse.json(permitsForQueue)),
     http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 0 })),
     http.get("*/api/v1/admin/charges", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/waitlist", () => HttpResponse.json([])),
@@ -79,13 +84,13 @@ describe("AdminConsole — Queue tab", () => {
     expect(approveHit).toBe(false);
   });
 
-  it("makes the whole card one link to the detail/workspace", async () => {
+  it("makes the whole card one link to the record's own URL", async () => {
     mount();
     const open = await screen.findByRole("link", { name: "Open Kayak rack 2026-0001 for Jane Boater" });
-    expect(open).toHaveAttribute("href", "/admin/applications/a1");
+    expect(open).toHaveAttribute("href", "/permits/a1");
   });
 
-  it("sorts cards into columns by who acts next, with payment state and the next step", async () => {
+  it("sorts the queue into two columns by who acts next; finished records leave it", async () => {
     mount([
       { ...submittedApp, paymentState: "unbilled", balanceCents: 0 },
       // Granted but unnumbered: the harbormaster still owes it a permit number.
@@ -94,31 +99,29 @@ describe("AdminConsole — Queue tab", () => {
       // Granted and numbered, but unpaid: the holder's turn.
       { ...submittedApp, id: "a3", reference: "2026-0003", applicantName: "Owing Olive", status: "granted",
         permitNumber: "K-3", permitStatus: "active", paymentState: "open", balanceCents: 5000 },
-      // Granted, numbered and refunded: finished, and NOT paid up.
+      // Finished: it belongs on the Permits tab, not in the queue.
       { ...submittedApp, id: "a4", reference: "2026-0004", applicantName: "Refunded Rae", status: "granted",
         permitNumber: "K-4", permitStatus: "active", paymentState: "refunded", balanceCents: 0 },
     ]);
     await screen.findByText("Jane Boater");
     const action = screen.getByRole("list", { name: /needs your action/i });
     const waiting = screen.getByRole("list", { name: /waiting on others/i });
-    const done = screen.getByRole("list", { name: /^done/i });
+    expect(screen.queryByRole("list", { name: /^done/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Refunded Rae")).not.toBeInTheDocument();
 
     expect(within(action).getByText("Jane Boater")).toBeInTheDocument();
     expect(within(action).getByText("Next: Decide: approve, waitlist or reject")).toBeInTheDocument();
     expect(within(action).getByText("Not billed")).toBeInTheDocument();
     expect(within(action).getByText("Numberless Ned")).toBeInTheDocument();
     expect(within(action).getByText("Next: Assign a permit number")).toBeInTheDocument();
+    // The card that needs a number can take it right there.
+    expect(within(action).getByRole("textbox", { name: "Assign permit number for Numberless Ned" })).toBeInTheDocument();
 
     expect(within(waiting).getByText("Owing Olive")).toBeInTheDocument();
     expect(within(waiting).getByText("Waiting for payment: $50.00 due")).toBeInTheDocument();
-    expect(within(waiting).getByText("$50.00 due")).toBeInTheDocument();
     expect(within(waiting).getByText(/Permit #K-3/)).toBeInTheDocument();
 
-    expect(within(done).getByText("Refunded Rae")).toBeInTheDocument();
-    expect(within(done).getByText("Refunded")).toBeInTheDocument();
-    expect(within(done).queryByText("Paid")).not.toBeInTheDocument();
-
-    // The Queue badge counts only what needs the harbormaster (2), not all four.
+    // The Queue badge counts only what needs the harbormaster (2).
     expect(screen.getByRole("button", { name: /queue/i })).toHaveTextContent("2");
   });
 
@@ -126,7 +129,8 @@ describe("AdminConsole — Queue tab", () => {
     const { user } = mount();
     await screen.findByText("Jane Boater"); // queue loaded
     await user.click(screen.getByRole("button", { name: /^permits$/i }));
-    // PermitsRegistry self-loads /admin/permits ([]) → its search box renders.
-    expect(await screen.findByPlaceholderText(/search permit/i)).toBeInTheDocument();
+    // The registry lists every record, the submitted application included.
+    expect(await screen.findByRole("searchbox", { name: "Search permits" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Permit records" })).getByText("Jane Boater")).toBeInTheDocument();
   });
 });

@@ -54,6 +54,10 @@ export const handlers = [
   // unlucky enough to be running. An empty thread in the global set (which survives
   // resetHandlers) ends that class of failure; tests that exercise messages override it.
   http.get(`${API}/applications/:id/messages`, () => HttpResponse.json([])),
+  // The admin record page re-reads its record after every action. A test that ends right
+  // after an action would otherwise leave that read unhandled. Tests that need a record
+  // register their own handler, which takes precedence.
+  http.get(`${API}/permits/view/:key`, () => new HttpResponse(null, { status: 404 })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

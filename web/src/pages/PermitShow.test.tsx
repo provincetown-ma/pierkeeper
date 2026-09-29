@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import PermitShow from "./PermitShow";
@@ -70,6 +70,34 @@ function mountKey(key: string, view: Record<string, unknown>, messages: unknown[
 }
 
 describe("PermitShow", () => {
+  // These cases read the page as the HOLDER. An admin at the same URL gets the full record
+  // page instead (see the admin case below).
+  beforeEach(() => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test", role: "user" })));
+  });
+
+  it("gives an admin the full record page at the permit's own URL", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+      http.get("*/api/v1/admin/applications/33333333-3333-3333-3333-333333333333", () =>
+        HttpResponse.json({
+          id: "33333333-3333-3333-3333-333333333333", kind: "", status: "granted", permitTypeName: "Kayak rack",
+          fieldValues: {}, events: [], messages: [],
+          applicant: { userId: "u1", email: "jane@x.test", displayName: "Jane Boater", accountStatus: "active", emailVerified: true },
+          vesselSnapshot: {},
+        }),
+      ),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
+      http.get("*/api/v1/permits/view/33333333-3333-3333-3333-333333333333", () => HttpResponse.json({ ...grantedView, activity: [] })),
+    );
+    mountKey("KAYAK-1", { ...grantedView, activity: [] });
+    // The admin record page: the permit & payments panel and the admin-only Revoke.
+    expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
+    expect(screen.getByText("#KAYAK-1")).toBeInTheDocument();
+  });
+
   it("renders a granted permit: number, status, period, vessel, owner, approver and charges", async () => {
     mountKey("KAYAK-1", grantedView);
     expect(await screen.findByText("#KAYAK-1")).toBeInTheDocument();
@@ -231,7 +259,7 @@ describe("PermitShow", () => {
       vesselName: "blue boss",
       vesselType: "Powerboat",
       vesselLoaFt: 23,
-      holderEmail: "admin@provincetown.example", // matches the default logged-in me → holder view
+      holderEmail: "jane@x.test", // matches the holder viewer set in beforeEach → holder view
       fieldValues: {},
       charges: [],
       balanceCents: 0,
@@ -312,12 +340,11 @@ describe("PermitShow", () => {
     expect(items[0]).toHaveTextContent("Returned to the original card");
     expect(items[0]).toHaveTextContent("Boss Admin");
     expect(items[1]).toHaveTextContent("Paid $720.00 by card");
-    // The default test viewer is an admin, not the holder. The entry carries no actor name,
-    // so the page names the holder.
-    expect(items[1]).toHaveTextContent("Jane Boater");
+    // The viewer is the holder, so their own action reads "You".
+    expect(items[1]).toHaveTextContent("You");
     expect(items[2]).toHaveTextContent("Sent to jane@x.test");
     expect(items[4]).toHaveTextContent("Application submitted");
-    expect(items[4]).toHaveTextContent("Jane Boater");
+    expect(items[4]).toHaveTextContent("You");
   });
 
   it("says 'You' for the holder's own actions when the holder is viewing", async () => {

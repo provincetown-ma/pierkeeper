@@ -8,10 +8,12 @@ import { apiCall } from "../lib/apiCall";
 import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { StatusBadge, ChargeStatusBadge } from "./MyApplications";
-import { PermitsRegistry } from "./AdminPermits";
+import { RecordsRegistry } from "./AdminPermits";
 import { InvoicesView } from "./AdminInvoices";
 import type { components } from "@harbor/core";
-import { queueLane, type QueueLane } from "../lib/queueLane";
+import type { QueueLane } from "../lib/queueLane";
+import { buildRecords, type HMRecord } from "../lib/records";
+import { RecordCard } from "../ui/RecordCard";
 
 // The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
 // awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
@@ -21,22 +23,14 @@ type ConsoleTab = (typeof CONSOLE_TABS)[number];
 
 type QueueApp = components["schemas"]["QueueApplication"];
 
-// The three console columns, by who acts next (see lib/queueLane).
+type Permit = components["schemas"]["Permit"];
+
+// The queue's two columns, by who acts next (see lib/queueLane). A finished record leaves
+// the queue; the Permits tab lists every record of any status.
 const LANES: { key: QueueLane; title: string; empty: string }[] = [
   { key: "action", title: "Needs your action", empty: "Nothing needs you right now." },
-  { key: "waiting", title: "Waiting on others", empty: "Nothing is waiting on the applicant." },
-  { key: "done", title: "Done", empty: "Nothing finished yet." },
+  { key: "waiting", title: "Waiting on others", empty: "Nothing is waiting on anyone else." },
 ];
-
-// What the record's charges amount to, as one badge. Four of the five states have a zero
-// balance, so the badge reads paymentState and never the balance alone.
-const PAYMENT_BADGE: Record<string, { label: (cents: number) => string; cls: string }> = {
-  unbilled: { label: () => "Not billed", cls: "bg-slate-100 text-slate-600" },
-  open: { label: (c) => `${money(c)} due`, cls: "bg-amber-100 text-amber-800" },
-  paid: { label: () => "Paid", cls: "bg-green-100 text-green-800" },
-  refunded: { label: () => "Refunded", cls: "bg-slate-200 text-slate-700" },
-  void: { label: () => "Cancelled", cls: "bg-slate-100 text-slate-500" },
-};
 
 type PermitField = { id?: string; label: string; type: string };
 type PermitType = {
@@ -105,9 +99,6 @@ const ACTIONS: Record<string, { label: string; verb: ActionVerb }[]> = {
   ],
 };
 
-// A mooring application has a non-empty kind (point/claim_existing);
-// non-mooring applications have an empty/absent kind.
-const isMooring = (a: QueueApp) => !!a.kind;
 
 function fmtValue(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
@@ -126,18 +117,21 @@ export default function AdminConsole() {
   const selectTab = (t: ConsoleTab) => setParams(t === "queue" ? {} : { tab: t }, { replace: false });
 
   const [apps, setApps] = useState<QueueApp[]>([]);
+  const [permits, setPermits] = useState<Permit[] | null>(null);
   const [fieldLabels, setFieldLabels] = useState<Map<string, PermitField>>(new Map());
   const [openTypes, setOpenTypes] = useState<PermitType[]>([]);
   const [waitlists, setWaitlists] = useState<Map<string, WaitlistEntry[]>>(new Map());
   const [pendingCount, setPendingCount] = useState(0); // active permits awaiting a number → Permits badge
 
   const load = useCallback(async () => {
-    const [{ data: appsData }, { data: ptData }, { data: pendingData }] = await Promise.all([
+    const [{ data: appsData }, { data: ptData }, { data: pendingData }, { data: permitData }] = await Promise.all([
       api.GET("/admin/applications"),
       api.GET("/admin/permit-types"),
       api.GET("/admin/permits/pending-count"),
+      api.GET("/admin/permits"),
     ]);
     setApps((appsData as QueueApp[]) ?? []);
+    setPermits((permitData as Permit[]) ?? []);
     setPendingCount((pendingData as { count: number })?.count ?? 0);
     const types = (ptData as PermitType[]) ?? [];
     // Flatten every permit type's fields into a global fieldId -> field map
@@ -199,15 +193,34 @@ export default function AdminConsole() {
     );
   }
 
-  // The Queue badge counts only what needs the harbormaster, not every application ever made.
+  // One record per application or permit, shared by the queue and the Permits tab.
+  const records = useMemo(() => buildRecords(apps, permits ?? []), [apps, permits]);
+  // The Queue badge counts only what needs the harbormaster, not every record ever made.
   const lanes = useMemo(() => {
-    const m: Record<QueueLane, { app: QueueApp; next: string }[]> = { action: [], waiting: [], done: [] };
-    for (const a of apps) {
-      const { lane, next } = queueLane(a);
-      m[lane].push({ app: a, next });
-    }
+    const m: Record<QueueLane, HMRecord[]> = { action: [], waiting: [], done: [] };
+    for (const r of records) m[r.lane].push(r);
     return m;
-  }, [apps]);
+  }, [records]);
+
+  async function assignNumber(permitId: string, permitNumber: string) {
+    await apiCall(
+      () => api.POST("/admin/permits/{id}/assign-number", { params: { path: { id: permitId } }, body: { permitNumber } }),
+      { flash, success: "Permit number assigned.", onSuccess: () => void load() },
+    );
+  }
+
+  async function revoke(permitId: string) {
+    if (!window.confirm("Revoke this permit? This frees the spot. Paid fees stay paid; refund them separately.")) return;
+    await apiCall(() => api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } }), {
+      flash,
+      success: "Permit revoked.",
+      onSuccess: () => void load(),
+    });
+  }
+
+  const actionsFor = (r: HMRecord) => (
+    <RecordActions record={r} brand={brand} onAct={act} onAssign={assignNumber} onRevoke={revoke} />
+  );
 
   const tabs: { key: ConsoleTab; label: string; badge?: number }[] = [
     { key: "queue", label: "Queue", badge: lanes.action.length || undefined },
@@ -247,7 +260,7 @@ export default function AdminConsole() {
 
       <div className="mt-5">
         {tab === "queue" && (
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-2">
             {LANES.map((lane) => (
               <section key={lane.key} aria-labelledby={`lane-${lane.key}`}>
                 <h2 id={`lane-${lane.key}`} className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -255,16 +268,10 @@ export default function AdminConsole() {
                   <span className="ml-1.5 font-normal text-slate-400">{lanes[lane.key].length}</span>
                 </h2>
                 <ul className="space-y-3" aria-labelledby={`lane-${lane.key}`}>
-                  {lanes[lane.key].map(({ app, next }) => (
-                    <QueueRow
-                      key={app.id}
-                      app={app}
-                      next={next}
-                      needsAction={lane.key === "action"}
-                      fieldLabels={fieldLabels}
-                      brand={brand}
-                      onAct={act}
-                    />
+                  {lanes[lane.key].map((r) => (
+                    <RecordCard key={r.key} record={r} brand={brand} needsAction={lane.key === "action"} actions={actionsFor(r)}>
+                      {r.app && <ApplicationDetails app={r.app} fieldLabels={fieldLabels} />}
+                    </RecordCard>
                   ))}
                   {lanes[lane.key].length === 0 && <li className="text-sm text-slate-400">{lane.empty}</li>}
                 </ul>
@@ -272,7 +279,12 @@ export default function AdminConsole() {
             ))}
           </div>
         )}
-        {tab === "permits" && <PermitsRegistry />}
+        {tab === "permits" &&
+          (permits === null ? (
+            <p className="text-sm text-slate-400">Loading…</p>
+          ) : (
+            <RecordsRegistry records={records} brand={brand} actionsFor={actionsFor} />
+          ))}
         {tab === "waitlists" && (
           <WaitlistView types={openTypes} waitlists={waitlists} brand={brand} onOfferNext={offerNext} />
         )}
@@ -342,71 +354,15 @@ function WaitlistView({
   );
 }
 
-// QueueRow is one application card. The whole card links to the application (a stretched
-// link covers it); the action buttons and the permit-number input sit above that link, so
-// they act without navigating. The card shows the lifecycle at a glance: the application
-// status, the permit number once granted, the payment state, and the next step.
-function QueueRow({
-  app,
-  next,
-  needsAction,
-  fieldLabels,
-  brand,
-  onAct,
-}: {
-  app: QueueApp;
-  next: string;
-  needsAction: boolean;
-  fieldLabels: Map<string, PermitField>;
-  brand: string;
-  onAct: (id: string, verb: ActionVerb, permitNumber?: string) => Promise<void>;
-}) {
-  const mooring = isMooring(app);
-  // Approve collects a permit number inline (every permit needs one — it's also the mooring's
-  // map name). Clicking Approve reveals the input; other actions fire immediately.
-  const [granting, setGranting] = useState(false);
-  const [permitNo, setPermitNo] = useState("");
-  const fields = useMemo(() => {
-    const fv = app.fieldValues ?? {};
-    return Object.entries(fv).map(([fid, val]) => ({
-      label: fieldLabels.get(fid)?.label ?? fid,
-      value: fmtValue(val),
-    }));
-  }, [app.fieldValues, fieldLabels]);
-  const who = app.applicantName || app.applicantEmail;
-  const pay = PAYMENT_BADGE[app.paymentState ?? "unbilled"] ?? PAYMENT_BADGE.unbilled;
-  const actions = ACTIONS[app.status] ?? [];
-
+// ApplicationDetails is what the applicant submitted, shown on the record card: the vessel,
+// the custom answers with their labels, and the applicant's note.
+function ApplicationDetails({ app, fieldLabels }: { app: QueueApp; fieldLabels: Map<string, PermitField> }) {
+  const fields = Object.entries(app.fieldValues ?? {}).map(([fid, val]) => ({
+    label: fieldLabels.get(fid)?.label ?? fid,
+    value: fmtValue(val),
+  }));
   return (
-    <li className="relative rounded-xl border bg-white p-4 hover:border-slate-300 hover:shadow-sm">
-      <Link
-        to={`/admin/applications/${app.id}`}
-        aria-label={`Open ${app.permitTypeName ?? "application"} ${app.reference ?? ""} for ${who}`.replace(/\s+/g, " ")}
-        className="absolute inset-0 rounded-xl"
-      />
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="font-medium text-slate-800">{who}</div>
-          <div className="text-xs text-slate-400">
-            {app.permitTypeName ?? (mooring ? "Mooring" : "Permit")}
-            {app.reference ? ` · ${app.reference}` : ""}
-            {app.permitNumber ? ` · Permit #${app.permitNumber}` : ""}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StatusBadge status={app.status} />
-          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${pay.cls}`}>{pay.label(app.balanceCents ?? 0)}</span>
-        </div>
-      </div>
-
-      <div
-        className={`mt-2 text-sm font-medium ${needsAction ? "" : "text-slate-600"}`}
-        style={needsAction ? { color: brand } : undefined}
-      >
-        {needsAction ? "Next: " : ""}
-        {next}
-      </div>
-
+    <>
       {app.vessel?.name && (
         <div className="mt-1 text-sm text-slate-600">
           🛥 {app.vessel.name} · {app.vessel.type}{app.vessel.loaFt ? ` · ${app.vessel.loaFt} ft` : ""}
@@ -422,47 +378,96 @@ function QueueRow({
         </dl>
       )}
       {app.note && <div className="text-sm text-slate-500 mt-1">“{app.note}”</div>}
+    </>
+  );
+}
 
-      {actions.length > 0 && (
-        <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2">
-          {granting ? (
-            <>
-              <input
-                autoFocus
-                value={permitNo}
-                onChange={(e) => setPermitNo(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && permitNo.trim()) void onAct(app.id, "approve", permitNo.trim()); }}
-                placeholder={mooring ? "Permit number (e.g. M-2026-014)" : "Permit number"}
-                className="rounded border px-2 py-1 text-sm"
-                style={{ borderColor: brand }}
-              />
-              <button
-                disabled={!permitNo.trim()}
-                onClick={() => void onAct(app.id, "approve", permitNo.trim())}
-                className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40"
-                style={{ background: brand, borderColor: brand }}
-              >
-                Grant
-              </button>
-              <button onClick={() => { setGranting(false); setPermitNo(""); }} className="text-sm text-slate-400 hover:text-slate-600">
-                Cancel
-              </button>
-            </>
-          ) : (
-            actions.map((a2) => (
-              <button
-                key={a2.verb}
-                onClick={() => (a2.verb === "approve" ? setGranting(true) : void onAct(app.id, a2.verb))}
-                className="rounded border bg-white px-2 py-1 text-sm hover:bg-slate-50"
-                style={{ color: brand, borderColor: brand }}
-              >
-                {a2.label}
-              </button>
-            ))
-          )}
-        </div>
+// RecordActions is every quick action a record card offers, whichever tab shows it: decide
+// an application (Approve collects the permit number inline), assign a pending permit
+// number, or revoke an active permit. Everything else lives on the record's page.
+function RecordActions({
+  record,
+  brand,
+  onAct,
+  onAssign,
+  onRevoke,
+}: {
+  record: HMRecord;
+  brand: string;
+  onAct: (id: string, verb: ActionVerb, permitNumber?: string) => Promise<void>;
+  onAssign: (permitId: string, permitNumber: string) => Promise<void>;
+  onRevoke: (permitId: string) => Promise<void>;
+}) {
+  const [granting, setGranting] = useState(false);
+  const [draft, setDraft] = useState("");
+  const r = record;
+  const mooring = !!r.app?.kind;
+  const decisions = r.statusKind === "application" && r.applicationId ? ACTIONS[r.status] ?? [] : [];
+  const pendingNumber = r.statusKind === "permit" && r.status === "active" && !r.permitNumber && !!r.permitId;
+  const revocable = r.statusKind === "permit" && r.status === "active" && !!r.permitId;
+  if (decisions.length === 0 && !pendingNumber && !revocable) return null;
+
+  const btn = "rounded border bg-white px-2 py-1 text-sm hover:bg-slate-50";
+  const numberInput = (onGo: () => void, label: string) => (
+    <>
+      <input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) onGo(); }}
+        placeholder={mooring ? "Permit number (e.g. M-2026-014)" : "Permit number"}
+        aria-label={label}
+        className="rounded border px-2 py-1 text-sm"
+        style={{ borderColor: brand }}
+      />
+    </>
+  );
+
+  if (granting && r.applicationId) {
+    const go = () => void onAct(r.applicationId as string, "approve", draft.trim());
+    return (
+      <>
+        {numberInput(go, "Permit number")}
+        <button disabled={!draft.trim()} onClick={go} className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40" style={{ background: brand, borderColor: brand }}>
+          Grant
+        </button>
+        <button onClick={() => { setGranting(false); setDraft(""); }} className="text-sm text-slate-400 hover:text-slate-600">
+          Cancel
+        </button>
+      </>
+    );
+  }
+  return (
+    <>
+      {decisions.map((a2) => (
+        <button
+          key={a2.verb}
+          onClick={() => (a2.verb === "approve" ? setGranting(true) : void onAct(r.applicationId as string, a2.verb))}
+          className={btn}
+          style={{ color: brand, borderColor: brand }}
+        >
+          {a2.label}
+        </button>
+      ))}
+      {pendingNumber && (
+        <>
+          {numberInput(() => void onAssign(r.permitId as string, draft.trim()), `Assign permit number for ${r.who}`)}
+          <button
+            disabled={!draft.trim()}
+            onClick={() => void onAssign(r.permitId as string, draft.trim())}
+            className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40"
+            style={{ background: brand, borderColor: brand }}
+          >
+            Assign #
+          </button>
+        </>
       )}
-    </li>
+      {revocable && (
+        <button onClick={() => void onRevoke(r.permitId as string)} className={`${btn} border-red-200 text-red-700`}>
+          Revoke
+        </button>
+      )}
+    </>
   );
 }
 

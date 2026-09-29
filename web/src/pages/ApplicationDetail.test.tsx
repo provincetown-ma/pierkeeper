@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import ApplicationDetail from "./ApplicationWorkspace";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // jsdom can't initialize WebGL, so MapLibre's real Map constructor throws and crashes the
@@ -117,8 +117,26 @@ const profileSchema = {
   builtInFields: [],
 };
 
-function mountDetail(d: Record<string, unknown> = detail) {
+// The record the workspace reads beside the review: the permit, its charges and activity.
+const applicationRecord = {
+  phase: "application",
+  applicationId: "a1",
+  permitTypeName: "Kayak rack",
+  status: "under_review",
+  fieldValues: {},
+  charges: [],
+  balanceCents: 0,
+  paymentState: "unbilled",
+  estimatedFeeCents: 5000,
+  activity: [
+    { kind: "status", at: "2026-05-02T09:00:00Z", actorKind: "harbormaster", actorName: "Test Admin", summary: "Application under review", detail: "" },
+    { kind: "status", at: "2026-05-01T12:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+  ],
+};
+
+function mountDetail(d: Record<string, unknown> = detail, record: Record<string, unknown> = applicationRecord) {
   server.use(
+    http.get("*/api/v1/permits/view/a1", () => HttpResponse.json(record)),
     http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json(d)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
     http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
@@ -158,7 +176,12 @@ describe("ApplicationDetail", () => {
     // Message thread + history. The HM message must be badged "HM" (authorRole "hm").
     expect(screen.getByText("Welcome aboard.")).toBeInTheDocument();
     expect(screen.getByText("HM")).toBeInTheDocument();
-    expect(screen.getByText(/submitted → under review/)).toBeInTheDocument();
+    // The History card is now the shared activity timeline, the same one the boater reads.
+    const activity = await screen.findByRole("list", { name: "Activity" });
+    expect(within(activity).getByText("Application under review")).toBeInTheDocument();
+    expect(within(activity).getByText(/Harbormaster · Test Admin/)).toBeInTheDocument();
+    // Before approval the record is not a permit yet, and says what approving will raise.
+    expect(screen.getByText(/Not a permit yet\. Approving it issues the permit and raises its fee \(\$50\.00\)/)).toBeInTheDocument();
   });
 
   it("shows email tracking as a collapsed status that expands to the full timeline", async () => {
@@ -390,5 +413,101 @@ describe("ApplicationDetail — conditional grant (Phase 4)", () => {
     expect(await screen.findByText(/profile complete/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /approve & issue permit/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /grant conditionally/i })).not.toBeInTheDocument();
+  });
+
+});
+
+describe("ApplicationDetail — the permit and its payments on the one record page", () => {
+  const grantedRecord = {
+    phase: "granted",
+    permitId: "p1",
+    applicationId: "a1",
+    permitTypeName: "Kayak rack",
+    permitNumber: "K-1",
+    status: "active",
+    periodStart: "2026-01-01",
+    periodEnd: "2026-12-31",
+    fieldValues: {},
+    charges: [
+      { id: "c1", kind: "permit_fee", description: "Kayak rack permit", amountCents: 5000, glCode: "4200", status: "paid", invoiceId: "inv-1", createdAt: "2026-01-01T00:00:00Z" },
+    ],
+    balanceCents: 0,
+    paymentState: "paid",
+    activity: [],
+  };
+  const invoice = {
+    id: "inv-1",
+    number: 1,
+    reference: "2026-0001",
+    status: "paid",
+    memo: "",
+    issuedAt: "2026-01-01T00:00:00Z",
+    holderUserId: "u1",
+    holderEmail: "jane@example.com",
+    holderName: "Jane Boater",
+    totalCents: 5000,
+    balanceCents: 0,
+    payable: false,
+    charges: grantedRecord.charges,
+    payments: [
+      {
+        id: "pay-1", amountCents: 5000, method: "check", status: "succeeded", reference: "#9",
+        refundStatus: "none", refundedAmountCents: 0,
+        charges: [{ id: "c1", invoiceId: "inv-1", invoiceReference: "2026-0001", description: "Kayak rack permit", amountCents: 5000, status: "paid" }],
+      },
+    ],
+  };
+
+  it("shows the permit number, payment state and invoice, and refunds and cancels from the menu", async () => {
+    const refunds: { id: string; cancelPermit?: boolean }[] = [];
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(invoice)),
+      http.post("*/api/v1/admin/payments/:id/refund", async ({ params, request }) => {
+        const body = (await request.json()) as { cancelPermit?: boolean };
+        refunds.push({ id: params.id as string, cancelPermit: body.cancelPermit });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail({ ...detail, status: "granted" }, grantedRecord);
+    expect(await screen.findByText("#K-1")).toBeInTheDocument();
+    expect(screen.getAllByText("Paid").length).toBeGreaterThan(0);
+    const invoices = await screen.findByRole("list", { name: "Invoices" });
+    expect(within(invoices).getByText("2026-0001")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
+
+    await user.click(within(invoices).getByRole("button", { name: /refund \$50\.00 payment/i }));
+    const menu = screen.getByRole("group", { name: "Refund options" });
+    expect(within(menu).getByText(/the office must return \$50\.00/)).toBeInTheDocument();
+    await user.click(within(menu).getByRole("button", { name: /^Refund and cancel the permit/ }));
+    await waitFor(() => expect(refunds).toEqual([{ id: "pay-1", cancelPermit: true }]));
+  });
+
+  it("assigns a pending permit number and revokes from the record page", async () => {
+    const assigned: string[] = [];
+    const revoked: string[] = [];
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(invoice)),
+      http.post("*/api/v1/admin/permits/:id/assign-number", async ({ request }) => {
+        assigned.push(((await request.json()) as { permitNumber: string }).permitNumber);
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/admin/permits/:id/revoke", ({ params }) => {
+        revoked.push(params.id as string);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = mountDetail({ ...detail, status: "granted" }, { ...grantedRecord, permitNumber: "" });
+    await user.type(await screen.findByRole("textbox", { name: "Assign permit number" }), "K-9");
+    await user.click(screen.getByRole("button", { name: "Assign #" }));
+    await waitFor(() => expect(assigned).toEqual(["K-9"]));
+
+    const confirm = window.confirm;
+    window.confirm = () => true;
+    try {
+      await user.click(screen.getByRole("button", { name: "Revoke permit" }));
+      await waitFor(() => expect(revoked).toEqual(["p1"]));
+    } finally {
+      window.confirm = confirm;
+    }
   });
 });
