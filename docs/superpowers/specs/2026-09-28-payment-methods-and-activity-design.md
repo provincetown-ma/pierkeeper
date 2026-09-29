@@ -2,7 +2,8 @@
 
 **Date:** 2026-09-28
 **Status:** Draft for approval
-**Scope:** ACH as a payment option with per-method fees and a municipal absorb cap;
+**Scope:** ACH as a payment option with per-method fees and a cap on what a municipality
+covers;
 paying at apply time with the card charged at grant; a refund email; and one activity
 record on a permit showing payments, refunds, emails and status changes.
 
@@ -66,31 +67,62 @@ little of the ledger as possible:
 **A failure days later must be visible**, not silent. It raises no new charge — the lines
 were never marked paid — but it emails the boater and shows on the permit record.
 
-### 3. Per-method fees, and the absorb cap
+### 3. Per-method fees: the municipality's contribution is capped, the payer covers the rest
 
-`finance_settings` gains ACH rates (`ach_fee_percent_bp`, `ach_fee_fixed_cents`,
-`ach_fee_cap_cents` — Stripe's ACH is 0.8% capped at $5.00, against 2.9% + $0.30 for card)
-and **`absorb_cap_cents`**: the most a municipality will absorb on one payment.
+There are two modes, and ONE rule underneath them.
 
-Behaviour in **absorb** mode:
+**Mode 1 — the municipality covers the fee.** Optionally it caps what it will cover, as a
+dollar amount. The cap applies to whichever method the payer chooses: the municipality pays
+`min(fee, cap)` and the payer covers whatever is left. With no cap, the payer never pays a
+fee, whichever method they pick — today's behaviour.
 
-| Computed fee | What happens |
-|---|---|
-| at or below the cap | the municipality absorbs it, as today; no fee line, payer sees one price |
-| above the cap | the payer chooses: **bank transfer, free to them**, or **card, with the fee as a line** |
+**Mode 2 — the municipality passes the fee on.** The payer covers the fee for the method
+they choose.
 
-On a $720 mooring permit at 2.9% + $0.30, the card fee is $21.82 and ACH is $5.00. A $200
-cap absorbs both. A $10 cap absorbs ACH and asks a card payer to cover the card fee — which
-is the behaviour asked for: the expensive instrument stops being free at the town's expense,
-and the cheap one is always available.
+So in every case:
 
-In **pass_through** mode the fee is simply priced per method, and ACH is materially cheaper
-for the payer.
+```
+payerPays = max(0, feeForChosenMethod − municipalContribution)
 
-**Open question for the municipality, not for engineering:** above the cap, does the card
-payer cover the *whole* fee or only the *excess above the cap*? Whole fee is simpler to
-explain on an invoice and is what this spec assumes. Excess-only is defensible and is a
-one-line change to the calculation. This needs a decision before the slice is built.
+  mode 1, no cap  → contribution = the whole fee  → payer pays 0
+  mode 1, cap C   → contribution = min(fee, C)    → payer pays max(0, fee − C)
+  mode 2          → contribution = 0              → payer pays the whole fee
+```
+
+Pass-through is the cap-of-zero case, which means one function serves both modes and they
+cannot drift apart.
+
+**What the payer sees, before choosing** — this is the requirement, not a nicety. On a
+$720.00 permit at 2.9% + $0.30 for card and 0.8% capped at $5.00 for bank, with a $10.00 cap:
+
+| Method | Fee | Town covers | **You pay** |
+|---|---|---|---|
+| Bank transfer | $5.00 | $5.00 | **$0.00** — total $720.00 |
+| Card | $21.82 | $10.00 | **$11.82** — total $731.82 |
+
+With no cap, both read **$0.00**. In pass-through, the town covers nothing and the two
+columns become $5.00 and $21.82. The payer always sees their own responsibility per method
+before they commit to one.
+
+**The gross-up still applies, and it generalises.** Stripe charges its percentage on the
+total the payer pays, which includes any fee line, so the payer's share must be solved for,
+not added. Writing `S` for the invoice subtotal, `r` and `fixed` for the method's rate, and
+`C` for the municipal contribution cap:
+
+```
+payerPays = max(0, ceil( (S·r + fixed − C) / (1 − r) ))
+```
+
+At `C = 0` this is exactly the existing `ConvenienceFeeCents`, so that function generalises
+rather than being replaced — one more argument, every current call site passing zero.
+
+**ACH's own cap is a separate thing and must not be confused with the municipal cap.**
+Stripe caps its ACH fee at $5.00, so above roughly $625 the fee stops growing and is flat.
+A flat fee needs no gross-up: charging $5.00 on top nets the subtotal exactly. So the
+calculation is two-branch — solve as above, and if the result puts Stripe's own fee at its
+cap, the fee is simply the cap and the payer's share is `max(0, achCap − C)`. Getting this
+wrong overcharges every large ACH payment, which is precisely the payments a town most wants
+to move to ACH.
 
 ### 4. The method chooser has to be ours
 
@@ -100,8 +132,11 @@ fee can only be honest if the method is known **before** the Session exists.
 
 The payer therefore chooses on our invoice page first:
 
-> **Pay by bank** — free · takes 3–5 business days
-> **Pay by card** — $21.82 processing fee · settles immediately
+> **Pay by bank** — no charge to you · takes 3–5 business days
+> **Pay by card** — $11.82 processing fee · settles immediately
+
+The figures come from the table above and change with the mode and the cap; the page never
+states a fee it has not calculated for that municipality, that method and that invoice.
 
 Then the Session is created with the other methods excluded and the fee line already priced
 for the chosen one. This also keeps the existing "fee frozen at creation" guarantee intact
@@ -112,11 +147,13 @@ rather than weakening it.
 The request was to authorise at apply so a card problem surfaces while the boater is still
 present, and to charge at grant.
 
-**A real authorisation cannot do this.** An online card authorisation is valid for about
-seven days; extended holds are limited to merchant categories like lodging and vehicle
-rental, which a municipal permit is not. Harbormaster review routinely takes longer than a
-week, so the hold would expire and the PaymentIntent would cancel before grant — silently,
-and for exactly the applications that took the longest.
+**An authorisation hold is still the wrong tool, though not for the reason I first gave.**
+I assumed review routinely runs past the roughly seven days an online card authorisation
+lasts; the harbormaster says it does not, so that objection is withdrawn. What remains is
+that a hold buys nothing here and costs something: it ties up the boater's available credit
+for the whole review, it caps the charge at the amount held — no use when the final fee can
+move between apply and grant — and it still expires on the slowest applications rather than
+the typical ones.
 
 **Use a SetupIntent** (save the card for later, off-session). It achieves what was actually
 wanted: the card is validated with the issuer at apply, 3-D Secure is completed then and
@@ -160,16 +197,19 @@ payments
 finance_settings
   + ach_fee_percent_bp    int NOT NULL DEFAULT 80      -- 0.8%
   + ach_fee_fixed_cents   int NOT NULL DEFAULT 0
-  + ach_fee_cap_cents     int NOT NULL DEFAULT 500     -- Stripe caps ACH at $5.00
-  + absorb_cap_cents      int NOT NULL DEFAULT 0       -- 0 = absorb everything (today)
+  + ach_fee_cap_cents     int NOT NULL DEFAULT 500     -- Stripe's own cap: $5.00
+  + contribution_cap_cents int NULL                    -- most the town will cover per payment
+                                                       -- NULL = no cap, cover it all (today)
 
 saved_payment_methods                                   -- identity-owned, like vessels
   id, identity_id, tenant_id, stripe_payment_method_id,
   brand, last4, exp_month, exp_year, setup_intent_id, created_at
 ```
 
-`absorb_cap_cents` defaulting to 0 meaning "absorb everything" preserves today's behaviour
-for every existing municipality.
+`contribution_cap_cents` is **nullable on purpose**: NULL means "no cap, cover the whole
+fee", which is what every existing municipality does today, and it cannot be confused with
+a cap of zero, which means "cover nothing". A NOT NULL column with 0 as the sentinel would
+make those two opposite policies the same value.
 
 ## Delivery slices
 
@@ -178,8 +218,7 @@ Each is its own plan, and each ships behind the existing gate.
 1. **Channel discriminator + processing state.** No user-visible change. Pure groundwork,
    and the riskiest thing in the document, because it touches queries that decide whether a
    second payment attempt can exist.
-2. **Per-method fees, absorb cap, method chooser, ACH enabled.** Needs slice 1 and the open
-   question in decision 3 answered.
+2. **Per-method fees, contribution cap, method chooser, ACH enabled.** Needs slice 1.
 3. **Pay at apply.** SetupIntent at apply, off-session charge at grant, failure to the
    applicant queue with an email.
 4. **Refund email + activity record.** Independent of 1–3.
@@ -194,7 +233,10 @@ touches Stripe. The cases that matter:
 
 - ACH that succeeds days later, and **ACH that fails days later** after appearing to work.
 - A second payment attempt refused while one is processing.
-- Fee at the cap, one cent below, and one cent above.
+- The payer's share at the contribution cap, one cent below it, and one cent above.
+- No cap set: the payer pays nothing on either method, in mode 1.
+- An ACH payment large enough to hit Stripe's own $5.00 cap, where the flat fee must NOT be
+  grossed up.
 - Off-session charge at grant: success, decline, and `authentication_required`.
 - A refund email sent only on full authoritative coverage, and **not** on a pending or
   failed attempt.

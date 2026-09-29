@@ -128,7 +128,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	wctx, wcancel := context.WithCancel(context.Background())
 	t.Cleanup(wcancel)
 	go worker.Run(wctx)
-	handler := api.NewRouter(srv, resolver, sessions, store, nil, "")
+	handler := api.NewRouter(srv, resolver, sessions, store, nil, "", "", nil)
 
 	// This tenant is inserted directly via SQL (not platform.Create), so seed its built-in
 	// vessel types explicitly — mirrors the Mooring permit type seed above.

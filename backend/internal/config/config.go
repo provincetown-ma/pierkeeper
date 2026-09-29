@@ -27,6 +27,10 @@ type Config struct {
 	// production; set on staging so a non-technical reviewer can never mistake one for the
 	// other. A value, never a branch on the environment's name.
 	EnvironmentBanner string
+	// CanonicalHostAliases are hosts redirected to PlatformHost (comma-separated). Empty ⇒
+	// no redirects. Two hosts serving one apex means two cookie jars, because session
+	// cookies are host-scoped, so signing in on one signs you out on the other.
+	CanonicalHostAliases []string
 
 	// Stripe (finance module). StripeSecretKey may be a full secret key (sk_) or a
 	// restricted key (rk_) with Accounts v2, Account Sessions, Checkout Sessions, and
@@ -66,6 +70,7 @@ func Load() Config {
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
+		CanonicalHostAliases:  splitCSV(env("CANONICAL_HOST_ALIASES", "")),
 		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
 		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),

@@ -88,7 +88,7 @@ func TestStripeWebhookE2E(t *testing.T) {
 			permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store),
 			testIngestService(t, store), testDocumentsService(t, store),
 			finance.NewService(store, provider), "postmark-secret", webhookSecret, v2WebhookSecret)
-		return api.NewRouter(srv, resolver, sessions, store, nil, "")
+		return api.NewRouter(srv, resolver, sessions, store, nil, "", "", nil)
 	}
 	newHandler := func(webhookSecret, v2WebhookSecret string) http.Handler {
 		return newHandlerForProvider(webhookSecret, v2WebhookSecret, fakeStripe)

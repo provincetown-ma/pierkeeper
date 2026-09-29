@@ -20,7 +20,7 @@ import (
 //
 // Middleware order matters: session load → tenant resolution → identity (binds the
 // session to the host) → CSRF. Handlers read tenant + identity from context only.
-func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string, envBanner string) http.Handler {
+func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string, envBanner, canonicalHost string, canonicalAliases []string) http.Handler {
 	// The wrapper parses path/query params then calls the strict handler.
 	//
 	// Both generated defaults write err.Error() as PLAIN TEXT and log nothing, so a
@@ -54,6 +54,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	// Before anything else: one apex, one cookie jar. Runs ahead of CORS and tenancy so an
+	// alias host never gets far enough to mint a session that the canonical host cannot see.
+	r.Use(redirectToCanonicalHost(canonicalHost, canonicalAliases))
 	r.Use(logRefusals)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,

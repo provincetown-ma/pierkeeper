@@ -118,7 +118,7 @@ func main() {
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
-	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner)
+	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost, cfg.CanonicalHostAliases)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

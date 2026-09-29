@@ -2881,7 +2881,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
   on any public non-production deployment — see the allowlist under Auth → Email),
   **`ENVIRONMENT_BANNER`** (names this deployment in a fixed red bar on every page; EMPTY in
-  production). `PORT` is
+  production), **`CANONICAL_HOST_ALIASES`** (hosts redirected to `PLATFORM_HOST`; empty ⇒
+  none). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the
@@ -2904,11 +2905,18 @@ slice adds its checklist entries there in the same change (convention #12 applie
   no links and appears in no email, so changing it is contained. A host that is neither
   `PLATFORM_HOST` nor a `tenant_domains` row falls through to the lookup, finds nothing, and
   also resolves to no tenant — the same outcome, one wasted query.
-  **Known, not yet decided:** `www.harbormaster.boats` still serves (it matches the
-  `*.harbormaster.boats` wildcard) and still behaves as an apex. Two hosts serving one apex
-  means two cookie jars, because session cookies are host-scoped — sign in on one and you
-  are signed out on the other. Either redirect `www` to bare or stop serving it; until then
-  both stay in `ALLOWED_ORIGINS`. (The unrouted `web-production-*.up.railway.app` entry was
+  **`CANONICAL_HOST_ALIASES`** (comma-separated, empty ⇒ nothing redirects) names hosts
+  redirected to `PLATFORM_HOST` — **301 for GET/HEAD, 308 for anything else** — via
+  `redirectToCanonicalHost` mounted FIRST in the chain, ahead of CORS and tenancy, so an
+  alias never gets far enough to mint a session the canonical host cannot see. Production
+  sets `www.harbormaster.boats`. Two hosts serving one apex means two cookie jars — session
+  cookies are host-scoped, so signing in on one signs you out on the other. The split status
+  code is deliberate: 301 is the cacheable canonical signal browsers and search engines want,
+  but it permits a client to rewrite a POST as a GET and drop the body, so anything that is
+  not GET/HEAD gets a method-preserving 308. Nothing should POST to an alias (the Postmark
+  and Stripe webhooks are configured on the canonical host), but a redirect that can silently
+  discard a webhook body is not worth the risk. An alias equal to the canonical host is
+  dropped rather than looping. (The unrouted `web-production-*.up.railway.app` entry was
   dropped from `ALLOWED_ORIGINS` at the same time — it returns the edge 404 on every path.) A municipality's map needs its *own*
   hostname — host-based tenancy needs ≥2 hostnames — so each tenant is a custom subdomain
   (DNS → Railway + a `tenant_domains` row): e.g. `provincetown.harbormaster.boats`. Gloucester
