@@ -41,10 +41,11 @@ Queries/Go to repoint (every one found by grep):
 - `finance/refunds.go`: every `method == "card"` / `!= "card"` decision that means "goes through Stripe" becomes `channel == "online"` (lines ~73, 122, 177, 434, 489).
 - `MarkPaymentChargesPaid` / `MarkPaymentFeePaid` / the partial `AllocatePaymentTx(..., "card", ...)`: take the payment's method, not a literal.
 - Tests: migration up/down + backfill (`migrate_channel_test.go`); the whole existing suite passes unchanged.
+- **Migration 0072 (added after review):** a `BEFORE INSERT OR UPDATE` trigger sets `channel` from `method` (card/us_bank_account → online). During a deploy the OLD binary still inserts card payments without a channel; without the trigger they would be stored `offline`, slip past the one-attempt guard, and refund "offline" without returning money.
 
 ## Task 2 — Per-method fees + the municipal contribution cap (pure + settings)
 
-Migration **0072** on `finance_settings`: `ach_fee_percent_bp int NOT NULL DEFAULT 80`, `ach_fee_fixed_cents int NOT NULL DEFAULT 0`, `ach_fee_cap_cents int NOT NULL DEFAULT 500`, `contribution_cap_cents int NULL` (**NULL = cover the whole fee — today's absorb behaviour; 0 = cover nothing**; never collapse these).
+Migration **0073** on `finance_settings`: `ach_fee_percent_bp int NOT NULL DEFAULT 80`, `ach_fee_fixed_cents int NOT NULL DEFAULT 0`, `ach_fee_cap_cents int NOT NULL DEFAULT 500`, `contribution_cap_cents int NULL` (**NULL = cover the whole fee — today's absorb behaviour; 0 = cover nothing**; never collapse these).
 
 Pure `finance.PayerFeeCents(method, subtotal int, s FeeSettings) int` — the ONE rule for both modes:
 - The municipality's contribution C: absorb + no cap → the whole fee (payer pays 0); absorb + cap → C = cap; pass_through → C = 0.
@@ -57,7 +58,7 @@ Pure `finance.PayerFeeCents(method, subtotal int, s FeeSettings) int` — the ON
 
 ## Task 3 — The connected account can take bank payments
 
-- `tenant_stripe_accounts.bank_payments_status` (same `unknown|active|pending|restricted|unsupported` vocabulary) — migration 0073.
+- `tenant_stripe_accounts.bank_payments_status` (same `unknown|active|pending|restricted|unsupported` vocabulary) — migration 0074.
 - `PaymentProvider.CreateAccount` requests `ach_debit_payments` beside `card_payments`; new `RequestBankPayments(ctx, accountID)` updates an existing Accounts v2 merchant to request it; `GetAccount` parses its status.
 - `finance.Status` gains `bankPaymentsStatus` + `canAcceptBankPayments` (= active and not closed). `POST /admin/finance/bank-payments` requests the capability for an existing account (idempotent).
 - The v2 webhook refresh path stores the new status (the existing include-complete refresh covers it once parsed).
@@ -76,10 +77,12 @@ Pure `finance.PayerFeeCents(method, subtotal int, s FeeSettings) int` — the ON
 - `async_payment_failed` on a processing payment (one tx): payment → `failed`, `ach_failed_at = now()`; its paid non-fee lines → `owed` again (keep `payment_id`, clear method/paid_at/reference — the owed line keeps the link to the failed payment until someone pays); its fee line → `void`; invoices re-derived. **Post-commit:** email the holder (kind `payment_failed`, tracked: "Your bank payment of $X did not go through. Your permit stays active. $X is due again — pay online by card or bank, or by check or cash at the office.") and the active harbormasters ("<holder>'s bank payment of $X failed. The permit stays active and is back in your queue."). No retry, no automatic charge.
 - A refund of a `processing` payment → 409 "Wait until the bank payment clears" (Stripe cannot refund an uncleared debit).
 - Record what actually paid: `recordPaymentCard` extends to bank payments (`payment_method_details.us_bank_account.last4`, brand `us_bank_account`, bank name optional) and Link. A bank session that settles `paid` at once (Link) is treated as an immediate payment.
-- Tests (fake provider, signed webhooks): succeed after days; fail after appearing paid (ledger re-owed, fee voided, both emails, permit still active, record in "Needs your action"); re-delivery of every event; a second payment refused while one is pending, allowed while one is processing? — NO: a processing payment has already settled the ledger, so there is nothing owed to pay again.
+- Tests (fake provider, signed webhooks): succeed after days; fail after appearing paid (ledger re-owed, fee voided, both emails, permit still active, record in "Needs your action"); re-delivery of every event. A processing payment has already settled the ledger, so nothing is owed and no second payment can start.
+- From the Task 1 review: `ListCardPaymentsMissingDetails` now includes bank payments — rename it `ListOnlinePaymentsMissingDetails`, and make `PaymentCard` read `us_bank_account.last4`.
 
 ## Task 6 — Queue, activity and record
 
+- `activity.go` decides "applicant paid" vs "harbormaster recorded" with `method == "card"`: switch it to `channel` (and select `channel` in `ListPaymentsForPermitRecord`), or a bank payment reads as recorded by the harbormaster.
 - `QueueApplication.paymentFailed` (a record with an owed line whose payment has `ach_failed_at`) → `queueLane` "action": "Payment failed: follow up or cancel".
 - Activity: "Paid $X by bank •••• 6789 (clearing)" while processing; "Bank payment of $X failed" (system) with the date; the existing refund lines unchanged.
 - `PaymentBadge`/`FeeLine` unchanged (the ledger says paid while clearing — the harbormaster's rule 1); the invoice and record page show "Bank payment clearing — started <date>; usually up to 4 business days. You do not need to pay again."
@@ -89,6 +92,7 @@ Pure `finance.PayerFeeCents(method, subtotal int, s FeeSettings) int` — the ON
 - InvoiceShow: a method chooser BEFORE the payment form — "Pay by bank — $0.00 fee · clears in up to 4 business days" / "Pay by card — $11.82 fee · immediate", from `payment-options`, respecting the part-payment amount; then the existing Elements form.
 - Finances: the ACH fee fields, the contribution cap ("Cover processing fees up to $__ per payment; blank = cover them all"), and the bank-payments status with an "Enable bank payments" button for an existing account.
 - `cardLabel`: `us_bank_account` → "Bank".
+- Widen the OpenAPI `InvoicePayment.method` enum with `us_bank_account` (the handler casts `p.Method` into it).
 
 ## Task 8 — Docs, checklist, operator steps
 
