@@ -187,8 +187,13 @@ func TestPermitActivityE2E(t *testing.T) {
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("offline refund must email the holder once, got %d", n)
 	}
-	if c := queueCard(); c.PaymentState != "refunded" || c.BalanceCents != 0 {
-		t.Fatalf("a refunded permit is not paid up: %+v", c)
+	// The refund email tells the holder the fee is due again, because the permit continues.
+	if sent := e.mail.to("activity@x.test"); len(sent) == 0 || !strings.Contains(sent[len(sent)-1].TextBody, "fee of $40.00 is due again") {
+		t.Fatalf("the refund-only email must say the fee is due again: %+v", sent)
+	}
+	// The refund did not cancel the permit, so its fee is owed again on the same invoice.
+	if c := queueCard(); c.PaymentState != "open" || c.BalanceCents != 4000 {
+		t.Fatalf("a refund-only re-owes the permit fee: %+v", c)
 	}
 	// A second refund request is refused (409) and sends nothing more.
 	if r := admin.post("/api/v1/admin/payments/"+paymentID+"/refund", nil); r.StatusCode != 409 {

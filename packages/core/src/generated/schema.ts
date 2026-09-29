@@ -1545,7 +1545,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin) */
+        /**
+         * Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+         * @description With cancelPermit, every permit the payment paid for is revoked FIRST, then the payment is refunded, and its fee lines stay refunded. Without it, the permit stays active and, once the refund is complete, its fee goes back on the same invoice as owed.
+         */
         post: operations["refundPayment"];
         delete?: never;
         options?: never;
@@ -3159,6 +3162,10 @@ export interface components {
             summary: string;
             /** @description a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only */
             detail: string;
+        };
+        RefundRequest: {
+            /** @description also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again) */
+            cancelPermit?: boolean;
         };
         CheckoutStart: {
             /** @description Checkout Session secret; never persist or log */
@@ -7965,7 +7972,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefundRequest"];
+            };
+        };
         responses: {
             /** @description refund request accepted; a card refund can remain pending until Stripe confirms it */
             204: {

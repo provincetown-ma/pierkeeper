@@ -1,0 +1,48 @@
+package db_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+// Migration 0068 adds charges.reraised_from: the refunded line that an owed line replaces
+// when a refund leaves the permit active. The column is nullable (every other charge has
+// none) and the down migration removes it.
+func TestMigration0068ReraisedFrom(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	m, sqlDB := newMigrator(t, superDSN)
+	defer sqlDB.Close()
+	if err := m.Migrate(68); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 68: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	count := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'charges' AND column_name = 'reraised_from' AND is_nullable = 'YES'`).Scan(&n); err != nil {
+			t.Fatalf("column: %v", err)
+		}
+		return n
+	}
+	if count() != 1 {
+		t.Fatal("charges.reraised_from must exist and be nullable")
+	}
+	if err := m.Migrate(67); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("down to 67: %v", err)
+	}
+	if count() != 0 {
+		t.Fatal("the down migration must drop reraised_from")
+	}
+}

@@ -2889,6 +2889,12 @@ type QueueApplication struct {
 // QueueApplicationPaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
 type QueueApplicationPaymentState string
 
+// RefundRequest defines model for RefundRequest.
+type RefundRequest struct {
+	// CancelPermit also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again)
+	CancelPermit *bool `json:"cancelPermit,omitempty"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -3330,6 +3336,9 @@ type CreateMooringJSONRequestBody = MooringInput
 
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
+
+// RefundPaymentJSONRequestBody defines body for RefundPayment for application/json ContentType.
+type RefundPaymentJSONRequestBody = RefundRequest
 
 // CreatePermitTypeJSONRequestBody defines body for CreatePermitType for application/json ContentType.
 type CreatePermitTypeJSONRequestBody = PermitTypeInput
@@ -10180,7 +10189,8 @@ func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.Respo
 }
 
 type RefundPaymentRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *RefundPaymentJSONRequestBody
 }
 
 type RefundPaymentResponseObject interface {
@@ -15988,6 +15998,16 @@ func (sh *strictHandler) RefundPayment(w http.ResponseWriter, r *http.Request, i
 	var request RefundPaymentRequestObject
 
 	request.Id = id
+
+	var body RefundPaymentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RefundPayment(ctx, request.(RefundPaymentRequestObject))

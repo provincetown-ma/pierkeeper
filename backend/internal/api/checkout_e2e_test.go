@@ -89,6 +89,17 @@ func TestCheckoutE2E(t *testing.T) {
 			PaymentID   *string `json:"paymentId"`
 		} `json:"charges"`
 	}
+	// reraised counts the owed lines a refund put back on an invoice: owed and not yet tied
+	// to a payment. A refund that leaves the permit active re-raises the permit fee this way.
+	reraised := func(inv apiInvoice) int {
+		n := 0
+		for _, c := range inv.Charges {
+			if c.Status == "owed" && c.PaymentID == nil {
+				n++
+			}
+		}
+		return n
+	}
 	grantTo := func(c *client, pt permitType, permitNo string) apiInvoice {
 		var res struct{ Id string }
 		decode(t, c.post("/api/v1/applications", obj(
@@ -640,8 +651,10 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("refund.updated succeeded: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
-	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
-		t.Fatalf("succeeded refund should settle ledger: %+v", settled)
+	// A refund without "cancel the permit" leaves the permit active, so its fee goes back on
+	// the same invoice as owed: the invoice reopens for the full fee.
+	if settled.Status != "open" || settled.Payments[0].Status != "refunded" || settled.BalanceCents != 35000 || reraised(settled) != 1 {
+		t.Fatalf("succeeded refund-only should refund the payment and re-owe the fee: %+v", settled)
 	}
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("full authoritative coverage must email the holder exactly once, got %d", n)
@@ -663,8 +676,8 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("refund.failed A: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
-	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
-		t.Fatalf("failed refund must restore paid ledger: %+v", settled)
+	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" || settled.BalanceCents != 0 || reraised(settled) != 0 {
+		t.Fatalf("failed refund must restore the paid ledger and void the re-owed fee: %+v", settled)
 	}
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("a restored ledger sends nothing, got %d", n)
@@ -699,7 +712,7 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("stale refund.failed A replay: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
-	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
+	if settled.Status != "open" || settled.Payments[0].Status != "refunded" || settled.BalanceCents != 35000 || reraised(settled) != 1 {
 		t.Fatalf("stale failure A must not undo successful retry B: %+v", settled)
 	}
 	if n := refundEmails(t, e); n != 2 {
@@ -764,7 +777,7 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("cumulative dashboard partial: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
-	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
+	if dashboardAfter.Status != "open" || dashboardAfter.Payments[0].Status != "refunded" {
 		t.Fatalf("cumulative full coverage should refund ledger: %+v", dashboardAfter)
 	}
 	if n := refundEmails(t, e); n != base+1 {
@@ -784,7 +797,7 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("replacement dashboard component: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
-	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
+	if dashboardAfter.Status != "open" || dashboardAfter.Payments[0].Status != "refunded" {
 		t.Fatalf("replacement component should restore full refund coverage: %+v", dashboardAfter)
 	}
 	if n := refundEmails(t, e); n != base+2 {
@@ -823,8 +836,36 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatal("an offline refund must not call Stripe")
 	}
 	decode(t, admin.get("/api/v1/invoices/"+inv3.ID), &offline)
-	if offline.Status != "refunded" {
-		t.Fatalf("offline invoice after refund: %+v", offline)
+	if offline.Status != "open" || offline.BalanceCents != 35000 || reraised(offline) != 1 {
+		t.Fatalf("an offline refund-only re-owes the permit fee: %+v", offline)
+	}
+
+	// --- 9b. refund AND cancel: the permit is revoked first, so its fee stays refunded ---
+	holder4 := mkUser("pay-cancel@x.test")
+	inv4 := grantTo(holder4, priced, "PAY-4")
+	if r := admin.post("/api/v1/admin/invoices/"+inv4.ID+"/record-payment", obj("method", "cash")); r.StatusCode != 204 {
+		t.Fatalf("record cash: %d", r.StatusCode)
+	}
+	var cancelled apiInvoice
+	decode(t, admin.get("/api/v1/invoices/"+inv4.ID), &cancelled)
+	if r := admin.post("/api/v1/admin/payments/"+cancelled.Payments[0].ID+"/refund", obj("cancelPermit", true)); r.StatusCode != 204 {
+		t.Fatalf("refund and cancel: %d", r.StatusCode)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+inv4.ID), &cancelled)
+	if cancelled.Status != "refunded" || cancelled.BalanceCents != 0 || reraised(cancelled) != 0 {
+		t.Fatalf("refund and cancel must leave the fee refunded and nothing owed: %+v", cancelled)
+	}
+	var permitStatus string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE permit_number='PAY-4'`).Scan(&permitStatus); err != nil || permitStatus != "revoked" {
+		t.Fatalf("refund and cancel must revoke the permit: status=%q err=%v", permitStatus, err)
+	}
+	// A payment that cannot be refunded is refused BEFORE anything is revoked: PAY-3's check
+	// payment is already refunded, so "refund and cancel" answers 409 and PAY-3 stays active.
+	if r := admin.post("/api/v1/admin/payments/"+offlinePaymentID+"/refund", obj("cancelPermit", true)); r.StatusCode != 409 {
+		t.Fatalf("refund and cancel of a refunded payment must be refused: %d", r.StatusCode)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE permit_number='PAY-3'`).Scan(&permitStatus); err != nil || permitStatus != "active" {
+		t.Fatalf("a refused refund must not revoke the permit: status=%q err=%v", permitStatus, err)
 	}
 
 	// --- 10. multi-payment invoice: list exposes both; status derives after each refund ---

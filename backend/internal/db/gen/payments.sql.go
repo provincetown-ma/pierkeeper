@@ -891,6 +891,32 @@ func (q *Queries) ListPaymentsForPermitRecord(ctx context.Context, arg ListPayme
 	return items, nil
 }
 
+const listPermitsCoveredByPayment = `-- name: ListPermitsCoveredByPayment :many
+SELECT DISTINCT permit_id::uuid AS permit_id FROM charges
+WHERE payment_id = $1 AND permit_id IS NOT NULL
+`
+
+// The permits a payment paid for ("refund and cancel" revokes these first).
+func (q *Queries) ListPermitsCoveredByPayment(ctx context.Context, paymentID pgtype.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listPermitsCoveredByPayment, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var permit_id uuid.UUID
+		if err := rows.Scan(&permit_id); err != nil {
+			return nil, err
+		}
+		items = append(items, permit_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRefundsForPermitRecord = `-- name: ListRefundsForPermitRecord :many
 SELECT r.id, r.payment_id, r.amount_cents, r.status, r.source, r.created_at, r.updated_at,
        i.display_name AS requested_by_name
@@ -1073,6 +1099,44 @@ func (q *Queries) MarkUnattachedCheckoutFailed(ctx context.Context, id uuid.UUID
 	return result.RowsAffected(), nil
 }
 
+const reraiseRefundedPermitFees = `-- name: ReraiseRefundedPermitFees :many
+INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
+                     description, amount_cents, gl_code, reraised_from)
+SELECT c.tenant_id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id,
+       c.description, c.amount_cents, c.gl_code, c.id
+FROM charges c
+JOIN permits p ON p.id = c.permit_id
+WHERE c.payment_id = $1 AND c.status = 'refunded' AND c.kind <> 'convenience_fee'
+  AND p.status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM charges r WHERE r.reraised_from = c.id AND r.status <> 'void')
+RETURNING invoice_id
+`
+
+// A refund that leaves the permit active puts the permit's fee back on the SAME invoice as
+// owed, so the holder or the harbormaster can pay it again by any method. Only lines of an
+// ACTIVE permit qualify: "refund and cancel" revokes the permit first, so its lines stay
+// refunded. The card processing fee is never re-raised; a new payment prices its own.
+// Returns the invoice ids to re-derive.
+func (q *Queries) ReraiseRefundedPermitFees(ctx context.Context, paymentID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, reraiseRefundedPermitFees, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restorePaymentAfterFailedRefund = `-- name: RestorePaymentAfterFailedRefund :execrows
 UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
 WHERE id=$1 AND status='refunded'
@@ -1235,6 +1299,21 @@ func (q *Queries) SucceededPaymentRefundTotal(ctx context.Context, paymentID uui
 	return column_1, err
 }
 
+const sumReraisedOwedForPayment = `-- name: SumReraisedOwedForPayment :one
+SELECT COALESCE(sum(r.amount_cents), 0)::int
+FROM charges r
+WHERE r.status = 'owed'
+  AND r.reraised_from IN (SELECT src.id FROM charges src WHERE src.payment_id = $1)
+`
+
+// The fee a refund put back on the invoice and that is still owed (the refund email says so).
+func (q *Queries) SumReraisedOwedForPayment(ctx context.Context, paymentID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, sumReraisedOwedForPayment, paymentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const voidFeeChargeForPayment = `-- name: VoidFeeChargeForPayment :exec
 UPDATE charges SET status='void'
 WHERE payment_id=$1 AND kind='convenience_fee' AND status='owed'
@@ -1257,4 +1336,34 @@ WHERE invoice_id=$1 AND kind='convenience_fee' AND status='owed'
 func (q *Queries) VoidOwedFeeChargesForInvoice(ctx context.Context, invoiceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, voidOwedFeeChargesForInvoice, invoiceID)
 	return err
+}
+
+const voidReraisedChargesForPayment = `-- name: VoidReraisedChargesForPayment :many
+UPDATE charges SET status = 'void'
+WHERE status = 'owed'
+  AND reraised_from IN (SELECT src.id FROM charges src WHERE src.payment_id = $1)
+RETURNING invoice_id
+`
+
+// Stripe moved a refund back to failed, so the payment is paid again. Void the owed lines
+// that the refund re-raised, or the holder would owe the fee twice. A re-raised line that
+// was already paid again stays paid; the harbormaster then refunds the duplicate.
+func (q *Queries) VoidReraisedChargesForPayment(ctx context.Context, paymentID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, voidReraisedChargesForPayment, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

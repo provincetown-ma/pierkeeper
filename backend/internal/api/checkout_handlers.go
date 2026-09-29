@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
@@ -82,17 +83,44 @@ func (s *Server) RefundPayment(ctx context.Context, req RefundPaymentRequestObje
 	if !ok || !okI {
 		return nil, errNoTenant
 	}
+	// "Refund and cancel": check the payment can be refunded, revoke its permits, THEN refund.
+	// Revoking first is what keeps the permit's fee refunded: the ledger re-raises a fee
+	// only for a permit that is still active when the refund completes.
+	if req.Body != nil && req.Body.CancelPermit != nil && *req.Body.CancelPermit {
+		permitIDs, perr := s.finance.PermitsForRefund(ctx, tid, req.Id)
+		if resp := refundErrorResponse(perr); resp != nil {
+			return resp, nil
+		}
+		if perr != nil {
+			return nil, perr
+		}
+		for _, pid := range permitIDs {
+			rerr := s.apps.RevokePermit(ctx, tid, pid, id.MembershipID)
+			if rerr != nil && !errors.Is(rerr, applications.ErrIllegalTransition) {
+				return nil, rerr // ErrIllegalTransition = already not active; nothing to cancel
+			}
+		}
+	}
 	err := s.finance.RefundPayment(ctx, tid, req.Id, id.MembershipID)
-	switch {
-	case errors.Is(err, finance.ErrPaymentNotFound):
-		return RefundPayment404Response{}, nil
-	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrRefundFailed),
-		errors.Is(err, finance.ErrRefundReconciliationRequired), errors.Is(err, finance.ErrPaymentsUnavailable):
-		return RefundPayment409Response{}, nil
-	case errors.Is(err, finance.ErrNotConfigured):
-		return RefundPayment503Response{}, nil
-	case err != nil:
+	if resp := refundErrorResponse(err); resp != nil {
+		return resp, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return RefundPayment204Response{}, nil
+}
+
+// refundErrorResponse maps a known refund refusal to its response, or nil.
+func refundErrorResponse(err error) RefundPaymentResponseObject {
+	switch {
+	case errors.Is(err, finance.ErrPaymentNotFound):
+		return RefundPayment404Response{}
+	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrRefundFailed),
+		errors.Is(err, finance.ErrRefundReconciliationRequired), errors.Is(err, finance.ErrPaymentsUnavailable):
+		return RefundPayment409Response{}
+	case errors.Is(err, finance.ErrNotConfigured):
+		return RefundPayment503Response{}
+	}
+	return nil
 }

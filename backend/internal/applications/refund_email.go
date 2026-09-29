@@ -24,12 +24,16 @@ import (
 func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.UUID) {
 	var p gen.GetPaymentForRefundEmailRow
 	var lines []gen.ListChargesForPaymentRow
+	var dueAgain int32
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		var e error
 		if p, e = q.GetPaymentForRefundEmail(ctx, paymentID); e != nil {
 			return e
 		}
-		lines, e = q.ListChargesForPayment(ctx, pgUUID(&paymentID))
+		if lines, e = q.ListChargesForPayment(ctx, pgUUID(&paymentID)); e != nil {
+			return e
+		}
+		dueAgain, e = q.SumReraisedOwedForPayment(ctx, pgUUID(&paymentID))
 		return e
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -78,6 +82,10 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 		body = append(body, l.Description+" — "+money(int(l.AmountCents)))
 	}
 	body = append(body, sentences[1:]...)
+	if dueAgain > 0 {
+		// A refund without a cancellation leaves the permit active, so its fee is owed again.
+		body = append(body, refundDueAgainLine(money(int(dueAgain))))
+	}
 
 	var btn *email.Button
 	if host := s.tenantHost(ctx, tenantID); host != "" && invoiceID != nil {
@@ -128,4 +136,10 @@ func offlinePaymentNoun(method string) string {
 	default:
 		return "your payment"
 	}
+}
+
+// refundDueAgainLine tells the holder that the permit continues and its fee is owed again.
+// The refund did not cancel the permit, so the fee goes back on the same invoice.
+func refundDueAgainLine(amount string) string {
+	return "Your permit stays active, so its fee of " + amount + " is due again. Open the invoice to pay it."
 }

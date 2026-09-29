@@ -1259,8 +1259,14 @@ paths:
     post:
       operationId: refundPayment
       summary: Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
+      description: "With cancelPermit, every permit the payment paid for is revoked FIRST, then the payment is refunded, and its fee lines stay refunded. Without it, the permit stays active and, once the refund is complete, its fee goes back on the same invoice as owed."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefundRequest" }
       responses:
         "204": { description: refund request accepted; a card refund can remain pending until Stripe confirms it }
         "401": { description: unauth }
@@ -2488,6 +2494,10 @@ components:
         actorName: { type: string, description: "display name or email; empty for the system" }
         summary: { type: string, description: "one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'" }
         detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
+    RefundRequest:
+      type: object
+      properties:
+        cancelPermit: { type: boolean, description: "also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again)" }
     CheckoutStart:
       type: object
       required: [clientSecret, publishableKey, accountId, sessionId]

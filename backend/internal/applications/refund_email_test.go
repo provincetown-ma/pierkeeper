@@ -34,3 +34,10 @@ func TestRefundEmailBody(t *testing.T) {
 		t.Fatalf("an 'other' method must read as a plain payment:\n%s", other)
 	}
 }
+
+func TestRefundDueAgainLine(t *testing.T) {
+	got := refundDueAgainLine("$720.00")
+	if got != "Your permit stays active, so its fee of $720.00 is due again. Open the invoice to pay it." {
+		t.Fatalf("got %q", got)
+	}
+}

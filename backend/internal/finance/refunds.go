@@ -378,7 +378,14 @@ func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID u
 	if err != nil {
 		return false, err
 	}
-	return true, syncRefundInvoices(ctx, q, invoiceIDs)
+	// A refund that leaves the permit active puts its fee back on the invoice as owed. The
+	// rule lives here, at the flip, so a refund from the Stripe dashboard follows it too.
+	// "Refund and cancel" revokes the permit first, so its lines stay refunded.
+	reraised, err := q.ReraiseRefundedPermitFees(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return false, err
+	}
+	return true, syncRefundInvoices(ctx, q, append(invoiceIDs, reraised...))
 }
 
 func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID) error {
@@ -390,7 +397,37 @@ func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID
 	if err != nil {
 		return err
 	}
-	return syncRefundInvoices(ctx, q, invoiceIDs)
+	// The payment is paid again, so the fee the refund re-raised is no longer owed.
+	voided, err := q.VoidReraisedChargesForPayment(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return err
+	}
+	return syncRefundInvoices(ctx, q, append(invoiceIDs, voided...))
+}
+
+// PermitsForRefund returns the permits a payment paid for, for "refund and cancel". It
+// refuses a payment that cannot be refunded, BEFORE the caller revokes anything, so a
+// refused refund never leaves a cancelled permit behind.
+func (s *Service) PermitsForRefund(ctx context.Context, tid, paymentID uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		p, err := q.GetPaymentForRefund(ctx, paymentID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrPaymentNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if p.Status != "succeeded" {
+			return ErrNotRefundable
+		}
+		if p.Method == "card" && s.provider == nil {
+			return ErrNotConfigured
+		}
+		out, err = q.ListPermitsCoveredByPayment(ctx, pgUUIDv(paymentID))
+		return err
+	})
+	return out, err
 }
 
 func syncRefundInvoices(ctx context.Context, q *gen.Queries, invoiceIDs []pgtype.UUID) error {

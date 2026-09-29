@@ -326,3 +326,41 @@ WHERE r.payment_id IN (
       OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
 )
 ORDER BY r.created_at, r.id;
+
+-- name: ReraiseRefundedPermitFees :many
+-- A refund that leaves the permit active puts the permit's fee back on the SAME invoice as
+-- owed, so the holder or the harbormaster can pay it again by any method. Only lines of an
+-- ACTIVE permit qualify: "refund and cancel" revokes the permit first, so its lines stay
+-- refunded. The card processing fee is never re-raised; a new payment prices its own.
+-- Returns the invoice ids to re-derive.
+INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
+                     description, amount_cents, gl_code, reraised_from)
+SELECT c.tenant_id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id,
+       c.description, c.amount_cents, c.gl_code, c.id
+FROM charges c
+JOIN permits p ON p.id = c.permit_id
+WHERE c.payment_id = $1 AND c.status = 'refunded' AND c.kind <> 'convenience_fee'
+  AND p.status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM charges r WHERE r.reraised_from = c.id AND r.status <> 'void')
+RETURNING invoice_id;
+
+-- name: VoidReraisedChargesForPayment :many
+-- Stripe moved a refund back to failed, so the payment is paid again. Void the owed lines
+-- that the refund re-raised, or the holder would owe the fee twice. A re-raised line that
+-- was already paid again stays paid; the harbormaster then refunds the duplicate.
+UPDATE charges SET status = 'void'
+WHERE status = 'owed'
+  AND reraised_from IN (SELECT src.id FROM charges src WHERE src.payment_id = $1)
+RETURNING invoice_id;
+
+-- name: SumReraisedOwedForPayment :one
+-- The fee a refund put back on the invoice and that is still owed (the refund email says so).
+SELECT COALESCE(sum(r.amount_cents), 0)::int
+FROM charges r
+WHERE r.status = 'owed'
+  AND r.reraised_from IN (SELECT src.id FROM charges src WHERE src.payment_id = $1);
+
+-- name: ListPermitsCoveredByPayment :many
+-- The permits a payment paid for ("refund and cancel" revokes these first).
+SELECT DISTINCT permit_id::uuid AS permit_id FROM charges
+WHERE payment_id = $1 AND permit_id IS NOT NULL;
