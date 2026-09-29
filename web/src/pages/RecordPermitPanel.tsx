@@ -8,7 +8,7 @@ import { Card } from "../ui/Card";
 import { PaymentBadge } from "../ui/RecordCard";
 import { PermitStatusBadge } from "./MyApplications";
 import { InvoiceRow } from "./AdminInvoices";
-import { RevokeControl } from "../ui/RevokeControl";
+import { PermitActions } from "../ui/PermitActions";
 
 type PermitView = components["schemas"]["PermitView"];
 type Invoice = components["schemas"]["Invoice"];
@@ -51,6 +51,8 @@ export function RecordPermitPanel({
   const permitId = view.permitId ?? undefined;
   const active = granted && view.status === "active";
   const pendingNumber = active && !view.permitNumber;
+  // What has been paid toward the permit fee (card processing fees excluded), for the refund.
+  const paidCents = (view.charges ?? []).filter((c) => c.status === "paid" && c.kind !== "convenience_fee").reduce((n, c) => n + c.amountCents, 0);
 
   async function assignNumber() {
     if (!permitId || !numberDraft.trim()) return;
@@ -78,6 +80,7 @@ export function RecordPermitPanel({
 
       {granted ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          {/* The actions wrap onto this row; an open ActionMenu takes a full line below them. */}
           <span className="text-slate-700">
             {view.permitNumber ? (
               <>
@@ -118,7 +121,13 @@ export function RecordPermitPanel({
             </span>
           )}
           {active && permitId && (
-            <RevokeControl permitId={permitId} paymentState={view.paymentState} label="Revoke permit" onDone={() => void onChanged()} />
+            <PermitActions
+              permitId={permitId}
+              paymentState={view.paymentState}
+              paidCents={paidCents}
+              revokeLabel="Revoke permit"
+              onDone={() => void onChanged()}
+            />
           )}
         </div>
       ) : (

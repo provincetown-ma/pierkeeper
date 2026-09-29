@@ -78,6 +78,19 @@ describe("AdminInvoices (InvoicesView)", () => {
     expect(recorded).toEqual([["inv-1", { method: "check", reference: "#987" }]]);
   });
 
+  it("records a part-payment when the harbormaster enters an amount", async () => {
+    const recorded: [string, Record<string, unknown>][] = [];
+    baseHandlers({ onRecord: (id, body) => recorded.push([id, body]) });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+
+    await screen.findByText("2026-0042");
+    await user.type(screen.getByLabelText(/amount paid for 2026-0042/i), "25");
+    await user.click(screen.getByRole("button", { name: /record payment/i }));
+
+    expect(await screen.findByText("Part-payment recorded.")).toBeInTheDocument();
+    expect(recorded).toEqual([["inv-1", { method: "check", amountCents: 2500 }]]);
+  });
+
   it("explains payment conflicts without assuming the invoice is already paid", async () => {
     baseHandlers({ recordStatus: 409 });
     const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
@@ -255,6 +268,6 @@ describe("refundMenuText", () => {
   it("says what each choice does to the permit", () => {
     const t = refundMenuText({ amountCents: 100, method: "cash", charges: [] });
     expect(t.cancel).toMatch(/revoked/);
-    expect(t.only).toMatch(/stays active.*owed again/);
+    expect(t.only).toMatch(/stays active and goes back to unpaid/);
   });
 });

@@ -4,7 +4,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { money } from "../lib/format";
+import { dollarsToCents, money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
@@ -43,6 +43,9 @@ export default function InvoiceShow() {
   const [loaded, setLoaded] = useState(false);
   const [paying, setPaying] = useState(false);
   const [checkout, setCheckout] = useState<components["schemas"]["CheckoutStart"] | null>(null);
+  // Part-payment: a fisherman may pay the permit off in parts. Blank = the whole balance.
+  const [partOpen, setPartOpen] = useState(false);
+  const [partDollars, setPartDollars] = useState("");
 
   useEffect(() => {
     if (!id) return;
@@ -64,12 +67,19 @@ export default function InvoiceShow() {
 
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
 
-  async function payOnline() {
+  async function payOnline(amountCents?: number) {
     if (!id || paying) return;
     setPaying(true);
     try {
-      const { data, response } = await api.POST("/invoices/{id}/checkout", { params: { path: { id } } });
+      const { data, error, response } = await api.POST("/invoices/{id}/checkout", {
+        params: { path: { id } },
+        body: amountCents ? { amountCents } : {},
+      });
       if (activeInvoiceId.current !== id) return;
+      if (response.status === 400) {
+        flash.error((error as { message?: string } | undefined)?.message ?? "Check the amount and try again.");
+        return;
+      }
       if (response.status === 409) {
         flash.error("This invoice can't start a payment right now. Refresh it to check its payment status.");
         return;
@@ -129,9 +139,44 @@ export default function InvoiceShow() {
             ) : invoice.balanceCents > 0 ? (
               <div className="space-y-3">
                 {checkout && id ? <InvoicePayment key={checkout.sessionId} session={checkout} invoiceId={id} /> : invoice.payable && (
-                  <Button type="button" className="w-full" onClick={() => void payOnline()} disabled={paying}>
-                    {paying ? "Starting…" : `Pay ${money(invoice.balanceCents)} online`}
-                  </Button>
+                  <div className="space-y-2">
+                    <Button type="button" className="w-full" onClick={() => void payOnline()} disabled={paying}>
+                      {paying ? "Starting…" : `Pay ${money(invoice.balanceCents)} online`}
+                    </Button>
+                    {!partOpen ? (
+                      <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setPartOpen(true)}>
+                        Pay part of the balance instead
+                      </button>
+                    ) : (
+                      <form
+                        className="flex flex-wrap items-end gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const cents = dollarsToCents(partDollars || "0");
+                          if (!cents || Number.isNaN(cents)) return;
+                          void payOnline(cents);
+                        }}
+                      >
+                        <label className="text-sm text-slate-600">
+                          <span className="block mb-1">Amount to pay now</span>
+                          <input
+                            className="w-32 rounded border border-slate-300 px-2 py-1.5"
+                            inputMode="decimal"
+                            placeholder="$"
+                            value={partDollars}
+                            onChange={(e) => setPartDollars(e.target.value)}
+                            aria-label="Amount to pay now"
+                          />
+                        </label>
+                        <Button type="submit" disabled={paying || !partDollars.trim()}>
+                          {paying ? "Starting…" : "Pay this amount online"}
+                        </Button>
+                        <p className="basis-full text-xs text-slate-500">
+                          At least $1.00. The rest stays due. Any card processing fee is priced on this amount.
+                        </p>
+                      </form>
+                    )}
+                  </div>
                 )}
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
                   <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>

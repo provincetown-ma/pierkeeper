@@ -32,6 +32,6 @@ describe("buildRecords", () => {
     const match = (key: string) => records.filter((r) => RECORD_FILTERS.find((f) => f.key === key)!.match(r)).map((r) => r.key);
     expect(match("in_review")).toEqual(["a1"]);
     expect(match("active")).toEqual(["a2"]);
-    expect(match("balance_due")).toEqual([]);
+    expect(match("payment_required")).toEqual([]);
   });
 });

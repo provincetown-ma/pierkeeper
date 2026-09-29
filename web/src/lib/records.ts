@@ -29,6 +29,10 @@ export type HMRecord = {
   // undefined = the ledger state is not known for this record (a backfilled permit).
   paymentState?: string;
   balanceCents: number;
+  // The permit fee (billed, or estimated before billing) and what has been paid toward it.
+  feeCents?: number | null;
+  feeEstimated?: boolean;
+  paidCents: number;
   year: string | null;
   period?: string;
   spotLabel?: string | null;
@@ -63,6 +67,9 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       conditional: !!p?.conditional,
       paymentState: a.paymentState ?? "unbilled",
       balanceCents: a.balanceCents ?? 0,
+      feeCents: a.feeCents,
+      feeEstimated: !!a.feeEstimated,
+      paidCents: a.paidCents ?? 0,
       year: (p && permitYear(p)) || (a.reference ? a.reference.slice(0, 4) : null),
       period: p ? periodLabel(p) : undefined,
       spotLabel: p?.spotLabel,
@@ -88,6 +95,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       statusKind: "permit",
       conditional: !!p.conditional,
       balanceCents: 0,
+      paidCents: 0,
       year: permitYear(p),
       period: periodLabel(p),
       spotLabel: p.spotLabel,
@@ -115,7 +123,7 @@ export const RECORD_FILTERS = [
   { key: "waitlisted", label: "Waitlisted", match: (r: HMRecord) => r.statusKind === "application" && ["waitlisted", "offered"].includes(r.status) },
   { key: "active", label: "Active", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "active" },
   { key: "pending_number", label: "Pending #", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "active" && !r.permitNumber },
-  { key: "balance_due", label: "Balance due", match: (r: HMRecord) => r.paymentState === "open" },
+  { key: "payment_required", label: "Payment required", match: (r: HMRecord) => r.paymentState === "open" },
   { key: "conditional", label: "Conditional", match: (r: HMRecord) => r.conditional },
   { key: "expired", label: "Expired", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "expired" },
   { key: "revoked", label: "Revoked", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "revoked" },

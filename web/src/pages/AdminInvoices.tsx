@@ -6,6 +6,7 @@ import { apiCall } from "../lib/apiCall";
 import { money, dollarsToCents } from "../lib/format";
 import { Button } from "../ui/Button";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
+import { ActionMenu } from "../ui/ActionMenu";
 import { InvoiceStatusBadge } from "./InvoiceShow";
 
 type Invoice = components["schemas"]["Invoice"];
@@ -210,6 +211,8 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
   const [refunding, setRefunding] = useState<string | null>(null);
   const [method, setMethod] = useState<"cash" | "check" | "other">("check");
   const [reference, setReference] = useState("");
+  // Blank = the whole balance. A smaller amount records a part-payment.
+  const [partDollars, setPartDollars] = useState("");
 
   const holder = invoice.holderName || invoice.holderEmail || "—";
 
@@ -218,13 +221,16 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
       () =>
         api.POST("/admin/invoices/{id}/record-payment", {
           params: { path: { id: invoice.id } },
-          body: { method, reference: reference || undefined },
+          body: { method, reference: reference || undefined, amountCents: partDollars.trim() ? dollarsToCents(partDollars) : undefined },
         }),
       {
         flash,
-        success: "Payment recorded.",
+        success: partDollars.trim() ? "Part-payment recorded." : "Payment recorded.",
         errors: { 409: "This invoice may already be settled or have an active online checkout." },
-        onSuccess: onChange,
+        onSuccess: () => {
+          setPartDollars("");
+          void onChange();
+        },
       },
     );
   }
@@ -290,6 +296,14 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
               <option value="other">Other</option>
             </select>
             <input
+              className="rounded border border-slate-300 px-2 py-1 w-32"
+              placeholder={`${money(invoice.balanceCents)} (all)`}
+              inputMode="decimal"
+              value={partDollars}
+              onChange={(e) => setPartDollars(e.target.value)}
+              aria-label={`Amount paid for ${invoice.reference} (blank for the whole balance)`}
+            />
+            <input
               className="rounded border border-slate-300 px-2 py-1 w-28"
               placeholder="Reference"
               value={reference}
@@ -350,7 +364,7 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
 }
 
 // RefundMenu drops down under a payment and asks the one question a refund needs: does the
-// permit continue? Each choice says, in advance, what it does to the permit and the ledger.
+// permit continue? It is the shared ActionMenu, so it matches the permit's Refund and Revoke.
 function RefundMenu({
   payment,
   onRefund,
@@ -362,36 +376,18 @@ function RefundMenu({
 }) {
   const t = refundMenuText(payment);
   return (
-    <div role="group" aria-label="Refund options" className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-3">
-      <div className="text-slate-800 font-medium">{t.question}</div>
-      <ul className="text-slate-600 list-none space-y-0.5">
-        {t.lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-      <p className="text-slate-600">{t.money}</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => onRefund(true)}
-          className="rounded-md border border-red-300 bg-white p-2 text-left hover:bg-red-100"
-        >
-          <span className="block font-medium text-red-800">Refund and cancel the permit</span>
-          <span className="block text-xs text-slate-600">{t.cancel}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onRefund(false)}
-          className="rounded-md border border-slate-300 bg-white p-2 text-left hover:bg-slate-100"
-        >
-          <span className="block font-medium text-slate-800">Refund only</span>
-          <span className="block text-xs text-slate-600">{t.only}</span>
-        </button>
-      </div>
-      <button type="button" onClick={onClose} className="text-sm text-slate-500 underline">
-        Keep the payment
-      </button>
-    </div>
+    <ActionMenu
+      label="Refund options"
+      question={t.question}
+      lines={t.lines}
+      note={t.money}
+      options={[
+        { label: "Refund only", description: t.only, tone: "neutral", onSelect: () => onRefund(false) },
+        { label: "Refund and cancel the permit", description: t.cancel, tone: "danger", onSelect: () => onRefund(true) },
+      ]}
+      dismissLabel="Keep the payment"
+      onDismiss={onClose}
+    />
   );
 }
 
@@ -413,6 +409,6 @@ export function refundMenuText(payment: {
         ? `Stripe returns ${amount} to the card that paid. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
         : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer. The payer gets an email.`,
     cancel: "The permit is revoked and its spot is freed. Nothing is owed afterwards.",
-    only: "The permit stays active. Its fee is owed again on the same invoice, and can be paid by any method.",
+    only: "The permit stays active and goes back to unpaid. A new payment is charged the fee for the method used.",
   };
 }

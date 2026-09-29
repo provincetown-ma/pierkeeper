@@ -14,7 +14,7 @@ import type { components } from "@harbor/core";
 import type { QueueLane } from "../lib/queueLane";
 import { buildRecords, type HMRecord } from "../lib/records";
 import { RecordCard } from "../ui/RecordCard";
-import { RevokeControl } from "../ui/RevokeControl";
+import { PermitActions } from "../ui/PermitActions";
 
 // The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
 // awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
@@ -30,6 +30,7 @@ type Permit = components["schemas"]["Permit"];
 // the queue; the Permits tab lists every record of any status.
 const LANES: { key: QueueLane; title: string; empty: string }[] = [
   { key: "action", title: "Needs your action", empty: "Nothing needs you right now." },
+  { key: "payment", title: "Payment required", empty: "No issued permit is waiting for payment." },
   { key: "waiting", title: "Waiting on others", empty: "Nothing is waiting on anyone else." },
 ];
 
@@ -198,7 +199,7 @@ export default function AdminConsole() {
   const records = useMemo(() => buildRecords(apps, permits ?? []), [apps, permits]);
   // The Queue badge counts only what needs the harbormaster, not every record ever made.
   const lanes = useMemo(() => {
-    const m: Record<QueueLane, HMRecord[]> = { action: [], waiting: [], done: [] };
+    const m: Record<QueueLane, HMRecord[]> = { action: [], payment: [], waiting: [], done: [] };
     for (const r of records) m[r.lane].push(r);
     return m;
   }, [records]);
@@ -252,7 +253,7 @@ export default function AdminConsole() {
 
       <div className="mt-5">
         {tab === "queue" && (
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-3">
             {LANES.map((lane) => (
               <section key={lane.key} aria-labelledby={`lane-${lane.key}`}>
                 <h2 id={`lane-${lane.key}`} className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -454,7 +455,9 @@ function RecordActions({
           </button>
         </>
       )}
-      {revocable && <RevokeControl permitId={r.permitId as string} paymentState={r.paymentState} onDone={onChanged} />}
+      {revocable && (
+        <PermitActions permitId={r.permitId as string} paymentState={r.paymentState} paidCents={r.paidCents} onDone={onChanged} />
+      )}
     </>
   );
 }

@@ -2,10 +2,11 @@
 // states that next step in one sentence. It is pure, so the rules are checkable without a page.
 //
 // "action"  — the harbormaster must do something now (decide, or assign a permit number).
-// "waiting" — someone else must act: the applicant replies, accepts, or pays; or a spot opens.
-// "done"    — nothing more is expected: issued and settled, refunded, rejected, or withdrawn.
+// "payment" — the permit is issued and payment is required (all or part of the fee is owed).
+// "waiting" — someone else must act: the applicant replies or accepts; or a spot opens.
+// "done"    — nothing more is expected: issued and settled, rejected, or withdrawn.
 
-export type QueueLane = "action" | "waiting" | "done";
+export type QueueLane = "action" | "payment" | "waiting" | "done";
 
 export type QueueLaneInput = {
   status: string;
@@ -13,6 +14,7 @@ export type QueueLaneInput = {
   permitStatus?: string | null;
   paymentState?: string | null;
   balanceCents?: number | null;
+  paidCents?: number | null;
   waitlistPosition?: number | null;
   waitlistSize?: number | null;
 };
@@ -59,8 +61,14 @@ function grantedLane(a: QueueLaneInput): { lane: QueueLane; next: string } {
   if (a.permitStatus === "revoked") return { lane: "done", next: "Permit revoked" };
   if (a.permitStatus === "expired") return { lane: "done", next: "Permit expired" };
   switch (a.paymentState) {
-    case "open":
-      return { lane: "waiting", next: `Waiting for payment: ${dollars(a.balanceCents ?? 0)} due` };
+    case "open": {
+      // Issued without full payment: the permit is valid, and payment is required.
+      const paid = a.paidCents ?? 0;
+      return {
+        lane: "payment",
+        next: `Payment required: ${dollars(a.balanceCents ?? 0)} due${paid > 0 ? ` (${dollars(paid)} paid)` : ""}`,
+      };
+    }
     case "refunded":
       return { lane: "done", next: "Permit issued; payment refunded" };
     case "paid":

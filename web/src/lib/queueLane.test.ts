@@ -14,13 +14,18 @@ describe("queueLane", () => {
     expect(queueLane({ status: "granted", permitStatus: "revoked", permitNumber: "" }).lane).toBe("done");
   });
 
-  it("waits on the applicant for replies, offers, proposals, the waitlist and payment", () => {
+  it("waits on the applicant for replies, offers, proposals and the waitlist", () => {
     for (const status of ["awaiting_applicant", "proposed", "offered", "waitlisted"]) {
       expect(queueLane({ status }).lane).toBe("waiting");
     }
     expect(queueLane({ status: "waitlisted", waitlistPosition: 2, waitlistSize: 5 }).next).toBe("On the waitlist (#2 of 5)");
+  });
+
+  it("puts an issued permit with money owed in the payment-required lane, part-paid or not", () => {
     expect(queueLane({ status: "granted", permitStatus: "active", permitNumber: "K-1", paymentState: "open", balanceCents: 72000 }))
-      .toEqual({ lane: "waiting", next: "Waiting for payment: $720.00 due" });
+      .toEqual({ lane: "payment", next: "Payment required: $720.00 due" });
+    expect(queueLane({ status: "granted", permitStatus: "active", permitNumber: "K-1", paymentState: "open", balanceCents: 52000, paidCents: 20000 }))
+      .toEqual({ lane: "payment", next: "Payment required: $520.00 due ($200.00 paid)" });
   });
 
   it("finishes settled, refunded, unbilled, rejected and withdrawn records, and never calls a refund paid", () => {

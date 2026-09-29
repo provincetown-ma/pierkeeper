@@ -70,6 +70,8 @@ export function RecordCard({
         </div>
       </div>
 
+      <FeeLine record={r} />
+
       <div
         className={`mt-2 text-sm font-medium ${needsAction ? "" : "text-slate-600"}`}
         style={needsAction ? { color: brand } : undefined}
@@ -80,7 +82,20 @@ export function RecordCard({
 
       {children}
 
+      {/* The actions row wraps, so an ActionMenu (basis-full) opens on its own line, inside
+          the card, and pushes the card taller rather than floating over its neighbors. */}
       {actions && <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2">{actions}</div>}
     </li>
   );
+}
+
+// FeeLine states the money at a glance: the permit fee, and for a part-paid permit what is
+// paid and what is still due. Before billing it is labeled as an estimate.
+function FeeLine({ record: r }: { record: HMRecord }) {
+  if (r.feeCents == null) return null;
+  const parts = [`${r.feeEstimated ? "Estimated fee" : "Fee"} ${money(r.feeCents)}`];
+  if (!r.feeEstimated && r.paidCents > 0 && r.paymentState === "open") {
+    parts.push(`${money(r.paidCents)} paid`, `${money(r.balanceCents)} due`);
+  }
+  return <div className="mt-1 text-sm tabular-nums text-slate-700">{parts.join(" · ")}</div>;
 }

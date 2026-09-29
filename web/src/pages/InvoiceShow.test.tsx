@@ -112,6 +112,32 @@ describe("InvoiceShow", () => {
     expect(await screen.findByText("Confirming receipt")).toBeInTheDocument();
   });
 
+  it("lets the boater pay part of the balance online, and shows the server's reason for a bad amount", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      http.post("*/api/v1/invoices/inv-1/checkout", async ({ request }) => {
+        const body = (await request.json()) as { amountCents?: number };
+        bodies.push(body);
+        if ((body.amountCents ?? 0) > 40000) {
+          return HttpResponse.json({ message: "That is more than the invoice owes.", field: "amountCents" }, { status: 400 });
+        }
+        return HttpResponse.json({ clientSecret: "cs_2_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_2" });
+      }),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    await user.click(await screen.findByRole("button", { name: /pay part of the balance instead/i }));
+    const amount = screen.getByRole("textbox", { name: "Amount to pay now" });
+    await user.type(amount, "500");
+    await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
+    expect(await screen.findByText("That is more than the invoice owes.")).toBeInTheDocument();
+    await user.clear(amount);
+    await user.type(amount, "150.50");
+    await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
+    expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
+    expect(bodies).toEqual([{ amountCents: 50000 }, { amountCents: 15050 }]);
+  });
+
   it("keeps a declined payment in the invoice form for correction", async () => {
     stripeMocks.confirm.mockResolvedValueOnce({ type: "error", error: { message: "Your card was declined." } });
     server.use(

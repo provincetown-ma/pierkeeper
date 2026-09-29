@@ -90,22 +90,24 @@ describe("AdminConsole — Queue tab", () => {
     expect(open).toHaveAttribute("href", "/permits/a1");
   });
 
-  it("sorts the queue into two columns by who acts next; finished records leave it", async () => {
+  it("sorts the queue into three columns by who acts next; finished records leave it", async () => {
     mount([
       { ...submittedApp, paymentState: "unbilled", balanceCents: 0 },
       // Granted but unnumbered: the harbormaster still owes it a permit number.
       { ...submittedApp, id: "a2", reference: "2026-0002", applicantName: "Numberless Ned", status: "granted",
         permitNumber: "", permitStatus: "active", paymentState: "open", balanceCents: 5000 },
-      // Granted and numbered, but unpaid: the holder's turn.
+      // Issued without full payment: payment is required. Part-paid, $20 of $70.
       { ...submittedApp, id: "a3", reference: "2026-0003", applicantName: "Owing Olive", status: "granted",
-        permitNumber: "K-3", permitStatus: "active", paymentState: "open", balanceCents: 5000 },
+        permitNumber: "K-3", permitStatus: "active", paymentState: "open", balanceCents: 5000, paidCents: 2000,
+        feeCents: 7000, feeEstimated: false },
       // Finished: it belongs on the Permits tab, not in the queue.
       { ...submittedApp, id: "a4", reference: "2026-0004", applicantName: "Refunded Rae", status: "granted",
         permitNumber: "K-4", permitStatus: "active", paymentState: "refunded", balanceCents: 0 },
     ]);
     await screen.findByText("Jane Boater");
     const action = screen.getByRole("list", { name: /needs your action/i });
-    const waiting = screen.getByRole("list", { name: /waiting on others/i });
+    const payment = screen.getByRole("list", { name: /payment required/i });
+    expect(screen.getByRole("list", { name: /waiting on others/i })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: /^done/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Refunded Rae")).not.toBeInTheDocument();
 
@@ -117,9 +119,11 @@ describe("AdminConsole — Queue tab", () => {
     // The card that needs a number can take it right there.
     expect(within(action).getByRole("textbox", { name: "Assign permit number for Numberless Ned" })).toBeInTheDocument();
 
-    expect(within(waiting).getByText("Owing Olive")).toBeInTheDocument();
-    expect(within(waiting).getByText("Waiting for payment: $50.00 due")).toBeInTheDocument();
-    expect(within(waiting).getByText(/Permit #K-3/)).toBeInTheDocument();
+    expect(within(payment).getByText("Owing Olive")).toBeInTheDocument();
+    expect(within(payment).getByText("Payment required: $50.00 due ($20.00 paid)")).toBeInTheDocument();
+    expect(within(payment).getByText(/Permit #K-3/)).toBeInTheDocument();
+    // The money reads at a glance: the fee, what is paid, what is due.
+    expect(within(payment).getByText("Fee $70.00 · $20.00 paid · $50.00 due")).toBeInTheDocument();
 
     // The Queue badge counts only what needs the harbormaster (2).
     expect(screen.getByRole("button", { name: /queue/i })).toHaveTextContent("2");
