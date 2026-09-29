@@ -48,24 +48,32 @@ every existing row: card is the only online path today.
 
 This slice is invisible to users and must land on its own.
 
-### 2. Delayed settlement: hold the ledger, surface the attempt
+### 2. Delayed settlement: paid at authorization, reversed if the bank returns it
 
-ACH takes days and **can fail after appearing to succeed**. The safe shape is to change as
-little of the ledger as possible:
+**Decided by the harbormaster (2026-09-29), replacing "hold the ledger until the money
+arrives".** ACH settles over days and can fail after it appears to succeed. The permit does
+not wait for it:
 
-- **Charges stay `owed` until the money actually arrives.** No new line status, no change to
-  `billing.StatusForLines` precedence. An invoice with a processing payment is still open,
-  because the municipality does not have the money.
-- **`payments.status` gains `processing`.** The existing one-pending-attempt guard already
-  stops a second payment, so a boater cannot pay twice while ACH clears.
-- **The UI reads the attempt, not the ledger**: "Payment in progress — started 2 October,
-  usually 3–5 business days. You do not need to pay again."
-- Settlement stays where it already is: `checkout.session.async_payment_succeeded` credits
-  the ledger, `async_payment_failed` fails the attempt and voids its fee. Both are already
-  subscribed and handled.
+- **Paid when the ACH authorization succeeds.** The record reads paid and the permit is
+  issued as if the money had arrived. Charges flip to `paid` at authorization
+  (`checkout.session.completed` with an ACH `processing` payment), not at settlement.
+- **If the ACH later fails** (`checkout.session.async_payment_failed`, or a return after
+  settlement), the charges go back to `owed` on the same invoice, exactly like a refund that
+  leaves the permit active. **The permit stays issued.** Only a harbormaster cancels it,
+  manually.
+- **Two emails on failure.** The holder is told the payment failed and how to pay again
+  (card, or check or cash at the office). The harbormasters are told whose payment failed.
+- **The record returns to the queue.** A granted permit with a balance due already sits in
+  "Waiting on others"; a failed ACH payment must put it in **"Needs your action"**, with a
+  next step such as "Payment failed: follow up or cancel", so it is not mistaken for an
+  ordinary unpaid invoice.
+- `payments.status` still gains `processing`, so the payment row is honest about the money
+  while the ledger is not: a processing payment has paid charges and no settled money. The
+  one-attempt guard stops a second payment while it clears.
 
-**A failure days later must be visible**, not silent. It raises no new charge — the lines
-were never marked paid — but it emails the boater and shows on the permit record.
+This shares its ledger mechanics with the refund-only rule already built (re-raise the owed
+lines, linked by `charges.reraised_from`; migration 0068), so a failed ACH payment and a
+refund-only leave the record in the same state.
 
 ### 3. Per-method fees: the municipality's contribution is capped, the payer covers the rest
 
@@ -231,7 +239,9 @@ the groundwork, and a silent refund is a live problem today.
 Everything drives the `FakeProvider`, as the existing money tests do — no automated test
 touches Stripe. The cases that matter:
 
-- ACH that succeeds days later, and **ACH that fails days later** after appearing to work.
+- ACH that succeeds days later, and **ACH that fails days later** after appearing to work:
+  the permit stays issued, the charges are owed again, both emails send, and the record
+  moves to "Needs your action".
 - A second payment attempt refused while one is processing.
 - The payer's share at the contribution cap, one cent below it, and one cent above.
 - No cap set: the payer pays nothing on either method, in mode 1.

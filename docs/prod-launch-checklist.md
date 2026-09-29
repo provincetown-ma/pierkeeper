@@ -278,8 +278,20 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       others" with "$X due"; a paid one under "Done" with "Paid"; a refunded one under "Done"
       with "Refunded", never "Paid". The Queue badge counts only the first column. Clicking
       anywhere on a card opens the application; Approve/Waitlist/Reject act without opening it.
-- [ ] **The refund confirmation fits the method.** Refunding a card payment says Stripe returns
-      the money to the card. Refunding a check payment says the office must return the money.
+- [ ] **The refund menu fits the method.** Refunding a card payment says Stripe returns the
+      money to the card. Refunding a check payment says the office must return the money.
+- [ ] **Refund only re-owes the fee.** Refund a paid permit with "Refund only" → the permit
+      stays active, the invoice reopens with the fee owed (the card fee is not re-owed), the
+      record moves to "Waiting on others" with "$X due", and the refund email says the fee is
+      due again. Pay it again by card and by check: both work.
+- [ ] **Refund and cancel.** Refund another paid permit with "Refund and cancel the permit" →
+      the permit is revoked, the invoice reads refunded, nothing is owed.
+- [ ] **One record everywhere.** The Permits tab lists every record (in review, rejected,
+      withdrawn, active, revoked) with working filters; cards look the same as the queue's;
+      Done items are gone from the queue.
+- [ ] **The record's own URL.** As an admin, type `/permits/<number>` → the full record page
+      (permit & payments, invoices, activity, revoke). As the holder, the same URL → their
+      permit page. As another boater → "not found".
 
 ## F. Post-launch (first real money)
 

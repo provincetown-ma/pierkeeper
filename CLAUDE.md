@@ -1242,40 +1242,52 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `notifyAdmins` email link + bookmarks; `ApplicationWorkspace` back/after-action nav points at the
   console too). The queue tab + the registry/waitlists/payments are the same code as before, just
   composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
-  removed — it's the Permits tab now). **The Queue tab is three columns by who acts next**
-  (`web/src/lib/queueLane.ts`, pure + unit-tested): **Needs your action** (submitted/
-  under_review/approved → "Decide…", and a granted ACTIVE permit with no number → "Assign a
-  permit number"), **Waiting on others** (awaiting_applicant, proposed, offered, waitlisted, and
-  a granted permit with a balance due), and **Done** (issued and paid/unbilled/refunded,
-  revoked, expired, rejected, withdrawn). The Queue badge counts only the first column. Each
-  card shows the lifecycle at a glance: the application status, the permit number once
-  granted, a **payment badge** (Not billed / $X due / Paid / Refunded / Cancelled) and a
-  **"Next:"** line in the brand color when the harbormaster must act. `QueueApplication`
-  carries `permitNumber`/`permitStatus` (null before a grant) plus `paymentState` + `balanceCents`,
-  computed by `ListApplicationsForQueue` (LATERAL joins to the latest permit and the record's
-  charges, matched by application id OR permit id) through `billing.StatusForLines` — the same
-  precedence as the permit page, so a refunded permit is never "Paid". **The whole card is one
-  link** (a stretched `absolute inset-0` `<Link>` with an `aria-label` naming the type, reference
-  and applicant); the action buttons and the permit-number input sit above it (`relative z-10`),
-  so they act without navigating. Test: `AdminConsole.test.tsx` (queue actions, the card link,
-  the three columns with payment badges and the badge count, tab switch to the registry).
-- **HM Permits registry (`PermitsRegistry`, exported from `web/src/pages/AdminPermits.tsx`, the
-  console's "Permits" tab,
-  `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
-  of `GET /admin/permits`, then **client-side** search/filter (instant, no refetch): a search box
-  (case-insensitive substring over `permitNumber`/`holderName`/`holderEmail`/`permitTypeName`), a
-  **Status** filter (All/Active/Expired/Revoked/**Conditional** — Conditional matches
-  `conditional===true` regardless of status; the rest match `status`), a **Year** filter (years
-  derived from `periodStart` ?? `periodEnd`, sorted desc; a permit with neither is excluded from a
-  specific-year filter), and a **Type** filter (distinct `permitTypeName`). Each row: type ·
-  permit # · holder (`holderName ?? holderEmail`, a `<Link>` to `/admin/users/{holderUserId}` when
-  present) · period · a `PermitStatusBadge` (reused from `MyApplications.tsx`) · a "Conditional"
-  amber badge · spot/mooring label · a "View application →" link (`/admin/applications/{id}`) when
-  `applicationId` present · a **Revoke** button (active only → `window.confirm` →
-  `POST /admin/permits/{id}/revoke` → refetch). Newest-first (the read is `created_at DESC`).
-  Rendered as the console's **Permits tab**. Test: `AdminPermits.test.tsx`
-  (render-all, search-by-number/person, status/year narrowing, holder link, view-application link,
-  revoke POST).
+  removed — it's the Permits tab now). **One record, one card, one page.** An application is a permit that is not
+  approved yet: the same record changes state, gets a permit number when approved, and carries
+  its payments. The console loads `GET /admin/applications` + `GET /admin/permits` once and
+  builds one **`HMRecord`** per record (`web/src/lib/records.ts`, `buildRecords`, pure +
+  unit-tested; a permit with no source application — a pre-0025 backfill — becomes its own
+  record). Both tabs render the shared **`RecordCard`** (`web/src/ui/RecordCard.tsx`): who, type,
+  reference, permit number, period, spot, a status badge (the permit's status once granted,
+  else the application's), "Pending #", "Conditional", a **payment badge** (`PaymentBadge`: Not
+  billed / $X due / Paid / Refunded / Cancelled) and a **"Next:"** line (brand color when the
+  harbormaster must act). **The whole card is one link** (a stretched `absolute inset-0`
+  `<Link>` whose `aria-label` names the type, number or reference, and person) to the record's
+  own URL **`/permits/{permit number, else application id}`**; `RecordActions` (Approve with an
+  inline permit number, Waitlist, Reject, Assign #, Revoke) sit above it (`relative z-10`).
+  **The Queue tab is two columns by who acts next** (`web/src/lib/queueLane.ts`, pure +
+  unit-tested): **Needs your action** (submitted/under_review/approved → "Decide…", and an
+  ACTIVE permit with no number → "Assign a permit number") and **Waiting on others**
+  (awaiting_applicant, proposed, offered, waitlisted, and a permit with a balance due). A
+  finished record leaves the queue. The Queue badge counts only the first column.
+  `QueueApplication` carries `permitNumber`/`permitStatus` (null before a grant) plus
+  `paymentState` + `balanceCents`, computed by `ListApplicationsForQueue` (LATERAL joins to the
+  latest permit and the record's charges, matched by application id OR permit id) through
+  `billing.StatusForLines` — the same precedence as the permit page, so a refunded permit is
+  never "Paid". Test: `AdminConsole.test.tsx` (queue actions, the card link, the two columns
+  with payment badges and the badge count, tab switch to the registry).
+- **The Permits tab lists EVERY record, of any status (`RecordsRegistry`, `web/src/pages/AdminPermits.tsx`).**
+  Applications in review, waitlisted, rejected and withdrawn ones sit beside active, expired and
+  revoked permits, as the same `RecordCard`. Client-side filters keep it readable: a search box
+  (permit number, application reference, person, email, type), a **status facet**
+  (`RECORD_FILTERS` in `lib/records.ts`: All / In review / Waitlisted / Active / Pending # /
+  Balance due / Conditional / Expired / Revoked / Rejected / Withdrawn), **Year** (the permit's
+  period, else the reference year) and **Type**. Test: `AdminPermits.test.tsx` (every status,
+  the card links, each facet, search, year, revoke, assign #).
+- **The harbormaster's record page (`ApplicationWorkspace.tsx`).** One page for a record at every
+  stage, reached at `/admin/applications/:id` AND, for an admin, at **`/permits/:key`**:
+  `PermitShow` resolves the key (permit number, else a UUID) through the same holder-or-admin
+  scoped read, and when the viewer is an admin here (`me.role === "admin"` or a platform admin)
+  and the record has an application, it renders `ApplicationDetail` with that application id. A
+  holder at the same URL gets their own permit page; anyone else gets 404. The page adds
+  **`RecordPermitPanel`** ("Permit & payments"): the permit number (or an inline **Assign #**),
+  status, period, **Revoke permit**, the payment badge, and every invoice as the shared
+  **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before
+  approval it says the record is not a permit yet and shows the estimated fee. The old
+  History card is the shared **`ActivityList`** (`web/src/ui/ActivityList.tsx`, also used by the
+  boater's `PermitShow`), which carries the admin-only detail. Approve and Reject stay on the
+  record and reload it (they used to jump back to the queue). The record is read with the same
+  `GET /permits/view/{key}` the boater's page uses.
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**
   the HM revokes an active permit to free its slot/spot via admin `POST /admin/permits/{id}/revoke`
   (`auth.RequireAdmin`, 204; unknown → 404, non-active → 409, non-admin → 403). `Service.RevokePermit`
@@ -2659,13 +2671,31 @@ Slice 3b (cart, instant-purchase types,
   with no tenant host. No domain ⇒ no button. Kind `refund`, tracked. Copy lives in
   `refund_email.go` (`refundEmailLines`, pure); the e2e counts `email_messages` rows through
   the whole card lifecycle and the offline path (`checkout_e2e_test.go`,
-  `permit_activity_e2e_test.go`). **The refund confirmation** in the console is
-  `refundConfirmText` (`AdminInvoices.tsx`, pure + tested) and says what happens for THAT
-  payment's method: a card refund → "Stripe returns $X to the card that paid" (5 to 10
-  business days); an offline refund → "This records the refund only. No money moves by
-  itself: the office must return $X to the payer." It never shows both, because the old
-  combined sentence left a harbormaster refunding a card unsure whether they had to pay it
-  back themselves.
+  `permit_activity_e2e_test.go`). **The refund is a drop-down menu, not a confirm dialog** (`RefundMenu` in
+  `AdminInvoices.tsx`, wording in the pure `refundMenuText`). It states the amount, every line
+  the payment covered, and what happens to the money for THAT method (card → "Stripe returns
+  $X to the card that paid"; offline → "This records the refund only. No money moves by
+  itself: the office must return $X"), then asks whether the permit continues:
+  - **Refund and cancel the permit** → `POST /admin/payments/{id}/refund {cancelPermit: true}`.
+    The handler first checks the payment can be refunded (`finance.PermitsForRefund`: 404/409/
+    503 BEFORE anything changes), revokes every permit the payment paid for, THEN refunds. The
+    fee lines stay refunded and nothing is owed.
+  - **Refund only** → `{cancelPermit: false}` (also the default with no body). The permit stays
+    active and, once the refund is complete, **its fee goes back on the same invoice as owed**,
+    so the holder or the harbormaster can pay it again by any method.
+  **The re-owe rule lives where the ledger flips** (`applyRefundTx` →
+  `ReraiseRefundedPermitFees`): every refunded permit-fee line of a still-ACTIVE permit gets a
+  new owed copy on the same invoice, linked by **`charges.reraised_from`** (migration 0068). The
+  card processing fee is never re-raised (a new payment prices its own), and a line with no
+  permit (a manual invoice) stays refunded. Because the rule is at the flip, a refund issued
+  from the Stripe dashboard follows it too. "Refund and cancel" works by revoking first. If
+  Stripe later moves the refund to failed, `restoreRefundTx` voids the re-raised owed lines
+  (`VoidReraisedChargesForPayment`) so the fee is not owed twice; a re-raised line already paid
+  again stays paid. The refund email adds "Your permit stays active, so its fee of $X is due
+  again." when it re-owed something (`SumReraisedOwedForPayment`). Tests: `checkout_e2e_test.go`
+  (refund-only reopens the invoice, a failed refund voids the re-owed line, refund-and-cancel
+  revokes and leaves nothing owed, a refused refund-and-cancel revokes nothing),
+  `permit_activity_e2e_test.go` (the due-again email line), `AdminInvoices.test.tsx`.
 - **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 when
   nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
