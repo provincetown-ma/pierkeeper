@@ -1,17 +1,21 @@
--- Card payments (tenant-scoped, RLS — run via WithTenantTx) for the online checkout.
+-- Online payments (tenant-scoped, RLS — run via WithTenantTx) for the Stripe checkout.
+-- channel = 'online' marks the Stripe attempt; method is only the instrument.
 -- Settled allocations live on charges.payment_id. checkout_invoice_id is narrower: it
 -- records which single invoice a hosted Checkout attempt priced, so the pending state is
 -- never inferred from holder recency or untrusted webhook metadata.
 
--- name: CreatePendingCardPayment :one
+-- name: CreatePendingOnlinePayment :one
 -- Persist the attempt BEFORE the Stripe call. Its UUID is the provider idempotency key;
--- the frozen URLs/email keep every retry byte-for-byte stable.
+-- the frozen URLs/email keep every retry byte-for-byte stable. The channel is always
+-- 'online'; the method is the instrument the payer chose (card or us_bank_account).
 INSERT INTO payments (
-  tenant_id, holder_user_id, amount_cents, method, status,
+  tenant_id, holder_user_id, amount_cents, method, channel, status,
   checkout_invoice_id, checkout_success_url, checkout_cancel_url, checkout_email,
   checkout_account_id
 )
-VALUES ($1, $2, $3, 'card', 'pending', $4, $5, $6, $7, $8)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(holder_user_id), sqlc.arg(amount_cents), sqlc.arg(method),
+        'online', 'pending', sqlc.narg(checkout_invoice_id), sqlc.narg(checkout_success_url),
+        sqlc.narg(checkout_cancel_url), sqlc.arg(checkout_email), sqlc.narg(checkout_account_id))
 RETURNING id;
 
 -- name: AttachCheckoutSession :execrows
@@ -42,7 +46,7 @@ FOR UPDATE;
 -- name: GetPaymentForCheckoutEvent :one
 -- Normal events resolve by Session id. If Stripe's create response was lost before the
 -- local attach, our signed metadata payment UUID recovers that exact durable attempt.
-SELECT id, holder_user_id, amount_cents, applied_cents, status, stripe_payment_intent_id,
+SELECT id, holder_user_id, amount_cents, applied_cents, method, status, stripe_payment_intent_id,
        stripe_checkout_session_id, checkout_invoice_id, checkout_account_id
 FROM payments
 WHERE stripe_checkout_session_id = $1
@@ -57,7 +61,7 @@ SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents, p.app
        p.checkout_account_id
 FROM payments p
 WHERE p.checkout_invoice_id = $1 AND p.holder_user_id = $2
-  AND p.method = 'card' AND p.status = 'pending'
+  AND p.channel = 'online' AND p.status = 'pending'
 LIMIT 1;
 
 -- name: HasLegacyPendingCheckoutForHolder :one
@@ -66,7 +70,7 @@ LIMIT 1;
 -- webhook rather than risk creating another externally live session.
 SELECT EXISTS (
   SELECT 1 FROM payments
-  WHERE holder_user_id = $1 AND method = 'card' AND status = 'pending'
+  WHERE holder_user_id = $1 AND channel = 'online' AND status = 'pending'
     AND checkout_invoice_id IS NULL
 );
 
@@ -76,7 +80,7 @@ SELECT id, holder_user_id, amount_cents, method, status
 FROM payments WHERE stripe_payment_intent_id = $1;
 
 -- name: GetPaymentForRefund :one
-SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id,
+SELECT id, holder_user_id, amount_cents, method, channel, status, stripe_payment_intent_id,
        checkout_account_id
 FROM payments WHERE id = $1
 FOR UPDATE;
@@ -84,7 +88,7 @@ FOR UPDATE;
 -- name: GetPaymentByIntentForRefund :one
 -- Serialize refund events/API requests on the payment before changing an attempt or
 -- its ledger. The connected-account webhook has already established tenant scope.
-SELECT id, holder_user_id, amount_cents, method, status, stripe_payment_intent_id
+SELECT id, holder_user_id, amount_cents, method, channel, status, stripe_payment_intent_id
 FROM payments WHERE stripe_payment_intent_id = $1
 FOR UPDATE;
 
@@ -179,9 +183,11 @@ UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
 WHERE id=$1 AND status='refunded';
 
 -- name: MarkPaymentChargesPaid :execrows
--- Settle the locked, amount-verified owed lines of this Checkout's invoice.
-UPDATE charges SET status='paid', method='card', reference=$3, paid_at=now(), payment_id=$1
-WHERE invoice_id=$2 AND status='owed';
+-- Settle the locked, amount-verified owed lines of this Checkout's invoice. The method is
+-- the payment's own instrument.
+UPDATE charges SET status='paid', method=sqlc.arg(method), reference=sqlc.arg(reference),
+  paid_at=now(), payment_id=sqlc.arg(payment_id)
+WHERE invoice_id=sqlc.arg(invoice_id) AND status='owed';
 
 -- name: MarkPaymentChargesRefunded :many
 -- Flip a payment's paid charges to refunded; returns their invoice ids for status sync.
@@ -367,7 +373,7 @@ WHERE payment_id = $1 AND permit_id IS NOT NULL;
 
 -- name: ListRefundablePaymentsForPermit :many
 -- The succeeded payments that paid for a permit ("revoke and refund" refunds each in full).
-SELECT DISTINCT p.id, p.amount_cents, p.method
+SELECT DISTINCT p.id, p.amount_cents, p.method, p.channel
 FROM payments p
 JOIN charges c ON c.payment_id = p.id
 WHERE c.permit_id = $1 AND p.status = 'succeeded';
@@ -408,8 +414,8 @@ SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.applicati
 FROM charges src WHERE src.id = sqlc.arg(id);
 
 -- name: MarkPaymentFeePaid :execrows
--- The card processing fee a partial payment raised is paid by that same payment.
-UPDATE charges SET status = 'paid', method = 'card', reference = sqlc.arg(reference), paid_at = now()
+-- The processing fee a partial payment raised is paid by that same payment, with its method.
+UPDATE charges SET status = 'paid', method = sqlc.arg(method), reference = sqlc.arg(reference), paid_at = now()
 WHERE payment_id = sqlc.arg(payment_id) AND kind = 'convenience_fee' AND status = 'owed';
 
 -- name: OwedFeeForPayment :one
@@ -418,11 +424,11 @@ SELECT COALESCE(sum(amount_cents), 0)::int FROM charges
 WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'owed';
 
 -- name: PaymentHasPendingCheckout :one
--- True when an invoice this payment settled has a card checkout in progress. A refund then
--- waits: the pending-checkout guard would refuse the ledger change AFTER Stripe refunded.
+-- True when an invoice this payment settled has an online checkout in progress. A refund
+-- then waits: the pending-checkout guard would refuse the ledger change AFTER Stripe refunded.
 SELECT EXISTS (
   SELECT 1 FROM payments pp
-  WHERE pp.method = 'card' AND pp.status = 'pending'
+  WHERE pp.channel = 'online' AND pp.status = 'pending'
     AND pp.checkout_invoice_id IN (SELECT c.invoice_id FROM charges c WHERE c.payment_id = $1)
 );
 
@@ -441,10 +447,10 @@ UPDATE payments SET card_brand = sqlc.arg(card_brand), card_last4 = sqlc.narg(ca
 WHERE id = sqlc.arg(id) AND card_brand IS NULL;
 
 -- name: ListCardPaymentsMissingDetails :many
--- Settled card payments whose card is not known yet (taken before migration 0070, or a
+-- Settled online payments whose card is not known yet (taken before migration 0070, or a
 -- fetch that failed). The server fills them on start.
 SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
-WHERE method = 'card' AND status IN ('succeeded','refunded')
+WHERE channel = 'online' AND status IN ('succeeded','refunded')
   AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
 ORDER BY created_at
 LIMIT 200;

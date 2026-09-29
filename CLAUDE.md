@@ -2628,6 +2628,19 @@ Slice 3b (cart, instant-purchase types,
   **belonging to that payment**.
   (This diverges from the spec's "fee raised at success time" — deliberately, so the
   invoice never lies about the amount.)
+- **The channel says HOW a payment arrived; the method says only the instrument.**
+  `payments.channel` (`online|offline`, migration 0071) says HOW a payment arrived; `method`
+  says only the instrument (`card|us_bank_account|cash|check|other`). Every query and guard
+  that means "the online Stripe attempt" (the one-pending-attempt index, the pending-checkout
+  charge guard, the pending lookups, the refund routing) tests `channel='online'`, never
+  `method='card'`. `method='card'` once meant both, and a bank debit is an online attempt
+  that is not a card. The online attempt is created by `CreatePendingOnlinePayment`, which
+  takes the method; settlement writes the payment's own method onto the lines it pays
+  (`MarkPaymentChargesPaid`, `MarkPaymentFeePaid`, `AllocatePaymentTx`). Display code
+  (`activity.go`, `refund_email.go`) still tests `method == "card"`, because there it means
+  the instrument. 0071 also adds the `processing` status and `ach_failed_at` for the
+  upcoming bank settlement (plan `docs/superpowers/plans/2026-09-29-ach-payments.md`). Its
+  down migration refuses while a `us_bank_account` or `processing` row exists.
 - **Settled allocation remains charge-based** (`charges.payment_id`), so a future cart payment
   can still span invoices. `payments.checkout_invoice_id` is deliberately narrower: it links
   the current single-invoice payment attempt while pending. Session metadata remains a
@@ -3148,10 +3161,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
     payment slice** (not yet specced): today every Checkout Session excludes ACH/BNPL/
     wallets (see `nonCardCheckoutMethods`) because the ledger settles only on
     `payment_status=paid` and the pass-through fee is frozen at the card rate before the
-    payer chooses. Accepting them needs (a) a **settlement channel discriminator** — today
-    `method='card'` doubles as "this is the online attempt" in `queries/payments.sql`
-    (`CreatePendingCardPayment`, the two pending-attempt lookups, `MarkPaymentChargesPaid`),
-    so the `payments.method` CHECK can't simply widen; (b) **per-method fee configuration**
+    payer chooses. Accepting them needs (a) a **settlement channel discriminator** — **done**
+    (migration 0071, `payments.channel`; see "Online invoice payment"); (b) **per-method fee configuration**
     on `finance_settings` (ACH is a different rate and is usually capped); (c) a payer-facing
     **method chooser in our invoice UI** (Stripe has no allowlist on Checkout Sessions —
     only `excluded_payment_method_types` or a `payment_method_configuration` — and no hook

@@ -239,8 +239,8 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 
 		successURL := origin + "/checkout/return?session={CHECKOUT_SESSION_ID}"
 		cancelURL := origin + "/checkout/return?cancel=1&invoice=" + invoiceID.String()
-		payID, e := q.CreatePendingCardPayment(ctx, gen.CreatePendingCardPaymentParams{
-			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee),
+		payID, e := q.CreatePendingOnlinePayment(ctx, gen.CreatePendingOnlinePaymentParams{
+			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee), Method: "card",
 			CheckoutInvoiceID: pgUUIDv(invoiceID), CheckoutSuccessUrl: strPtr(successURL),
 			CheckoutCancelUrl: strPtr(cancelURL), CheckoutEmail: email,
 			CheckoutAccountID: strPtr(account.StripeAccountID),
@@ -494,7 +494,7 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			currentTotal += int(line.AmountCents)
 		}
 		if p.AppliedCents != nil {
-			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
+			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, p.Method, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
 			if done {
 				settled = p.ID
 			}
@@ -513,7 +513,7 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			return nil // already settled — the idempotency gate
 		}
 		paid, e := q.MarkPaymentChargesPaid(ctx, gen.MarkPaymentChargesPaidParams{
-			PaymentID: pgUUIDv(p.ID), InvoiceID: pgUUIDv(invoiceID), Reference: paymentIntentID,
+			PaymentID: pgUUIDv(p.ID), InvoiceID: pgUUIDv(invoiceID), Method: p.Method, Reference: paymentIntentID,
 		})
 		if e != nil {
 			return e
@@ -596,7 +596,7 @@ func (s *Service) BackfillPaymentCards(ctx context.Context) {
 // to the owed lines (splitting one if needed), and the fee this payment raised is marked
 // paid. Every amount is verified before anything changes: Stripe's total must equal applied
 // plus fee, and the invoice must still owe at least the applied amount.
-func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, applied, amount, owedTotal int, paymentIntentID string) (bool, error) {
+func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, method string, applied, amount, owedTotal int, paymentIntentID string) (bool, error) {
 	fee, err := q.OwedFeeForPayment(ctx, pgUUIDv(paymentID))
 	if err != nil {
 		return false, err
@@ -613,11 +613,11 @@ func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID
 	if n == 0 {
 		return false, nil // already settled — the idempotency gate
 	}
-	if err := billing.AllocatePaymentTx(ctx, q, invoiceID, paymentID, applied, "card", paymentIntentID, nil); err != nil {
+	if err := billing.AllocatePaymentTx(ctx, q, invoiceID, paymentID, applied, method, paymentIntentID, nil); err != nil {
 		return false, err
 	}
 	if fee > 0 {
-		paid, err := q.MarkPaymentFeePaid(ctx, gen.MarkPaymentFeePaidParams{PaymentID: pgUUIDv(paymentID), Reference: paymentIntentID})
+		paid, err := q.MarkPaymentFeePaid(ctx, gen.MarkPaymentFeePaidParams{PaymentID: pgUUIDv(paymentID), Method: method, Reference: paymentIntentID})
 		if err != nil {
 			return false, err
 		}

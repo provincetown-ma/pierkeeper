@@ -267,6 +267,8 @@ type Payment struct {
 	AppliedCents            *int32             `json:"applied_cents"`
 	CardBrand               *string            `json:"card_brand"`
 	CardLast4               *string            `json:"card_last4"`
+	Channel                 string             `json:"channel"`
+	AchFailedAt             pgtype.Timestamptz `json:"ach_failed_at"`
 }
 
 type PaymentRefund struct {

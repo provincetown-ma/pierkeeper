@@ -45,11 +45,13 @@ type RefundEvent struct {
 	AttemptID       uuid.UUID
 }
 
-// RefundPayment records a durable card-refund attempt before calling Stripe. The
-// attempt UUID is its idempotency key, so an ambiguous response retries one refund.
+// RefundPayment records a durable refund attempt for an online payment before it calls
+// Stripe. The attempt UUID is its idempotency key, so an ambiguous response retries one refund.
 // The paid ledger changes only after an authoritative succeeded provider status.
 func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uuid.UUID) error {
-	var method string
+	// online is true when the payment came through Stripe, so its refund goes through
+	// Stripe too. An offline refund is record-keeping only.
+	var online bool
 	var prepared preparedRefund
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		p, err := q.GetPaymentForRefund(ctx, paymentID)
@@ -62,15 +64,15 @@ func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uui
 		if p.Status != "succeeded" {
 			return ErrNotRefundable
 		}
-		// A card checkout in progress on the same invoice would refuse the ledger change
+		// An online checkout in progress on the same invoice would refuse the ledger change
 		// AFTER Stripe had refunded. Refuse first, before any money moves.
 		if busy, err := q.PaymentHasPendingCheckout(ctx, pgUUIDv(paymentID)); err != nil {
 			return err
 		} else if busy {
 			return billing.ErrCheckoutPending
 		}
-		method = p.Method
-		if method != "card" {
+		online = p.Channel == "online"
+		if !online {
 			return nil
 		}
 		if s.provider == nil {
@@ -119,7 +121,7 @@ func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uui
 	if err != nil {
 		return err
 	}
-	if method != "card" {
+	if !online {
 		return s.applyRefund(ctx, tid, paymentID, &adminID)
 	}
 	if prepared.accountID == "" {
@@ -174,7 +176,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			return err
 		}
 		paymentID = payment.ID
-		if payment.Method != "card" || event.AmountCents > int(payment.AmountCents) {
+		if payment.Channel != "online" || event.AmountCents > int(payment.AmountCents) {
 			return nil // malformed or unrelated refund
 		}
 		if event.PaymentID != uuid.Nil && event.PaymentID != payment.ID {
@@ -431,7 +433,7 @@ func (s *Service) PermitsForRefund(ctx context.Context, tid, paymentID uuid.UUID
 		if p.Status != "succeeded" {
 			return ErrNotRefundable
 		}
-		if p.Method == "card" && s.provider == nil {
+		if p.Channel == "online" && s.provider == nil {
 			return ErrNotConfigured
 		}
 		out, err = q.ListPermitsCoveredByPayment(ctx, pgUUIDv(paymentID))
@@ -466,8 +468,9 @@ type RefundablePayment struct {
 }
 
 // PaymentsForPermitRefund returns the payments that paid for a permit, for "revoke and
-// refund". It refuses BEFORE the caller revokes anything: a card payment needs a configured
-// provider, and a card payment with a partial dashboard refund cannot be refunded whole.
+// refund". It refuses BEFORE the caller revokes anything: an online payment needs a
+// configured provider, and an online payment with a partial dashboard refund cannot be
+// refunded whole.
 func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uuid.UUID) ([]RefundablePayment, error) {
 	var out []RefundablePayment
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -486,7 +489,7 @@ func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uui
 			} else if other {
 				return ErrPaymentSpansPermits
 			}
-			if r.Method == "card" {
+			if r.Channel == "online" {
 				if s.provider == nil {
 					return ErrNotConfigured
 				}
