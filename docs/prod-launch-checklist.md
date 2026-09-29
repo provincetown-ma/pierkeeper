@@ -248,6 +248,30 @@ aren't payable (that's the correct behavior, and worth confirming).
 - [ ] Mixed cart (instant item + owed invoice) settles in ONE payment with separate GL codes.
 - [ ] Abandoning a cart releases the reserved spot/capacity.
 
+## E3. Spec slice 4 (refund email + activity record) — staging validation
+
+Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
+
+- [ ] **Card refund emails the holder once.** Pay an invoice by card as a boater whose
+      address is on `EMAIL_ALLOWLIST`, refund it from the console → ONE "Refund of $X —
+      <town>" email arrives, names the invoice and every line, and says the money returns
+      to the card in 5 to 10 business days. Refund again → 409 and no second email.
+- [ ] **Dashboard refund emails too.** Refund a different card payment from the Stripe
+      dashboard (sandbox) → the webhook lands, the ledger flips, ONE email arrives. Try a
+      partial refund first: no email until the second partial completes coverage.
+- [ ] **Offline refund emails.** Record a check payment on an invoice, refund it → the
+      email says the office recorded the refund of the check payment; no card wording.
+- [ ] **Activity on the permit page** (`/permits/{number}`) reads newest first: the refund
+      email, "Refunded $X", "Paid $X by card" (or "Harbormaster recorded …"), the invoice and
+      granted emails, "Permit granted", "Application submitted". Each line is a sentence; no
+      database token (`status_granted`, `under_review`) appears.
+- [ ] **Admin-only detail.** As the holder, email entries read "Sent to <address>" and
+      nothing else, and a rejection note the harbormaster typed does not appear. As an admin
+      viewing the same permit, the same entries add "Delivered · Opened · Link clicked" once
+      Postmark's webhook has reported them, and the note shows.
+- [ ] **A refund shows once.** After a card refund the record has ONE "Refunded" line, not a
+      pair from `payments` + `payment_refunds`.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

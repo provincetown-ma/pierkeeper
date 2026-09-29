@@ -456,9 +456,12 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
 - **Tables** (migration 0057, RLS `ENABLE`+`FORCE`, `tenant_isolation`): **`email_messages`** —
   one row per applicant-facing email sent: `provider_message_id` (Postmark MessageID, the webhook
   correlation key, partial-UNIQUE; null for the dev LogMailer), `kind` (`hm_message`/
-  `info_requested`/`status_granted`/`status_offered`/`waitlisted`/`application_received`/…),
+  `info_requested`/`status_granted`/`status_offered`/`waitlisted`/`application_received`/
+  `invoice`/`refund`/…),
   `subject`, `recipient_email`, nullable `recipient_user_id`/`application_id`/`permit_id`/
-  **`application_message_id`** (links a thread email to its exact message for inline status), plus
+  **`application_message_id`** (links a thread email to its exact message for inline status;
+  `ListEmailMessagesForRecord`, by permit id OR application id, feeds the permit page's
+  activity record), plus
   denormalized **rollups** (`delivered_at`, `first/last_opened_at`, `open_count`,
   `first/last_clicked_at`, `click_count`, `bounced_at`). **`email_events`** — one row per raw
   webhook event: `type` (`delivered|opened|clicked|bounced|spam_complaint`), `occurred_at`,
@@ -1200,9 +1203,31 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   webui `routeTable` carries `/permits/:key` ("Permit"). The holder-scoped `GET /permits/{id}`
   (`PermitDetail`) is retained but unused by the page. The page also renders the **correspondence
   thread** (`ApplicationThread`) whenever the record has a linked application, so a message/
-  request-info email CTA lands somewhere the applicant can read AND reply. Test:
+  request-info email CTA lands somewhere the applicant can read AND reply. The page also
+  renders an **Activity** section: `PermitView.activity` is a read-only composition of
+  `permit_application_events` (status + audit), `payments` (`succeeded`/`refunded` only),
+  `payment_refunds` and `email_messages`, newest first, one plain sentence each
+  (`applications.ListPermitActivity` → the pure `composeActivity` in `activity.go`; queries
+  `ListPaymentsForPermitRecord`/`ListRefundsForPermitRecord`/`ListEmailMessagesForRecord`,
+  matched by permit id OR application id like the charges). Nothing is written. **A card
+  refund is recorded twice and must show once:** the payment row's `status='refunded'` is
+  the authority, so a `succeeded` `payment_refunds` row on an already-refunded payment is
+  skipped; an in-flight row reads "in progress", a succeeded component on a not-yet-refunded
+  payment is a partial (timed by `created_at`, because a re-delivered webhook bumps
+  `updated_at`), failed/canceled rows are omitted, and several partials that add up to a
+  full refund fold into one "Refunded" line. Actors are `applicant | harbormaster | system`
+  (the events table says `admin`; a resident reads "harbormaster"). **What only an admin
+  sees:** the handler passes `IsAdminHere()` as `forAdmin`, which adds email delivery
+  telemetry ("Delivered · Opened ×2 · Link clicked") AND the harbormaster's free-text notes
+  on status transitions. Gate on the ACTION, not the actor: the audit actions (revoke, renew,
+  assign number) write their notes in code and belong to the holder, but a renewal is
+  stamped with the applicant actor and an assigned number with the admin actor. The web
+  (`PermitShow`) renders the sentences as an `<ol aria-labelledby>` list with a dot per kind;
+  `actorLabel` says "You" for the holder's own actions, and the page has ONE
+  `viewerIsHolder` check (`me.email === view.holderEmail`, which the server sends to every
+  viewer it lets in). Test:
   `PermitShow.test.tsx` (MSW + RTL — granted/application phases, owner-email gating, pending
-  number, Renew, the correspondence thread + reply box, 404).
+  number, Renew, the correspondence thread + reply box, the activity list, 404).
 - **Admin console — one tabbed hub for the permit lifecycle (`web/src/pages/AdminConsole.tsx`,
   `/admin/permits`, "Permits & applications", `RequireAdmin`).** The former separate
   `/admin/applications` (review queue) and `/admin/permits` (registry) pages were **merged into one
@@ -2601,6 +2626,22 @@ Slice 3b (cart, instant-purchase types,
   Offline (cash/check/other) refunds remain record-keeping only. Every affected invoice is
   re-derived from its lines. **A refund NEVER revokes a permit** — that stays an explicit HM
   action.
+- **A full refund emails the holder, once.** `finance.Service` reports the guarded
+  `succeeded → refunded` flip (`applyRefundTx` returns whether THIS call made it) to an
+  injected notifier (`SetRefundNotifier`, wired in `main.go` and in the e2e environment to
+  `applications.Service.SendRefundEmail`) AFTER the transaction commits. The flip is the only
+  trigger. A pending, `requires_action`, failed, canceled or partial refund sends nothing. A
+  re-delivered webhook updates 0 rows and sends nothing. A ledger that was restored after a
+  failed refund and then refunded again sends again, which is correct. Offline refunds email
+  too. If the notifier fails, nothing re-sends it: the ledger is the record. The email reads
+  the payment with `GetPaymentForRefundEmail`, which requires `status='refunded'`, so a
+  refund-failed webhook that restores the ledger between the commit and the read makes the
+  sender say nothing. The link host is the tenant's primary domain (`tenantHost` →
+  `GetTenantPrimaryHost`), not the request: a dashboard refund arrives through the webhook
+  with no tenant host. No domain ⇒ no button. Kind `refund`, tracked. Copy lives in
+  `refund_email.go` (`refundEmailLines`, pure); the e2e counts `email_messages` rows through
+  the whole card lifecycle and the offline path (`checkout_e2e_test.go`,
+  `permit_activity_e2e_test.go`).
 - **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 when
   nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
@@ -2993,7 +3034,14 @@ slice adds its checklist entries there in the same change (convention #12 applie
     to reprice a fee line after the payer picks); and (d) **delayed-settlement handling**
     (`checkout.session.async_payment_succeeded`, a "processing" invoice state). Stripe's own
     `automatic_surcharge` is a private preview needing a third-party provider app, so it is
-    not a shortcut here.
+    not a shortcut here. The spec for that work is
+    `docs/superpowers/specs/2026-09-28-payment-methods-and-activity-design.md`; its slice 4
+    (the refund email + the permit activity record) is **built** — see "Online invoice
+    payment" and "Permit show page". Slices 1–3 (the `channel` column, per-method fees with
+    a municipal contribution cap, pay at apply via SetupIntent) are next.
+    **Known gap found on the way (not fixed):** `Submit` emails "application received" only to
+    an anonymous or auto-joined applicant; a logged-in applicant who is ALREADY a member gets
+    no confirmation (arm (a) of the applicant switch never sets `toEmail`).
   - ~~**Invoices + line items + payment status** behind a `PaymentProvider` interface;
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a
