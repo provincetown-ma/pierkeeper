@@ -24,7 +24,7 @@
 - **The link host comes from the tenant's primary domain** (`GetTenantPrimaryHost`), not from the request: the Stripe webhook has no tenant host, and a dashboard-initiated refund arrives that way. No host on file ⇒ the email has no button.
 - **The activity record is read-only and composed, never stored.** Its rows come from `permit_application_events` (status + audit), `payments` (`succeeded`/`refunded` only; pending and failed attempts are noise until slice 2 gives them a state), `payment_refunds` (`pending`/`requires_action` → "in progress"; a `succeeded` component on a payment that is NOT yet `refunded` → "partial"; `failed`/`canceled` → omitted), and `email_messages` matched by permit id OR application id.
 - **The refunded payment row is the authority for "refunded".** A `succeeded` `payment_refunds` row on a payment already at `status='refunded'` is NOT listed again; the refund entry comes from the payment row (`refunded_at`, `refunded_by`). Otherwise every card refund would show twice.
-- **Delivery telemetry (delivered/opened/clicked/bounced) is admin-only,** as it is on the workspace. The holder sees that an email was sent and its subject, nothing about opens.
+- **Delivery telemetry (delivered/opened/clicked/bounced) is admin-only,** as it is on the workspace. The holder sees that an email was sent and its subject, nothing about opens. **The harbormaster's transition notes are admin-only too:** the composer takes one `forAdmin` flag that adds both. A note written by the system (the renewal term, the assigned number) is shown to everyone. Until this slice those notes appeared only on the admin workspace, and a rejection note is not written for the resident. (Decided at the Task 4 quality review; the Task 4 listing below still says `includeDelivery` — the committed code uses `forAdmin`.)
 - **Newest first,** stable for equal timestamps.
 - **Actors are `applicant` | `harbormaster` | `system`.** The events table says `admin`; the record says `harbormaster`, because the reader is a resident.
 
@@ -1621,8 +1621,9 @@ Make these four edits. Keep each to the point; the reasoning that matters is why
    > already-refunded payment is skipped; an in-flight row reads "in progress", a succeeded
    > component on a not-yet-refunded payment is a partial, failed/canceled rows are omitted.
    > Actors are `applicant | harbormaster | system` (the events table says `admin`; a resident
-   > reads "harbormaster"). **Email delivery telemetry is admin-only here too** — the handler
-   > passes `isAdmin` as `includeDelivery`; the holder sees the subject and the recipient.
+   > reads "harbormaster"). **Email delivery telemetry and the harbormaster's transition notes
+   > are admin-only here too** — the handler passes `isAdmin` as `forAdmin`; the holder sees an
+   > email's subject and recipient, and a note only when the system wrote it.
 
 3. In **"Email delivery tracking"**, in the `kind` list (`hm_message`/`info_requested`/…) add `invoice`/`refund` if `invoice` is not already listed, and after the `ListEmailMessagesForApplication`/`ListEmailEventsForApplication` mention (or the **HM read/UI** bullet) add one sentence: "`ListEmailMessagesForRecord` (by permit id OR application id) feeds the permit page's activity record."
 

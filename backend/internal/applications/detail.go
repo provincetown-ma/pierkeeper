@@ -200,18 +200,11 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 		}
 
 		// Event/audit history.
-		evs, e := q.ListApplicationEvents(ctx, appID)
+		events, e := loadEvents(ctx, q, appID)
 		if e != nil {
 			return e
 		}
-		out.Events = make([]ApplicationEventDTO, 0, len(evs))
-		for _, ev := range evs {
-			out.Events = append(out.Events, ApplicationEventDTO{
-				FromStatus: ev.FromStatus, ToStatus: ev.ToStatus, ActorKind: ev.ActorKind,
-				ActorName: actorName(ev.ActorName, ev.ActorEmail), Note: ev.Note,
-				CreatedAt: ev.CreatedAt.Time,
-			})
-		}
+		out.Events = events
 
 		// HM↔applicant message thread.
 		msgs, e := loadMessages(ctx, q, appID)
@@ -229,6 +222,25 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 		return nil
 	})
 	return out, err
+}
+
+// loadEvents reads an application's status/audit history as DTOs (tenant-scoped via RLS).
+// The detail view and the permit activity record both use it. It returns an empty, non-nil
+// slice when there are no events.
+func loadEvents(ctx context.Context, q *gen.Queries, appID uuid.UUID) ([]ApplicationEventDTO, error) {
+	evs, err := q.ListApplicationEvents(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ApplicationEventDTO, 0, len(evs))
+	for _, ev := range evs {
+		out = append(out, ApplicationEventDTO{
+			FromStatus: ev.FromStatus, ToStatus: ev.ToStatus, ActorKind: ev.ActorKind,
+			ActorName: actorName(ev.ActorName, ev.ActorEmail), Note: ev.Note,
+			CreatedAt: ev.CreatedAt.Time,
+		})
+	}
+	return out, nil
 }
 
 // loadEmailActivity assembles the per-application email records + their grouped events (rollup +

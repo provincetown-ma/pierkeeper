@@ -49,11 +49,12 @@ type activityRefund struct {
 }
 
 // ListPermitActivity reads everything that happened to a permit record and composes it,
-// newest first. includeDelivery adds email delivery telemetry to the email entries. It is
-// true only for an admin viewer: opens and clicks are the harbormaster's evidence, not the
-// holder's. permitID and applicationID match the record's charges and emails exactly like
-// ListChargesForPermitRecord (the application phase passes permitID=nil).
-func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, permitID, applicationID *uuid.UUID, includeDelivery bool) ([]ActivityEntry, error) {
+// newest first. forAdmin adds what only the harbormaster should see: email delivery
+// telemetry (opens and clicks are the harbormaster's evidence, not the holder's) and the
+// harbormaster's own transition notes (internal today; only the workspace shows them). A
+// holder sees neither. permitID and applicationID match the record's charges and emails
+// exactly like ListChargesForPermitRecord (the application phase passes permitID=nil).
+func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, permitID, applicationID *uuid.UUID, forAdmin bool) ([]ActivityEntry, error) {
 	if permitID == nil && applicationID == nil {
 		return []ActivityEntry{}, nil
 	}
@@ -63,16 +64,11 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 	var emails []EmailRecordDTO
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		if applicationID != nil {
-			evs, e := q.ListApplicationEvents(ctx, *applicationID)
+			evs, e := loadEvents(ctx, q, *applicationID)
 			if e != nil {
 				return e
 			}
-			for _, ev := range evs {
-				events = append(events, ApplicationEventDTO{
-					FromStatus: ev.FromStatus, ToStatus: ev.ToStatus, ActorKind: ev.ActorKind,
-					ActorName: actorName(ev.ActorName, ev.ActorEmail), Note: ev.Note, CreatedAt: ev.CreatedAt.Time,
-				})
-			}
+			events = evs
 		}
 		prs, e := q.ListPaymentsForPermitRecord(ctx, gen.ListPaymentsForPermitRecordParams{PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID)})
 		if e != nil {
@@ -82,7 +78,7 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 			p := activityPayment{
 				ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method, Status: r.Status,
 				Reference: r.Reference, At: r.CreatedAt.Time,
-				RecordedByName: strOr(r.RecordedByName), RefundedByName: strOr(r.RefundedByName),
+				RecordedByName: derefStr(r.RecordedByName), RefundedByName: derefStr(r.RefundedByName),
 			}
 			if r.SucceededAt.Valid {
 				p.At = r.SucceededAt.Time
@@ -97,13 +93,10 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 			return e
 		}
 		for _, r := range rrs {
-			at := r.CreatedAt.Time
-			if r.Status == "succeeded" && r.UpdatedAt.Valid {
-				at = r.UpdatedAt.Time
-			}
+			// created_at, not updated_at: a re-delivered webhook bumps updated_at, so the line would drift.
 			refunds = append(refunds, activityRefund{
 				PaymentID: r.PaymentID, AmountCents: int(r.AmountCents), Status: r.Status, Source: r.Source,
-				At: at, RequestedByName: strOr(r.RequestedByName),
+				At: r.CreatedAt.Time, RequestedByName: derefStr(r.RequestedByName),
 			})
 		}
 		ems, e := q.ListEmailMessagesForRecord(ctx, gen.ListEmailMessagesForRecordParams{PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID)})
@@ -121,19 +114,22 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 	if err != nil {
 		return nil, err
 	}
-	return composeActivity(events, payments, refunds, emails, includeDelivery), nil
+	return composeActivity(events, payments, refunds, emails, forAdmin), nil
 }
 
-// composeActivity turns the four sources into one list, newest first. It is pure.
+// composeActivity turns the four sources into one list, newest first. It is pure. forAdmin
+// adds email delivery telemetry and the harbormaster's transition notes; a holder sees
+// neither.
 //
 // A refund has two records in the database and must show once. The payment row's
 // status='refunded' is the authority for "the money went back", so the composer skips a
 // succeeded payment_refunds row on a payment that is already refunded. An in-flight row
 // reads "in progress". A succeeded row on a payment that is NOT yet refunded is a partial.
-// Failed and canceled rows are omitted: they moved no money, and the harbormaster sees
-// them in the console. An offline refund has no payment_refunds row at all and comes from
-// the payment row alone.
-func composeActivity(events []ApplicationEventDTO, payments []activityPayment, refunds []activityRefund, emails []EmailRecordDTO, includeDelivery bool) []ActivityEntry {
+// When several partial refunds add up to a full refund, the record shows one Refunded line
+// at refunded_at, not the components. Failed and canceled rows are omitted: they moved no
+// money, and the harbormaster sees them in the console. An offline refund has no
+// payment_refunds row at all and comes from the payment row alone.
+func composeActivity(events []ApplicationEventDTO, payments []activityPayment, refunds []activityRefund, emails []EmailRecordDTO, forAdmin bool) []ActivityEntry {
 	out := make([]ActivityEntry, 0, len(events)+2*len(payments)+len(refunds)+len(emails))
 	for _, ev := range events {
 		kind := "status"
@@ -143,7 +139,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 		}
 		out = append(out, ActivityEntry{
 			Kind: kind, At: ev.CreatedAt.UTC(), ActorKind: readerActorKind(ev.ActorKind), ActorName: eventActorName(ev),
-			Summary: statusSentence(ev.ToStatus), Detail: eventDetail(ev),
+			Summary: statusSentence(ev.ToStatus), Detail: eventDetail(ev, forAdmin),
 		})
 	}
 	refundedPayments := map[uuid.UUID]bool{}
@@ -158,9 +154,15 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 			if p.Reference != "" {
 				detail = "Reference " + p.Reference
 			}
+			// "cash payment" / "check payment" name the method; "other payment" reads badly, so
+			// that method is left out of the sentence.
+			method := ""
+			if p.Method == "cash" || p.Method == "check" {
+				method = p.Method + " "
+			}
 			out = append(out, ActivityEntry{
 				Kind: "payment", At: p.At.UTC(), ActorKind: "harbormaster", ActorName: p.RecordedByName,
-				Summary: "Harbormaster recorded a " + amount + " " + p.Method + " payment", Detail: detail,
+				Summary: "Harbormaster recorded a " + amount + " " + method + "payment", Detail: detail,
 			})
 		}
 		if p.Status == "refunded" {
@@ -202,7 +204,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 	for _, m := range emails {
 		out = append(out, ActivityEntry{
 			Kind: "email", At: m.CreatedAt.UTC(), ActorKind: "system",
-			Summary: m.Subject, Detail: emailDetail(m, includeDelivery),
+			Summary: m.Subject, Detail: emailDetail(m, forAdmin),
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
@@ -261,9 +263,14 @@ func eventActorName(ev ApplicationEventDTO) string {
 	return ev.ActorName
 }
 
-// eventDetail keeps a note unless it only repeats the summary. The revoke path writes
-// "permit revoked", which the summary already says.
-func eventDetail(ev ApplicationEventDTO) string {
+// eventDetail returns the event's note as the second line, or "". A harbormaster's note is
+// internal today (only the admin workspace shows it), so a holder sees it only when the
+// system wrote it (a renewal term, for example). A note that only repeats the summary is
+// dropped: the revoke path writes "permit revoked", which the summary already says.
+func eventDetail(ev ApplicationEventDTO, forAdmin bool) string {
+	if !forAdmin && ev.ActorKind != "system" {
+		return ""
+	}
 	note := strings.TrimSpace(ev.Note)
 	if strings.EqualFold(note, statusSentence(ev.ToStatus)) {
 		return ""
@@ -280,9 +287,9 @@ func refundReturnDetail(method string) string {
 }
 
 // emailDetail is "Sent to <address>", plus delivery telemetry for an admin viewer only.
-func emailDetail(m EmailRecordDTO, includeDelivery bool) string {
+func emailDetail(m EmailRecordDTO, forAdmin bool) string {
 	parts := []string{"Sent to " + m.RecipientEmail}
-	if !includeDelivery {
+	if !forAdmin {
 		return parts[0]
 	}
 	if m.BouncedAt != nil {
@@ -300,12 +307,4 @@ func emailDetail(m EmailRecordDTO, includeDelivery bool) string {
 		parts = append(parts, "Link clicked")
 	}
 	return strings.Join(parts, " · ")
-}
-
-// strOr returns the string behind a nullable column, or "" when NULL.
-func strOr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }
