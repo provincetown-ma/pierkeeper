@@ -1912,8 +1912,20 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
-// FinanceSettings defines model for FinanceSettings.
+// FinanceSettings A full overwrite: PUT sends every field. An absent contributionCapCents is saved as null (the municipality covers the whole fee), the same as the fee GL code. Checkout does not use the bank fee or the contribution cap until the method chooser ships.
 type FinanceSettings struct {
+	// AchFeeCapCents the most Stripe takes on one bank payment, in cents (500 = $5.00; 0 = no cap)
+	AchFeeCapCents int `json:"achFeeCapCents"`
+
+	// AchFeeFixedCents Stripe's bank (ACH) fee fixed part in cents
+	AchFeeFixedCents int `json:"achFeeFixedCents"`
+
+	// AchFeePercentBp Stripe's bank (ACH) fee percent in basis points (80 = 0.8%)
+	AchFeePercentBp int `json:"achFeePercentBp"`
+
+	// ContributionCapCents absorb mode only: the most the municipality covers per payment, in cents. null = it covers the whole fee; 0 = it covers nothing. The payer covers the rest.
+	ContributionCapCents *int `json:"contributionCapCents,omitempty"`
+
 	// ConvenienceFeeFixedCents pass-through fee fixed part in cents (30 = $0.30)
 	ConvenienceFeeFixedCents int `json:"convenienceFeeFixedCents"`
 
@@ -9359,12 +9371,18 @@ func (response SaveFinanceSettings200JSONResponse) VisitSaveFinanceSettingsRespo
 	return err
 }
 
-type SaveFinanceSettings400Response struct {
-}
+type SaveFinanceSettings400JSONResponse ErrorResponse
 
-func (response SaveFinanceSettings400Response) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+func (response SaveFinanceSettings400JSONResponse) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type SaveFinanceSettings401Response struct {

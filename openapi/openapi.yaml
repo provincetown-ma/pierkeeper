@@ -805,7 +805,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
       responses:
         "200": { description: saved settings, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
-        "400": { description: invalid input (pass_through requires a GL code) }
+        "400": { description: "invalid input (a negative amount, a rate of 100% or more, or pass_through without a GL code)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
   /admin/finance/status:
@@ -2162,13 +2162,21 @@ components:
         active: { type: boolean }
     FinanceSettings:
       type: object
-      required: [convenienceFeeMode, convenienceFeePercentBp, convenienceFeeFixedCents]
+      required: [convenienceFeeMode, convenienceFeePercentBp, convenienceFeeFixedCents, achFeePercentBp, achFeeFixedCents, achFeeCapCents]
+      description: >
+        A full overwrite: PUT sends every field. An absent contributionCapCents is saved as
+        null (the municipality covers the whole fee), the same as the fee GL code. Checkout
+        does not use the bank fee or the contribution cap until the method chooser ships.
       properties:
         convenienceFeeMode: { type: string, enum: [absorb, pass_through], description: "who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item" }
         convenienceFeePercentBp: { type: integer, description: "pass-through fee percent in basis points (290 = 2.9%)" }
         convenienceFeeFixedCents: { type: integer, description: "pass-through fee fixed part in cents (30 = $0.30)" }
         convenienceFeeGlCodeId: { type: string, format: uuid, nullable: true, description: "the GL registry entry the fee line bills to (required for pass_through)" }
         convenienceFeeGlCode: { type: string, nullable: true, description: "resolved fee GL code text (read-only)" }
+        achFeePercentBp: { type: integer, description: "Stripe's bank (ACH) fee percent in basis points (80 = 0.8%)" }
+        achFeeFixedCents: { type: integer, description: "Stripe's bank (ACH) fee fixed part in cents" }
+        achFeeCapCents: { type: integer, description: "the most Stripe takes on one bank payment, in cents (500 = $5.00; 0 = no cap)" }
+        contributionCapCents: { type: integer, nullable: true, description: "absorb mode only: the most the municipality covers per payment, in cents. null = it covers the whole fee; 0 = it covers nothing. The payer covers the rest." }
     FinanceStatus:
       type: object
       required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, requirementsDue, futureRequirementsDue, closed]

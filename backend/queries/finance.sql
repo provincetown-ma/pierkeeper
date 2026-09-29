@@ -28,16 +28,23 @@ SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1;
 
 -- name: GetFinanceSettings :one
 SELECT fs.convenience_fee_mode, fs.convenience_fee_percent_bp, fs.convenience_fee_fixed_cents,
-       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code
+       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code,
+       fs.ach_fee_percent_bp, fs.ach_fee_fixed_cents, fs.ach_fee_cap_cents, fs.contribution_cap_cents
 FROM finance_settings fs LEFT JOIN gl_codes g ON g.id = fs.convenience_fee_gl_code_id
 WHERE fs.tenant_id = $1;
 
 -- name: UpsertFinanceSettings :exec
-INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id, updated_at)
-VALUES ($1, $2, $3, $4, sqlc.narg(convenience_fee_gl_code_id), now())
+INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id,
+  ach_fee_percent_bp, ach_fee_fixed_cents, ach_fee_cap_cents, contribution_cap_cents, updated_at)
+VALUES ($1, $2, $3, $4, sqlc.narg(convenience_fee_gl_code_id),
+  sqlc.arg(ach_fee_percent_bp), sqlc.arg(ach_fee_fixed_cents), sqlc.arg(ach_fee_cap_cents), sqlc.narg(contribution_cap_cents), now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   convenience_fee_mode        = EXCLUDED.convenience_fee_mode,
   convenience_fee_percent_bp  = EXCLUDED.convenience_fee_percent_bp,
   convenience_fee_fixed_cents = EXCLUDED.convenience_fee_fixed_cents,
   convenience_fee_gl_code_id  = EXCLUDED.convenience_fee_gl_code_id,
+  ach_fee_percent_bp          = EXCLUDED.ach_fee_percent_bp,
+  ach_fee_fixed_cents         = EXCLUDED.ach_fee_fixed_cents,
+  ach_fee_cap_cents           = EXCLUDED.ach_fee_cap_cents,
+  contribution_cap_cents      = EXCLUDED.contribution_cap_cents,
   updated_at = now();

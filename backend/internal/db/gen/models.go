@@ -125,6 +125,10 @@ type FinanceSetting struct {
 	ConvenienceFeeFixedCents int32              `json:"convenience_fee_fixed_cents"`
 	ConvenienceFeeGlCodeID   pgtype.UUID        `json:"convenience_fee_gl_code_id"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
+	AchFeePercentBp          int32              `json:"ach_fee_percent_bp"`
+	AchFeeFixedCents         int32              `json:"ach_fee_fixed_cents"`
+	AchFeeCapCents           int32              `json:"ach_fee_cap_cents"`
+	ContributionCapCents     *int32             `json:"contribution_cap_cents"`
 }
 
 type GlCode struct {

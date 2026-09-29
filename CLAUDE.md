@@ -2385,6 +2385,27 @@ Cart/instant purchase and reports remain future work.
   row exists; PUT validates (bad enum / negatives / **`percentBp >= 10000`** → 400;
   **`pass_through` requires an existing registry `glCodeId`** → 400) and upserts, echoing
   the resolved fee GL text. The fee itself is charged at online checkout — slice 3.
+  **Per-method fees + the contribution cap (migration 0073).** `finance_settings` also
+  carries the bank (ACH) fee — `ach_fee_percent_bp` (default 80 = 0.8%),
+  `ach_fee_fixed_cents` (0), `ach_fee_cap_cents` (500 = Stripe's $5.00 cap; 0 = no cap) —
+  and **`contribution_cap_cents`**, the most the municipality covers per payment in
+  `absorb` mode. **NULL = it covers the whole fee (the old absorb); 0 = it covers
+  nothing. Never collapse them** (the web sends a blank input as null, "0" as 0).
+  ONE rule serves both modes and both methods: pure **`finance.PayerFeeCents(method,
+  subtotal, FeePolicy)`** (`fee.go`; `FinanceSettings.Policy()` builds the policy). The
+  municipality contributes C (pass_through → 0; absorb with a cap → the cap; absorb with
+  no cap → the payer pays 0), and the payer pays `T − S` for the smallest total T that
+  nets the town at least `S − C` after Stripe's fee on T (card `ceil(T·r)+fixed`; bank
+  the same, capped). A capped bank fee is flat and is NOT grossed up (a $5,000 ACH payment
+  in pass-through carries exactly $5.00). `ConvenienceFeeCents` is the card, C = 0 case
+  (a test pins them equal). The PUT is a full overwrite (absent `contributionCapCents` =
+  null); validation returns `ErrorResponse` with the `field` (`SettingsError`), and a
+  **fee GL code is required whenever the payer may pay a fee** — pass_through, or absorb
+  with a cap. **Checkout does NOT use the bank fee or the cap yet**; it still prices the
+  card fee through `ConvenienceFeeCents` until the method chooser ships (ACH plan, Task 4).
+  On the $720.00 example (card 2.9% + $0.30, bank 0.8% capped $5.00, cap $10.00) the payer
+  pays $0.00 for bank and **$11.52** for card — not the spec table's $11.82, which
+  subtracts $10 from the fee on a larger total and overcharges by $0.30.
 - **`tenant_stripe_accounts` (migration 0062 + Accounts v2 migration 0065; NON-RLS
   platform table, mirrors `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE,
   card_payments_status, payouts_status, requirements_due, future_requirements_due,

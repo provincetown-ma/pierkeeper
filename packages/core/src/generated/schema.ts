@@ -2649,6 +2649,7 @@ export interface components {
             description?: string;
             active?: boolean;
         };
+        /** @description A full overwrite: PUT sends every field. An absent contributionCapCents is saved as null (the municipality covers the whole fee), the same as the fee GL code. Checkout does not use the bank fee or the contribution cap until the method chooser ships. */
         FinanceSettings: {
             /**
              * @description who pays the card-processing fee: the municipality absorbs it, or it's passed to the payer as a checkout line item
@@ -2666,6 +2667,14 @@ export interface components {
             convenienceFeeGlCodeId?: string | null;
             /** @description resolved fee GL code text (read-only) */
             convenienceFeeGlCode?: string | null;
+            /** @description Stripe's bank (ACH) fee percent in basis points (80 = 0.8%) */
+            achFeePercentBp: number;
+            /** @description Stripe's bank (ACH) fee fixed part in cents */
+            achFeeFixedCents: number;
+            /** @description the most Stripe takes on one bank payment, in cents (500 = $5.00; 0 = no cap) */
+            achFeeCapCents: number;
+            /** @description absorb mode only: the most the municipality covers per payment, in cents. null = it covers the whole fee; 0 = it covers nothing. The payer covers the rest. */
+            contributionCapCents?: number | null;
         };
         FinanceStatus: {
             /** @description the server has Stripe keys */
@@ -6308,12 +6317,14 @@ export interface operations {
                     "application/json": components["schemas"]["FinanceSettings"];
                 };
             };
-            /** @description invalid input (pass_through requires a GL code) */
+            /** @description invalid input (a negative amount, a rate of 100% or more, or pass_through without a GL code) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

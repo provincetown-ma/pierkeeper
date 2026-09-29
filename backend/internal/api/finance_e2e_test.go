@@ -167,12 +167,17 @@ func TestFinanceSettingsE2E(t *testing.T) {
 		FixedCents int     `json:"convenienceFeeFixedCents"`
 		GlCodeId   *string `json:"convenienceFeeGlCodeId"`
 		GlCode     *string `json:"convenienceFeeGlCode"`
+		AchBp      int     `json:"achFeePercentBp"`
+		AchFixed   int     `json:"achFeeFixedCents"`
+		AchCap     int     `json:"achFeeCapCents"`
+		Cap        *int    `json:"contributionCapCents"`
 	}
 
 	// Defaults before any save.
 	var got settings
 	decode(t, admin.get("/api/v1/admin/finance-settings"), &got)
-	if got.Mode != "absorb" || got.PercentBp != 290 || got.FixedCents != 30 || got.GlCodeId != nil {
+	if got.Mode != "absorb" || got.PercentBp != 290 || got.FixedCents != 30 || got.GlCodeId != nil ||
+		got.AchBp != 80 || got.AchFixed != 0 || got.AchCap != 500 || got.Cap != nil {
 		t.Fatalf("defaults: %+v", got)
 	}
 
@@ -214,6 +219,68 @@ func TestFinanceSettingsE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/admin/finance-settings"), &got)
 	if got.Mode != "pass_through" || got.PercentBp != 300 || got.FixedCents != 25 {
 		t.Fatalf("round-trip: %+v", got)
+	}
+
+	// The bank fee and the cap on what the town covers round-trip. A cap of 0 (the town
+	// covers nothing) stays 0; it is not the same as null (the town covers everything).
+	for _, capVal := range []any{0, 1000} {
+		r = putJSON(admin, "/api/v1/admin/finance-settings", obj(
+			"convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30,
+			"convenienceFeeGlCodeId", feeGL,
+			"achFeePercentBp", 90, "achFeeFixedCents", 5, "achFeeCapCents", 600, "contributionCapCents", capVal,
+		))
+		if r.StatusCode != 200 {
+			t.Fatalf("save cap %v: %d", capVal, r.StatusCode)
+		}
+		decode(t, admin.get("/api/v1/admin/finance-settings"), &got)
+		if got.AchBp != 90 || got.AchFixed != 5 || got.AchCap != 600 || got.Cap == nil || *got.Cap != capVal.(int) {
+			t.Fatalf("cap %v round-trip: %+v", capVal, got)
+		}
+	}
+	// null clears the cap: the town covers the whole fee again, and needs no fee GL code.
+	r = putJSON(admin, "/api/v1/admin/finance-settings", obj(
+		"convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30,
+		"achFeePercentBp", 80, "achFeeFixedCents", 0, "achFeeCapCents", 500, "contributionCapCents", nil,
+	))
+	if r.StatusCode != 200 {
+		t.Fatalf("save null cap: %d", r.StatusCode)
+	}
+	var cleared settings // a fresh value: a null cap is omitted from the response
+	decode(t, admin.get("/api/v1/admin/finance-settings"), &cleared)
+	if cleared.Cap != nil {
+		t.Fatalf("null cap must stay null: %+v", cleared)
+	}
+
+	// Validation names the field that is wrong.
+	for _, bad := range []struct {
+		field string
+		body  map[string]any
+	}{
+		{"achFeePercentBp", obj("achFeePercentBp", -1)},
+		{"achFeePercentBp", obj("achFeePercentBp", 10000)},
+		{"achFeeFixedCents", obj("achFeeFixedCents", -1)},
+		{"achFeeCapCents", obj("achFeeCapCents", -1)},
+		{"contributionCapCents", obj("contributionCapCents", -1, "convenienceFeeGlCodeId", feeGL)},
+		{"convenienceFeeGlCodeId", obj("contributionCapCents", 1000)},
+		{"convenienceFeePercentBp", obj("convenienceFeePercentBp", 10000)},
+	} {
+		body := obj("convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30,
+			"achFeePercentBp", 80, "achFeeFixedCents", 0, "achFeeCapCents", 500)
+		for k, v := range bad.body {
+			body[k] = v
+		}
+		r := putJSON(admin, "/api/v1/admin/finance-settings", body)
+		if r.StatusCode != 400 {
+			t.Fatalf("%v: expected 400, got %d", bad.body, r.StatusCode)
+		}
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, r, &er)
+		if er.Field == nil || *er.Field != bad.field || er.Message == "" {
+			t.Fatalf("%v: expected field %s, got %+v", bad.body, bad.field, er)
+		}
 	}
 
 	// Non-admin -> 403.

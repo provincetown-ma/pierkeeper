@@ -19,19 +19,62 @@ const (
 
 	DefaultFeePercentBp  = 290
 	DefaultFeeFixedCents = 30
+
+	// Stripe's standard US bank (ACH Direct Debit) pricing: 0.8%, capped at $5.00.
+	DefaultAchPercentBp  = 80
+	DefaultAchFixedCents = 0
+	DefaultAchCapCents   = 500
 )
 
-// FinanceSettings is the per-tenant money configuration (convenience fee for now).
+// SettingsError is a refusal of one finance-settings field. errors.Is matches it to
+// ErrBadRequest, so callers that only check for a bad request still work.
+type SettingsError struct {
+	Field   string
+	Message string
+}
+
+func (e *SettingsError) Error() string        { return e.Message }
+func (e *SettingsError) Is(target error) bool { return target == ErrBadRequest }
+
+func settingsErr(field, msg string) error { return &SettingsError{Field: field, Message: msg} }
+
+// FinanceSettings is the per-tenant money configuration: the processing-fee rule.
+// PercentBp/FixedCents are the card fee; Ach* are the bank fee.
+// ContributionCapCents is the most the municipality covers per payment in absorb mode:
+// nil = the whole fee, 0 = nothing. Do not treat nil and 0 as the same value.
 type FinanceSettings struct {
-	Mode       string     `json:"convenienceFeeMode"`
-	PercentBp  int        `json:"convenienceFeePercentBp"`
-	FixedCents int        `json:"convenienceFeeFixedCents"`
-	GLCodeID   *uuid.UUID `json:"convenienceFeeGlCodeId"`
-	GLCode     *string    `json:"convenienceFeeGlCode"` // resolved text (read-only)
+	Mode                 string     `json:"convenienceFeeMode"`
+	PercentBp            int        `json:"convenienceFeePercentBp"`
+	FixedCents           int        `json:"convenienceFeeFixedCents"`
+	GLCodeID             *uuid.UUID `json:"convenienceFeeGlCodeId"`
+	GLCode               *string    `json:"convenienceFeeGlCode"` // resolved text (read-only)
+	AchPercentBp         int        `json:"achFeePercentBp"`
+	AchFixedCents        int        `json:"achFeeFixedCents"`
+	AchCapCents          int        `json:"achFeeCapCents"`
+	ContributionCapCents *int       `json:"contributionCapCents"`
 }
 
 func defaultSettings() FinanceSettings {
-	return FinanceSettings{Mode: FeeModeAbsorb, PercentBp: DefaultFeePercentBp, FixedCents: DefaultFeeFixedCents}
+	return FinanceSettings{
+		Mode: FeeModeAbsorb, PercentBp: DefaultFeePercentBp, FixedCents: DefaultFeeFixedCents,
+		AchPercentBp: DefaultAchPercentBp, AchFixedCents: DefaultAchFixedCents, AchCapCents: DefaultAchCapCents,
+	}
+}
+
+// Policy is the fee rule these settings describe, for PayerFeeCents.
+func (fs FinanceSettings) Policy() FeePolicy {
+	return FeePolicy{
+		Mode:            fs.Mode,
+		ContributionCap: fs.ContributionCapCents,
+		Card:            MethodFee{PercentBp: fs.PercentBp, FixedCents: fs.FixedCents},
+		Bank:            MethodFee{PercentBp: fs.AchPercentBp, FixedCents: fs.AchFixedCents, CapCents: fs.AchCapCents},
+	}
+}
+
+// payerMayPayFee is true when a payer can be charged a fee line: in pass_through, or in
+// absorb with a cap on what the municipality covers.
+func (fs FinanceSettings) payerMayPayFee() bool {
+	return fs.Mode == FeeModePassThrough || fs.ContributionCapCents != nil
 }
 
 // GetSettings returns the tenant's finance settings, or the documented defaults when
@@ -46,7 +89,14 @@ func (s *Service) GetSettings(ctx context.Context, tid uuid.UUID) (FinanceSettin
 		if e != nil {
 			return e
 		}
-		out = FinanceSettings{Mode: r.ConvenienceFeeMode, PercentBp: int(r.ConvenienceFeePercentBp), FixedCents: int(r.ConvenienceFeeFixedCents), GLCode: r.ConvenienceFeeGlCode}
+		out = FinanceSettings{
+			Mode: r.ConvenienceFeeMode, PercentBp: int(r.ConvenienceFeePercentBp), FixedCents: int(r.ConvenienceFeeFixedCents), GLCode: r.ConvenienceFeeGlCode,
+			AchPercentBp: int(r.AchFeePercentBp), AchFixedCents: int(r.AchFeeFixedCents), AchCapCents: int(r.AchFeeCapCents),
+		}
+		if r.ContributionCapCents != nil {
+			c := int(*r.ContributionCapCents)
+			out.ContributionCapCents = &c
+		}
 		if r.ConvenienceFeeGlCodeID.Valid {
 			id := uuid.UUID(r.ConvenienceFeeGlCodeID.Bytes)
 			out.GLCodeID = &id
@@ -61,19 +111,40 @@ func (s *Service) GetSettings(ctx context.Context, tid uuid.UUID) (FinanceSettin
 // this tenant's RLS); check + write run in ONE tenant tx.
 func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSettings) (FinanceSettings, error) {
 	if in.Mode != FeeModeAbsorb && in.Mode != FeeModePassThrough {
-		return FinanceSettings{}, ErrBadRequest
+		return FinanceSettings{}, settingsErr("convenienceFeeMode", "Choose who covers the processing fee.")
 	}
-	if in.PercentBp < 0 || in.FixedCents < 0 {
-		return FinanceSettings{}, ErrBadRequest
+	if in.PercentBp < 0 {
+		return FinanceSettings{}, settingsErr("convenienceFeePercentBp", "The card fee percent must be 0 or more.")
 	}
 	// A rate of 100% or more cannot be passed through: the fee is grossed up so the
 	// municipality nets the invoice, and at 100% every cent added is taken again, so no
 	// finite total ever nets it. Reject it here rather than let the fee silently fall back.
 	if in.PercentBp >= 10000 {
-		return FinanceSettings{}, ErrBadRequest
+		return FinanceSettings{}, settingsErr("convenienceFeePercentBp", "The card fee percent must be less than 100%.")
 	}
-	if in.Mode == FeeModePassThrough && in.GLCodeID == nil {
-		return FinanceSettings{}, ErrBadRequest
+	if in.FixedCents < 0 {
+		return FinanceSettings{}, settingsErr("convenienceFeeFixedCents", "The card fee fixed part must be 0 or more.")
+	}
+	if in.AchPercentBp < 0 {
+		return FinanceSettings{}, settingsErr("achFeePercentBp", "The bank fee percent must be 0 or more.")
+	}
+	if in.AchPercentBp >= 10000 {
+		return FinanceSettings{}, settingsErr("achFeePercentBp", "The bank fee percent must be less than 100%.")
+	}
+	if in.AchFixedCents < 0 {
+		return FinanceSettings{}, settingsErr("achFeeFixedCents", "The bank fee fixed part must be 0 or more.")
+	}
+	if in.AchCapCents < 0 {
+		return FinanceSettings{}, settingsErr("achFeeCapCents", "The bank fee cap must be 0 or more.")
+	}
+	// The cap applies to absorb only. PayerFeeCents ignores it in pass_through, but it is
+	// kept, so a switch back to absorb does not lose it.
+	if in.ContributionCapCents != nil && *in.ContributionCapCents < 0 {
+		return FinanceSettings{}, settingsErr("contributionCapCents", "The most the municipality covers must be 0 or more.")
+	}
+	// A payer who can be charged a fee line needs a GL code to book it to.
+	if in.payerMayPayFee() && in.GLCodeID == nil {
+		return FinanceSettings{}, settingsErr("convenienceFeeGlCodeId", "Choose a GL code for the fee the payer covers.")
 	}
 	glID := pgtype.UUID{}
 	if in.GLCodeID != nil {
@@ -83,7 +154,7 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 		if in.GLCodeID != nil {
 			if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
 				if errors.Is(e, pgx.ErrNoRows) {
-					return ErrBadRequest
+					return settingsErr("convenienceFeeGlCodeId", "That GL code does not exist.")
 				}
 				return e
 			}
@@ -93,10 +164,22 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 			ConvenienceFeePercentBp:  int32(in.PercentBp),
 			ConvenienceFeeFixedCents: int32(in.FixedCents),
 			ConvenienceFeeGlCodeID:   glID,
+			AchFeePercentBp:          int32(in.AchPercentBp),
+			AchFeeFixedCents:         int32(in.AchFixedCents),
+			AchFeeCapCents:           int32(in.AchCapCents),
+			ContributionCapCents:     capToDB(in.ContributionCapCents),
 		})
 	})
 	if err != nil {
 		return FinanceSettings{}, err
 	}
 	return s.GetSettings(ctx, tid)
+}
+
+func capToDB(c *int) *int32 {
+	if c == nil {
+		return nil
+	}
+	v := int32(*c)
+	return &v
 }

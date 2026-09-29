@@ -82,6 +82,10 @@ func settingsToAPI(fs finance.FinanceSettings) FinanceSettings {
 		ConvenienceFeePercentBp:  fs.PercentBp,
 		ConvenienceFeeFixedCents: fs.FixedCents,
 		ConvenienceFeeGlCode:     fs.GLCode,
+		AchFeePercentBp:          fs.AchPercentBp,
+		AchFeeFixedCents:         fs.AchFixedCents,
+		AchFeeCapCents:           fs.AchCapCents,
+		ContributionCapCents:     fs.ContributionCapCents,
 	}
 	if fs.GLCodeID != nil {
 		id := *fs.GLCodeID
@@ -107,18 +111,28 @@ func (s *Server) SaveFinanceSettings(ctx context.Context, req SaveFinanceSetting
 	if !ok || req.Body == nil {
 		return nil, errNoTenant
 	}
+	// A full overwrite: the form sends every field. An absent contributionCapCents is
+	// saved as null (the municipality covers the whole fee), like the fee GL code.
 	in := finance.FinanceSettings{
-		Mode:       string(req.Body.ConvenienceFeeMode),
-		PercentBp:  req.Body.ConvenienceFeePercentBp,
-		FixedCents: req.Body.ConvenienceFeeFixedCents,
+		Mode:                 string(req.Body.ConvenienceFeeMode),
+		PercentBp:            req.Body.ConvenienceFeePercentBp,
+		FixedCents:           req.Body.ConvenienceFeeFixedCents,
+		AchPercentBp:         req.Body.AchFeePercentBp,
+		AchFixedCents:        req.Body.AchFeeFixedCents,
+		AchCapCents:          req.Body.AchFeeCapCents,
+		ContributionCapCents: req.Body.ContributionCapCents,
 	}
 	if req.Body.ConvenienceFeeGlCodeId != nil {
 		id := uuid.UUID(*req.Body.ConvenienceFeeGlCodeId)
 		in.GLCodeID = &id
 	}
 	fs, err := s.finance.SaveSettings(ctx, tid, in)
+	var se *finance.SettingsError
+	if errors.As(err, &se) {
+		return SaveFinanceSettings400JSONResponse{Message: se.Message, Field: fieldPtr(se.Field)}, nil
+	}
 	if errors.Is(err, finance.ErrBadRequest) {
-		return SaveFinanceSettings400Response{}, nil
+		return SaveFinanceSettings400JSONResponse{Message: "Check the fee settings."}, nil
 	}
 	if err != nil {
 		return nil, err

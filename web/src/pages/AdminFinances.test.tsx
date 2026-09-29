@@ -45,6 +45,10 @@ const defaultSettings = {
   convenienceFeeFixedCents: 30,
   convenienceFeeGlCodeId: null,
   convenienceFeeGlCode: null,
+  achFeePercentBp: 80,
+  achFeeFixedCents: 0,
+  achFeeCapCents: 500,
+  contributionCapCents: null,
 };
 
 const glList = [
@@ -266,10 +270,10 @@ describe("AdminFinances", () => {
     await user.click(screen.getByLabelText(/pass it through/i));
 
     // Percent + fixed prefill from the defaults (2.9% / $0.30); change them.
-    const pct = screen.getByLabelText(/fee percent/i);
+    const pct = screen.getByLabelText("Card fee percent");
     await user.clear(pct);
     await user.type(pct, "3");
-    const fixed = screen.getByLabelText(/fee fixed part/i);
+    const fixed = screen.getByLabelText("Card fee fixed part");
     await user.clear(fixed);
     await user.type(fixed, "0.25");
 
@@ -285,7 +289,75 @@ describe("AdminFinances", () => {
       convenienceFeePercentBp: 300,
       convenienceFeeFixedCents: 25,
       convenienceFeeGlCodeId: "gl-new",
+      achFeePercentBp: 80,
+      achFeeFixedCents: 0,
+      achFeeCapCents: 500,
     });
+  });
+
+  it("sends a blank cap as null and a cap of 0 as 0, with the bank fee", async () => {
+    const puts: Record<string, unknown>[] = [];
+    useHandlers({ onSettingsPut: (b) => puts.push(b) });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await screen.findByRole("heading", { name: /convenience fee/i });
+    // Absorb with no cap: the town covers every fee.
+    const cap = screen.getByLabelText("Cover processing fees up to");
+    expect(cap).toHaveValue("");
+    expect(screen.getByText(/above the cap, the payer covers the rest/i)).toBeInTheDocument();
+
+    // Change the bank fee; the cap stays blank → null.
+    const bankCap = screen.getByLabelText("Bank fee cap");
+    await user.clear(bankCap);
+    await user.type(bankCap, "6");
+    const bankPct = screen.getByLabelText("Bank fee percent");
+    await user.clear(bankPct);
+    await user.type(bankPct, "0.9");
+    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({
+      convenienceFeeMode: "absorb",
+      achFeePercentBp: 90,
+      achFeeFixedCents: 0,
+      achFeeCapCents: 600,
+      contributionCapCents: null,
+      convenienceFeeGlCodeId: null,
+    });
+
+    // A cap of 0 (the town covers nothing) needs a fee GL code and is sent as 0, not null.
+    await user.type(cap, "0");
+    await user.type(document.getElementById("fin-feeGlCode") as HTMLInputElement, "4300-CCFEE");
+    await user.click(await screen.findByRole("button", { name: /create "4300-CCFEE"/i }));
+    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toMatchObject({ contributionCapCents: 0, convenienceFeeGlCodeId: "gl-new" });
+
+    // A $10.00 cap is sent in cents.
+    await user.clear(cap);
+    await user.type(cap, "10");
+    await user.click(screen.getByRole("button", { name: /save convenience fee/i }));
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts[2]).toMatchObject({ contributionCapCents: 1000 });
+  });
+
+  it("loads a saved cap and bank fee into the form", async () => {
+    useHandlers({
+      settings: {
+        ...defaultSettings,
+        achFeePercentBp: 75,
+        achFeeFixedCents: 10,
+        achFeeCapCents: 400,
+        contributionCapCents: 0,
+        convenienceFeeGlCodeId: "gl-1",
+        convenienceFeeGlCode: "4000-MOORING",
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByLabelText("Cover processing fees up to")).toHaveValue("0.00");
+    expect(screen.getByLabelText("Bank fee percent")).toHaveValue("0.75");
+    expect(screen.getByLabelText("Bank fee fixed part")).toHaveValue("0.10");
+    expect(screen.getByLabelText("Bank fee cap")).toHaveValue("4.00");
+    expect(screen.getByRole("button", { name: /save convenience fee/i })).toBeDisabled();
   });
 
   it("hides Stripe's notification banner during first-time onboarding", async () => {
@@ -453,7 +525,7 @@ describe("AdminFinances", () => {
     const save = await screen.findByRole("button", { name: /save convenience fee/i });
     expect(save).toBeDisabled(); // nothing edited yet
 
-    const fixed = screen.getByLabelText("Fee fixed part");
+    const fixed = screen.getByLabelText("Card fee fixed part");
     await user.clear(fixed);
     await user.type(fixed, "0.45");
     expect(screen.getByRole("button", { name: /save convenience fee/i })).toBeEnabled();

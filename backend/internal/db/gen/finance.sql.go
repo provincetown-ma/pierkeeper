@@ -15,7 +15,8 @@ import (
 const getFinanceSettings = `-- name: GetFinanceSettings :one
 
 SELECT fs.convenience_fee_mode, fs.convenience_fee_percent_bp, fs.convenience_fee_fixed_cents,
-       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code
+       fs.convenience_fee_gl_code_id, g.code AS convenience_fee_gl_code,
+       fs.ach_fee_percent_bp, fs.ach_fee_fixed_cents, fs.ach_fee_cap_cents, fs.contribution_cap_cents
 FROM finance_settings fs LEFT JOIN gl_codes g ON g.id = fs.convenience_fee_gl_code_id
 WHERE fs.tenant_id = $1
 `
@@ -26,6 +27,10 @@ type GetFinanceSettingsRow struct {
 	ConvenienceFeeFixedCents int32       `json:"convenience_fee_fixed_cents"`
 	ConvenienceFeeGlCodeID   pgtype.UUID `json:"convenience_fee_gl_code_id"`
 	ConvenienceFeeGlCode     *string     `json:"convenience_fee_gl_code"`
+	AchFeePercentBp          int32       `json:"ach_fee_percent_bp"`
+	AchFeeFixedCents         int32       `json:"ach_fee_fixed_cents"`
+	AchFeeCapCents           int32       `json:"ach_fee_cap_cents"`
+	ContributionCapCents     *int32      `json:"contribution_cap_cents"`
 }
 
 // Finance settings (tenant-scoped, RLS — one row per tenant, upsert like harbor_settings).
@@ -38,6 +43,10 @@ func (q *Queries) GetFinanceSettings(ctx context.Context, tenantID uuid.UUID) (G
 		&i.ConvenienceFeeFixedCents,
 		&i.ConvenienceFeeGlCodeID,
 		&i.ConvenienceFeeGlCode,
+		&i.AchFeePercentBp,
+		&i.AchFeeFixedCents,
+		&i.AchFeeCapCents,
+		&i.ContributionCapCents,
 	)
 	return i, err
 }
@@ -150,13 +159,19 @@ func (q *Queries) UpdateGLCode(ctx context.Context, arg UpdateGLCodeParams) (Upd
 }
 
 const upsertFinanceSettings = `-- name: UpsertFinanceSettings :exec
-INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, now())
+INSERT INTO finance_settings (tenant_id, convenience_fee_mode, convenience_fee_percent_bp, convenience_fee_fixed_cents, convenience_fee_gl_code_id,
+  ach_fee_percent_bp, ach_fee_fixed_cents, ach_fee_cap_cents, contribution_cap_cents, updated_at)
+VALUES ($1, $2, $3, $4, $5,
+  $6, $7, $8, $9, now())
 ON CONFLICT (tenant_id) DO UPDATE SET
   convenience_fee_mode        = EXCLUDED.convenience_fee_mode,
   convenience_fee_percent_bp  = EXCLUDED.convenience_fee_percent_bp,
   convenience_fee_fixed_cents = EXCLUDED.convenience_fee_fixed_cents,
   convenience_fee_gl_code_id  = EXCLUDED.convenience_fee_gl_code_id,
+  ach_fee_percent_bp          = EXCLUDED.ach_fee_percent_bp,
+  ach_fee_fixed_cents         = EXCLUDED.ach_fee_fixed_cents,
+  ach_fee_cap_cents           = EXCLUDED.ach_fee_cap_cents,
+  contribution_cap_cents      = EXCLUDED.contribution_cap_cents,
   updated_at = now()
 `
 
@@ -166,6 +181,10 @@ type UpsertFinanceSettingsParams struct {
 	ConvenienceFeePercentBp  int32       `json:"convenience_fee_percent_bp"`
 	ConvenienceFeeFixedCents int32       `json:"convenience_fee_fixed_cents"`
 	ConvenienceFeeGlCodeID   pgtype.UUID `json:"convenience_fee_gl_code_id"`
+	AchFeePercentBp          int32       `json:"ach_fee_percent_bp"`
+	AchFeeFixedCents         int32       `json:"ach_fee_fixed_cents"`
+	AchFeeCapCents           int32       `json:"ach_fee_cap_cents"`
+	ContributionCapCents     *int32      `json:"contribution_cap_cents"`
 }
 
 func (q *Queries) UpsertFinanceSettings(ctx context.Context, arg UpsertFinanceSettingsParams) error {
@@ -175,6 +194,10 @@ func (q *Queries) UpsertFinanceSettings(ctx context.Context, arg UpsertFinanceSe
 		arg.ConvenienceFeePercentBp,
 		arg.ConvenienceFeeFixedCents,
 		arg.ConvenienceFeeGlCodeID,
+		arg.AchFeePercentBp,
+		arg.AchFeeFixedCents,
+		arg.AchFeeCapCents,
+		arg.ContributionCapCents,
 	)
 	return err
 }

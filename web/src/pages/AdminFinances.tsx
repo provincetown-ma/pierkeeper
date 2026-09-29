@@ -46,12 +46,20 @@ export default function AdminFinances() {
   const [feePercent, setFeePercent] = useState(bpToPercent(290));
   const [feeFixed, setFeeFixed] = useState(centsToDollarStr(30));
   const [feeGlCodeId, setFeeGlCodeId] = useState<string | null>(null);
+  const [achPercent, setAchPercent] = useState(bpToPercent(80));
+  const [achFixed, setAchFixed] = useState(centsToDollarStr(0));
+  const [achCap, setAchCap] = useState(centsToDollarStr(500));
+  // The most the town covers per payment in absorb mode. Blank = it covers the whole fee
+  // (sent as null); "0" = it covers nothing. The two are different rules.
+  const [contributionCap, setContributionCap] = useState("");
   // The last values the server accepted. The Save button compares against these, so it
   // can say "nothing to save" instead of leaving the form looking unchanged after a flash
   // has faded.
   const [savedFee, setSavedFee] = useState("");
   const [savingFee, setSavingFee] = useState(false);
-  const feeSnapshot = [feeMode, feePercent, feeFixed, feeGlCodeId ?? ""].join("|");
+  const feeSnapshot = [feeMode, feePercent, feeFixed, feeGlCodeId ?? "", achPercent, achFixed, achCap, contributionCap].join("|");
+  // The payer can be charged a fee line in pass-through, or in absorb with a cap.
+  const payerMayPayFee = feeMode === "pass_through" || contributionCap.trim() !== "";
   const feeDirty = savedFee !== "" && feeSnapshot !== savedFee;
 
   const load = useCallback(async () => {
@@ -73,10 +81,26 @@ export default function AdminFinances() {
       setFeePercent(bpToPercent(s.convenienceFeePercentBp));
       setFeeFixed(centsToDollarStr(s.convenienceFeeFixedCents));
       setFeeGlCodeId(s.convenienceFeeGlCodeId ?? null);
-      setSavedFee([s.convenienceFeeMode, bpToPercent(s.convenienceFeePercentBp), centsToDollarStr(s.convenienceFeeFixedCents), s.convenienceFeeGlCodeId ?? ""].join("|"));
+      const cap = s.contributionCapCents == null ? "" : centsToDollarStr(s.contributionCapCents);
+      setAchPercent(bpToPercent(s.achFeePercentBp));
+      setAchFixed(centsToDollarStr(s.achFeeFixedCents));
+      setAchCap(centsToDollarStr(s.achFeeCapCents));
+      setContributionCap(cap);
+      setSavedFee(
+        [
+          s.convenienceFeeMode,
+          bpToPercent(s.convenienceFeePercentBp),
+          centsToDollarStr(s.convenienceFeeFixedCents),
+          s.convenienceFeeGlCodeId ?? "",
+          bpToPercent(s.achFeePercentBp),
+          centsToDollarStr(s.achFeeFixedCents),
+          centsToDollarStr(s.achFeeCapCents),
+          cap,
+        ].join("|"),
+      );
     } else {
       // No row yet: the form holds the server's defaults, so it starts clean too.
-      setSavedFee([feeMode, feePercent, feeFixed, feeGlCodeId ?? ""].join("|"));
+      setSavedFee([feeMode, feePercent, feeFixed, feeGlCodeId ?? "", achPercent, achFixed, achCap, contributionCap].join("|"));
     }
     setLoaded(true);
   }, []);
@@ -170,12 +194,17 @@ export default function AdminFinances() {
     fe.clearField("feeGlCode");
     const percentBp = percentToBp(feePercent);
     const fixedCents = dollarStrToCents(feeFixed);
-    if (feeMode === "pass_through" && !feeGlCodeId) {
-      fe.setFieldError("feeGlCode", "Pass-through needs a GL code for the fee.");
-      flash.error("Pass-through needs a GL code for the fee.");
+    const achPercentBp = percentToBp(achPercent);
+    const achFixedCents = dollarStrToCents(achFixed);
+    const achCapCents = dollarStrToCents(achCap);
+    const capCents = contributionCap.trim() === "" ? null : dollarStrToCents(contributionCap);
+    if (payerMayPayFee && !feeGlCodeId) {
+      fe.setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+      flash.error("Choose a GL code for the fee the payer covers.");
       return;
     }
-    if (Number.isNaN(percentBp) || percentBp < 0 || Number.isNaN(fixedCents) || fixedCents < 0) {
+    const amounts = [percentBp, fixedCents, achPercentBp, achFixedCents, achCapCents, capCents ?? 0];
+    if (amounts.some((n) => Number.isNaN(n) || n < 0)) {
       flash.error("Enter a valid fee (0 or more).");
       return;
     }
@@ -187,13 +216,16 @@ export default function AdminFinances() {
             convenienceFeeMode: feeMode,
             convenienceFeePercentBp: percentBp,
             convenienceFeeFixedCents: fixedCents,
-            convenienceFeeGlCodeId: feeMode === "pass_through" ? feeGlCodeId : null,
+            convenienceFeeGlCodeId: payerMayPayFee ? feeGlCodeId : null,
+            achFeePercentBp: achPercentBp,
+            achFeeFixedCents: achFixedCents,
+            achFeeCapCents: achCapCents,
+            contributionCapCents: capCents,
           },
         }),
       {
         flash,
         success: "Convenience fee saved.",
-        errors: { 400: "Pass-through needs a GL code for the fee." },
         onSuccess: () => setSavedFee(feeSnapshot),
       },
     );
@@ -338,7 +370,7 @@ export default function AdminFinances() {
   return (
     <PageShell
       title="Finances"
-      subtitle="Online payments, the GL-code registry your revenue reports group by, and the card convenience fee."
+      subtitle="Online payments, the GL-code registry your revenue reports group by, and the processing fees for card and bank."
       backLink={{ to: "/", label: "Back to map" }}
       maxWidth="max-w-3xl"
     >
@@ -423,59 +455,113 @@ export default function AdminFinances() {
           <section className="rounded-xl border bg-white p-5 space-y-4">
             <h2 className="font-semibold text-slate-800">Convenience fee</h2>
             <p className="text-sm text-slate-500">
-              Card payments cost the town a processing fee. Absorb it, or pass it through to the payer as a
-              line item at online checkout (paying by check or cash never carries the fee).
+              Online payments cost the town a processing fee, for card and for bank transfer. The town can
+              cover it, or pass it through to the payer as a line item at online checkout (paying by check or
+              cash never carries the fee).
             </p>
             <form onSubmit={saveFee} className="space-y-4">
               <label className="flex items-start gap-2 text-sm text-slate-700">
                 <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "absorb"} onChange={() => setFeeMode("absorb")} />
                 <span>
-                  <span className="font-medium">The municipality absorbs it</span> — boaters pay face value.
+                  <span className="font-medium">The municipality covers it</span> — boaters pay face value, up to any
+                  limit you set.
                 </span>
               </label>
+              {feeMode === "absorb" && (
+                <div className="pl-6 space-y-1">
+                  <label className="block max-w-xs">
+                    <span className="block text-sm text-slate-600 mb-1">
+                      Cover processing fees up to ($) per payment
+                    </span>
+                    <input
+                      aria-label="Cover processing fees up to"
+                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      inputMode="decimal"
+                      placeholder="Leave blank to cover them all"
+                      value={contributionCap}
+                      onChange={(e) => setContributionCap(e.target.value)}
+                    />
+                  </label>
+                  <p className="text-xs text-slate-500">
+                    Leave blank to cover them all. Above the cap, the payer covers the rest. Each payer sees their
+                    share for card and bank before choosing.
+                  </p>
+                </div>
+              )}
               <label className="flex items-start gap-2 text-sm text-slate-700">
                 <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "pass_through"} onChange={() => setFeeMode("pass_through")} />
                 <span>
                   <span className="font-medium">Pass it through to the payer</span> — an extra checkout line item.
                 </span>
               </label>
-              {feeMode === "pass_through" && (
-                <div className="grid grid-cols-2 gap-4 pl-6">
-                  <label className="block">
-                    <span className="block text-sm text-slate-600 mb-1">Fee percent (%)</span>
-                    <input
-                      aria-label="Fee percent"
-                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                      inputMode="decimal"
-                      value={feePercent}
-                      onChange={(e) => setFeePercent(e.target.value)}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-sm text-slate-600 mb-1">Fee fixed part ($)</span>
-                    <input
-                      aria-label="Fee fixed part"
-                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                      inputMode="decimal"
-                      value={feeFixed}
-                      onChange={(e) => setFeeFixed(e.target.value)}
-                    />
-                  </label>
-                  <div className="col-span-2">
-                    <span className="block text-sm text-slate-600 mb-1">Fee GL code</span>
-                    <GLCodeSelect
-                      id="fin-feeGlCode"
-                      codes={codes}
-                      value={feeGlCodeId}
-                      onChange={(id) => {
-                        fe.clearField("feeGlCode");
-                        setFeeGlCodeId(id);
-                      }}
-                      onCreate={createGLCode}
-                      error={fe.errors.feeGlCode}
-                    />
-                    <FieldError msg={fe.errors.feeGlCode} />
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Card fee percent (%)</span>
+                  <input
+                    aria-label="Card fee percent"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    inputMode="decimal"
+                    value={feePercent}
+                    onChange={(e) => setFeePercent(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Card fee fixed part ($)</span>
+                  <input
+                    aria-label="Card fee fixed part"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    inputMode="decimal"
+                    value={feeFixed}
+                    onChange={(e) => setFeeFixed(e.target.value)}
+                  />
+                </label>
+                <div />
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Bank fee percent (%)</span>
+                  <input
+                    aria-label="Bank fee percent"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    inputMode="decimal"
+                    value={achPercent}
+                    onChange={(e) => setAchPercent(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Bank fee fixed part ($)</span>
+                  <input
+                    aria-label="Bank fee fixed part"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    inputMode="decimal"
+                    value={achFixed}
+                    onChange={(e) => setAchFixed(e.target.value)}
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-sm text-slate-600 mb-1">Bank fee cap ($)</span>
+                  <input
+                    aria-label="Bank fee cap"
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    inputMode="decimal"
+                    value={achCap}
+                    onChange={(e) => setAchCap(e.target.value)}
+                  />
+                </label>
+              </div>
+              {payerMayPayFee && (
+                <div>
+                  <span className="block text-sm text-slate-600 mb-1">Fee GL code</span>
+                  <GLCodeSelect
+                    id="fin-feeGlCode"
+                    codes={codes}
+                    value={feeGlCodeId}
+                    onChange={(id) => {
+                      fe.clearField("feeGlCode");
+                      setFeeGlCodeId(id);
+                    }}
+                    onCreate={createGLCode}
+                    error={fe.errors.feeGlCode}
+                  />
+                  <FieldError msg={fe.errors.feeGlCode} />
                 </div>
               )}
               <SaveButton dirty={feeDirty} busy={savingFee} label="Save convenience fee" />

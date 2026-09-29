@@ -69,3 +69,138 @@ func TestConvenienceFeeCoversStripesCut(t *testing.T) {
 		}
 	}
 }
+
+func capPtr(c int) *int { return &c }
+
+// The spec's worked example: $720.00, card 2.9% + $0.30, bank 0.8% capped at $5.00.
+var (
+	exampleCard = MethodFee{PercentBp: 290, FixedCents: 30}
+	exampleBank = MethodFee{PercentBp: 80, CapCents: 500}
+)
+
+func examplePolicy(mode string, capCents *int) FeePolicy {
+	return FeePolicy{Mode: mode, ContributionCap: capCents, Card: exampleCard, Bank: exampleBank}
+}
+
+func TestPayerFeeCents(t *testing.T) {
+	cases := []struct {
+		name     string
+		method   string
+		subtotal int
+		policy   FeePolicy
+		want     int
+	}{
+		// Absorb with no cap: the town covers every fee, whatever the method.
+		{"absorb no cap, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, nil), 0},
+		{"absorb no cap, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, nil), 0},
+
+		// Absorb with a $10.00 cap. The bank fee is $5.00, under the cap, so the payer
+		// pays nothing. The card fee is grossed up: the town must net $710.00, and a
+		// total of $731.52 does that ($731.52 − $21.22 − $0.30 = $710.00). The spec's
+		// table said $11.82, which is the $21.82 pass-through fee minus $10.00. That
+		// fee is Stripe's cut on a $741.82 total, not on this smaller total, so it
+		// overcharges the payer by $0.30.
+		{"cap $10, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(1000)), 0},
+		{"cap $10, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(1000)), 1152},
+
+		// Pass-through: the payer covers the whole fee. The bank fee is flat at the cap,
+		// so it is exactly $5.00 and is NOT grossed up.
+		{"pass-through, bank", MethodBank, 72000, examplePolicy(FeeModePassThrough, nil), 500},
+		{"pass-through, card", MethodCard, 72000, examplePolicy(FeeModePassThrough, nil), 2182},
+		{"pass-through ignores the cap", MethodCard, 72000, examplePolicy(FeeModePassThrough, capPtr(1000)), 2182},
+
+		// A cap of 0 means the town covers nothing: the same as pass-through.
+		{"absorb cap 0, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(0)), 2182},
+		{"absorb cap 0, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(0)), 500},
+
+		// Cap boundaries around the $5.00 bank fee.
+		{"bank, cap one cent below the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(499)), 1},
+		{"bank, cap equal to the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(500)), 0},
+		{"bank, cap one cent above the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(501)), 0},
+		// Cap boundaries for card. When the payer adds nothing, Stripe's card fee on the
+		// $720.00 total is $21.18 (2.9% = $20.88, plus $0.30). A cap of $21.18 or more
+		// covers it all. One cent below costs the payer TWO cents: Stripe takes 2.9% of
+		// the added cents too, and its percentage rounds up.
+		{"card, cap one cent below the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2117)), 2},
+		{"card, cap equal to the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2118)), 0},
+		{"card, cap one cent above the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2119)), 0},
+
+		// Far above $625 (where 0.8% reaches $5.00): the flat fee is exactly the cap.
+		{"bank $5,000 pass-through", MethodBank, 500000, examplePolicy(FeeModePassThrough, nil), 500},
+		// Below $625 the bank fee is a percentage and is grossed up: $100 → $0.81.
+		{"bank $100 pass-through", MethodBank, 10000, examplePolicy(FeeModePassThrough, nil), 81},
+
+		{"zero subtotal", MethodCard, 0, examplePolicy(FeeModePassThrough, nil), 0},
+		{"cap above the subtotal", MethodCard, 500, examplePolicy(FeeModeAbsorb, capPtr(1000)), 0},
+		{"100 percent card falls back to additive", MethodCard, 10000,
+			FeePolicy{Mode: FeeModePassThrough, Card: MethodFee{PercentBp: 10000, FixedCents: 30}}, 10030},
+		{"100 percent bank with a cap is still the cap", MethodBank, 10000,
+			FeePolicy{Mode: FeeModePassThrough, Bank: MethodFee{PercentBp: 10000, CapCents: 500}}, 500},
+	}
+	for _, c := range cases {
+		if got := PayerFeeCents(c.method, c.subtotal, c.policy); got != c.want {
+			t.Errorf("%s: PayerFeeCents = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// PayerFeeCents must stay the same as ConvenienceFeeCents in the card, C = 0 case, so the
+// existing checkout pricing does not change when checkout switches to the new rule.
+func TestPayerFeeMatchesConvenienceFee(t *testing.T) {
+	for _, r := range []struct{ bp, fixed int }{{290, 30}, {350, 0}, {0, 30}, {440, 30}, {80, 500}, {9999, 1}} {
+		for s := 1; s <= 1000000; s = s*3 + 7 {
+			p := FeePolicy{Mode: FeeModePassThrough, Card: MethodFee{PercentBp: r.bp, FixedCents: r.fixed}}
+			if got, want := PayerFeeCents(MethodCard, s, p), ConvenienceFeeCents(s, r.bp, r.fixed); got != want {
+				t.Errorf("S=%d %dbp+%d: PayerFeeCents %d != ConvenienceFeeCents %d", s, r.bp, r.fixed, got, want)
+			}
+		}
+	}
+}
+
+// The invariant: with the payer's share P, the town nets at least S − C after Stripe's
+// fee, and P is the smallest share that does so (one cent less would net less).
+func TestPayerFeeInvariant(t *testing.T) {
+	fees := []MethodFee{
+		{PercentBp: 290, FixedCents: 30},
+		{PercentBp: 350},
+		{FixedCents: 30},
+		{PercentBp: 80, CapCents: 500},
+		{PercentBp: 80, FixedCents: 25, CapCents: 500},
+		{PercentBp: 150, FixedCents: 10, CapCents: 1000},
+	}
+	caps := []*int{nil, capPtr(0), capPtr(1), capPtr(250), capPtr(500), capPtr(1000), capPtr(5000)}
+	subtotals := []int{100, 101, 999, 5000, 17000, 62500, 72000, 100000, 500000, 1000000}
+	for _, f := range fees {
+		for _, mode := range []string{FeeModeAbsorb, FeeModePassThrough} {
+			for _, cp := range caps {
+				for _, s := range subtotals {
+					for _, method := range []string{MethodCard, MethodBank} {
+						p := FeePolicy{Mode: mode, ContributionCap: cp, Card: f, Bank: f}
+						got := PayerFeeCents(method, s, p)
+						if got < 0 {
+							t.Fatalf("negative fee %d", got)
+						}
+						if mode == FeeModeAbsorb && cp == nil {
+							if got != 0 {
+								t.Errorf("absorb with no cap must be 0, got %d", got)
+							}
+							continue
+						}
+						c := 0
+						if mode == FeeModeAbsorb {
+							c = *cp
+						}
+						target := s - c
+						net := func(pp int) int { return s + pp - stripeFeeCents(s+pp, f) }
+						if net(got) < target {
+							t.Errorf("%+v %s c=%d S=%d: P=%d nets %d < %d", f, method, c, s, got, net(got), target)
+						}
+						if got > 0 && net(got-1) >= target {
+							t.Errorf("%+v %s c=%d S=%d: P=%d is not minimal", f, method, c, s, got)
+						}
+					}
+				}
+			}
+		}
+	}
+}
