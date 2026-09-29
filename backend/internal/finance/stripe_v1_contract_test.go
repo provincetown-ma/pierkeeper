@@ -119,3 +119,38 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 		t.Fatalf("created refund = %+v", refund)
 	}
 }
+
+// PaymentCard reads the card from the payment intent's latest charge, on the connected
+// account, expanding latest_charge; a Link payment names Link and no digits.
+func TestStripePaymentCardContract(t *testing.T) {
+	const accountID = "acct_connected_123"
+	provider := testStripeProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Stripe-Account") != accountID {
+			t.Errorf("Stripe-Account = %q", r.Header.Get("Stripe-Account"))
+		}
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s", r.Method)
+		}
+		if got := r.URL.Query().Get("expand[0]"); got != "latest_charge" {
+			t.Errorf("expand = %q, want latest_charge", got)
+		}
+		switch r.URL.Path {
+		case "/v1/payment_intents/pi_card":
+			_, _ = w.Write([]byte(`{"id":"pi_card","object":"payment_intent","latest_charge":{"id":"ch_1","object":"charge","payment_method_details":{"type":"card","card":{"brand":"visa","last4":"4242"}}}}`))
+		case "/v1/payment_intents/pi_link":
+			_, _ = w.Write([]byte(`{"id":"pi_link","object":"payment_intent","latest_charge":{"id":"ch_2","object":"charge","payment_method_details":{"type":"link","link":{"country":"US"}}}}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	card, err := provider.PaymentCard(context.Background(), accountID, "pi_card")
+	if err != nil || card.Brand != "visa" || card.Last4 != "4242" {
+		t.Fatalf("card: %+v %v", card, err)
+	}
+	link, err := provider.PaymentCard(context.Background(), accountID, "pi_link")
+	if err != nil || link.Brand != "link" || link.Last4 != "" {
+		t.Fatalf("link: %+v %v", link, err)
+	}
+}

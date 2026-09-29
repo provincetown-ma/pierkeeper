@@ -81,3 +81,36 @@ func TestMigration0069AppliedCents(t *testing.T) {
 		t.Fatal("the down migration must drop applied_cents")
 	}
 }
+
+// Migration 0070 adds payments.card_brand and card_last4 (nullable), and the down removes them.
+func TestMigration0070CardDetails(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	m, sqlDB := newMigrator(t, superDSN)
+	defer sqlDB.Close()
+	if err := m.Migrate(70); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 70: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+	count := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'payments' AND column_name IN ('card_brand','card_last4') AND is_nullable = 'YES'`).Scan(&n); err != nil {
+			t.Fatalf("columns: %v", err)
+		}
+		return n
+	}
+	if count() != 2 {
+		t.Fatal("payments.card_brand and card_last4 must exist and be nullable")
+	}
+	if err := m.Migrate(69); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("down to 69: %v", err)
+	}
+	if count() != 0 {
+		t.Fatal("the down migration must drop the card columns")
+	}
+}

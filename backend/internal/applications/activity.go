@@ -37,6 +37,9 @@ type activityPayment struct {
 	RecordedByName string    // the admin who recorded an offline payment ("" for card)
 	RefundedAt     time.Time // zero unless Status == refunded
 	RefundedByName string
+	// The card that paid ("visa" + "4242"), when a card paid and Stripe has been read.
+	CardBrand string
+	CardLast4 string
 }
 
 type activityRefund struct {
@@ -79,6 +82,7 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 				ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method, Status: r.Status,
 				Reference: r.Reference, At: r.CreatedAt.Time,
 				RecordedByName: derefStr(r.RecordedByName), RefundedByName: derefStr(r.RefundedByName),
+				CardBrand: derefStr(r.CardBrand), CardLast4: derefStr(r.CardLast4),
 			}
 			if r.SucceededAt.Valid {
 				p.At = r.SucceededAt.Time
@@ -147,7 +151,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 		// invoice today; a future cart payment could span records.
 		amount := money(p.AmountCents)
 		if p.Method == "card" {
-			out = append(out, ActivityEntry{Kind: "payment", At: p.At.UTC(), ActorKind: "applicant", Summary: "Paid " + amount + " by card"})
+			out = append(out, ActivityEntry{Kind: "payment", At: p.At.UTC(), ActorKind: "applicant", Summary: "Paid " + amount + " by " + CardLabel(p.CardBrand, p.CardLast4)})
 		} else {
 			detail := ""
 			if p.Reference != "" {
@@ -176,7 +180,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 			}
 			out = append(out, ActivityEntry{
 				Kind: "refund", At: at.UTC(), ActorKind: actorKind, ActorName: actorName,
-				Summary: "Refunded " + amount, Detail: refundReturnDetail(p.Method),
+				Summary: "Refunded " + amount, Detail: refundReturnDetail(p.Method, p.CardBrand, p.CardLast4),
 			})
 		}
 	}
@@ -295,11 +299,37 @@ func eventDetail(ev ApplicationEventDTO, forAdmin bool) string {
 }
 
 // refundReturnDetail says where a refund goes for each payment method.
-func refundReturnDetail(method string) string {
+func refundReturnDetail(method, brand, last4 string) string {
 	if method == "card" {
-		return "Returned to the original card"
+		if brand == "" {
+			return "Returned to the original card"
+		}
+		return "Returned to " + CardLabel(brand, last4)
 	}
 	return "Recorded by the harbormaster's office"
+}
+
+// cardBrandNames are the names a payer recognizes, for Stripe's brand codes.
+var cardBrandNames = map[string]string{
+	"visa": "Visa", "mastercard": "Mastercard", "amex": "American Express", "discover": "Discover",
+	"diners": "Diners Club", "jcb": "JCB", "unionpay": "UnionPay", "cartes_bancaires": "Cartes Bancaires",
+	"eftpos_au": "eftpos", "interac": "Interac", "link": "Link",
+}
+
+// CardLabel names the card that paid: "Visa •••• 4242", "Link", or plain "card" when Stripe
+// has not been read yet. The web mirrors this in lib/format.ts cardLabel.
+func CardLabel(brand, last4 string) string {
+	if brand == "" {
+		return "card"
+	}
+	name, ok := cardBrandNames[brand]
+	if !ok {
+		name = strings.ToUpper(brand[:1]) + strings.ReplaceAll(brand[1:], "_", " ")
+	}
+	if last4 == "" {
+		return name
+	}
+	return name + " •••• " + last4
 }
 
 // emailDetail is "Sent to <address>", plus delivery telemetry for an admin viewer only.

@@ -232,7 +232,7 @@ WITH refund_states AS (
   GROUP BY payment_id
 )
 SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
-       p.method, p.status AS payment_status,
+       p.method, p.status AS payment_status, p.card_brand, p.card_last4,
        COALESCE(NULLIF(p.reference, ''), p.stripe_payment_intent_id, '') AS payment_reference,
        COALESCE(rs.refunded_amount_cents, 0)::bigint AS refunded_amount_cents,
        CASE
@@ -295,7 +295,7 @@ ORDER BY c.created_at, c.id;
 -- DISTINCT ON collapses a payment that covered several of the record's lines to one row.
 -- The rows come back in id order; the caller sorts by time.
 SELECT DISTINCT ON (p.id)
-       p.id, p.amount_cents, p.method, p.status, p.reference,
+       p.id, p.amount_cents, p.method, p.status, p.reference, p.card_brand, p.card_last4,
        p.created_at, p.succeeded_at, p.refunded_at,
        ri.display_name AS recorded_by_name,
        fi.display_name AS refunded_by_name
@@ -434,3 +434,17 @@ SELECT EXISTS (
   WHERE c.payment_id = sqlc.arg(payment_id) AND c.kind <> 'convenience_fee'
     AND c.permit_id IS NOT NULL AND c.permit_id <> sqlc.arg(permit_id)::uuid
 );
+
+-- name: SetPaymentCard :exec
+-- The card that paid (read from Stripe after settlement). Written once.
+UPDATE payments SET card_brand = sqlc.arg(card_brand), card_last4 = sqlc.narg(card_last4)
+WHERE id = sqlc.arg(id) AND card_brand IS NULL;
+
+-- name: ListCardPaymentsMissingDetails :many
+-- Settled card payments whose card is not known yet (taken before migration 0070, or a
+-- fetch that failed). The server fills them on start.
+SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
+WHERE method = 'card' AND status IN ('succeeded','refunded')
+  AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
+ORDER BY created_at
+LIMIT 200;

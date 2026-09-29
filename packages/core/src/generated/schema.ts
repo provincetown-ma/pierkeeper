@@ -3271,6 +3271,10 @@ export interface components {
             refundStatus: "none" | "pending" | "requires_action" | "partial" | "succeeded";
             /** @description sum of succeeded Stripe refund components; can be partial after a Dashboard refund */
             refundedAmountCents: number;
+            /** @description the card that paid (visa, mastercard, amex, …, or link); null for an offline payment or until Stripe has been read */
+            cardBrand?: string | null;
+            /** @description its last four digits; null when unknown or for Link */
+            cardLast4?: string | null;
             /** @description every charge reversed by refunding this payment */
             charges: components["schemas"]["PaymentCoverageCharge"][];
         };
@@ -3322,6 +3326,10 @@ export interface components {
              * @description associated payment (pending convenience fee or settled line)
              */
             paymentId?: string | null;
+            /** @description the card that paid this line (visa, …, link); null when not paid by card or unknown */
+            cardBrand?: string | null;
+            /** @description its last four digits */
+            cardLast4?: string | null;
             /** Format: date-time */
             createdAt: string;
         };

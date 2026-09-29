@@ -1,0 +1,1 @@
+ALTER TABLE payments DROP COLUMN IF EXISTS card_last4, DROP COLUMN IF EXISTS card_brand;

@@ -106,10 +106,11 @@ func (q *Queries) GetPermitTypeWaitlistFee(ctx context.Context, id uuid.UUID) (G
 }
 
 const listChargesByHolder = `-- name: ListChargesByHolder :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE holder_user_id = $1
-ORDER BY created_at DESC
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+WHERE c.holder_user_id = $1
+ORDER BY c.created_at DESC
 `
 
 type ListChargesByHolderRow struct {
@@ -127,6 +128,8 @@ type ListChargesByHolderRow struct {
 	Reference     string             `json:"reference"`
 	PaidAt        pgtype.Timestamptz `json:"paid_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	CardBrand     *string            `json:"card_brand"`
+	CardLast4     *string            `json:"card_last4"`
 }
 
 func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUID) ([]ListChargesByHolderRow, error) {
@@ -153,6 +156,8 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.Reference,
 			&i.PaidAt,
 			&i.CreatedAt,
+			&i.CardBrand,
+			&i.CardLast4,
 		); err != nil {
 			return nil, err
 		}
@@ -165,11 +170,14 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 }
 
 const listChargesForPermitRecord = `-- name: ListChargesForPermitRecord :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE ($1::uuid IS NOT NULL AND permit_id = $1)
-   OR ($2::uuid IS NOT NULL AND application_id = $2)
-ORDER BY created_at DESC
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description,
+       c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,
+       p.card_brand, p.card_last4
+FROM charges c
+LEFT JOIN payments p ON p.id = c.payment_id
+WHERE ($1::uuid IS NOT NULL AND c.permit_id = $1)
+   OR ($2::uuid IS NOT NULL AND c.application_id = $2)
+ORDER BY c.created_at DESC
 `
 
 type ListChargesForPermitRecordParams struct {
@@ -192,6 +200,8 @@ type ListChargesForPermitRecordRow struct {
 	Reference     string             `json:"reference"`
 	PaidAt        pgtype.Timestamptz `json:"paid_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	CardBrand     *string            `json:"card_brand"`
+	CardLast4     *string            `json:"card_last4"`
 }
 
 // All charges for a permit record (the read-only show page), matched by the permit id OR its
@@ -221,6 +231,8 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 			&i.Reference,
 			&i.PaidAt,
 			&i.CreatedAt,
+			&i.CardBrand,
+			&i.CardLast4,
 		); err != nil {
 			return nil, err
 		}
@@ -233,10 +245,11 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 }
 
 const listChargesForTenant = `-- name: ListChargesForTenant :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE ($1::text IS NULL OR status = $1)
-ORDER BY created_at DESC
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+WHERE ($1::text IS NULL OR c.status = $1)
+ORDER BY c.created_at DESC
 `
 
 type ListChargesForTenantRow struct {
@@ -254,6 +267,8 @@ type ListChargesForTenantRow struct {
 	Reference     string             `json:"reference"`
 	PaidAt        pgtype.Timestamptz `json:"paid_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	CardBrand     *string            `json:"card_brand"`
+	CardLast4     *string            `json:"card_last4"`
 }
 
 func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]ListChargesForTenantRow, error) {
@@ -280,6 +295,8 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 			&i.Reference,
 			&i.PaidAt,
 			&i.CreatedAt,
+			&i.CardBrand,
+			&i.CardLast4,
 		); err != nil {
 			return nil, err
 		}

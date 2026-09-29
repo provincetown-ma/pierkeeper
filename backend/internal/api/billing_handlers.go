@@ -19,6 +19,7 @@ func chargeToAPI(c billing.Charge) Charge {
 		Id: c.ID, Kind: ChargeKind(c.Kind), Description: c.Description, AmountCents: c.AmountCents,
 		GlCode: c.GLCode, Status: ChargeStatus(c.Status), Method: &method, Reference: &reference,
 		PaidAt: c.PaidAt, CreatedAt: c.CreatedAt,
+		CardBrand: c.CardBrand, CardLast4: c.CardLast4,
 	}
 	if c.PermitID != nil {
 		id := openapi_types.UUID(*c.PermitID)

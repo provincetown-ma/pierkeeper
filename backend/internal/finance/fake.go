@@ -22,6 +22,7 @@ type FakeProvider struct {
 	checkoutByKey         map[string]string
 	refundByKey           map[string]fakeRefund
 	Refunds               []string // payment intents CreateRefund was called with
+	cards                 map[string]PaymentCard
 	ExpireErr             error    // optional injected failure for cancellation-race tests
 	GetAccountErr         error    // optional injected failure for account-refresh retry tests
 	nextCheckoutResultErr error    // simulates a lost response after provider-side creation
@@ -331,4 +332,27 @@ func (f *FakeProvider) SetFlags(accountID string, charges, details bool) {
 			a.RequirementsDue = 1
 		}
 	}
+}
+
+// PaymentCard returns the card set for an intent with SetPaymentCard, else a test Visa
+// ending 4242, so every automated flow records card details without Stripe.
+func (f *FakeProvider) PaymentCard(_ context.Context, _, paymentIntentID string) (PaymentCard, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cards != nil {
+		if c, ok := f.cards[paymentIntentID]; ok {
+			return c, nil
+		}
+	}
+	return PaymentCard{Brand: "visa", Last4: "4242"}, nil
+}
+
+// SetPaymentCard fixes the card the fake reports for one payment intent.
+func (f *FakeProvider) SetPaymentCard(paymentIntentID string, card PaymentCard) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.cards == nil {
+		f.cards = map[string]PaymentCard{}
+	}
+	f.cards[paymentIntentID] = card
 }

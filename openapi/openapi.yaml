@@ -2588,6 +2588,8 @@ components:
         reference: { type: string }
         refundStatus: { type: string, enum: [none, pending, requires_action, partial, succeeded], description: "derived lifecycle for whole-payment refund UI" }
         refundedAmountCents: { type: integer, minimum: 0, description: "sum of succeeded Stripe refund components; can be partial after a Dashboard refund" }
+        cardBrand: { type: string, nullable: true, description: "the card that paid (visa, mastercard, amex, …, or link); null for an offline payment or until Stripe has been read" }
+        cardLast4: { type: string, nullable: true, description: "its last four digits; null when unknown or for Link" }
         charges: { type: array, items: { $ref: "#/components/schemas/PaymentCoverageCharge" }, description: "every charge reversed by refunding this payment" }
     PaymentCoverageCharge:
       type: object
@@ -2630,6 +2632,8 @@ components:
         applicationId: { type: string, format: uuid, nullable: true }
         invoiceId: { type: string, format: uuid, nullable: true }
         paymentId: { type: string, format: uuid, nullable: true, description: "associated payment (pending convenience fee or settled line)" }
+        cardBrand: { type: string, nullable: true, description: "the card that paid this line (visa, …, link); null when not paid by card or unknown" }
+        cardLast4: { type: string, nullable: true, description: "its last four digits" }
         createdAt: { type: string, format: date-time }
     Application:
       type: object

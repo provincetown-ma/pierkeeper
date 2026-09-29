@@ -48,7 +48,7 @@ func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
 	if got[0].Kind != "audit" || got[0].ActorKind != "harbormaster" || got[0].ActorName != "Boss" || got[0].Detail != "" {
 		t.Fatalf("revoke entry: %+v", got[0])
 	}
-	if got[1].Kind != "refund" || got[1].Detail != "Returned to the original card" {
+	if got[1].Kind != "refund" || got[1].Detail != "Returned to the original card" { // no card read yet
 		t.Fatalf("refund entry: %+v", got[1])
 	}
 	if got[2].Kind != "payment" || got[2].ActorKind != "applicant" {
@@ -167,5 +167,24 @@ func TestComposeActivityOfflineRefundComesFromThePayment(t *testing.T) {
 func TestStatusSentenceFallsBackToWords(t *testing.T) {
 	if got := statusSentence("some_new_state"); got != "Some new state" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCardLabel(t *testing.T) {
+	for _, c := range []struct{ brand, last4, want string }{
+		{"visa", "4242", "Visa •••• 4242"},
+		{"amex", "0005", "American Express •••• 0005"},
+		{"link", "", "Link"},
+		{"", "", "card"},
+		{"new_brand", "1111", "New brand •••• 1111"},
+	} {
+		if got := CardLabel(c.brand, c.last4); got != c.want {
+			t.Fatalf("CardLabel(%q,%q) = %q, want %q", c.brand, c.last4, got, c.want)
+		}
+	}
+	p := activityPayment{ID: uuid.New(), AmountCents: 5000, Method: "card", Status: "refunded", At: ts(1), RefundedAt: ts(2), CardBrand: "visa", CardLast4: "4242"}
+	got := composeActivity(nil, []activityPayment{p}, nil, nil, false)
+	if got[0].Detail != "Returned to Visa •••• 4242" || got[1].Summary != "Paid $50.00 by Visa •••• 4242" {
+		t.Fatalf("card in activity: %+v", got)
 	}
 }

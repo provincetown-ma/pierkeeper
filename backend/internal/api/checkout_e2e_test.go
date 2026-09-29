@@ -65,11 +65,13 @@ func TestCheckoutE2E(t *testing.T) {
 		BalanceCents int    `json:"balanceCents"`
 		Payable      bool   `json:"payable"`
 		Payments     []struct {
-			ID          string `json:"id"`
-			AmountCents int    `json:"amountCents"`
-			Method      string `json:"method"`
-			Status      string `json:"status"`
-			Reference   string `json:"reference"`
+			ID          string  `json:"id"`
+			AmountCents int     `json:"amountCents"`
+			Method      string  `json:"method"`
+			Status      string  `json:"status"`
+			Reference   string  `json:"reference"`
+			CardBrand   *string `json:"cardBrand"`
+			CardLast4   *string `json:"cardLast4"`
 			Charges     []struct {
 				ID               string `json:"id"`
 				InvoiceID        string `json:"invoiceId"`
@@ -87,6 +89,7 @@ func TestCheckoutE2E(t *testing.T) {
 			Status      string  `json:"status"`
 			Method      string  `json:"method"`
 			PaymentID   *string `json:"paymentId"`
+			CardLast4   *string `json:"cardLast4"`
 		} `json:"charges"`
 	}
 	// reraised counts the owed lines a refund put back on an invoice: owed and not yet tied
@@ -280,6 +283,25 @@ func TestCheckoutE2E(t *testing.T) {
 		if c.Status != "paid" || c.Method != "card" || c.PaymentID == nil {
 			t.Fatalf("line not settled by card: %+v", c)
 		}
+		// Each paid line names the card that paid it.
+		if c.CardLast4 == nil || *c.CardLast4 != "4242" {
+			t.Fatalf("a card-paid line must carry the card's last four: %+v", c)
+		}
+	}
+	// Settlement read the card from Stripe and stored it on the payment.
+	if len(settled.Payments) != 1 || settled.Payments[0].CardBrand == nil || *settled.Payments[0].CardBrand != "visa" ||
+		settled.Payments[0].CardLast4 == nil || *settled.Payments[0].CardLast4 != "4242" {
+		t.Fatalf("the payment must name its card: %+v", settled.Payments)
+	}
+	// A payment taken before card details were recorded is filled on the next server start.
+	if _, err := e.superPool.Exec(ctx, `UPDATE payments SET card_brand=NULL, card_last4=NULL WHERE stripe_payment_intent_id='pi_fake_1'`); err != nil {
+		t.Fatalf("clear card: %v", err)
+	}
+	e.fakeStripe.SetPaymentCard("pi_fake_1", finance.PaymentCard{Brand: "mastercard", Last4: "4444"})
+	finance.NewService(e.store, e.fakeStripe).BackfillPaymentCards(ctx)
+	var brand, last4 string
+	if err := e.superPool.QueryRow(ctx, `SELECT card_brand, card_last4 FROM payments WHERE stripe_payment_intent_id='pi_fake_1'`).Scan(&brand, &last4); err != nil || brand != "mastercard" || last4 != "4444" {
+		t.Fatalf("the startup fill must store the card: %q %q %v", brand, last4, err)
 	}
 	var chkStatus struct {
 		Status      string  `json:"status"`

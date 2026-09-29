@@ -37,6 +37,7 @@ func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice
 			Id: p.ID, AmountCents: p.AmountCents, Method: InvoicePaymentMethod(p.Method),
 			Status: InvoicePaymentStatus(p.Status), Reference: p.Reference,
 			RefundStatus: InvoicePaymentRefundStatus(p.RefundStatus), RefundedAmountCents: p.RefundedAmountCents,
+			CardBrand: p.CardBrand, CardLast4: p.CardLast4,
 			Charges: coverage,
 		})
 	}

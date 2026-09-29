@@ -1726,14 +1726,20 @@ type BuiltInVesselFieldType string
 type Charge struct {
 	AmountCents   int                 `json:"amountCents"`
 	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
-	CreatedAt     time.Time           `json:"createdAt"`
-	Description   string              `json:"description"`
-	GlCode        string              `json:"glCode"`
-	Id            openapi_types.UUID  `json:"id"`
-	InvoiceId     *openapi_types.UUID `json:"invoiceId,omitempty"`
-	Kind          ChargeKind          `json:"kind"`
-	Method        *string             `json:"method,omitempty"`
-	PaidAt        *time.Time          `json:"paidAt,omitempty"`
+
+	// CardBrand the card that paid this line (visa, …, link); null when not paid by card or unknown
+	CardBrand *string `json:"cardBrand,omitempty"`
+
+	// CardLast4 its last four digits
+	CardLast4   *string             `json:"cardLast4,omitempty"`
+	CreatedAt   time.Time           `json:"createdAt"`
+	Description string              `json:"description"`
+	GlCode      string              `json:"glCode"`
+	Id          openapi_types.UUID  `json:"id"`
+	InvoiceId   *openapi_types.UUID `json:"invoiceId,omitempty"`
+	Kind        ChargeKind          `json:"kind"`
+	Method      *string             `json:"method,omitempty"`
+	PaidAt      *time.Time          `json:"paidAt,omitempty"`
 
 	// PaymentId associated payment (pending convenience fee or settled line)
 	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
@@ -2150,6 +2156,12 @@ type InvoiceLineInput struct {
 type InvoicePayment struct {
 	// AmountCents full payment amount, potentially spanning several invoices
 	AmountCents int `json:"amountCents"`
+
+	// CardBrand the card that paid (visa, mastercard, amex, …, or link); null for an offline payment or until Stripe has been read
+	CardBrand *string `json:"cardBrand,omitempty"`
+
+	// CardLast4 its last four digits; null when unknown or for Link
+	CardLast4 *string `json:"cardLast4,omitempty"`
 
 	// Charges every charge reversed by refunding this payment
 	Charges   []PaymentCoverageCharge `json:"charges"`

@@ -265,6 +265,8 @@ type Payment struct {
 	CheckoutEmail           string             `json:"checkout_email"`
 	CheckoutAccountID       *string            `json:"checkout_account_id"`
 	AppliedCents            *int32             `json:"applied_cents"`
+	CardBrand               *string            `json:"card_brand"`
+	CardLast4               *string            `json:"card_last4"`
 }
 
 type PaymentRefund struct {

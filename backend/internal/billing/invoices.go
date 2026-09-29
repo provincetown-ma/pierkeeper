@@ -56,6 +56,8 @@ type InvoicePayment struct {
 	Reference           string
 	RefundStatus        string
 	RefundedAmountCents int
+	CardBrand           *string
+	CardLast4           *string
 	Charges             []PaymentCoverageCharge
 }
 
@@ -187,6 +189,7 @@ func invoiceChargesToDTO(rows []gen.ListChargesForInvoiceRow) ([]Charge, int, in
 			GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 			PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID),
 			InvoiceID: uuidPtr(r.InvoiceID), PaymentID: uuidPtr(r.PaymentID), CreatedAt: r.CreatedAt.Time,
+			CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 		})
 	}
 	return out, total, balance
@@ -210,6 +213,7 @@ func invoicePayments(rows []gen.ListPaymentCoverageRow) map[uuid.UUID][]InvoiceP
 					ID: r.PaymentID, AmountCents: int(r.PaymentAmountCents), Method: r.Method,
 					Status: r.PaymentStatus, Reference: r.PaymentReference,
 					RefundStatus: r.RefundStatus, RefundedAmountCents: int(r.RefundedAmountCents),
+					CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 					Charges: []PaymentCoverageCharge{},
 				},
 				seenInvoice: map[uuid.UUID]bool{},

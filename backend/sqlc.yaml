@@ -70,6 +70,7 @@ sql:
       - "migrations/0067_stripe_account_attempt_id.up.sql"
       - "migrations/0068_charges_reraised_from.up.sql"
       - "migrations/0069_payments_applied_cents.up.sql"
+      - "migrations/0070_payments_card_details.up.sql"
     queries: "queries"
     gen:
       go:

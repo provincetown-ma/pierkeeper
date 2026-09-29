@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -455,7 +456,8 @@ func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID
 // current locked invoice balance still match the pending payment. Idempotent re-delivery
 // sees a terminal payment and no-ops.
 func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID, paymentIntentID string, webhookPaymentID, webhookInvoiceID uuid.UUID, amountCents int, currency string) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	var settled uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		p, e := checkoutPaymentForEvent(ctx, q, eventAccountID, sessionID, webhookPaymentID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil // unknown session: ack and ignore
@@ -492,7 +494,11 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			currentTotal += int(line.AmountCents)
 		}
 		if p.AppliedCents != nil {
-			return s.settlePartialTx(ctx, q, p.ID, invoiceID, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
+			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
+			if done {
+				settled = p.ID
+			}
+			return err
 		}
 		if len(owed) == 0 || currentTotal != int(p.AmountCents) {
 			return ErrCheckoutMismatch
@@ -515,8 +521,74 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		if paid != int64(len(owed)) {
 			return ErrCheckoutMismatch
 		}
+		settled = p.ID
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
+	if err == nil && settled != uuid.Nil {
+		// After the commit, read which card paid. Best-effort: the payment is already
+		// correct, and a failed read is filled on the next server start.
+		s.recordPaymentCard(ctx, tid, settled, eventAccountID, paymentIntentID)
+	}
+	return err
+}
+
+// recordPaymentCard asks Stripe which card paid and stores its brand and last four.
+func (s *Service) recordPaymentCard(ctx context.Context, tid, paymentID uuid.UUID, accountID, paymentIntentID string) {
+	if s.provider == nil || accountID == "" || paymentIntentID == "" {
+		return
+	}
+	card, err := s.provider.PaymentCard(ctx, accountID, paymentIntentID)
+	if err != nil || card.Brand == "" {
+		if err != nil {
+			log.Printf("payment %s: read card details: %v", paymentID, err)
+		}
+		return
+	}
+	var last4 *string
+	if card.Last4 != "" {
+		last4 = &card.Last4
+	}
+	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return q.SetPaymentCard(ctx, gen.SetPaymentCardParams{ID: paymentID, CardBrand: &card.Brand, CardLast4: last4})
+	}); err != nil {
+		log.Printf("payment %s: store card details: %v", paymentID, err)
+	}
+}
+
+// BackfillPaymentCards fills the card of settled card payments that have none (taken before
+// migration 0070, or whose read failed). Run once at start, per tenant, best-effort.
+func (s *Service) BackfillPaymentCards(ctx context.Context) {
+	if s.provider == nil {
+		return
+	}
+	tenants, err := s.store.Queries().ListTenants(ctx)
+	if err != nil {
+		log.Printf("card backfill: list tenants: %v", err)
+		return
+	}
+	for _, t := range tenants {
+		var rows []gen.ListCardPaymentsMissingDetailsRow
+		if err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
+			var e error
+			rows, e = q.ListCardPaymentsMissingDetails(ctx)
+			return e
+		}); err != nil {
+			log.Printf("card backfill: tenant %s: %v", t.ID, err)
+			continue
+		}
+		for _, r := range rows {
+			account := ""
+			if r.CheckoutAccountID != nil {
+				account = *r.CheckoutAccountID
+			}
+			if account == "" {
+				if account, err = s.accountID(ctx, t.ID); err != nil {
+					continue
+				}
+			}
+			s.recordPaymentCard(ctx, t.ID, r.ID, account, *r.StripePaymentIntentID)
+		}
+	}
 }
 
 // settlePartialTx settles a part-payment: the payment is marked succeeded FIRST (the
@@ -524,36 +596,36 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 // to the owed lines (splitting one if needed), and the fee this payment raised is marked
 // paid. Every amount is verified before anything changes: Stripe's total must equal applied
 // plus fee, and the invoice must still owe at least the applied amount.
-func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, applied, amount, owedTotal int, paymentIntentID string) error {
+func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, applied, amount, owedTotal int, paymentIntentID string) (bool, error) {
 	fee, err := q.OwedFeeForPayment(ctx, pgUUIDv(paymentID))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if applied+int(fee) != amount || owedTotal-int(fee) < applied {
-		return ErrCheckoutMismatch
+		return false, ErrCheckoutMismatch
 	}
 	n, err := q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
 		ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if n == 0 {
-		return nil // already settled — the idempotency gate
+		return false, nil // already settled — the idempotency gate
 	}
 	if err := billing.AllocatePaymentTx(ctx, q, invoiceID, paymentID, applied, "card", paymentIntentID, nil); err != nil {
-		return err
+		return false, err
 	}
 	if fee > 0 {
 		paid, err := q.MarkPaymentFeePaid(ctx, gen.MarkPaymentFeePaidParams{PaymentID: pgUUIDv(paymentID), Reference: paymentIntentID})
 		if err != nil {
-			return err
+			return false, err
 		}
 		if paid != 1 {
-			return ErrCheckoutMismatch
+			return false, ErrCheckoutMismatch
 		}
 	}
-	return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
+	return true, billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 }
 
 // FailCheckout marks an abandoned session's payment failed and voids ONLY the fee that

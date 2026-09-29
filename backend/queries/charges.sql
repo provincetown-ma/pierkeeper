@@ -4,16 +4,18 @@ VALUES ($1, $2, $3, sqlc.narg(permit_id), sqlc.narg(application_id), $4, $5, $6)
 RETURNING id;
 
 -- name: ListChargesForTenant :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
-ORDER BY created_at DESC;
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
+ORDER BY c.created_at DESC;
 
 -- name: ListChargesByHolder :many
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE holder_user_id = $1
-ORDER BY created_at DESC;
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+WHERE c.holder_user_id = $1
+ORDER BY c.created_at DESC;
 
 -- name: RecordChargePayment :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by), payment_id=sqlc.narg(payment_id)
@@ -36,11 +38,14 @@ WHERE pt.id = $1;
 -- All charges for a permit record (the read-only show page), matched by the permit id OR its
 -- source application id: the grant/renewal fee links by permit_id, while an earlier waitlist fee
 -- links by application_id. The application phase passes permit_id=NULL.
-SELECT id, holder_user_id, kind, permit_id, application_id, invoice_id, description, amount_cents, gl_code, status, method, reference, paid_at, created_at
-FROM charges
-WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
-   OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
-ORDER BY created_at DESC;
+SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description,
+       c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,
+       p.card_brand, p.card_last4
+FROM charges c
+LEFT JOIN payments p ON p.id = c.payment_id
+WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
+   OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id))
+ORDER BY c.created_at DESC;
 
 -- name: VoidOwedChargesForPermit :many
 -- Void any still-owed charge tied to a permit (e.g. its permit_fee) — used when the permit is

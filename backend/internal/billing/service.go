@@ -48,6 +48,9 @@ type Charge struct {
 	// PaymentID is set once a line has been settled — it identifies the payment the
 	// HM refunds (a payment has no direct invoice link while it is still pending).
 	PaymentID *uuid.UUID `json:"paymentId"`
+	// The card that paid this line (brand + last four), when a card paid it.
+	CardBrand *string    `json:"cardBrand"`
+	CardLast4 *string    `json:"cardLast4"`
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
@@ -65,6 +68,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, status *string) ([]Ch
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
+				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}
@@ -87,6 +91,7 @@ func (s *Service) ListMine(ctx context.Context, tid, holder uuid.UUID) ([]Charge
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
+				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}
@@ -122,6 +127,7 @@ func (s *Service) ListForPermitRecord(ctx context.Context, tid uuid.UUID, permit
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
+				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 				CreatedAt: r.CreatedAt.Time,
 			})
 		}

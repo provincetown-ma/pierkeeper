@@ -675,6 +675,42 @@ func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionPa
 	return err
 }
 
+const listCardPaymentsMissingDetails = `-- name: ListCardPaymentsMissingDetails :many
+SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
+WHERE method = 'card' AND status IN ('succeeded','refunded')
+  AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
+ORDER BY created_at
+LIMIT 200
+`
+
+type ListCardPaymentsMissingDetailsRow struct {
+	ID                    uuid.UUID `json:"id"`
+	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
+	CheckoutAccountID     *string   `json:"checkout_account_id"`
+}
+
+// Settled card payments whose card is not known yet (taken before migration 0070, or a
+// fetch that failed). The server fills them on start.
+func (q *Queries) ListCardPaymentsMissingDetails(ctx context.Context) ([]ListCardPaymentsMissingDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listCardPaymentsMissingDetails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCardPaymentsMissingDetailsRow
+	for rows.Next() {
+		var i ListCardPaymentsMissingDetailsRow
+		if err := rows.Scan(&i.ID, &i.StripePaymentIntentID, &i.CheckoutAccountID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChargesForPayment = `-- name: ListChargesForPayment :many
 SELECT c.description, c.amount_cents, c.invoice_id, c.permit_id, c.application_id,
        COALESCE(i.invoice_number, 0)::int AS invoice_number, i.issued_at
@@ -802,7 +838,7 @@ WITH refund_states AS (
   GROUP BY payment_id
 )
 SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
-       p.method, p.status AS payment_status,
+       p.method, p.status AS payment_status, p.card_brand, p.card_last4,
        COALESCE(NULLIF(p.reference, ''), p.stripe_payment_intent_id, '') AS payment_reference,
        COALESCE(rs.refunded_amount_cents, 0)::bigint AS refunded_amount_cents,
        CASE
@@ -841,6 +877,8 @@ type ListPaymentCoverageRow struct {
 	PaymentAmountCents  int32              `json:"payment_amount_cents"`
 	Method              string             `json:"method"`
 	PaymentStatus       string             `json:"payment_status"`
+	CardBrand           *string            `json:"card_brand"`
+	CardLast4           *string            `json:"card_last4"`
 	PaymentReference    string             `json:"payment_reference"`
 	RefundedAmountCents int64              `json:"refunded_amount_cents"`
 	RefundStatus        string             `json:"refund_status"`
@@ -870,6 +908,8 @@ func (q *Queries) ListPaymentCoverage(ctx context.Context, arg ListPaymentCovera
 			&i.PaymentAmountCents,
 			&i.Method,
 			&i.PaymentStatus,
+			&i.CardBrand,
+			&i.CardLast4,
 			&i.PaymentReference,
 			&i.RefundedAmountCents,
 			&i.RefundStatus,
@@ -893,7 +933,7 @@ func (q *Queries) ListPaymentCoverage(ctx context.Context, arg ListPaymentCovera
 
 const listPaymentsForPermitRecord = `-- name: ListPaymentsForPermitRecord :many
 SELECT DISTINCT ON (p.id)
-       p.id, p.amount_cents, p.method, p.status, p.reference,
+       p.id, p.amount_cents, p.method, p.status, p.reference, p.card_brand, p.card_last4,
        p.created_at, p.succeeded_at, p.refunded_at,
        ri.display_name AS recorded_by_name,
        fi.display_name AS refunded_by_name
@@ -920,6 +960,8 @@ type ListPaymentsForPermitRecordRow struct {
 	Method         string             `json:"method"`
 	Status         string             `json:"status"`
 	Reference      string             `json:"reference"`
+	CardBrand      *string            `json:"card_brand"`
+	CardLast4      *string            `json:"card_last4"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	SucceededAt    pgtype.Timestamptz `json:"succeeded_at"`
 	RefundedAt     pgtype.Timestamptz `json:"refunded_at"`
@@ -947,6 +989,8 @@ func (q *Queries) ListPaymentsForPermitRecord(ctx context.Context, arg ListPayme
 			&i.Method,
 			&i.Status,
 			&i.Reference,
+			&i.CardBrand,
+			&i.CardLast4,
 			&i.CreatedAt,
 			&i.SucceededAt,
 			&i.RefundedAt,
@@ -1395,6 +1439,23 @@ type SetPaymentAppliedCentsParams struct {
 // Records that a payment pays PART of its invoice (see migration 0069).
 func (q *Queries) SetPaymentAppliedCents(ctx context.Context, arg SetPaymentAppliedCentsParams) error {
 	_, err := q.db.Exec(ctx, setPaymentAppliedCents, arg.AppliedCents, arg.ID)
+	return err
+}
+
+const setPaymentCard = `-- name: SetPaymentCard :exec
+UPDATE payments SET card_brand = $1, card_last4 = $2
+WHERE id = $3 AND card_brand IS NULL
+`
+
+type SetPaymentCardParams struct {
+	CardBrand *string   `json:"card_brand"`
+	CardLast4 *string   `json:"card_last4"`
+	ID        uuid.UUID `json:"id"`
+}
+
+// The card that paid (read from Stripe after settlement). Written once.
+func (q *Queries) SetPaymentCard(ctx context.Context, arg SetPaymentCardParams) error {
+	_, err := q.db.Exec(ctx, setPaymentCard, arg.CardBrand, arg.CardLast4, arg.ID)
 	return err
 }
 

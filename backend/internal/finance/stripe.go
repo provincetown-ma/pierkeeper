@@ -166,6 +166,27 @@ func (p *StripeProvider) CreateRefund(ctx context.Context, req RefundRequest) (R
 	}, nil
 }
 
+func (p *StripeProvider) PaymentCard(ctx context.Context, accountID, paymentIntentID string) (PaymentCard, error) {
+	params := &stripe.PaymentIntentRetrieveParams{}
+	params.SetStripeAccount(accountID)
+	params.AddExpand("latest_charge")
+	pi, err := p.api.V1PaymentIntents.Retrieve(ctx, paymentIntentID, params)
+	if err != nil {
+		return PaymentCard{}, err
+	}
+	if pi.LatestCharge == nil || pi.LatestCharge.PaymentMethodDetails == nil {
+		return PaymentCard{}, nil
+	}
+	d := pi.LatestCharge.PaymentMethodDetails
+	switch {
+	case d.Card != nil:
+		return PaymentCard{Brand: string(d.Card.Brand), Last4: d.Card.Last4}, nil
+	case d.Link != nil:
+		return PaymentCard{Brand: "link"}, nil
+	}
+	return PaymentCard{Brand: string(d.Type)}, nil
+}
+
 func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, lookup AccountLookupOptions) (Account, error) {
 	params := &stripe.V2CoreAccountRetrieveParams{Include: stripe.StringSlice([]string{
 		"configuration.merchant", "requirements", "future_requirements",
