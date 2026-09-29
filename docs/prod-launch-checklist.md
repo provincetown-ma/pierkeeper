@@ -299,6 +299,9 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       the balance instead", $50 → Stripe shows a $50 line plus the fee on $50; after paying,
       $200 due. Then pay the rest. Refund the permit → every payment refunded, the whole fee
       owed again.
+- [ ] **The card that paid.** Pay an invoice by card → the invoice line reads "Paid by Visa ••••
+      4242", the console's invoice lists "$X by Visa •••• 4242", and the permit's activity says
+      "Paid $X by Visa •••• 4242". Earlier card payments show their card after the deploy.
 - [ ] **One record everywhere.** The Permits tab lists every record (in review, rejected,
       withdrawn, active, revoked) with working filters; cards look the same as the queue's;
       Done items are gone from the queue.

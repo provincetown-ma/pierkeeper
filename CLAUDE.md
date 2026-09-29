@@ -2822,6 +2822,17 @@ takes a `*billing.Service` in `NewService`.
   **Nothing ever charges a boater without their action** (applying, paying, renewing, or a
   future card-on-file the harbormaster uses deliberately). A refund-only or a failed ACH payment
   puts the fee back as a balance owed — a bill, never a debit.
+- **The card that paid (migration 0070).** `payments.card_brand` + `card_last4`. Stripe returns
+  them only when asked, so after a checkout settles, `finance.recordPaymentCard` reads the payment
+  intent's `latest_charge.payment_method_details` (`PaymentProvider.PaymentCard`, expand
+  `latest_charge`, on the connected account) and stores them — AFTER the commit and best-effort:
+  the payment is already correct, and a failed read is filled by `BackfillPaymentCards`, which
+  `main.go` runs once at start (it also covers payments taken before 0070). A Link payment stores
+  brand `link` and no digits. Charges (every charge list joins its payment) and invoice payments
+  return `cardBrand`/`cardLast4`; the activity reads "Paid $50.00 by Visa •••• 4242" and "Returned
+  to Visa •••• 4242". Web: `cardLabel`/`paymentMethodLabel` in `lib/format.ts` (mirrors Go
+  `CardLabel`), used on the invoice lines, the permit page, My permits, the console's charges and
+  invoice payments, and the refund menu ("Refund the $51.81 Visa •••• 4242 payment?").
 - **Rules:** VOID requires zero paid lines (`ErrInvoiceHasPayments` → 409) and voids the
   owed lines; **invoice-level record-payment** (method cash/check/other) requires ≥1 owed
   line (`ErrNoOwedLines` → 409), mints ONE `payments` row (amount = owed total,

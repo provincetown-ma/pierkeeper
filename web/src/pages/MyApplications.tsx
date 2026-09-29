@@ -5,7 +5,7 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { money } from "../lib/format";
+import { money, paymentMethodLabel } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
 import { ApplicationThread } from "../account/ApplicationThread";
@@ -50,6 +50,8 @@ type Charge = {
   paidAt?: string | null;
   permitId?: string | null;
   applicationId?: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
   createdAt: string;
 };
 
@@ -384,7 +386,7 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
             )}
             {c.status === "paid" && (c.method || c.paidAt) && (
               <div className="mt-0.5 text-xs text-slate-500">
-                Paid{c.method ? ` by ${c.method}` : ""}
+                Paid{c.method ? ` by ${paymentMethodLabel(c.method, c.cardBrand, c.cardLast4)}` : ""}
                 {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
               </div>
             )}

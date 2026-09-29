@@ -5,7 +5,7 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { money } from "../lib/format";
+import { money, paymentMethodLabel } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { StatusBadge, ChargeStatusBadge } from "./MyApplications";
 import { RecordsRegistry } from "./AdminPermits";
@@ -61,6 +61,8 @@ type Charge = {
   method?: string;
   reference?: string;
   paidAt?: string;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
   createdAt?: string;
 };
 
@@ -540,7 +542,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
           </div>
           {charge.status === "paid" && (
             <div className="text-xs text-slate-500 mt-0.5">
-              Paid by {charge.method}{charge.reference ? ` · ${charge.reference}` : ""}
+              Paid by {paymentMethodLabel(charge.method, charge.cardBrand, charge.cardLast4)}{charge.reference ? ` · ${charge.reference}` : ""}
               {charge.paidAt ? ` · ${new Date(charge.paidAt).toLocaleDateString()}` : ""}
             </div>
           )}

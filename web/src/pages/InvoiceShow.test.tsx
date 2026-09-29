@@ -48,7 +48,7 @@ const paidInvoice = {
   paidAt: "2026-09-19T09:00:00Z",
   balanceCents: 0,
   payable: false,
-  charges: openInvoice.charges.map((c) => ({ ...c, status: "paid", method: "check" })),
+  charges: openInvoice.charges.map((c) => ({ ...c, status: "paid", method: "card", cardBrand: "visa", cardLast4: "4242" })),
 };
 
 describe("InvoiceShow", () => {
@@ -80,6 +80,12 @@ describe("InvoiceShow", () => {
     expect(screen.getByText("Paid")).toBeInTheDocument(); // the invoice-level badge (lines show lowercase "paid")
     expect(screen.queryByText(/pay by check or cash/i)).toBeNull();
     expect(screen.getByText(/settled/i)).toBeInTheDocument();
+  });
+
+  it("says which card paid each paid line", async () => {
+    server.use(http.get("*/api/v1/invoices/inv-2", () => HttpResponse.json(paidInvoice)));
+    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-2", path: "/invoices/:id" });
+    expect((await screen.findAllByText("Paid by Visa •••• 4242")).length).toBe(2);
   });
 
   it("shows a not-found state on 404", async () => {

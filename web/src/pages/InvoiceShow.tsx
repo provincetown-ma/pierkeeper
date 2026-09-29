@@ -4,7 +4,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { dollarsToCents, money } from "../lib/format";
+import { dollarsToCents, money, paymentMethodLabel } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
@@ -122,7 +122,12 @@ export default function InvoiceShow() {
             <ul className="divide-y">
               {lines.map((c) => (
                 <li key={c.id} className="py-2 flex items-center justify-between gap-3 text-sm">
-                  <span className="text-slate-800">{c.description}</span>
+                  <span className="text-slate-800">
+                    {c.description}
+                    {c.status === "paid" && c.method && (
+                      <span className="block text-xs text-slate-500">Paid by {paymentMethodLabel(c.method, c.cardBrand, c.cardLast4)}</span>
+                    )}
+                  </span>
                   <span className="flex items-center gap-2">
                     <ChargeStatusBadge status={c.status} />
                     <span className="font-medium tabular-nums">{money(c.amountCents)}</span>

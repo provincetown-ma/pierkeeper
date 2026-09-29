@@ -5,7 +5,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { money, periodLabel } from "../lib/format";
+import { money, paymentMethodLabel, periodLabel } from "../lib/format";
 import { apiCall } from "../lib/apiCall";
 import { useFlash } from "../flash/FlashProvider";
 import { PageShell } from "../ui/PageShell";
@@ -398,7 +398,7 @@ export default function PermitShow() {
                   )}
                   {c.status === "paid" && (c.method || c.paidAt) && (
                     <div className="mt-1 text-xs text-slate-500">
-                      Paid{c.method ? ` by ${c.method}` : ""}
+                      Paid{c.method ? ` by ${paymentMethodLabel(c.method, c.cardBrand, c.cardLast4)}` : ""}
                       {c.paidAt ? ` on ${new Date(c.paidAt).toLocaleDateString()}` : ""}
                     </div>
                   )}

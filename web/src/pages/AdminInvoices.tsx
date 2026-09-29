@@ -3,7 +3,7 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { money, dollarsToCents } from "../lib/format";
+import { money, dollarsToCents, paymentMethodLabel } from "../lib/format";
 import { Button } from "../ui/Button";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { ActionMenu } from "../ui/ActionMenu";
@@ -318,6 +318,17 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
             </button>
           </>
         )}
+        {invoice.payments.length > 0 && (
+          <ul className="basis-full space-y-0.5 text-slate-600" aria-label={`Payments on ${invoice.reference}`}>
+            {invoice.payments.map((payment) => (
+              <li key={payment.id}>
+                {money(payment.amountCents)} by {paymentMethodLabel(payment.method, payment.cardBrand, payment.cardLast4)}
+                {payment.method !== "card" && payment.reference ? ` · ${payment.reference}` : ""}
+                {payment.status === "refunded" ? " · refunded" : ""}
+              </li>
+            ))}
+          </ul>
+        )}
         {invoice.payments
           .filter((payment) => payment.status === "succeeded" && payment.charges[0]?.invoiceId === invoice.id)
           .map((payment) => {
@@ -397,16 +408,25 @@ function RefundMenu({
 export function refundMenuText(payment: {
   amountCents: number;
   method: string;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
   charges: { invoiceReference: string; description: string; amountCents: number }[];
 }): { question: string; lines: string[]; money: string; cancel: string; only: string } {
   const amount = money(payment.amountCents);
-  const noun = payment.method === "card" ? "card payment" : payment.method === "other" ? "payment" : `${payment.method} payment`;
+  const noun =
+    payment.method === "card"
+      ? payment.cardBrand
+        ? `${paymentMethodLabel("card", payment.cardBrand, payment.cardLast4)} payment`
+        : "card payment"
+      : payment.method === "other"
+        ? "payment"
+        : `${payment.method} payment`;
   return {
     question: `Refund the ${amount} ${noun}?`,
     lines: payment.charges.map((c) => `${c.invoiceReference}: ${c.description} (${money(c.amountCents)})`),
     money:
       payment.method === "card"
-        ? `Stripe returns ${amount} to the card that paid. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
+        ? `Stripe returns ${amount} to ${payment.cardBrand ? paymentMethodLabel("card", payment.cardBrand, payment.cardLast4) : "the card that paid"}. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
         : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer. The payer gets an email.`,
     cancel: "The permit is revoked and its spot is freed. Nothing is owed afterwards.",
     only: "The permit stays active and goes back to unpaid. A new payment is charged the fee for the method used.",

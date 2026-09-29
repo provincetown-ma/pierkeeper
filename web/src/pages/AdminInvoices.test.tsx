@@ -192,6 +192,8 @@ describe("AdminInvoices (InvoicesView)", () => {
         method: "card",
         status: "succeeded",
         reference: "pi_7",
+        cardBrand: "visa",
+        cardLast4: "4242",
         refundStatus: "none",
         refundedAmountCents: 0,
         charges: [{
@@ -228,7 +230,10 @@ describe("AdminInvoices (InvoicesView)", () => {
     // Opening the menu sends nothing; it asks the question first.
     await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
     const menu = screen.getByRole("group", { name: "Refund options" });
-    expect(within(menu).getByText("Refund the $350.00 card payment?")).toBeInTheDocument();
+    expect(within(menu).getByText("Refund the $350.00 Visa •••• 4242 payment?")).toBeInTheDocument();
+    expect(within(menu).getByText(/Stripe returns \$350\.00 to Visa •••• 4242\./)).toBeInTheDocument();
+    // The invoice lists its payments with the card that paid.
+    expect(within(screen.getByRole("list", { name: "Payments on 2026-0043" })).getByText(/\$350\.00 by Visa •••• 4242/)).toBeInTheDocument();
     expect(refunded).toEqual([]);
     // "Keep the payment" closes it without refunding.
     await user.click(within(menu).getByRole("button", { name: "Keep the payment" }));
@@ -248,6 +253,12 @@ describe("refundMenuText", () => {
     { invoiceReference: "2026-0002", description: "Dock Box permit", amountCents: 5000 },
     { invoiceReference: "2026-0002", description: "Card processing fee", amountCents: 181 },
   ];
+
+  it("names the card when Stripe has told us which card paid", () => {
+    const t = refundMenuText({ amountCents: 5181, method: "card", cardBrand: "mastercard", cardLast4: "4444", charges });
+    expect(t.question).toBe("Refund the $51.81 Mastercard •••• 4444 payment?");
+    expect(t.money).toContain("Stripe returns $51.81 to Mastercard •••• 4444.");
+  });
 
   it("tells the harbormaster that Stripe returns a card payment by itself", () => {
     const t = refundMenuText({ amountCents: 5181, method: "card", charges });

@@ -19,3 +19,24 @@ export const PERIODS: [string, string][] = [
 
 /** Human label for a billing period value, falling back to the raw value if unknown. */
 export const periodLabel = (p: string): string => PERIODS.find(([v]) => v === p)?.[1] ?? p;
+
+// Stripe's brand codes, as a payer recognizes them. Mirrors CardLabel in the Go activity code.
+const CARD_BRANDS: Record<string, string> = {
+  visa: "Visa", mastercard: "Mastercard", amex: "American Express", discover: "Discover",
+  diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay", cartes_bancaires: "Cartes Bancaires",
+  eftpos_au: "eftpos", interac: "Interac", link: "Link",
+};
+
+// cardLabel names the card that paid: "Visa •••• 4242", "Link", or "card" when unknown.
+export function cardLabel(brand?: string | null, last4?: string | null): string {
+  if (!brand) return "card";
+  const name = CARD_BRANDS[brand] ?? brand.charAt(0).toUpperCase() + brand.slice(1).replace(/_/g, " ");
+  return last4 ? `${name} •••• ${last4}` : name;
+}
+
+// paymentMethodLabel names how a payment was made, with the card when a card paid:
+// "Visa •••• 4242", "check", "cash".
+export function paymentMethodLabel(method?: string | null, brand?: string | null, last4?: string | null): string {
+  if (method === "card" || brand) return cardLabel(brand, last4);
+  return method || "";
+}
