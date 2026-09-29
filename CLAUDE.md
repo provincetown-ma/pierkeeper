@@ -2641,6 +2641,12 @@ Slice 3b (cart, instant-purchase types,
   the instrument. 0071 also adds the `processing` status and `ach_failed_at` for the
   upcoming bank settlement (plan `docs/superpowers/plans/2026-09-29-ach-payments.md`). Its
   down migration refuses while a `us_bank_account` or `processing` row exists.
+  **Migration 0072 adds a `BEFORE INSERT OR UPDATE OF method, channel` trigger
+  (`payments_channel_from_method()`) that sets the channel from the method** (`card` or
+  `us_bank_account` → online, otherwise offline). During a deploy the old server still
+  inserts card attempts with no channel; the default would make them offline, so the
+  guards would not see them and a refund would never reach Stripe. 0072 also corrects the
+  rows written that way before it ran.
 - **Settled allocation remains charge-based** (`charges.payment_id`), so a future cart payment
   can still span invoices. `payments.checkout_invoice_id` is deliberately narrower: it links
   the current single-invoice payment attempt while pending. Session metadata remains a

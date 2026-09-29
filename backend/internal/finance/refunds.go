@@ -465,6 +465,7 @@ type RefundablePayment struct {
 	ID          uuid.UUID
 	AmountCents int
 	Method      string
+	Channel     string // "online" (through Stripe) or "offline"
 }
 
 // PaymentsForPermitRefund returns the payments that paid for a permit, for "revoke and
@@ -501,7 +502,7 @@ func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uui
 					return ErrNotRefundable
 				}
 			}
-			out = append(out, RefundablePayment{ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method})
+			out = append(out, RefundablePayment{ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method, Channel: r.Channel})
 		}
 		return nil
 	})

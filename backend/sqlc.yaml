@@ -72,6 +72,7 @@ sql:
       - "migrations/0069_payments_applied_cents.up.sql"
       - "migrations/0070_payments_card_details.up.sql"
       - "migrations/0071_payments_channel.up.sql"
+      - "migrations/0072_payments_channel_guard.up.sql"
     queries: "queries"
     gen:
       go:
