@@ -646,6 +646,16 @@ func TestCheckoutE2E(t *testing.T) {
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("full authoritative coverage must email the holder exactly once, got %d", n)
 	}
+	// The assembled email: addressed to the holder, the amount in the subject, the covered
+	// line in the body, and the link to the refunded invoice.
+	if sent := e.mail.to("pay-holder@x.test"); len(sent) == 0 {
+		t.Fatal("no email captured for the refunded holder")
+	} else if last := sent[len(sent)-1]; last.To != "pay-holder@x.test" ||
+		!strings.Contains(last.Subject, "$350.00") ||
+		!strings.Contains(last.TextBody, "$350.00") ||
+		!strings.Contains(last.TextBody, "/invoices/"+inv1.ID) {
+		t.Fatalf("refund email: to=%q subject=%q text=%q", last.To, last.Subject, last.TextBody)
+	}
 	refundFailedA := fmt.Appendf(nil,
 		`{"id":"evt_refund_failed_a","object":"event","type":"refund.failed","account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_fake_1","amount":35000,"currency":"usd","status":"failed","metadata":{"paymentId":%q,"refundAttemptId":%q}}}}`,
 		acctID, refundA, cardPaymentID, attemptA)
@@ -802,8 +812,12 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	offlinePaymentID := offline.Payments[0].ID
 	before := len(e.fakeStripe.RefundedIntents())
+	emailsBeforeOffline := refundEmails(t, e)
 	if r := admin.post("/api/v1/admin/payments/"+offlinePaymentID+"/refund", nil); r.StatusCode != 204 {
 		t.Fatalf("offline refund: %d", r.StatusCode)
+	}
+	if n := refundEmails(t, e); n != emailsBeforeOffline+1 {
+		t.Fatalf("offline refund must email the holder once, got %d want %d", n, emailsBeforeOffline+1)
 	}
 	if after := len(e.fakeStripe.RefundedIntents()); after != before {
 		t.Fatal("an offline refund must not call Stripe")
@@ -849,8 +863,12 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	firstPayment := listedSplit.Payments[0].ID
 	secondPayment := listedSplit.Payments[1].ID
+	emailsBeforeSplit := refundEmails(t, e)
 	if r := admin.post("/api/v1/admin/payments/"+firstPayment+"/refund", nil); r.StatusCode != 204 {
 		t.Fatalf("first split refund: %d", r.StatusCode)
+	}
+	if n := refundEmails(t, e); n != emailsBeforeSplit+1 {
+		t.Fatalf("first split refund must email the holder once, got %d want %d", n, emailsBeforeSplit+1)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+split.ID), &split)
 	if split.Status != "paid" {
@@ -858,6 +876,9 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	if r := admin.post("/api/v1/admin/payments/"+secondPayment+"/refund", nil); r.StatusCode != 204 {
 		t.Fatalf("second split refund: %d", r.StatusCode)
+	}
+	if n := refundEmails(t, e); n != emailsBeforeSplit+2 {
+		t.Fatalf("second split refund must email the holder once more, got %d want %d", n, emailsBeforeSplit+2)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+split.ID), &split)
 	if split.Status != "refunded" {

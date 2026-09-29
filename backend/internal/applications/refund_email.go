@@ -3,7 +3,6 @@ package applications
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 
 	"github.com/google/uuid"
@@ -34,7 +33,7 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 		return e
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The ledger moved on before we read it (a refund-failed webhook restored the
+		// The ledger changed before we read it (a refund-failed webhook restored the
 		// payment). Saying nothing is the correct outcome, not an error.
 		return
 	}
@@ -49,6 +48,8 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 
 	// The invoice reference and the record linkage come from the first covered line that
 	// has them. The invoice email does the same, because email_messages has no invoice FK.
+	// A payment settles one invoice today. If a cart payment spans invoices, this names
+	// only the first.
 	var invoiceRef string
 	var invoiceID *uuid.UUID
 	meta := emailMeta{Kind: "refund", RecipientUserID: &p.HolderUserID}
@@ -68,12 +69,13 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 		}
 	}
 
-	sentences := refundEmailBody(int(p.AmountCents), p.Method, invoiceRef, brand.Name)
-	// Spell the lines out between the two sentences, so the holder can match the refund
-	// to their own record.
+	amount := money(int(p.AmountCents))
+	sentences := refundEmailLines(amount, p.Method, invoiceRef, brand.Name)
+	// List the lines between the two sentences, so the holder can match the refund to
+	// their own record.
 	body := []string{sentences[0]}
 	for _, l := range lines {
-		body = append(body, fmt.Sprintf("%s — $%.2f", l.Description, float64(l.AmountCents)/100))
+		body = append(body, l.Description+" — "+money(int(l.AmountCents)))
 	}
 	body = append(body, sentences[1:]...)
 
@@ -81,7 +83,6 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 	if host := s.tenantHost(ctx, tenantID); host != "" && invoiceID != nil {
 		btn = &email.Button{Text: "View invoice", URL: s.invoiceLink(host, *invoiceID)}
 	}
-	amount := fmt.Sprintf("$%.2f", float64(p.AmountCents)/100)
 	s.sendRendered(ctx, tenantID, p.HolderEmail, "Refund of "+amount+" — "+brand.Name, email.Message{
 		Brand:     brand,
 		Preheader: "We refunded " + amount + " to you.",
@@ -91,12 +92,18 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 	}, meta)
 }
 
-// refundEmailBody is the copy. It is pure, so it is checkable without a database. The first
-// line states the amount, the invoice (when known) and the town. The last line says how
-// THIS kind of payment comes back. A card refund returns to the card. An offline refund is
-// handled by the office, because there is no card for the money to return to.
+// refundEmailBody is the copy for a refund of amountCents. It is pure, so it is checkable
+// without a database.
 func refundEmailBody(amountCents int, method, invoiceRef, town string) []string {
-	amount := fmt.Sprintf("$%.2f", float64(amountCents)/100)
+	return refundEmailLines(money(amountCents), method, invoiceRef, town)
+}
+
+// refundEmailLines builds the copy from an already formatted amount, so a caller that
+// also needs the amount for the subject formats it once. The first line states the
+// amount, the invoice (when known) and the town. The last line says how THIS kind of
+// payment comes back. A card refund returns to the card. An offline refund is handled by
+// the office, because there is no card for the money to return to.
+func refundEmailLines(amount, method, invoiceRef, town string) []string {
 	first := "We refunded " + amount + " to you"
 	if invoiceRef != "" {
 		first += " for invoice " + invoiceRef
