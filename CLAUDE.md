@@ -2894,7 +2894,22 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the live bucket via a Put/Get/Delete round-trip with `railway run`.)
 - **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
   is either the apex or one tenant — not both. **`PLATFORM_HOST` is the apex
-  `harbormaster.boats`** (super-admin console / marketing). A municipality's map needs its *own*
+  `harbormaster.boats`** (super-admin console / marketing) — the BARE domain, because
+  tenants are its subdomains (`provincetown.harbormaster.boats`), and because the Postmark
+  webhook and `EMAIL_FROM` both use it. Production ran with `www.harbormaster.boats` here
+  until 2026-09-28; it was corrected rather than documented, since `www` as the apex makes
+  it a sibling of the municipalities rather than their parent.
+  **`PLATFORM_HOST` is used in exactly ONE place** — `tenancy.NewHostResolver` — where the
+  matching host short-circuits to platform context WITHOUT a database lookup. It generates
+  no links and appears in no email, so changing it is contained. A host that is neither
+  `PLATFORM_HOST` nor a `tenant_domains` row falls through to the lookup, finds nothing, and
+  also resolves to no tenant — the same outcome, one wasted query.
+  **Known, not yet decided:** `www.harbormaster.boats` still serves (it matches the
+  `*.harbormaster.boats` wildcard) and still behaves as an apex. Two hosts serving one apex
+  means two cookie jars, because session cookies are host-scoped — sign in on one and you
+  are signed out on the other. Either redirect `www` to bare or stop serving it; until then
+  both stay in `ALLOWED_ORIGINS`. (The unrouted `web-production-*.up.railway.app` entry was
+  dropped from `ALLOWED_ORIGINS` at the same time — it returns the edge 404 on every path.) A municipality's map needs its *own*
   hostname — host-based tenancy needs ≥2 hostnames — so each tenant is a custom subdomain
   (DNS → Railway + a `tenant_domains` row): e.g. `provincetown.harbormaster.boats`. Gloucester
   (`gloucester.harbormaster.boats`) is reserved but **not yet set up** in prod.
