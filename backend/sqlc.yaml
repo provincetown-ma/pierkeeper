@@ -74,6 +74,7 @@ sql:
       - "migrations/0071_payments_channel.up.sql"
       - "migrations/0072_payments_channel_guard.up.sql"
       - "migrations/0073_finance_settings_bank_fees.up.sql"
+      - "migrations/0074_stripe_accounts_bank_payments.up.sql"
     queries: "queries"
     gen:
       go:

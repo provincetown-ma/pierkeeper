@@ -4,7 +4,8 @@
 
 -- name: GetStripeAccountForTenant :one
 SELECT tenant_id, stripe_account_id, card_payments_status,
-       payouts_status, requirements_due, future_requirements_due, closed
+       payouts_status, requirements_due, future_requirements_due, closed,
+       bank_payments_status
 FROM tenant_stripe_accounts WHERE tenant_id = $1;
 
 -- name: GetTenantForStripeAccount :one
@@ -40,6 +41,7 @@ UPDATE tenant_stripe_accounts
 SET closed = closed OR $6,
     card_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $2 END,
     payouts_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $3 END,
+    bank_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $7 END,
     requirements_due = $4,
     future_requirements_due = $5,
     updated_at = now()
@@ -47,6 +49,7 @@ WHERE stripe_account_id = $1;
 
 -- name: CloseStripeAccount :exec
 UPDATE tenant_stripe_accounts
-SET card_payments_status = 'restricted', payouts_status = 'restricted', closed = true,
+SET card_payments_status = 'restricted', payouts_status = 'restricted',
+    bank_payments_status = 'restricted', closed = true,
     updated_at = now()
 WHERE stripe_account_id = $1;

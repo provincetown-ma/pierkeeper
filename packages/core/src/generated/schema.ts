@@ -1000,6 +1000,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/finance/bank-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Stripe to let the municipality take bank (ACH Direct Debit) payments (admin)
+         * @description Requests the Accounts v2 merchant capability ach_debit_payments on the municipality's connected account, then returns the refreshed status. The request is idempotent at Stripe, so pressing the button again is safe. Bank payments also need "US bank account" turned on in the platform's Stripe Dashboard; that is an operator step, not this call.
+         */
+        post: operations["requestBankPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permit-types": {
         parameters: {
             query?: never;
@@ -2692,6 +2712,13 @@ export interface components {
             cardPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
             /** @enum {string} */
             payoutsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
+            /**
+             * @description the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say.
+             * @enum {string}
+             */
+            bankPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
+            /** @description the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what "ready" means. */
+            canAcceptBankPayments: boolean;
             /** @description What Stripe still needs from the municipality, when a live refresh supplied it. The stored snapshot keeps only counts, so this is absent when Stripe is unreachable. Without it an administrator whose embedded onboarding stalls sees only a count and a Continue button that does nothing. */
             requirements?: {
                 /** @description Stripe's name for the item, e.g. individual.verification.document */
@@ -6466,6 +6493,56 @@ export interface operations {
                 content?: never;
             };
             /** @description the account has payments or is live */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description payments not configured on the server */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    requestBankPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the refreshed status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceStatus"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the municipality has no connected Stripe account */
             409: {
                 headers: {
                     [name: string]: unknown;

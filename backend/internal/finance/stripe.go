@@ -24,6 +24,11 @@ func (p *StripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 					CardPayments: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesCardPaymentsParams{
 						Requested: stripe.Bool(true),
 					},
+					// Bank (ACH Direct Debit) payments. The platform must also have "US bank
+					// account" turned on in its Stripe Dashboard; that is an operator step.
+					ACHDebitPayments: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesACHDebitPaymentsParams{
+						Requested: stripe.Bool(true),
+					},
 				},
 			},
 		},
@@ -50,6 +55,24 @@ func (p *StripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 		return "", err
 	}
 	return acct.ID, nil
+}
+
+// RequestBankPayments adds the ach_debit_payments capability to an account that was
+// created before bank payments existed. Stripe treats a repeat request as a no-op, so
+// no idempotency key is needed: the update states a wanted end state.
+func (p *StripeProvider) RequestBankPayments(ctx context.Context, accountID string) error {
+	_, err := p.api.V2CoreAccounts.Update(ctx, accountID, &stripe.V2CoreAccountUpdateParams{
+		Configuration: &stripe.V2CoreAccountUpdateConfigurationParams{
+			Merchant: &stripe.V2CoreAccountUpdateConfigurationMerchantParams{
+				Capabilities: &stripe.V2CoreAccountUpdateConfigurationMerchantCapabilitiesParams{
+					ACHDebitPayments: &stripe.V2CoreAccountUpdateConfigurationMerchantCapabilitiesACHDebitPaymentsParams{
+						Requested: stripe.Bool(true),
+					},
+				},
+			},
+		},
+	})
+	return err
 }
 
 func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID string) (string, error) {
@@ -202,16 +225,24 @@ func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, looku
 	if err != nil {
 		return Account{}, err
 	}
-	result := Account{ID: acct.ID, CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown, Closed: acct.Closed}
+	result := Account{
+		ID: acct.ID, CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown,
+		BankPaymentsStatus: CapabilityUnknown, Closed: acct.Closed,
+	}
 	// Closed is terminal and Stripe can omit the include-dependent account trees.
 	if acct.Closed {
 		result.CardPaymentsStatus, result.PayoutsStatus = CapabilityRestricted, CapabilityRestricted
+		result.BankPaymentsStatus = CapabilityRestricted
 		return result, nil
 	}
 	if acct.Configuration != nil && acct.Configuration.Merchant != nil && acct.Configuration.Merchant.Capabilities != nil {
 		caps := acct.Configuration.Merchant.Capabilities
 		if caps.CardPayments != nil {
 			result.CardPaymentsStatus = normalizeCapabilityStatus(string(caps.CardPayments.Status))
+		}
+		// A missing ACH entry means "not requested" or "Stripe did not say": unknown.
+		if caps.ACHDebitPayments != nil {
+			result.BankPaymentsStatus = normalizeCapabilityStatus(string(caps.ACHDebitPayments.Status))
 		}
 		if caps.StripeBalance != nil && caps.StripeBalance.Payouts != nil {
 			result.PayoutsStatus = normalizeCapabilityStatus(string(caps.StripeBalance.Payouts.Status))
@@ -222,6 +253,7 @@ func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, looku
 	// the same thing as an empty requirement list; fail closed as unknown.
 	if acct.Requirements == nil || acct.FutureRequirements == nil {
 		result.CardPaymentsStatus, result.PayoutsStatus = CapabilityUnknown, CapabilityUnknown
+		result.BankPaymentsStatus = CapabilityUnknown
 		return result, nil
 	}
 	for _, entry := range acct.Requirements.Entries {

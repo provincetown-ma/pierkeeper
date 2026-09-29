@@ -307,6 +307,33 @@ func (e FinanceSettingsConvenienceFeeMode) Valid() bool {
 	}
 }
 
+// Defines values for FinanceStatusBankPaymentsStatus.
+const (
+	FinanceStatusBankPaymentsStatusActive      FinanceStatusBankPaymentsStatus = "active"
+	FinanceStatusBankPaymentsStatusPending     FinanceStatusBankPaymentsStatus = "pending"
+	FinanceStatusBankPaymentsStatusRestricted  FinanceStatusBankPaymentsStatus = "restricted"
+	FinanceStatusBankPaymentsStatusUnknown     FinanceStatusBankPaymentsStatus = "unknown"
+	FinanceStatusBankPaymentsStatusUnsupported FinanceStatusBankPaymentsStatus = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the FinanceStatusBankPaymentsStatus enum.
+func (e FinanceStatusBankPaymentsStatus) Valid() bool {
+	switch e {
+	case FinanceStatusBankPaymentsStatusActive:
+		return true
+	case FinanceStatusBankPaymentsStatusPending:
+		return true
+	case FinanceStatusBankPaymentsStatusRestricted:
+		return true
+	case FinanceStatusBankPaymentsStatusUnknown:
+		return true
+	case FinanceStatusBankPaymentsStatusUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FinanceStatusCardPaymentsStatus.
 const (
 	FinanceStatusCardPaymentsStatusActive      FinanceStatusCardPaymentsStatus = "active"
@@ -1299,19 +1326,19 @@ func (e VesselTypeInputInsuranceRequired) Valid() bool {
 
 // Defines values for VesselTypeInputInsuranceShow.
 const (
-	VesselTypeInputInsuranceShowAlways     VesselTypeInputInsuranceShow = "always"
-	VesselTypeInputInsuranceShowCommercial VesselTypeInputInsuranceShow = "commercial"
-	VesselTypeInputInsuranceShowNever      VesselTypeInputInsuranceShow = "never"
+	Always     VesselTypeInputInsuranceShow = "always"
+	Commercial VesselTypeInputInsuranceShow = "commercial"
+	Never      VesselTypeInputInsuranceShow = "never"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeInputInsuranceShow enum.
 func (e VesselTypeInputInsuranceShow) Valid() bool {
 	switch e {
-	case VesselTypeInputInsuranceShowAlways:
+	case Always:
 		return true
-	case VesselTypeInputInsuranceShowCommercial:
+	case Commercial:
 		return true
-	case VesselTypeInputInsuranceShowNever:
+	case Never:
 		return true
 	default:
 		return false
@@ -1947,6 +1974,12 @@ type FinanceSettingsConvenienceFeeMode string
 
 // FinanceStatus defines model for FinanceStatus.
 type FinanceStatus struct {
+	// BankPaymentsStatus the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say.
+	BankPaymentsStatus FinanceStatusBankPaymentsStatus `json:"bankPaymentsStatus"`
+
+	// CanAcceptBankPayments the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what "ready" means.
+	CanAcceptBankPayments bool `json:"canAcceptBankPayments"`
+
 	// CanAcceptPayments the municipality may take a card payment: card payments are active and the account is open. Payouts are NOT required — Stripe enables the two independently, and with direct charges the money lands in the municipality's own Stripe balance until payouts are enabled.
 	CanAcceptPayments  bool                            `json:"canAcceptPayments"`
 	CardPaymentsStatus FinanceStatusCardPaymentsStatus `json:"cardPaymentsStatus"`
@@ -1979,6 +2012,9 @@ type FinanceStatus struct {
 	// RequirementsDue current or past-due merchant requirements awaiting municipality action
 	RequirementsDue int `json:"requirementsDue"`
 }
+
+// FinanceStatusBankPaymentsStatus the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say.
+type FinanceStatusBankPaymentsStatus string
 
 // FinanceStatusCardPaymentsStatus defines model for FinanceStatus.CardPaymentsStatus.
 type FinanceStatusCardPaymentsStatus string
@@ -3566,6 +3602,9 @@ type ServerInterface interface {
 	// Save the municipality's finance settings (admin)
 	// (PUT /admin/finance-settings)
 	SaveFinanceSettings(w http.ResponseWriter, r *http.Request)
+	// Ask Stripe to let the municipality take bank (ACH Direct Debit) payments (admin)
+	// (POST /admin/finance/bank-payments)
+	RequestBankPayments(w http.ResponseWriter, r *http.Request)
 	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(w http.ResponseWriter, r *http.Request)
@@ -4073,6 +4112,12 @@ func (_ Unimplemented) GetFinanceSettings(w http.ResponseWriter, r *http.Request
 // Save the municipality's finance settings (admin)
 // (PUT /admin/finance-settings)
 func (_ Unimplemented) SaveFinanceSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Ask Stripe to let the municipality take bank (ACH Direct Debit) payments (admin)
+// (POST /admin/finance/bank-payments)
+func (_ Unimplemented) RequestBankPayments(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5269,6 +5314,20 @@ func (siw *ServerInterfaceWrapper) SaveFinanceSettings(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveFinanceSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestBankPayments operation middleware
+func (siw *ServerInterfaceWrapper) RequestBankPayments(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestBankPayments(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8153,6 +8212,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/finance-settings", wrapper.SaveFinanceSettings)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/finance/bank-payments", wrapper.RequestBankPayments)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/finance/connect", wrapper.ConnectFinance)
 	})
 	r.Group(func(r chi.Router) {
@@ -9398,6 +9460,65 @@ type SaveFinanceSettings403Response struct {
 
 func (response SaveFinanceSettings403Response) VisitSaveFinanceSettingsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type RequestBankPaymentsRequestObject struct {
+}
+
+type RequestBankPaymentsResponseObject interface {
+	VisitRequestBankPaymentsResponse(w http.ResponseWriter) error
+}
+
+type RequestBankPayments200JSONResponse FinanceStatus
+
+func (response RequestBankPayments200JSONResponse) VisitRequestBankPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestBankPayments401Response struct {
+}
+
+func (response RequestBankPayments401Response) VisitRequestBankPaymentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RequestBankPayments403Response struct {
+}
+
+func (response RequestBankPayments403Response) VisitRequestBankPaymentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RequestBankPayments409JSONResponse ErrorResponse
+
+func (response RequestBankPayments409JSONResponse) VisitRequestBankPaymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestBankPayments503Response struct {
+}
+
+func (response RequestBankPayments503Response) VisitRequestBankPaymentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(503)
 	return nil
 }
 
@@ -14503,6 +14624,9 @@ type StrictServerInterface interface {
 	// Save the municipality's finance settings (admin)
 	// (PUT /admin/finance-settings)
 	SaveFinanceSettings(ctx context.Context, request SaveFinanceSettingsRequestObject) (SaveFinanceSettingsResponseObject, error)
+	// Ask Stripe to let the municipality take bank (ACH Direct Debit) payments (admin)
+	// (POST /admin/finance/bank-payments)
+	RequestBankPayments(ctx context.Context, request RequestBankPaymentsRequestObject) (RequestBankPaymentsResponseObject, error)
 	// Start (or resume) Stripe Connect onboarding — returns an embedded Account Session (admin)
 	// (POST /admin/finance/connect)
 	ConnectFinance(ctx context.Context, request ConnectFinanceRequestObject) (ConnectFinanceResponseObject, error)
@@ -15512,6 +15636,30 @@ func (sh *strictHandler) SaveFinanceSettings(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveFinanceSettingsResponseObject); ok {
 		if err := validResponse.VisitSaveFinanceSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestBankPayments operation middleware
+func (sh *strictHandler) RequestBankPayments(w http.ResponseWriter, r *http.Request) {
+	var request RequestBankPaymentsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RequestBankPayments(ctx, request.(RequestBankPaymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestBankPayments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestBankPaymentsResponseObject); ok {
+		if err := validResponse.VisitRequestBankPaymentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

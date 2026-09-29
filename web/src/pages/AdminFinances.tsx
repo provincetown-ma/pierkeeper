@@ -36,6 +36,7 @@ export default function AdminFinances() {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [requestingBank, setRequestingBank] = useState(false);
 
   // Add-row state (GL registry).
   const [newCode, setNewCode] = useState("");
@@ -145,6 +146,19 @@ export default function AdminFinances() {
       onSuccess: () => { setOnboarding(null); void load(); },
     });
   }, [flash, load]);
+
+  // Ask Stripe to add bank (ACH) payments to the municipality's account. New accounts
+  // request them at creation; an older account needs this once. A repeat is safe.
+  const requestBankPayments = useCallback(async () => {
+    setRequestingBank(true);
+    try {
+      await apiCall(() => api.POST("/admin/finance/bank-payments", {}), {
+        flash,
+        success: "Bank payments requested. Stripe reviews the request.",
+        onSuccess: (data) => { if (data) setStatus(data); },
+      });
+    } finally { setRequestingBank(false); }
+  }, [flash]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -357,9 +371,35 @@ export default function AdminFinances() {
       );
     return <p className="text-sm text-slate-500">Stripe account status is temporarily unavailable. Try again shortly.</p>;
     })();
+    // Bank (ACH) payments are an extra beside cards. They never change the card
+    // readiness above.
+    const bankLine = st.readiness !== "closed" && (
+      <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+        <p className="text-sm font-medium text-slate-800">Bank payments (ACH)</p>
+        {st.bankPaymentsStatus === "active" ? (
+          <p className="text-sm text-emerald-700">Boaters can pay by bank ✓</p>
+        ) : st.bankPaymentsStatus === "pending" ? (
+          <p className="text-sm text-amber-700">Stripe is reviewing bank payments. Nothing is needed from you.</p>
+        ) : st.bankPaymentsStatus === "restricted" ? (
+          <p className="text-sm text-amber-700">
+            Stripe needs more information before boaters can pay by bank.
+          </p>
+        ) : st.bankPaymentsStatus === "unsupported" ? (
+          <p className="text-sm text-red-700">Stripe can't offer bank payments for this account.</p>
+        ) : (
+          <Button type="button" onClick={() => void requestBankPayments()} disabled={requestingBank}>
+            {requestingBank ? "Requesting…" : "Enable bank payments"}
+          </Button>
+        )}
+        <p className="text-xs text-slate-500">
+          Bank payments also need "US bank account" turned on in the platform's Stripe Dashboard.
+        </p>
+      </div>
+    );
     return (
       <div className="space-y-3">
         {content}
+        {bankLine}
         {payoutsWaiting}
         {outstanding}
         {startOver}

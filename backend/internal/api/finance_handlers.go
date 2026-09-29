@@ -165,15 +165,48 @@ func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequest
 	if err != nil {
 		return nil, err
 	}
-	return GetFinanceStatus200JSONResponse(FinanceStatus{
+	return GetFinanceStatus200JSONResponse(financeStatusToAPI(st)), nil
+}
+
+func financeStatusToAPI(st finance.ConnectStatus) FinanceStatus {
+	return FinanceStatus{
 		Configured: st.Configured, Connected: st.Connected,
 		CanAcceptPayments: st.CanAcceptPayments, Readiness: FinanceStatusReadiness(st.Readiness),
-		CardPaymentsStatus: FinanceStatusCardPaymentsStatus(st.CardPaymentsStatus),
-		PayoutsStatus:      FinanceStatusPayoutsStatus(st.PayoutsStatus),
-		RequirementsDue:    st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
+		CardPaymentsStatus:    FinanceStatusCardPaymentsStatus(st.CardPaymentsStatus),
+		PayoutsStatus:         FinanceStatusPayoutsStatus(st.PayoutsStatus),
+		BankPaymentsStatus:    FinanceStatusBankPaymentsStatus(st.BankPaymentsStatus),
+		CanAcceptBankPayments: st.CanAcceptBankPayments,
+		RequirementsDue:       st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
 		Closed:       st.Closed,
 		Requirements: financeRequirementsToAPI(st.Requirements),
-	}), nil
+	}
+}
+
+// RequestBankPayments asks Stripe to let the municipality take bank (ACH) payments.
+// Convention #11: the action is logged, because it changes the municipality's Stripe
+// account.
+func (s *Server) RequestBankPayments(ctx context.Context, _ RequestBankPaymentsRequestObject) (RequestBankPaymentsResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	st, err := s.finance.RequestBankPayments(ctx, t.ID)
+	switch {
+	case errors.Is(err, finance.ErrNotConfigured):
+		return RequestBankPayments503Response{}, nil
+	case errors.Is(err, finance.ErrNotConnected):
+		return RequestBankPayments409JSONResponse{
+			Message: "Connect the municipality's Stripe account before you turn on bank payments.",
+		}, nil
+	case err != nil:
+		return nil, err
+	}
+	log.Printf("finance: tenant %s requested bank payments on its stripe account (by %s)", t.ID, id.Email)
+	return RequestBankPayments200JSONResponse(financeStatusToAPI(st)), nil
 }
 
 // DisconnectFinance removes the link to the municipality's Stripe account so the

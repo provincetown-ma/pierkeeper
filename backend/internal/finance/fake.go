@@ -23,14 +23,15 @@ type FakeProvider struct {
 	refundByKey           map[string]fakeRefund
 	Refunds               []string // payment intents CreateRefund was called with
 	cards                 map[string]PaymentCard
-	ExpireErr             error  // optional injected failure for cancellation-race tests
-	GetAccountErr         error  // optional injected failure for account-refresh retry tests
-	nextCheckoutResultErr error  // simulates a lost response after provider-side creation
-	nextCheckoutRejectErr error  // simulates a definitive rejection before Session creation
-	nextRefundResultErr   error  // simulates a lost response after provider-side refund
-	nextRefundRejectErr   error  // simulates a definitive rejection before refund creation
-	nextRefundStatus      string // optional initial status; defaults to succeeded
-	nextAccountResultErr  error  // simulates a lost response after provider-side creation
+	ExpireErr             error    // optional injected failure for cancellation-race tests
+	GetAccountErr         error    // optional injected failure for account-refresh retry tests
+	nextCheckoutResultErr error    // simulates a lost response after provider-side creation
+	nextCheckoutRejectErr error    // simulates a definitive rejection before Session creation
+	nextRefundResultErr   error    // simulates a lost response after provider-side refund
+	nextRefundRejectErr   error    // simulates a definitive rejection before refund creation
+	nextRefundStatus      string   // optional initial status; defaults to succeeded
+	nextAccountResultErr  error    // simulates a lost response after provider-side creation
+	BankRequests          []string // account ids RequestBankPayments was called with
 }
 
 func NewFakeProvider() *FakeProvider {
@@ -56,7 +57,11 @@ func (f *FakeProvider) CreateAccount(_ context.Context, req AccountRequest) (str
 	}
 	f.n++
 	id := fmt.Sprintf("acct_fake%03d", f.n)
-	f.Accounts[id] = &Account{ID: id, CardPaymentsStatus: CapabilityPending, PayoutsStatus: CapabilityPending}
+	// A new account requests ach_debit_payments too, so the fake starts it at pending.
+	f.Accounts[id] = &Account{
+		ID: id, CardPaymentsStatus: CapabilityPending, PayoutsStatus: CapabilityPending,
+		BankPaymentsStatus: CapabilityPending,
+	}
 	f.AccountRequests = append(f.AccountRequests, req)
 	if req.IdempotencyKey != "" {
 		f.accountByKey[req.IdempotencyKey] = id
@@ -67,6 +72,39 @@ func (f *FakeProvider) CreateAccount(_ context.Context, req AccountRequest) (str
 		return "", err
 	}
 	return id, nil
+}
+
+// RequestBankPayments records the call. A status that is not yet requested (unknown)
+// moves to pending, as Stripe's does while it reviews; any other status stays, because a
+// repeat request changes nothing at Stripe. Use SetBankPaymentsStatus to make it active.
+func (f *FakeProvider) RequestBankPayments(_ context.Context, accountID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, ok := f.Accounts[accountID]
+	if !ok {
+		return fmt.Errorf("fake: unknown account %s", accountID)
+	}
+	f.BankRequests = append(f.BankRequests, accountID)
+	if a.BankPaymentsStatus == "" || a.BankPaymentsStatus == CapabilityUnknown {
+		a.BankPaymentsStatus = CapabilityPending
+	}
+	return nil
+}
+
+// SetBankPaymentsStatus sets the ACH capability status that GetAccount returns.
+func (f *FakeProvider) SetBankPaymentsStatus(accountID, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if a, ok := f.Accounts[accountID]; ok {
+		a.BankPaymentsStatus = status
+	}
+}
+
+// BankRequestCount returns how many times RequestBankPayments was called.
+func (f *FakeProvider) BankRequestCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.BankRequests)
 }
 
 func (f *FakeProvider) CreateAccountSession(_ context.Context, accountID string) (string, error) {

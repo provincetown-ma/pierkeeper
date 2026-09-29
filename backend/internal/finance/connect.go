@@ -31,12 +31,15 @@ const (
 // what the administrator should do; CanAcceptPayments remains a separate hard
 // gate because Stripe can request information during an active grace period.
 type ConnectStatus struct {
-	Configured            bool   `json:"configured"`
-	Connected             bool   `json:"connected"`
-	Readiness             string `json:"readiness"`
-	CanAcceptPayments     bool   `json:"canAcceptPayments"`
-	CardPaymentsStatus    string `json:"cardPaymentsStatus"`
-	PayoutsStatus         string `json:"payoutsStatus"`
+	Configured         bool   `json:"configured"`
+	Connected          bool   `json:"connected"`
+	Readiness          string `json:"readiness"`
+	CanAcceptPayments  bool   `json:"canAcceptPayments"`
+	CardPaymentsStatus string `json:"cardPaymentsStatus"`
+	PayoutsStatus      string `json:"payoutsStatus"`
+	// Bank (ACH) payments are an extra. They never change Readiness.
+	BankPaymentsStatus    string `json:"bankPaymentsStatus"`
+	CanAcceptBankPayments bool   `json:"canAcceptBankPayments"`
 	RequirementsDue       int    `json:"requirementsDue"`
 	FutureRequirementsDue int    `json:"futureRequirementsDue"`
 	Closed                bool   `json:"closed"`
@@ -173,6 +176,7 @@ func (s *Service) Status(ctx context.Context, tid uuid.UUID) (ConnectStatus, err
 	st := ConnectStatus{
 		Configured: s.provider != nil, Readiness: ReadinessNotConfigured,
 		CardPaymentsStatus: CapabilityUnknown, PayoutsStatus: CapabilityUnknown,
+		BankPaymentsStatus: CapabilityUnknown,
 	}
 	if s.provider != nil {
 		st.Readiness = ReadinessNotConnected
@@ -199,7 +203,8 @@ func (s *Service) Status(ctx context.Context, tid uuid.UUID) (ConnectStatus, err
 func accountFromRow(row gen.GetStripeAccountForTenantRow) Account {
 	return Account{
 		ID: row.StripeAccountID, CardPaymentsStatus: row.CardPaymentsStatus,
-		PayoutsStatus: row.PayoutsStatus, RequirementsDue: int(row.RequirementsDue),
+		PayoutsStatus: row.PayoutsStatus, BankPaymentsStatus: row.BankPaymentsStatus,
+		RequirementsDue:       int(row.RequirementsDue),
 		FutureRequirementsDue: int(row.FutureRequirementsDue), Closed: row.Closed,
 	}
 }
@@ -208,7 +213,9 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 	st := ConnectStatus{
 		Configured: configured, Connected: true, CanAcceptPayments: configured && acct.CanAcceptPayments(),
 		CardPaymentsStatus: acct.CardPaymentsStatus, PayoutsStatus: acct.PayoutsStatus,
-		RequirementsDue: acct.RequirementsDue, FutureRequirementsDue: acct.FutureRequirementsDue,
+		BankPaymentsStatus:    bankStatusOr(acct.BankPaymentsStatus),
+		CanAcceptBankPayments: configured && acct.CanAcceptBankPayments(),
+		RequirementsDue:       acct.RequirementsDue, FutureRequirementsDue: acct.FutureRequirementsDue,
 		Closed: acct.Closed,
 		// Only present after a live refresh: the stored snapshot keeps counts, not text.
 		Requirements: acct.Requirements,
@@ -243,9 +250,40 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 func (s *Service) persistAccount(ctx context.Context, acct Account) error {
 	return s.store.Queries().UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
 		StripeAccountID: acct.ID, CardPaymentsStatus: acct.CardPaymentsStatus,
-		PayoutsStatus: acct.PayoutsStatus, RequirementsDue: int32(acct.RequirementsDue),
+		PayoutsStatus: acct.PayoutsStatus, BankPaymentsStatus: bankStatusOr(acct.BankPaymentsStatus),
+		RequirementsDue:       int32(acct.RequirementsDue),
 		FutureRequirementsDue: int32(acct.FutureRequirementsDue), Closed: acct.Closed,
 	})
+}
+
+// bankStatusOr maps an empty status to unknown. The column CHECK rejects an empty
+// string, and "not said" must fail closed.
+func bankStatusOr(status string) string {
+	if status == "" {
+		return CapabilityUnknown
+	}
+	return status
+}
+
+// RequestBankPayments asks Stripe to add bank (ACH Direct Debit) payments to the
+// municipality's connected account, then returns the refreshed status. Accounts made
+// before bank payments existed need this once; new accounts request it at creation.
+// Pressing it again is safe, because Stripe treats a repeat request as a no-op.
+func (s *Service) RequestBankPayments(ctx context.Context, tid uuid.UUID) (ConnectStatus, error) {
+	if s.provider == nil {
+		return ConnectStatus{}, ErrNotConfigured
+	}
+	row, err := s.store.Queries().GetStripeAccountForTenant(ctx, tid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ConnectStatus{}, ErrNotConnected
+	}
+	if err != nil {
+		return ConnectStatus{}, err
+	}
+	if err := s.provider.RequestBankPayments(ctx, row.StripeAccountID); err != nil {
+		return ConnectStatus{}, err
+	}
+	return s.Status(ctx, tid)
 }
 
 // RefreshAccount handles an Accounts v2 thin event by retrieving one

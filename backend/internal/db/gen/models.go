@@ -489,6 +489,7 @@ type TenantStripeAccount struct {
 	RequirementsDue       int32              `json:"requirements_due"`
 	FutureRequirementsDue int32              `json:"future_requirements_due"`
 	Closed                bool               `json:"closed"`
+	BankPaymentsStatus    string             `json:"bank_payments_status"`
 }
 
 type TenantStripeAccountCreationIntent struct {

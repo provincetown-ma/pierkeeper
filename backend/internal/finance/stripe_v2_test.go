@@ -78,6 +78,10 @@ func TestStripeV2CreateAccountAndEmbeddedOnboarding(t *testing.T) {
 	if card["requested"] != true {
 		t.Fatalf("card capability not requested: %#v", accountBody)
 	}
+	bank, ok := capabilities["ach_debit_payments"].(map[string]any)
+	if !ok || bank["requested"] != true {
+		t.Fatalf("bank (ach_debit_payments) capability not requested: %#v", capabilities)
+	}
 	if _, recipient := configuration["recipient"]; recipient {
 		t.Fatalf("direct charges must not request recipient/transfers: %#v", configuration)
 	}
@@ -181,5 +185,109 @@ func TestStripeV2GetClosedAccountWithoutIncludesIsTerminal(t *testing.T) {
 	if !account.Closed || account.CardPaymentsStatus != CapabilityRestricted ||
 		account.PayoutsStatus != CapabilityRestricted || account.CanAcceptPayments() {
 		t.Fatalf("closed account must remain terminal without includes: %+v", account)
+	}
+}
+
+func TestStripeV2RequestBankPaymentsUpdatesTheAccount(t *testing.T) {
+	var method, path string
+	var body map[string]any
+	provider := testStripeProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			t.Fatalf("decode update request: %v (%s)", err, raw)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"acct_v2_123","object":"v2.core.account","livemode":false}`))
+	})
+	if err := provider.RequestBankPayments(context.Background(), "acct_v2_123"); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPost || path != "/v2/core/accounts/acct_v2_123" {
+		t.Fatalf("update went to %s %s", method, path)
+	}
+	capabilities := body["configuration"].(map[string]any)["merchant"].(map[string]any)["capabilities"].(map[string]any)
+	bank, ok := capabilities["ach_debit_payments"].(map[string]any)
+	if !ok || bank["requested"] != true {
+		t.Fatalf("update must request ach_debit_payments: %#v", body)
+	}
+	// The update asks for bank payments ONLY. It must not touch other capabilities or the
+	// account identity.
+	if len(capabilities) != 1 {
+		t.Fatalf("update must change only ach_debit_payments: %#v", capabilities)
+	}
+	if _, identity := body["contact_email"]; identity {
+		t.Fatalf("update must not send identity fields: %#v", body)
+	}
+}
+
+func TestStripeV2GetAccountParsesBankPaymentsStatus(t *testing.T) {
+	account := func(bank string) string {
+		return `{"id":"acct_v2_123","object":"v2.core.account","closed":false,
+          "configuration":{"merchant":{"capabilities":{
+            "card_payments":{"status":"active"},` + bank + `
+            "stripe_balance":{"payouts":{"status":"active"}}
+          }}},
+          "requirements":{"entries":[]},"future_requirements":{"entries":[]}}`
+	}
+	cases := []struct {
+		name, bank, want string
+		canAccept        bool
+	}{
+		{"active", `"ach_debit_payments":{"status":"active"},`, CapabilityActive, true},
+		{"pending", `"ach_debit_payments":{"status":"pending"},`, CapabilityPending, false},
+		{"restricted", `"ach_debit_payments":{"status":"restricted"},`, CapabilityRestricted, false},
+		{"not requested", ``, CapabilityUnknown, false},
+		{"a new status word", `"ach_debit_payments":{"status":"invented"},`, CapabilityUnknown, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := testStripeProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(account(tc.bank)))
+			})
+			got, err := provider.GetAccount(context.Background(), "acct_v2_123", AccountLookupOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.BankPaymentsStatus != tc.want || got.CanAcceptBankPayments() != tc.canAccept {
+				t.Fatalf("bank status = %q (accept %v), want %q (accept %v)",
+					got.BankPaymentsStatus, got.CanAcceptBankPayments(), tc.want, tc.canAccept)
+			}
+			// Bank status never changes card acceptance.
+			if !got.CanAcceptPayments() {
+				t.Fatal("card payments are active; bank status must not change that")
+			}
+		})
+	}
+}
+
+func TestStripeV2GetAccountBankStatusFailsClosed(t *testing.T) {
+	// The requirement trees are missing: the whole snapshot is unknown, bank included.
+	provider := testStripeProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"acct_v2_123","object":"v2.core.account","configuration":{"merchant":{"capabilities":{"ach_debit_payments":{"status":"active"}}}}}`))
+	})
+	got, err := provider.GetAccount(context.Background(), "acct_v2_123", AccountLookupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BankPaymentsStatus != CapabilityUnknown || got.CanAcceptBankPayments() {
+		t.Fatalf("missing includes must fail closed for bank too: %+v", got)
+	}
+	// A closed account is terminal for bank payments too.
+	closed := testStripeProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"acct_v2_closed","object":"v2.core.account","closed":true}`))
+	})
+	got, err = closed.GetAccount(context.Background(), "acct_v2_closed", AccountLookupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BankPaymentsStatus != CapabilityRestricted || got.CanAcceptBankPayments() {
+		t.Fatalf("a closed account must not take bank payments: %+v", got)
 	}
 }

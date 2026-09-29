@@ -27,6 +27,8 @@ const statusNotConnected = {
   canAcceptPayments: false,
   cardPaymentsStatus: "unknown",
   payoutsStatus: "unknown",
+  bankPaymentsStatus: "unknown",
+  canAcceptBankPayments: false,
   requirementsDue: 0,
   futureRequirementsDue: 0,
   closed: false,
@@ -534,6 +536,56 @@ describe("AdminFinances", () => {
 
     // The form itself confirms, and cannot be submitted again unchanged.
     expect(await screen.findByRole("button", { name: /saved/i })).toBeDisabled();
+  });
+
+  it("offers Enable bank payments when bank payments are not requested, and shows the result", async () => {
+    let posted = 0;
+    useHandlers({ status: statusReady });
+    server.use(
+      http.post("*/api/v1/admin/finance/bank-payments", () => {
+        posted++;
+        return HttpResponse.json({ ...statusReady, bankPaymentsStatus: "pending" });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    expect(await screen.findByText(/bank payments \(ach\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/us bank account.*platform's stripe dashboard/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /enable bank payments/i }));
+
+    await waitFor(() => expect(posted).toBe(1));
+    expect(await screen.findByText(/stripe is reviewing bank payments/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
+    // Card readiness is unchanged by the bank request.
+    expect(screen.getByText(/ready to accept payments/i)).toBeInTheDocument();
+  });
+
+  it("says boaters can pay by bank when the capability is active", async () => {
+    useHandlers({ status: { ...statusReady, bankPaymentsStatus: "active", canAcceptBankPayments: true } });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText(/boaters can pay by bank/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
+  });
+
+  it("says Stripe is reviewing bank payments while the capability is pending", async () => {
+    useHandlers({ status: { ...statusReady, bankPaymentsStatus: "pending" } });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText(/stripe is reviewing bank payments/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
+  });
+
+  it("says Stripe needs more information when bank payments are restricted", async () => {
+    useHandlers({ status: { ...statusReady, bankPaymentsStatus: "restricted" } });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText(/stripe needs more information before boaters can pay by bank/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
+  });
+
+  it("does not offer bank payments before an account exists", async () => {
+    useHandlers({ status: statusNotConnected });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByRole("button", { name: /connect/i })).toBeInTheDocument();
+    expect(screen.queryByText(/bank payments \(ach\)/i)).toBeNull();
   });
 
 });

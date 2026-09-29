@@ -279,6 +279,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/finance/status", si.GetFinanceStatus)
 			r.With(noStore).Post("/admin/finance/connect", si.ConnectFinance)
 			r.Post("/admin/finance/disconnect", si.DisconnectFinance)
+			r.Post("/admin/finance/bank-payments", si.RequestBankPayments)
 
 			// Permit types: the tenant's catalog of what it issues/charges for (admin).
 			r.Get("/admin/permit-types", si.ListPermitTypes)

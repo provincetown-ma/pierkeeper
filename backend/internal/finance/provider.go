@@ -10,6 +10,9 @@ import (
 type PaymentProvider interface {
 	// CreateAccount creates an Accounts v2 merchant account and returns its id.
 	CreateAccount(ctx context.Context, req AccountRequest) (string, error)
+	// RequestBankPayments asks Stripe to add the ach_debit_payments merchant capability
+	// to an existing Accounts v2 account. Stripe treats a repeat request as a no-op.
+	RequestBankPayments(ctx context.Context, accountID string) error
 	// CreateAccountSession returns a short-lived secret for embedded onboarding.
 	CreateAccountSession(ctx context.Context, accountID string) (string, error)
 	// GetAccount fetches the account's onboarding/charge status. Lookup carries
@@ -170,9 +173,12 @@ const (
 // state and requirements are deliberately retained separately: Stripe can allow
 // payments during a grace period while still asking the municipality for details.
 type Account struct {
-	ID                    string
-	CardPaymentsStatus    string
-	PayoutsStatus         string
+	ID                 string
+	CardPaymentsStatus string
+	PayoutsStatus      string
+	// BankPaymentsStatus is the ACH Direct Debit capability (ach_debit_payments). It is
+	// an extra: it never changes readiness, which describes card payments.
+	BankPaymentsStatus    string
 	RequirementsDue       int
 	FutureRequirementsDue int
 	Closed                bool
@@ -216,4 +222,17 @@ func (a Account) CanAcceptPayments() bool {
 // 409 every time. State the rule once.
 func CanAcceptPaymentsWith(cardPaymentsStatus string, closed bool) bool {
 	return !closed && cardPaymentsStatus == CapabilityActive
+}
+
+// CanAcceptBankPayments reports whether the municipality may take a bank (ACH) payment.
+func (a Account) CanAcceptBankPayments() bool {
+	return CanAcceptBankPaymentsWith(a.BankPaymentsStatus, a.Closed)
+}
+
+// CanAcceptBankPaymentsWith is the ONE bank rule: the ach_debit_payments capability is
+// active and the account is open. Payouts are not required, for the same reason as for
+// cards. Every caller uses this function, so the status read and the payment gate cannot
+// drift apart (see CanAcceptPaymentsWith).
+func CanAcceptBankPaymentsWith(bankPaymentsStatus string, closed bool) bool {
+	return !closed && bankPaymentsStatus == CapabilityActive
 }

@@ -125,3 +125,80 @@ func TestValidContactEmail(t *testing.T) {
 		}
 	}
 }
+
+// Bank (ACH) status is an extra. It must never change readiness or card acceptance, and
+// canAcceptBankPayments follows the ONE bank rule.
+func TestConnectStatusBankPaymentsIsAnExtra(t *testing.T) {
+	base := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive}
+	for _, bank := range []string{CapabilityActive, CapabilityPending, CapabilityRestricted, CapabilityUnsupported, CapabilityUnknown, ""} {
+		acct := base
+		acct.BankPaymentsStatus = bank
+		st := connectStatus(true, acct)
+		if st.Readiness != ReadinessReady || !st.CanAcceptPayments {
+			t.Fatalf("bank %q changed card readiness: %+v", bank, st)
+		}
+		want := bank
+		if want == "" {
+			want = CapabilityUnknown
+		}
+		if st.BankPaymentsStatus != want || st.CanAcceptBankPayments != (bank == CapabilityActive) {
+			t.Fatalf("bank %q: status=%q accept=%v", bank, st.BankPaymentsStatus, st.CanAcceptBankPayments)
+		}
+	}
+	closed := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, BankPaymentsStatus: CapabilityActive, Closed: true}
+	if connectStatus(true, closed).CanAcceptBankPayments {
+		t.Fatal("a closed account must not take bank payments")
+	}
+	if connectStatus(false, Account{BankPaymentsStatus: CapabilityActive}).CanAcceptBankPayments {
+		t.Fatal("a server without Stripe keys must not offer bank payments")
+	}
+}
+
+func TestCanAcceptBankPaymentsWith(t *testing.T) {
+	if !CanAcceptBankPaymentsWith(CapabilityActive, false) {
+		t.Fatal("active and open must accept")
+	}
+	for _, s := range []string{CapabilityPending, CapabilityRestricted, CapabilityUnsupported, CapabilityUnknown, ""} {
+		if CanAcceptBankPaymentsWith(s, false) {
+			t.Fatalf("%q must not accept", s)
+		}
+	}
+	if CanAcceptBankPaymentsWith(CapabilityActive, true) {
+		t.Fatal("closed must not accept")
+	}
+}
+
+func TestRequestBankPaymentsNotConfigured(t *testing.T) {
+	s := &Service{store: nil, provider: nil}
+	if _, err := s.RequestBankPayments(context.Background(), uuid.New()); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("want ErrNotConfigured, got %v", err)
+	}
+}
+
+func TestFakeRequestBankPayments(t *testing.T) {
+	fake := NewFakeProvider()
+	id, err := fake.CreateAccount(context.Background(), AccountRequest{IdempotencyKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.Accounts[id].BankPaymentsStatus != CapabilityPending {
+		t.Fatalf("a new account requests bank payments: %+v", fake.Accounts[id])
+	}
+	fake.SetBankPaymentsStatus(id, CapabilityUnknown)
+	if err := fake.RequestBankPayments(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if fake.Accounts[id].BankPaymentsStatus != CapabilityPending || fake.BankRequestCount() != 1 {
+		t.Fatalf("request must move unknown to pending: %+v", fake.Accounts[id])
+	}
+	fake.SetBankPaymentsStatus(id, CapabilityActive)
+	if err := fake.RequestBankPayments(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if fake.Accounts[id].BankPaymentsStatus != CapabilityActive {
+		t.Fatal("a repeat request must not change an active status")
+	}
+	if err := fake.RequestBankPayments(context.Background(), "acct_missing"); err == nil {
+		t.Fatal("an unknown account must fail")
+	}
+}

@@ -855,6 +855,22 @@ paths:
         "403": { description: forbidden }
         "409": { description: the account has payments or is live, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "503": { description: payments not configured on the server }
+  /admin/finance/bank-payments:
+    post:
+      operationId: requestBankPayments
+      summary: Ask Stripe to let the municipality take bank (ACH Direct Debit) payments (admin)
+      description: >
+        Requests the Accounts v2 merchant capability ach_debit_payments on the
+        municipality's connected account, then returns the refreshed status. The request
+        is idempotent at Stripe, so pressing the button again is safe. Bank payments also
+        need "US bank account" turned on in the platform's Stripe Dashboard; that is an
+        operator step, not this call.
+      responses:
+        "200": { description: the refreshed status, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceStatus" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: the municipality has no connected Stripe account, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: payments not configured on the server }
   /admin/permit-types:
     get:
       operationId: listPermitTypes
@@ -2179,7 +2195,7 @@ components:
         contributionCapCents: { type: integer, nullable: true, description: "absorb mode only: the most the municipality covers per payment, in cents. null = it covers the whole fee; 0 = it covers nothing. The payer covers the rest." }
     FinanceStatus:
       type: object
-      required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, requirementsDue, futureRequirementsDue, closed]
+      required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, bankPaymentsStatus, canAcceptBankPayments, requirementsDue, futureRequirementsDue, closed]
       properties:
         configured: { type: boolean, description: "the server has Stripe keys" }
         connected: { type: boolean, description: "a Stripe connected account exists for this municipality" }
@@ -2194,6 +2210,11 @@ components:
         payoutsStatus:
           type: string
           enum: [active, pending, restricted, unsupported, unknown]
+        bankPaymentsStatus:
+          type: string
+          enum: [active, pending, restricted, unsupported, unknown]
+          description: "the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say."
+        canAcceptBankPayments: { type: boolean, description: "the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what \"ready\" means." }
         requirements:
           type: array
           description: >

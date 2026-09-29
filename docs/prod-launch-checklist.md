@@ -309,6 +309,26 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       (permit & payments, invoices, activity, revoke). As the holder, the same URL → their
       permit page. As another boater → "not found".
 
+## E4. ACH setup (bank payments on each town's Stripe account)
+
+Built 2026-09-29 (ACH plan Task 3). Do this in EACH environment: staging (test mode) first,
+then production (live mode). The two Stripe accounts are separate; a change in one does not
+reach the other.
+
+- [ ] **Turn on US bank account for the platform.** In the platform's Stripe Dashboard
+      (Settings → Payment methods), turn on "US bank account". Without it, Stripe never
+      activates bank payments on any town's account. This is an operator step; no code does it.
+- [ ] **Deploy migration 0074.** `tenant_stripe_accounts.bank_payments_status` exists, and every
+      existing account reads `unknown`.
+- [ ] **Request bank payments for each existing town.** As that town's admin, open
+      `/admin/finances` → "Bank payments (ACH)" → **Enable bank payments**. The line changes to
+      "Stripe is reviewing bank payments" (or straight to active). A town connected after this
+      deploy requests bank payments at creation and needs no button.
+- [ ] **Confirm Active.** Reload `/admin/finances` after Stripe finishes → "Boaters can pay by
+      bank ✓". The v2 webhook also stores the change (check `bank_payments_status='active'`).
+      If it reads "Stripe needs more information", the requirements list on the same page says what.
+- [ ] **Card readiness is unchanged.** "Ready to accept payments ✓" shows the same before and after.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

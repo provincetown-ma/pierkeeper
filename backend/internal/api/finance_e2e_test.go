@@ -312,8 +312,15 @@ func TestStripeConnectE2E(t *testing.T) {
 		Readiness             string `json:"readiness"`
 		CardPaymentsStatus    string `json:"cardPaymentsStatus"`
 		PayoutsStatus         string `json:"payoutsStatus"`
+		BankPaymentsStatus    string `json:"bankPaymentsStatus"`
+		CanAcceptBankPayments bool   `json:"canAcceptBankPayments"`
 		RequirementsDue       int    `json:"requirementsDue"`
 		FutureRequirementsDue int    `json:"futureRequirementsDue"`
+	}
+
+	// Bank payments need a connected account first: 409 before connecting.
+	if r := admin.post("/api/v1/admin/finance/bank-payments", obj()); r.StatusCode != 409 {
+		t.Fatalf("bank payments before connect expected 409, got %d", r.StatusCode)
 	}
 
 	// Before connecting: configured (the test server has a provider), not connected.
@@ -463,12 +470,49 @@ func TestStripeConnectE2E(t *testing.T) {
 		t.Fatal("status refresh should persist the provider flags")
 	}
 
+	// Bank (ACH) payments. An account made before bank payments existed reports unknown;
+	// the admin asks Stripe for them, and the status is refreshed and stored. Readiness
+	// stays about cards the whole time.
+	e.fakeStripe.SetBankPaymentsStatus(acctID, finance.CapabilityUnknown)
+	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
+	if st.BankPaymentsStatus != finance.CapabilityUnknown || st.CanAcceptBankPayments || st.Readiness != finance.ReadinessReady {
+		t.Fatalf("bank not requested yet: %+v", st)
+	}
+	r := admin.post("/api/v1/admin/finance/bank-payments", obj())
+	if r.StatusCode != 200 {
+		t.Fatalf("request bank payments expected 200, got %d", r.StatusCode)
+	}
+	decode(t, r, &st)
+	if st.BankPaymentsStatus != finance.CapabilityPending || st.CanAcceptBankPayments || st.Readiness != finance.ReadinessReady {
+		t.Fatalf("after requesting bank payments: %+v", st)
+	}
+	var bankStatus string
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT bank_payments_status FROM tenant_stripe_accounts WHERE tenant_id=$1`, e.tenantID).Scan(&bankStatus); err != nil {
+		t.Fatalf("read bank status: %v", err)
+	}
+	if bankStatus != finance.CapabilityPending {
+		t.Fatalf("bank status not persisted: %s", bankStatus)
+	}
+	// Pressing it again is safe (idempotent at Stripe).
+	if r := admin.post("/api/v1/admin/finance/bank-payments", obj()); r.StatusCode != 200 {
+		t.Fatalf("repeat bank request expected 200, got %d", r.StatusCode)
+	}
+	e.fakeStripe.SetBankPaymentsStatus(acctID, finance.CapabilityActive)
+	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
+	if st.BankPaymentsStatus != finance.CapabilityActive || !st.CanAcceptBankPayments {
+		t.Fatalf("active bank payments: %+v", st)
+	}
+
 	// Non-admin -> 403.
 	user := e.client(t, ptown)
 	user.ensureCSRF()
 	user.post("/api/v1/auth/register", obj("email", "connplain@x.test", "password", "supersecret12"))
 	if r := user.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 403 {
 		t.Fatalf("non-admin connect expected 403, got %d", r.StatusCode)
+	}
+	if r := user.post("/api/v1/admin/finance/bank-payments", obj()); r.StatusCode != 403 {
+		t.Fatalf("non-admin bank payments expected 403, got %d", r.StatusCode)
 	}
 }
 

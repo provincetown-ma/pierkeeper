@@ -41,6 +41,8 @@ var (
 	// account, or the account is live. The link must stay, because the account holds the
 	// record of those payments.
 	ErrAccountInUse = errors.New("the stripe account is in use and cannot be disconnected")
+	// ErrNotConnected means the municipality has no Stripe connected account yet (→ 409).
+	ErrNotConnected = errors.New("the municipality has no stripe account")
 )
 
 type Service struct {

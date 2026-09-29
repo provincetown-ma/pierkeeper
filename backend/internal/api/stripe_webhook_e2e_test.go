@@ -131,7 +131,8 @@ func TestStripeWebhookE2E(t *testing.T) {
 	v2h := newHandler(secret, v2Secret)
 	fakeStripe.Accounts["acct_hook1"] = &finance.Account{
 		ID: "acct_hook1", CardPaymentsStatus: finance.CapabilityActive,
-		PayoutsStatus: finance.CapabilityActive, FutureRequirementsDue: 1,
+		PayoutsStatus: finance.CapabilityActive, BankPaymentsStatus: finance.CapabilityActive,
+		FutureRequirementsDue: 1,
 	}
 	v2Updated := []byte(`{"id":"evt_v2_1","object":"v2.core.event","type":"v2.core.account[configuration.merchant].capability_status_updated","context":"org_123/acct_context","related_object":{"id":"acct_hook1","type":"v2.core.account","url":"/v2/core/accounts/acct_hook1"}}`)
 	if c := deliver(newHandler(secret, ""), "/api/v1/webhooks/stripe-v2", v2Updated, stripeSign(v2Secret, v2Updated)); c != http.StatusServiceUnavailable {
@@ -156,6 +157,15 @@ func TestStripeWebhookE2E(t *testing.T) {
 	if cardStatus != "active" || payoutsStatus != "active" || futureDue != 1 {
 		t.Fatalf("v2 state not ingested: card=%s payouts=%s future=%d", cardStatus, payoutsStatus, futureDue)
 	}
+	// The same refresh stores the bank (ACH) capability.
+	var bankStatus string
+	if err := superPool.QueryRow(ctx,
+		`SELECT bank_payments_status FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).Scan(&bankStatus); err != nil {
+		t.Fatalf("read v2 bank status: %v", err)
+	}
+	if bankStatus != "active" {
+		t.Fatalf("v2 bank status not ingested: %s", bankStatus)
+	}
 	if lookup := fakeStripe.LastAccountLookup(); lookup.StripeContext != "org_123/acct_context" || lookup.EventID != "evt_v2_1" {
 		t.Fatalf("v2 event lookup context not propagated: %+v", lookup)
 	}
@@ -176,8 +186,8 @@ func TestStripeWebhookE2E(t *testing.T) {
 		t.Fatalf("closed v2 account expected 200, got %d", c)
 	}
 	var closed bool
-	if err := superPool.QueryRow(ctx, `SELECT closed FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).Scan(&closed); err != nil || !closed {
-		t.Fatalf("closed v2 account not persisted: closed=%t err=%v", closed, err)
+	if err := superPool.QueryRow(ctx, `SELECT closed, bank_payments_status FROM tenant_stripe_accounts WHERE stripe_account_id='acct_hook1'`).Scan(&closed, &bankStatus); err != nil || !closed || bankStatus != "restricted" {
+		t.Fatalf("closed v2 account not persisted: closed=%t bank=%s err=%v", closed, bankStatus, err)
 	}
 	// Account closure is terminal. A stale open snapshot that was retrieved just
 	// before the close event must not reopen checkout when it persists afterward.

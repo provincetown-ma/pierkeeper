@@ -13,7 +13,8 @@ import (
 
 const closeStripeAccount = `-- name: CloseStripeAccount :exec
 UPDATE tenant_stripe_accounts
-SET card_payments_status = 'restricted', payouts_status = 'restricted', closed = true,
+SET card_payments_status = 'restricted', payouts_status = 'restricted',
+    bank_payments_status = 'restricted', closed = true,
     updated_at = now()
 WHERE stripe_account_id = $1
 `
@@ -69,7 +70,8 @@ func (q *Queries) GetStripeAccountCreationIntent(ctx context.Context, tenantID u
 const getStripeAccountForTenant = `-- name: GetStripeAccountForTenant :one
 
 SELECT tenant_id, stripe_account_id, card_payments_status,
-       payouts_status, requirements_due, future_requirements_due, closed
+       payouts_status, requirements_due, future_requirements_due, closed,
+       bank_payments_status
 FROM tenant_stripe_accounts WHERE tenant_id = $1
 `
 
@@ -81,6 +83,7 @@ type GetStripeAccountForTenantRow struct {
 	RequirementsDue       int32     `json:"requirements_due"`
 	FutureRequirementsDue int32     `json:"future_requirements_due"`
 	Closed                bool      `json:"closed"`
+	BankPaymentsStatus    string    `json:"bank_payments_status"`
 }
 
 // tenant_stripe_accounts is a NON-RLS platform table (mirrors tenant_domains): the
@@ -97,6 +100,7 @@ func (q *Queries) GetStripeAccountForTenant(ctx context.Context, tenantID uuid.U
 		&i.RequirementsDue,
 		&i.FutureRequirementsDue,
 		&i.Closed,
+		&i.BankPaymentsStatus,
 	)
 	return i, err
 }
@@ -151,6 +155,7 @@ UPDATE tenant_stripe_accounts
 SET closed = closed OR $6,
     card_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $2 END,
     payouts_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $3 END,
+    bank_payments_status = CASE WHEN closed OR $6 THEN 'restricted' ELSE $7 END,
     requirements_due = $4,
     future_requirements_due = $5,
     updated_at = now()
@@ -164,6 +169,7 @@ type UpdateStripeAccountStatusParams struct {
 	RequirementsDue       int32  `json:"requirements_due"`
 	FutureRequirementsDue int32  `json:"future_requirements_due"`
 	Closed                bool   `json:"closed"`
+	BankPaymentsStatus    string `json:"bank_payments_status"`
 }
 
 func (q *Queries) UpdateStripeAccountStatus(ctx context.Context, arg UpdateStripeAccountStatusParams) error {
@@ -174,6 +180,7 @@ func (q *Queries) UpdateStripeAccountStatus(ctx context.Context, arg UpdateStrip
 		arg.RequirementsDue,
 		arg.FutureRequirementsDue,
 		arg.Closed,
+		arg.BankPaymentsStatus,
 	)
 	return err
 }

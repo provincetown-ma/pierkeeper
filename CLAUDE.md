@@ -2422,8 +2422,30 @@ Cart/instant purchase and reports remain future work.
   Intent reads/writes use short `WithTenantTx` transactions; the Stripe call never occurs
   inside a database transaction. An unresolved intent at least 30 days old fails closed for
   operator reconciliation because its API v2 idempotency key is no longer safe to reuse.
+- **Bank (ACH) payments on the connected account (migration 0074, ACH plan Task 3).**
+  The Accounts v2 merchant capability is **`ach_debit_payments`** (v1 name
+  `us_bank_account_ach_payments`). `CreateAccount` requests it beside `card_payments`; an
+  account made earlier gets it through **`POST /admin/finance/bank-payments`** (tenant
+  admin): `PaymentProvider.RequestBankPayments` sends one Accounts v2 update that asks
+  for the capability, then the endpoint refreshes and returns the `FinanceStatus`. Stripe
+  treats a repeat request as a no-op, so the button is safe to press again. No
+  connected account → **409** (`ErrNotConnected`); no Stripe keys → **503**. The action
+  is logged (convention #11). `GetAccount` parses the capability with the same
+  `normalizeCapabilityStatus` as cards into **`tenant_stripe_accounts.bank_payments_status`**
+  (same vocabulary; default and missing field = `unknown`, fail closed; a closed account
+  stores `restricted`). Every writer of the card status writes it too: the status
+  refresh, the v2 webhook refresh (`UpdateStripeAccountStatus`) and `CloseStripeAccount`.
+  **ONE rule, `CanAcceptBankPaymentsWith(bankStatus, closed)`** = active and not closed
+  (payouts not required, as for cards). `FinanceStatus` carries `bankPaymentsStatus` +
+  `canAcceptBankPayments`. **Bank status never changes `readiness`**: "ready" still means
+  cards, and bank is an extra. The Finances page shows a "Bank payments (ACH)" line
+  (active → "Boaters can pay by bank"; pending → "Stripe is reviewing"; restricted →
+  "Stripe needs more information"; unknown → an **Enable bank payments** button). **Operator
+  step (not code):** the PLATFORM account must have "US bank account" turned on in its
+  Stripe Dashboard (Settings → Payment methods), in each environment, or Stripe never
+  activates the capability.
 - **`internal/finance`:** `Service{store, provider}` + the **`PaymentProvider`** interface
-  (`CreateAccount`/`CreateAccountSession`/`GetAccount`/`CreateCheckoutSession`/
+  (`CreateAccount`/`RequestBankPayments`/`CreateAccountSession`/`GetAccount`/`CreateCheckoutSession`/
   `RetrieveCheckoutSession`/
   `ExpireCheckoutSession`/`CreateRefund`). Implementations: `StripeProvider`
   (stripe-go v86.4.2 through `stripe.NewClient`; API `2026-08-26.dahlia`; Accounts v2 plus Account Sessions/Checkout/
