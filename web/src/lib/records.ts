@@ -33,6 +33,8 @@ export type HMRecord = {
   feeCents?: number | null;
   feeEstimated?: boolean;
   paidCents: number;
+  // A bank payment on the record failed and its fee is owed again (cleared by a later payment).
+  paymentFailed: boolean;
   year: string | null;
   period?: string;
   spotLabel?: string | null;
@@ -70,6 +72,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       feeCents: a.feeCents,
       feeEstimated: !!a.feeEstimated,
       paidCents: a.paidCents ?? 0,
+      paymentFailed: !!a.paymentFailed,
       year: (p && permitYear(p)) || (a.reference ? a.reference.slice(0, 4) : null),
       period: p ? periodLabel(p) : undefined,
       spotLabel: p?.spotLabel,
@@ -96,6 +99,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       conditional: !!p.conditional,
       balanceCents: 0,
       paidCents: 0,
+      paymentFailed: false,
       year: permitYear(p),
       period: periodLabel(p),
       spotLabel: p.spotLabel,
@@ -124,6 +128,7 @@ export const RECORD_FILTERS = [
   { key: "active", label: "Active", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "active" },
   { key: "pending_number", label: "Pending #", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "active" && !r.permitNumber },
   { key: "payment_required", label: "Payment required", match: (r: HMRecord) => r.paymentState === "open" },
+  { key: "payment_failed", label: "Payment failed", match: (r: HMRecord) => r.paymentFailed },
   { key: "conditional", label: "Conditional", match: (r: HMRecord) => r.conditional },
   { key: "expired", label: "Expired", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "expired" },
   { key: "revoked", label: "Revoked", match: (r: HMRecord) => r.statusKind === "permit" && r.status === "revoked" },

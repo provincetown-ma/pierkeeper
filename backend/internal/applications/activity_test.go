@@ -20,7 +20,7 @@ func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
 		{FromStatus: nil, ToStatus: eventPermitRevoked, ActorKind: "admin", ActorName: "Boss", Note: "permit revoked", CreatedAt: ts(9)},
 	}
 	payments := []activityPayment{
-		{ID: uuid.New(), AmountCents: 72000, Method: "card", Status: "refunded", At: ts(5), RefundedAt: ts(7), RefundedByName: "Boss"},
+		{ID: uuid.New(), AmountCents: 72000, Method: "card", Channel: "online", Status: "refunded", At: ts(5), RefundedAt: ts(7), RefundedByName: "Boss"},
 		{ID: uuid.New(), AmountCents: 1000, Method: "check", Status: "succeeded", Reference: "#555", At: ts(4), RecordedByName: "Boss"},
 	}
 	emails := []EmailRecordDTO{
@@ -133,7 +133,7 @@ func TestComposeActivityTelemetryIsAdminOnly(t *testing.T) {
 // succeeded component on a payment that is not yet refunded is a partial.
 func TestComposeActivityRefundRows(t *testing.T) {
 	pid := uuid.New()
-	refundedPayment := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Status: "refunded", At: ts(1), RefundedAt: ts(4)}
+	refundedPayment := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Channel: "online", Status: "refunded", At: ts(1), RefundedAt: ts(4)}
 	refunds := []activityRefund{
 		{PaymentID: pid, AmountCents: 5000, Status: "succeeded", Source: "admin", At: ts(4)},
 		{PaymentID: pid, AmountCents: 5000, Status: "failed", Source: "admin", At: ts(2)},
@@ -143,7 +143,7 @@ func TestComposeActivityRefundRows(t *testing.T) {
 		t.Fatalf("refunded payment must list one refund and one payment: %+v", got)
 	}
 
-	live := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Status: "succeeded", At: ts(1)}
+	live := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Channel: "online", Status: "succeeded", At: ts(1)}
 	inflight := composeActivity(nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 5000, Status: "pending", Source: "dashboard", At: ts(2)}}, nil, false)
 	if len(inflight) != 2 || inflight[0].Summary != "Refund of $50.00 in progress" || inflight[0].ActorKind != "system" || inflight[0].Detail != "Issued from the Stripe dashboard" {
 		t.Fatalf("in-flight refund: %+v", inflight)
@@ -177,14 +177,64 @@ func TestCardLabel(t *testing.T) {
 		{"link", "", "Link"},
 		{"", "", "card"},
 		{"new_brand", "1111", "New brand •••• 1111"},
+		{"us_bank_account", "6789", "Bank •••• 6789"},
 	} {
 		if got := CardLabel(c.brand, c.last4); got != c.want {
 			t.Fatalf("CardLabel(%q,%q) = %q, want %q", c.brand, c.last4, got, c.want)
 		}
 	}
-	p := activityPayment{ID: uuid.New(), AmountCents: 5000, Method: "card", Status: "refunded", At: ts(1), RefundedAt: ts(2), CardBrand: "visa", CardLast4: "4242"}
+	p := activityPayment{ID: uuid.New(), AmountCents: 5000, Method: "card", Channel: "online", Status: "refunded", At: ts(1), RefundedAt: ts(2), CardBrand: "visa", CardLast4: "4242"}
 	got := composeActivity(nil, []activityPayment{p}, nil, nil, false)
 	if got[0].Detail != "Returned to Visa •••• 4242" || got[1].Summary != "Paid $50.00 by Visa •••• 4242" {
 		t.Fatalf("card in activity: %+v", got)
+	}
+}
+
+// A bank payment reads as the applicant's own payment (channel online), says "(clearing)"
+// while the bank has not cleared it, and a returned one keeps its original line and adds a
+// system line at the time the bank returned it.
+func TestComposeActivityBankPayments(t *testing.T) {
+	bank := func(status string) activityPayment {
+		return activityPayment{ID: uuid.New(), AmountCents: 72000, Method: "us_bank_account", Channel: "online", Status: status, At: ts(2), CardBrand: "us_bank_account", CardLast4: "6789"}
+	}
+
+	got := composeActivity(nil, []activityPayment{bank("processing")}, nil, nil, false)
+	if len(got) != 1 || got[0].Summary != "Paid $720.00 by Bank •••• 6789 (clearing)" || got[0].ActorKind != "applicant" {
+		t.Fatalf("processing: %+v", got)
+	}
+
+	got = composeActivity(nil, []activityPayment{bank("succeeded")}, nil, nil, false)
+	if len(got) != 1 || got[0].Summary != "Paid $720.00 by Bank •••• 6789" || got[0].ActorKind != "applicant" {
+		t.Fatalf("succeeded: %+v", got)
+	}
+
+	failed := bank("failed")
+	failed.ACHFailedAt = ts(6)
+	got = composeActivity(nil, []activityPayment{failed}, nil, nil, false)
+	if len(got) != 2 {
+		t.Fatalf("failed: want 2 entries, got %+v", got)
+	}
+	if got[0].Summary != "Bank payment of $720.00 failed" || got[0].ActorKind != "system" || !got[0].At.Equal(ts(6)) ||
+		got[0].Detail != "The fee is due again. The permit stays active." {
+		t.Fatalf("failure entry: %+v", got[0])
+	}
+	if got[1].Summary != "Paid $720.00 by Bank •••• 6789" || !got[1].At.Equal(ts(2)) {
+		t.Fatalf("original entry: %+v", got[1])
+	}
+
+	// Stripe has not given the account details yet.
+	unread := bank("processing")
+	unread.CardBrand, unread.CardLast4 = "", ""
+	got = composeActivity(nil, []activityPayment{unread}, nil, nil, false)
+	if got[0].Summary != "Paid $720.00 by bank (clearing)" {
+		t.Fatalf("unread bank: %+v", got)
+	}
+
+	// A refunded bank payment goes back to the account.
+	refunded := bank("refunded")
+	refunded.RefundedAt = ts(8)
+	got = composeActivity(nil, []activityPayment{refunded}, nil, nil, false)
+	if got[0].Detail != "Returned to Bank •••• 6789" {
+		t.Fatalf("bank refund: %+v", got)
 	}
 }

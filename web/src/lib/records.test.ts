@@ -34,4 +34,19 @@ describe("buildRecords", () => {
     expect(match("active")).toEqual(["a2"]);
     expect(match("payment_required")).toEqual([]);
   });
+
+  it("carries a failed bank payment into the record, its lane and the Payment failed facet", () => {
+    const records = buildRecords(
+      [
+        app({ id: "a3", status: "granted", permitNumber: "K-3", permitStatus: "active", paymentState: "open", balanceCents: 35000, paymentFailed: true }),
+        app({ id: "a4", status: "granted", permitNumber: "K-4", permitStatus: "active", paymentState: "open", balanceCents: 35000 }),
+      ],
+      [],
+    );
+    const match = (key: string) => records.filter((r) => RECORD_FILTERS.find((f) => f.key === key)!.match(r)).map((r) => r.key);
+    expect(records[0]).toMatchObject({ paymentFailed: true, lane: "action", next: "Payment failed: follow up or cancel" });
+    expect(records[1]).toMatchObject({ paymentFailed: false, lane: "payment" });
+    expect(match("payment_failed")).toEqual(["a3"]);
+    expect(match("payment_required")).toEqual(["a3", "a4"]);
+  });
 });

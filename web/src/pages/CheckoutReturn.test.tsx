@@ -36,6 +36,23 @@ describe("CheckoutReturn", () => {
     expect(await screen.findByText(/payment received/i, {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
+  it("tells a bank payer the payment counts as paid while it clears, and stops polling", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/v1/checkout/status", () => {
+        calls += 1;
+        return HttpResponse.json({ status: "processing", amountCents: 35000, invoiceId: "inv-9" });
+      }),
+    );
+    renderWithProviders(<></>, { route: "/checkout/return?session=cs_bank", routes });
+
+    expect(await screen.findByText(/bank payment received — \$350\.00\. it counts as paid now and clears in up to 4 business days/i)).toBeInTheDocument();
+    expect(screen.getByText("You do not need to pay again.")).toBeInTheDocument();
+    expect(screen.queryByText(/processing your payment/i)).not.toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1700)); // longer than one poll interval
+    expect(calls).toBe(1);
+  });
+
   it("tears down the session on the cancel return and says nothing was charged", async () => {
     const canceled: Record<string, unknown>[] = [];
     server.use(

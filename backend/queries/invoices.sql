@@ -55,11 +55,13 @@ ORDER BY i.created_at DESC;
 
 -- name: ListChargesForInvoice :many
 -- payment_id rides along so the HM's refund action knows which payment to reverse.
--- The paying card rides along too, so a paid line says which card paid it.
+-- The paying card rides along too, so a paid line says which card paid it. Only a paid or
+-- refunded line reads it: a line re-owed after a failed bank payment keeps that payment_id,
+-- and must not show the failed account as the payer.
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.payment_id, c.description,
        c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,
        p.card_brand, p.card_last4
-FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE c.invoice_id = $1 ORDER BY c.created_at;
 
 -- name: SetInvoiceStatus :exec

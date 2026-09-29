@@ -139,6 +139,16 @@ export default function InvoiceShow() {
               <span className="font-semibold text-slate-800">Total</span>
               <span className="font-semibold tabular-nums">{money(invoice.totalCents)}</span>
             </div>
+            {/* A bank payment counts as paid now but takes days to clear. Say so, so the
+                holder does not pay twice. */}
+            {(invoice.payments ?? [])
+              .filter((p) => p.status === "processing")
+              .map((p) => (
+                <p key={p.id} role="status" className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+                  Bank payment clearing — started {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : "recently"}. Usually up
+                  to 4 business days. You do not need to pay again.
+                </p>
+              ))}
             {invoice.status === "void" ? (
               <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
             ) : invoice.balanceCents > 0 ? (

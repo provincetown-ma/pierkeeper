@@ -25,9 +25,11 @@ const CARD_BRANDS: Record<string, string> = {
   visa: "Visa", mastercard: "Mastercard", amex: "American Express", discover: "Discover",
   diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay", cartes_bancaires: "Cartes Bancaires",
   eftpos_au: "eftpos", interac: "Interac", link: "Link",
+  us_bank_account: "Bank",
 };
 
-// cardLabel names the card that paid: "Visa •••• 4242", "Link", or "card" when unknown.
+// cardLabel names the card or bank account that paid: "Visa •••• 4242", "Bank •••• 6789",
+// "Link", or "card" when unknown.
 export function cardLabel(brand?: string | null, last4?: string | null): string {
   if (!brand) return "card";
   const name = CARD_BRANDS[brand] ?? brand.charAt(0).toUpperCase() + brand.slice(1).replace(/_/g, " ");
@@ -35,8 +37,10 @@ export function cardLabel(brand?: string | null, last4?: string | null): string 
 }
 
 // paymentMethodLabel names how a payment was made, with the card when a card paid:
-// "Visa •••• 4242", "check", "cash".
+// "Visa •••• 4242", "Bank •••• 6789", "check", "cash". A bank payment whose account Stripe
+// has not given yet is "Bank".
 export function paymentMethodLabel(method?: string | null, brand?: string | null, last4?: string | null): string {
+  if (method === "us_bank_account" && !brand) return "Bank";
   if (method === "card" || brand) return cardLabel(brand, last4);
   return method || "";
 }

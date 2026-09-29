@@ -552,13 +552,19 @@ func (e InvoicePaymentRefundStatus) Valid() bool {
 
 // Defines values for InvoicePaymentStatus.
 const (
-	InvoicePaymentStatusRefunded  InvoicePaymentStatus = "refunded"
-	InvoicePaymentStatusSucceeded InvoicePaymentStatus = "succeeded"
+	InvoicePaymentStatusFailed     InvoicePaymentStatus = "failed"
+	InvoicePaymentStatusProcessing InvoicePaymentStatus = "processing"
+	InvoicePaymentStatusRefunded   InvoicePaymentStatus = "refunded"
+	InvoicePaymentStatusSucceeded  InvoicePaymentStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the InvoicePaymentStatus enum.
 func (e InvoicePaymentStatus) Valid() bool {
 	switch e {
+	case InvoicePaymentStatusFailed:
+		return true
+	case InvoicePaymentStatusProcessing:
+		return true
 	case InvoicePaymentStatusRefunded:
 		return true
 	case InvoicePaymentStatusSucceeded:
@@ -588,16 +594,22 @@ func (e MapSettingsDepthUnit) Valid() bool {
 
 // Defines values for PaymentCoverageChargeStatus.
 const (
+	PaymentCoverageChargeStatusOwed     PaymentCoverageChargeStatus = "owed"
 	PaymentCoverageChargeStatusPaid     PaymentCoverageChargeStatus = "paid"
 	PaymentCoverageChargeStatusRefunded PaymentCoverageChargeStatus = "refunded"
+	PaymentCoverageChargeStatusVoid     PaymentCoverageChargeStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the PaymentCoverageChargeStatus enum.
 func (e PaymentCoverageChargeStatus) Valid() bool {
 	switch e {
+	case PaymentCoverageChargeStatusOwed:
+		return true
 	case PaymentCoverageChargeStatusPaid:
 		return true
 	case PaymentCoverageChargeStatusRefunded:
+		return true
+	case PaymentCoverageChargeStatusVoid:
 		return true
 	default:
 		return false
@@ -2264,6 +2276,9 @@ type InvoiceLineInput struct {
 
 // InvoicePayment defines model for InvoicePayment.
 type InvoicePayment struct {
+	// AchFailedAt when the bank returned a bank payment; null otherwise
+	AchFailedAt *time.Time `json:"achFailedAt,omitempty"`
+
 	// AmountCents full payment amount, potentially spanning several invoices
 	AmountCents int `json:"amountCents"`
 
@@ -2274,17 +2289,22 @@ type InvoicePayment struct {
 	CardLast4 *string `json:"cardLast4,omitempty"`
 
 	// Charges every charge reversed by refunding this payment
-	Charges   []PaymentCoverageCharge `json:"charges"`
-	Id        openapi_types.UUID      `json:"id"`
-	Method    InvoicePaymentMethod    `json:"method"`
-	Reference string                  `json:"reference"`
+	Charges []PaymentCoverageCharge `json:"charges"`
+
+	// CreatedAt when the payment started
+	CreatedAt *time.Time           `json:"createdAt,omitempty"`
+	Id        openapi_types.UUID   `json:"id"`
+	Method    InvoicePaymentMethod `json:"method"`
+	Reference string               `json:"reference"`
 
 	// RefundStatus derived lifecycle for whole-payment refund UI
 	RefundStatus InvoicePaymentRefundStatus `json:"refundStatus"`
 
 	// RefundedAmountCents sum of succeeded Stripe refund components; can be partial after a Dashboard refund
-	RefundedAmountCents int                  `json:"refundedAmountCents"`
-	Status              InvoicePaymentStatus `json:"status"`
+	RefundedAmountCents int `json:"refundedAmountCents"`
+
+	// Status processing = a bank payment still clearing (the ledger already counts it as paid). failed = the bank returned it and its fee is owed again. Only a succeeded payment can be refunded.
+	Status InvoicePaymentStatus `json:"status"`
 }
 
 // InvoicePaymentMethod defines model for InvoicePayment.Method.
@@ -2293,7 +2313,7 @@ type InvoicePaymentMethod string
 // InvoicePaymentRefundStatus derived lifecycle for whole-payment refund UI
 type InvoicePaymentRefundStatus string
 
-// InvoicePaymentStatus defines model for InvoicePayment.Status.
+// InvoicePaymentStatus processing = a bank payment still clearing (the ledger already counts it as paid). failed = the bank returned it and its fee is owed again. Only a succeeded payment can be refunded.
 type InvoicePaymentStatus string
 
 // KnownMunicipality defines model for KnownMunicipality.
@@ -2497,15 +2517,17 @@ type OutstandingItem struct {
 
 // PaymentCoverageCharge defines model for PaymentCoverageCharge.
 type PaymentCoverageCharge struct {
-	AmountCents      int                         `json:"amountCents"`
-	Description      string                      `json:"description"`
-	Id               openapi_types.UUID          `json:"id"`
-	InvoiceId        openapi_types.UUID          `json:"invoiceId"`
-	InvoiceReference string                      `json:"invoiceReference"`
-	Status           PaymentCoverageChargeStatus `json:"status"`
+	AmountCents      int                `json:"amountCents"`
+	Description      string             `json:"description"`
+	Id               openapi_types.UUID `json:"id"`
+	InvoiceId        openapi_types.UUID `json:"invoiceId"`
+	InvoiceReference string             `json:"invoiceReference"`
+
+	// Status owed or void only on a failed bank payment's lines
+	Status PaymentCoverageChargeStatus `json:"status"`
 }
 
-// PaymentCoverageChargeStatus defines model for PaymentCoverageCharge.Status.
+// PaymentCoverageChargeStatus owed or void only on a failed bank payment's lines
 type PaymentCoverageChargeStatus string
 
 // PaymentOption One way to pay an invoice online, with the fee the payer covers for it.
@@ -3013,6 +3035,9 @@ type QueueApplication struct {
 
 	// PaidCents what has been paid toward the permit fee (excludes card processing fees)
 	PaidCents *int `json:"paidCents,omitempty"`
+
+	// PaymentFailed a bank payment on this record failed and its fee is owed again. A later payment clears it.
+	PaymentFailed *bool `json:"paymentFailed,omitempty"`
 
 	// PaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
 	PaymentState *QueueApplicationPaymentState `json:"paymentState,omitempty"`

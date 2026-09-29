@@ -2643,8 +2643,10 @@ components:
         id: { type: string, format: uuid }
         amountCents: { type: integer, description: "full payment amount, potentially spanning several invoices" }
         method: { type: string, enum: [card, us_bank_account, cash, check, other] }
-        status: { type: string, enum: [succeeded, refunded] }
+        status: { type: string, enum: [succeeded, refunded, processing, failed], description: "processing = a bank payment still clearing (the ledger already counts it as paid). failed = the bank returned it and its fee is owed again. Only a succeeded payment can be refunded." }
         reference: { type: string }
+        createdAt: { type: string, format: date-time, description: "when the payment started" }
+        achFailedAt: { type: string, format: date-time, nullable: true, description: "when the bank returned a bank payment; null otherwise" }
         refundStatus: { type: string, enum: [none, pending, requires_action, partial, succeeded], description: "derived lifecycle for whole-payment refund UI" }
         refundedAmountCents: { type: integer, minimum: 0, description: "sum of succeeded Stripe refund components; can be partial after a Dashboard refund" }
         cardBrand: { type: string, nullable: true, description: "the card that paid (visa, mastercard, amex, …, or link); null for an offline payment or until Stripe has been read" }
@@ -2659,7 +2661,7 @@ components:
         invoiceReference: { type: string }
         description: { type: string }
         amountCents: { type: integer }
-        status: { type: string, enum: [paid, refunded] }
+        status: { type: string, enum: [paid, refunded, owed, void], description: "owed or void only on a failed bank payment's lines" }
     InvoiceLineInput:
       type: object
       required: [description, amountCents, glCodeId]
@@ -2739,6 +2741,7 @@ components:
         paidCents: { type: integer, description: "what has been paid toward the permit fee (excludes card processing fees)" }
         feeCents: { type: integer, nullable: true, description: "the permit fee: what is billed (owed + paid, card fees excluded), or, before billing, the estimate from the type's pricing and the vessel. Null when unknown." }
         feeEstimated: { type: boolean, description: "feeCents is an estimate (nothing billed yet)" }
+        paymentFailed: { type: boolean, description: "a bank payment on this record failed and its fee is owed again. A later payment clears it." }
     ApplicantSummary:
       type: object
       required: [userId, email, accountStatus, emailVerified]

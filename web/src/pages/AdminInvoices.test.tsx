@@ -246,6 +246,51 @@ describe("AdminInvoices (InvoicesView)", () => {
     expect(await screen.findByText("Refund pending in Stripe")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /refund \$350\.00 payment/i })).not.toBeInTheDocument();
   });
+
+  it("shows a clearing and a failed bank payment, and offers no refund on either", async () => {
+    const bank = (over: Record<string, unknown>) => ({
+      amountCents: 35000, method: "us_bank_account", reference: "pi_b", cardBrand: "us_bank_account", cardLast4: "6789",
+      refundStatus: "none", refundedAmountCents: 0, createdAt: "2026-09-20T12:00:00Z", achFailedAt: null,
+      charges: [{ id: "c1", invoiceId: "inv-1", invoiceReference: "2026-0042", description: "Dock slip", amountCents: 35000, status: "paid" }],
+      ...over,
+    });
+    baseHandlers({
+      invoices: [{
+        ...openInvoice,
+        payments: [
+          bank({ id: "pay-clear", status: "processing" }),
+          bank({ id: "pay-fail", status: "failed", achFailedAt: "2026-09-24T12:00:00Z", charges: [] }),
+        ],
+      }],
+    });
+    renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const list = await screen.findByRole("list", { name: "Payments on 2026-0042" });
+    expect(within(list).getByText("$350.00 by Bank •••• 6789 · clearing")).toBeInTheDocument();
+    const failedDate = new Date("2026-09-24T12:00:00Z").toLocaleDateString();
+    expect(within(list).getByText(`$350.00 by Bank •••• 6789 · failed ${failedDate}`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /refund \$350\.00 payment/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's reason when a refund is refused", async () => {
+    const paid = {
+      ...openInvoice, status: "paid", balanceCents: 0,
+      payments: [{
+        id: "pay-9", amountCents: 35000, method: "card", status: "succeeded", reference: "pi_9",
+        cardBrand: "visa", cardLast4: "4242", refundStatus: "none", refundedAmountCents: 0,
+        charges: [{ id: "c9", invoiceId: "inv-1", invoiceReference: "2026-0042", description: "Dock slip", amountCents: 35000, status: "paid" }],
+      }],
+    };
+    baseHandlers({ invoices: [paid] });
+    server.use(
+      http.post("*/api/v1/admin/payments/:id/refund", () =>
+        HttpResponse.json({ message: "Wait until the bank payment clears before refunding it." }, { status: 409 }),
+      ),
+    );
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await user.click(await screen.findByRole("button", { name: /refund \$350\.00 payment/i }));
+    await user.click(screen.getByRole("button", { name: /^Refund only/ }));
+    expect(await screen.findByText("Wait until the bank payment clears before refunding it.")).toBeInTheDocument();
+  });
 });
 
 describe("refundMenuText", () => {
@@ -274,6 +319,13 @@ describe("refundMenuText", () => {
     expect(t.money).toContain("No money moves by itself: the office must return $50.00 to the payer.");
     expect(t.money).not.toMatch(/Stripe/);
     expect(refundMenuText({ amountCents: 100, method: "other", charges: [] }).question).toBe("Refund the $1.00 payment?");
+  });
+
+  it("names a bank payment and says Stripe returns it to the bank account", () => {
+    const t = refundMenuText({ amountCents: 35000, method: "us_bank_account", cardBrand: "us_bank_account", cardLast4: "6789", charges: [] });
+    expect(t.question).toBe("Refund the $350.00 Bank •••• 6789 payment?");
+    expect(t.money).toContain("Stripe returns $350.00 to Bank •••• 6789.");
+    expect(refundMenuText({ amountCents: 100, method: "us_bank_account", charges: [] }).money).toContain("the bank account that paid");
   });
 
   it("says what each choice does to the permit", () => {

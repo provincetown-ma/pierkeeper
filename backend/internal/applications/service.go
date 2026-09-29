@@ -659,6 +659,8 @@ type QueueApplication struct {
 	PaidCents    int
 	FeeCents     *int
 	FeeEstimated bool
+	// PaymentFailed: a bank payment on the record failed and its fee is owed again.
+	PaymentFailed bool
 }
 
 // ---------- applicant ----------
@@ -758,7 +760,7 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 				PermitNumber: permitNumber, PermitStatus: permitStatus,
 				PaymentState: state, BalanceCents: int(r.BalanceCents),
-				PaidCents: int(r.PaidCents),
+				PaidCents: int(r.PaidCents), PaymentFailed: r.PaymentFailed,
 			})
 			last := &out[len(out)-1]
 			if r.BilledCents > 0 {

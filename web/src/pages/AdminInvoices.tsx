@@ -252,10 +252,9 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
       success: cancelPermit
         ? "Refund issued and the permit cancelled."
         : "Refund issued. The permit stays active and its fee is owed again.",
-      errors: {
-        409: "That payment can't be refunded right now. It may already be refunded, need reconciliation in Stripe, or have an online payment in progress on this invoice (try again when it finishes).",
-        503: "Online payments aren't configured.",
-      },
+      // A 409 carries the server's reason (for example, a bank payment still clearing), so
+      // no fixed text overrides it here. apiCall falls back to its generic line.
+      errors: { 503: "Online payments aren't configured." },
       onSuccess: () => void onChange(),
       },
     );
@@ -323,8 +322,8 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
             {invoice.payments.map((payment) => (
               <li key={payment.id}>
                 {money(payment.amountCents)} by {paymentMethodLabel(payment.method, payment.cardBrand, payment.cardLast4)}
-                {payment.method !== "card" && payment.reference ? ` · ${payment.reference}` : ""}
-                {payment.status === "refunded" ? " · refunded" : ""}
+                {payment.method !== "card" && payment.method !== "us_bank_account" && payment.reference ? ` · ${payment.reference}` : ""}
+                {paymentStateSuffix(payment)}
               </li>
             ))}
           </ul>
@@ -413,11 +412,12 @@ export function refundMenuText(payment: {
   charges: { invoiceReference: string; description: string; amountCents: number }[];
 }): { question: string; lines: string[]; money: string; cancel: string; only: string } {
   const amount = money(payment.amountCents);
+  const online = payment.method === "card" || payment.method === "us_bank_account";
   const noun =
-    payment.method === "card"
+    online
       ? payment.cardBrand
-        ? `${paymentMethodLabel("card", payment.cardBrand, payment.cardLast4)} payment`
-        : "card payment"
+        ? `${paymentMethodLabel(payment.method, payment.cardBrand, payment.cardLast4)} payment`
+        : payment.method === "us_bank_account" ? "bank payment" : "card payment"
       : payment.method === "other"
         ? "payment"
         : `${payment.method} payment`;
@@ -425,10 +425,25 @@ export function refundMenuText(payment: {
     question: `Refund the ${amount} ${noun}?`,
     lines: payment.charges.map((c) => `${c.invoiceReference}: ${c.description} (${money(c.amountCents)})`),
     money:
-      payment.method === "card"
-        ? `Stripe returns ${amount} to ${payment.cardBrand ? paymentMethodLabel("card", payment.cardBrand, payment.cardLast4) : "the card that paid"}. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
+      online
+        ? `Stripe returns ${amount} to ${payment.cardBrand ? paymentMethodLabel(payment.method, payment.cardBrand, payment.cardLast4) : payment.method === "us_bank_account" ? "the bank account that paid" : "the card that paid"}. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
         : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer. The payer gets an email.`,
     cancel: "The permit is revoked and its spot is freed. Nothing is owed afterwards.",
     only: "The permit stays active and goes back to unpaid. A new payment is charged the fee for the method used.",
   };
+}
+
+// paymentStateSuffix says what became of a payment in the harbormaster's payments list: a
+// bank payment still clearing, a bank payment the bank returned (with the date), or a refund.
+export function paymentStateSuffix(payment: { status: string; achFailedAt?: string | null }): string {
+  switch (payment.status) {
+    case "processing":
+      return " · clearing";
+    case "failed":
+      return payment.achFailedAt ? ` · failed ${new Date(payment.achFailedAt).toLocaleDateString()}` : " · failed";
+    case "refunded":
+      return " · refunded";
+    default:
+      return "";
+  }
 }

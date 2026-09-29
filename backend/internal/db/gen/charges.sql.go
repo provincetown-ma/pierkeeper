@@ -108,7 +108,7 @@ func (q *Queries) GetPermitTypeWaitlistFee(ctx context.Context, id uuid.UUID) (G
 const listChargesByHolder = `-- name: ListChargesByHolder :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
        c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
-FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE c.holder_user_id = $1
 ORDER BY c.created_at DESC
 `
@@ -174,7 +174,7 @@ SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_
        c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,
        p.card_brand, p.card_last4
 FROM charges c
-LEFT JOIN payments p ON p.id = c.payment_id
+LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE ($1::uuid IS NOT NULL AND c.permit_id = $1)
    OR ($2::uuid IS NOT NULL AND c.application_id = $2)
 ORDER BY c.created_at DESC
@@ -247,7 +247,7 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 const listChargesForTenant = `-- name: ListChargesForTenant :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
        c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
-FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE ($1::text IS NULL OR c.status = $1)
 ORDER BY c.created_at DESC
 `

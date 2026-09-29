@@ -344,7 +344,11 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       fee line void, the payment `failed` with `ach_failed_at` set, and the **permit still
       active**. The holder gets "Your bank payment did not go through — <town>" (one
       `email_messages` row, kind `payment_failed`); every active harbormaster gets "A bank
-      payment failed". Nothing is charged again until the holder pays.
+      payment failed". Nothing is charged again until the holder pays. The record shows
+      under **Needs your action** with "Payment failed: follow up or cancel", the record page's
+      activity shows "Paid $X by Bank •••• 1116" and "Bank payment of $X failed", and the
+      invoice's payments list reads "… · failed <date>". After the holder pays again, the
+      record leaves Needs your action.
 - [ ] **Re-send each event from the Stripe Dashboard** (Workbench → Events → Resend). Nothing
       changes and no second email arrives.
 

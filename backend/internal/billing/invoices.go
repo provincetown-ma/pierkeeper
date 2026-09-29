@@ -58,7 +58,11 @@ type InvoicePayment struct {
 	RefundedAmountCents int
 	CardBrand           *string
 	CardLast4           *string
-	Charges             []PaymentCoverageCharge
+	// CreatedAt is when the payment started (a clearing bank payment's "started" date).
+	// ACHFailedAt is when the bank returned a bank payment; nil otherwise.
+	CreatedAt   time.Time
+	ACHFailedAt *time.Time
+	Charges     []PaymentCoverageCharge
 }
 
 type PaymentCoverageCharge struct {
@@ -214,6 +218,7 @@ func invoicePayments(rows []gen.ListPaymentCoverageRow) map[uuid.UUID][]InvoiceP
 					Status: r.PaymentStatus, Reference: r.PaymentReference,
 					RefundStatus: r.RefundStatus, RefundedAmountCents: int(r.RefundedAmountCents),
 					CardBrand: r.CardBrand, CardLast4: r.CardLast4,
+					CreatedAt: r.PaymentCreatedAt.Time, ACHFailedAt: tsPtr(r.AchFailedAt),
 					Charges: []PaymentCoverageCharge{},
 				},
 				seenInvoice: map[uuid.UUID]bool{},
@@ -221,11 +226,15 @@ func invoicePayments(rows []gen.ListPaymentCoverageRow) map[uuid.UUID][]InvoiceP
 			byPayment[r.PaymentID] = g
 			order = append(order, r.PaymentID)
 		}
-		g.payment.Charges = append(g.payment.Charges, PaymentCoverageCharge{
-			ID: r.ChargeID, InvoiceID: r.InvoiceID,
-			InvoiceReference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
-			Description:      r.Description, AmountCents: int(r.ChargeAmountCents), Status: r.ChargeStatus,
-		})
+		// A failed bank payment whose lines a later payment took has one row with no charge:
+		// it still belongs to its checkout invoice, but it covers nothing.
+		if r.ChargeID.Valid {
+			g.payment.Charges = append(g.payment.Charges, PaymentCoverageCharge{
+				ID: uuid.UUID(r.ChargeID.Bytes), InvoiceID: r.InvoiceID,
+				InvoiceReference: InvoiceReference(r.IssuedAt.Time, int(r.InvoiceNumber)),
+				Description:      derefStr(r.Description), AmountCents: int(derefInt32(r.ChargeAmountCents)), Status: derefStr(r.ChargeStatus),
+			})
+		}
 		if !g.seenInvoice[r.InvoiceID] {
 			g.seenInvoice[r.InvoiceID] = true
 			g.invoiceOrder = append(g.invoiceOrder, r.InvoiceID)
@@ -518,4 +527,18 @@ func ownedLines(lines []gen.ListChargesForInvoiceRow) []OwedLine {
 		}
 	}
 	return out
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func derefInt32(p *int32) int32 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }

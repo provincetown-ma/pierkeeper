@@ -72,6 +72,8 @@ func TestCheckoutE2E(t *testing.T) {
 			Reference   string  `json:"reference"`
 			CardBrand   *string `json:"cardBrand"`
 			CardLast4   *string `json:"cardLast4"`
+			CreatedAt   *string `json:"createdAt"`
+			AchFailedAt *string `json:"achFailedAt"`
 			Charges     []struct {
 				ID               string `json:"id"`
 				InvoiceID        string `json:"invoiceId"`
@@ -1486,6 +1488,42 @@ func TestCheckoutE2E(t *testing.T) {
 		decode(t, r, &st)
 		return st.SessionId
 	}
+	// queueFlag reads the console queue's paymentFailed for the record with this permit number.
+	queueFlag := func(permitNumber string) bool {
+		t.Helper()
+		var queue []struct {
+			PermitNumber  *string `json:"permitNumber"`
+			PaymentFailed *bool   `json:"paymentFailed"`
+		}
+		decode(t, admin.get("/api/v1/admin/applications"), &queue)
+		for _, q := range queue {
+			if q.PermitNumber != nil && *q.PermitNumber == permitNumber {
+				return q.PaymentFailed != nil && *q.PaymentFailed
+			}
+		}
+		t.Fatalf("no queue record for %s", permitNumber)
+		return false
+	}
+	usd := func(cents int) string { return fmt.Sprintf("$%d.%02d", cents/100, cents%100) } // under $1,000 here
+	type activityLine struct {
+		Kind, ActorKind, Summary, Detail, At string
+	}
+	recordActivity := func(permitNumber string) []activityLine {
+		t.Helper()
+		var v struct {
+			Activity []activityLine `json:"activity"`
+		}
+		decode(t, admin.get("/api/v1/permits/view/"+permitNumber), &v)
+		return v.Activity
+	}
+	hasSummary := func(lines []activityLine, summary string) *activityLine {
+		for i := range lines {
+			if lines[i].Summary == summary {
+				return &lines[i]
+			}
+		}
+		return nil
+	}
 	setFees("pass_through", nil)
 	bankFee := func(subtotal int) int {
 		return finance.PayerFeeCents(finance.MethodBank, subtotal, policy("pass_through", nil))
@@ -1514,6 +1552,17 @@ func TestCheckoutE2E(t *testing.T) {
 	pB := paymentBySession(sessB)
 	if pB.Status != "processing" || pB.Brand != "us_bank_account" || pB.Last4 != "6789" || pB.Failed {
 		t.Fatalf("the bank payment is processing and names its account: %+v", pB)
+	}
+	// The clearing payment shows on the invoice and the record, and it is not a failure.
+	if len(bInv.Payments) != 1 || bInv.Payments[0].Status != "processing" || bInv.Payments[0].CreatedAt == nil ||
+		bInv.Payments[0].AchFailedAt != nil || bInv.Payments[0].Method != "us_bank_account" {
+		t.Fatalf("the invoice lists the clearing bank payment: %+v", bInv.Payments)
+	}
+	if hasSummary(recordActivity("PAY-B"), fmt.Sprintf("Paid %s by Bank •••• 6789 (clearing)", usd(amountB))) == nil {
+		t.Fatalf("the record says the bank payment is clearing: %+v", recordActivity("PAY-B"))
+	}
+	if queueFlag("PAY-B") {
+		t.Fatal("a clearing payment is not a failed payment")
 	}
 	var pollB struct {
 		Status string `json:"status"`
@@ -1590,6 +1639,7 @@ func TestCheckoutE2E(t *testing.T) {
 	invF := grantTo(holderF, priced, "PAY-BF")
 	sessF := startBank(holderF, invF.ID, 0)
 	amountF := 35000 + bankFee(35000)
+	e.fakeStripe.SetBankPayment("pi_bank_fail", "6789")
 	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessF, "pi_bank_fail", invF.ID, amountF, "unpaid")); c != http.StatusOK {
 		t.Fatalf("bank completed (to fail): %d", c)
 	}
@@ -1657,6 +1707,28 @@ func TestCheckoutE2E(t *testing.T) {
 		`SELECT count(*) FROM payments WHERE checkout_invoice_id=$1 AND status IN ('pending','processing')`, invF.ID).Scan(&liveAttempts); err != nil || liveAttempts != 0 {
 		t.Fatalf("no automatic retry: %d %v", liveAttempts, err)
 	}
+	// The record returns to the harbormaster's queue, and its history shows both lines.
+	if !queueFlag("PAY-BF") {
+		t.Fatal("a failed bank payment flags the record in the queue")
+	}
+	actF := recordActivity("PAY-BF")
+	paidLine := hasSummary(actF, fmt.Sprintf("Paid %s by Bank •••• 6789", usd(amountF)))
+	failLine := hasSummary(actF, fmt.Sprintf("Bank payment of %s failed", usd(amountF)))
+	if paidLine == nil || paidLine.ActorKind != "applicant" || failLine == nil || failLine.ActorKind != "system" ||
+		failLine.Detail != "The fee is due again. The permit stays active." {
+		t.Fatalf("the record shows the payment and its failure: %+v", actF)
+	}
+	fInv = apiInvoice{} // a fresh value: an omitted field would keep the earlier decode's value
+	decode(t, admin.get("/api/v1/invoices/"+invF.ID), &fInv)
+	if len(fInv.Payments) != 1 || fInv.Payments[0].Status != "failed" || fInv.Payments[0].AchFailedAt == nil {
+		t.Fatalf("the invoice lists the failed bank payment: %+v", fInv.Payments)
+	}
+	// A re-owed line does not name the failed account as its payer.
+	for _, c := range fInv.Charges {
+		if c.Status == "owed" && c.CardLast4 != nil {
+			t.Fatalf("an owed line names no account: %+v", c)
+		}
+	}
 	// The holder pays again by their own action; the new payment takes over the line.
 	var cardF struct {
 		SessionId string `json:"sessionId"`
@@ -1674,6 +1746,22 @@ func TestCheckoutE2E(t *testing.T) {
 		if c.Status == "paid" && (c.PaymentID == nil || *c.PaymentID == pF.ID) {
 			t.Fatalf("the new payment owns the line it paid: %+v", c)
 		}
+	}
+
+	// Paying again clears the flag; the failed payment stays in the invoice history.
+	if queueFlag("PAY-BF") {
+		t.Fatal("a later payment clears the failed-payment flag")
+	}
+	decode(t, admin.get("/api/v1/invoices/"+invF.ID), &fInv)
+	statuses := map[string]int{}
+	for _, p := range fInv.Payments {
+		statuses[p.Status]++
+	}
+	if statuses["failed"] != 1 || statuses["succeeded"] != 1 {
+		t.Fatalf("the invoice keeps the failed payment beside the new one: %+v", fInv.Payments)
+	}
+	if hasSummary(recordActivity("PAY-BF"), fmt.Sprintf("Bank payment of %s failed", usd(amountF))) == nil {
+		t.Fatal("the failure stays in the record's history after a later payment")
 	}
 
 	// 16c. a part-payment by bank that fails: only the part is owed again.

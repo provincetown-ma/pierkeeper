@@ -6,14 +6,14 @@ RETURNING id;
 -- name: ListChargesForTenant :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
        c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
-FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
 ORDER BY c.created_at DESC;
 
 -- name: ListChargesByHolder :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
        c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
-FROM charges c LEFT JOIN payments p ON p.id = c.payment_id
+FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE c.holder_user_id = $1
 ORDER BY c.created_at DESC;
 
@@ -42,7 +42,7 @@ SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_
        c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,
        p.card_brand, p.card_last4
 FROM charges c
-LEFT JOIN payments p ON p.id = c.payment_id
+LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id))
 ORDER BY c.created_at DESC;

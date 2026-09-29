@@ -88,6 +88,24 @@ describe("InvoiceShow", () => {
     expect((await screen.findAllByText("Paid by Visa •••• 4242")).length).toBe(2);
   });
 
+  it("tells the holder a bank payment is clearing and they need not pay again", async () => {
+    server.use(http.get("*/api/v1/invoices/inv-2", () => HttpResponse.json({
+      ...paidInvoice,
+      charges: paidInvoice.charges.map((c) => ({ ...c, method: "us_bank_account", cardBrand: "us_bank_account", cardLast4: "6789" })),
+      payments: [{
+        id: "pay-b", amountCents: 40000, method: "us_bank_account", status: "processing", reference: "pi_b",
+        cardBrand: "us_bank_account", cardLast4: "6789", createdAt: "2026-09-20T12:00:00Z", achFailedAt: null,
+        refundStatus: "none", refundedAmountCents: 0, charges: [],
+      }],
+    })));
+    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-2", path: "/invoices/:id" });
+    const started = new Date("2026-09-20T12:00:00Z").toLocaleDateString();
+    expect(await screen.findByText(/^Bank payment clearing/)).toHaveTextContent(
+      `Bank payment clearing — started ${started}. Usually up to 4 business days. You do not need to pay again.`,
+    );
+    expect(screen.getAllByText("Paid by Bank •••• 6789")).toHaveLength(2);
+  });
+
   it("shows a not-found state on 404", async () => {
     server.use(http.get("*/api/v1/invoices/nope", () => new HttpResponse(null, { status: 404 })));
     renderWithProviders(<InvoiceShow />, {

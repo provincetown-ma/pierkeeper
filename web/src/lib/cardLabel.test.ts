@@ -15,4 +15,9 @@ describe("cardLabel / paymentMethodLabel", () => {
     expect(paymentMethodLabel("card", "mastercard", "4444")).toBe("Mastercard •••• 4444");
     expect(paymentMethodLabel("card")).toBe("card");
   });
+  it("names a bank payment as Bank", () => {
+    expect(cardLabel("us_bank_account", "6789")).toBe("Bank •••• 6789");
+    expect(paymentMethodLabel("us_bank_account", "us_bank_account", "6789")).toBe("Bank •••• 6789");
+    expect(paymentMethodLabel("us_bank_account")).toBe("Bank");
+  });
 });

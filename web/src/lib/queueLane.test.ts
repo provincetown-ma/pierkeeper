@@ -14,6 +14,16 @@ describe("queueLane", () => {
     expect(queueLane({ status: "granted", permitStatus: "revoked", permitNumber: "" }).lane).toBe("done");
   });
 
+  it("sends a failed bank payment back to the harbormaster, before the number and payment cases", () => {
+    const failed = { status: "granted", permitStatus: "active", paymentFailed: true, paymentState: "open", balanceCents: 35000 };
+    expect(queueLane({ ...failed, permitNumber: "K-1" }))
+      .toEqual({ lane: "action", next: "Payment failed: follow up or cancel" });
+    expect(queueLane({ ...failed, permitNumber: "" }))
+      .toEqual({ lane: "action", next: "Payment failed: follow up or cancel" });
+    // A revoked permit is finished, whatever its payments did.
+    expect(queueLane({ ...failed, permitStatus: "revoked", permitNumber: "K-1" }).lane).toBe("done");
+  });
+
   it("waits on the applicant for replies, offers, proposals and the waitlist", () => {
     for (const status of ["awaiting_applicant", "proposed", "offered", "waitlisted"]) {
       expect(queueLane({ status }).lane).toBe("waiting");

@@ -241,7 +241,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
 		PermitNumber: a.PermitNumber, PermitStatus: a.PermitStatus,
 		PaymentState: queuePaymentState(a.PaymentState), BalanceCents: &a.BalanceCents,
-		PaidCents: &a.PaidCents, FeeCents: a.FeeCents, FeeEstimated: &a.FeeEstimated,
+		PaidCents: &a.PaidCents, FeeCents: a.FeeCents, FeeEstimated: &a.FeeEstimated, PaymentFailed: &a.PaymentFailed,
 	}
 }
 

@@ -30,16 +30,20 @@ type ActivityEntry struct {
 type activityPayment struct {
 	ID             uuid.UUID
 	AmountCents    int
-	Method         string // card | cash | check | other
-	Status         string // succeeded | refunded
+	Method         string // card | us_bank_account | cash | check | other
+	Channel        string // online (the payer paid through Stripe) | offline (the harbormaster recorded it)
+	Status         string // succeeded | refunded | processing | failed
 	Reference      string
 	At             time.Time // succeeded_at, falling back to created_at
 	RecordedByName string    // the admin who recorded an offline payment ("" for card)
 	RefundedAt     time.Time // zero unless Status == refunded
 	RefundedByName string
-	// The card that paid ("visa" + "4242"), when a card paid and Stripe has been read.
+	// The card that paid ("visa" + "4242"), when a card paid and Stripe has been read. A bank
+	// payment has brand "us_bank_account" and the account's last four digits.
 	CardBrand string
 	CardLast4 string
+	// ACHFailedAt is when the bank returned a bank payment; zero otherwise.
+	ACHFailedAt time.Time
 }
 
 type activityRefund struct {
@@ -79,7 +83,7 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 		}
 		for _, r := range prs {
 			p := activityPayment{
-				ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method, Status: r.Status,
+				ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method, Channel: r.Channel, Status: r.Status,
 				Reference: r.Reference, At: r.CreatedAt.Time,
 				RecordedByName: derefStr(r.RecordedByName), RefundedByName: derefStr(r.RefundedByName),
 				CardBrand: derefStr(r.CardBrand), CardLast4: derefStr(r.CardLast4),
@@ -89,6 +93,9 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 			}
 			if r.RefundedAt.Valid {
 				p.RefundedAt = r.RefundedAt.Time
+			}
+			if r.AchFailedAt.Valid {
+				p.ACHFailedAt = r.AchFailedAt.Time
 			}
 			payments = append(payments, p)
 		}
@@ -150,8 +157,21 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 		// The amount is the whole payment, which is the ledger fact. A payment settles one
 		// invoice today; a future cart payment could span records.
 		amount := money(p.AmountCents)
-		if p.Method == "card" {
-			out = append(out, ActivityEntry{Kind: "payment", At: p.At.UTC(), ActorKind: "applicant", Summary: "Paid " + amount + " by " + CardLabel(p.CardBrand, p.CardLast4)})
+		if p.Channel == "online" {
+			// The applicant paid through Stripe. A bank payment still clearing says so; a
+			// failed one keeps its original line and adds the failure below, so the history
+			// shows both what happened and when.
+			summary := "Paid " + amount + " by " + paymentLabel(p.Method, p.CardBrand, p.CardLast4)
+			if p.Status == "processing" {
+				summary += " (clearing)"
+			}
+			out = append(out, ActivityEntry{Kind: "payment", At: p.At.UTC(), ActorKind: "applicant", Summary: summary})
+			if p.Status == "failed" && !p.ACHFailedAt.IsZero() {
+				out = append(out, ActivityEntry{
+					Kind: "payment", At: p.ACHFailedAt.UTC(), ActorKind: "system",
+					Summary: "Bank payment of " + amount + " failed", Detail: "The fee is due again. The permit stays active.",
+				})
+			}
 		} else {
 			detail := ""
 			if p.Reference != "" {
@@ -180,7 +200,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 			}
 			out = append(out, ActivityEntry{
 				Kind: "refund", At: at.UTC(), ActorKind: actorKind, ActorName: actorName,
-				Summary: "Refunded " + amount, Detail: refundReturnDetail(p.Method, p.CardBrand, p.CardLast4),
+				Summary: "Refunded " + amount, Detail: refundReturnDetail(p.Channel, p.Method, p.CardBrand, p.CardLast4),
 			})
 		}
 	}
@@ -298,10 +318,14 @@ func eventDetail(ev ApplicationEventDTO, forAdmin bool) string {
 	return note
 }
 
-// refundReturnDetail says where a refund goes for each payment method.
-func refundReturnDetail(method, brand, last4 string) string {
-	if method == "card" {
+// refundReturnDetail says where a refund goes: an online payment goes back to the card or
+// bank account that paid it; an offline refund is only a record.
+func refundReturnDetail(channel, method, brand, last4 string) string {
+	if channel == "online" {
 		if brand == "" {
+			if method == "us_bank_account" {
+				return "Returned to the original bank account"
+			}
 			return "Returned to the original card"
 		}
 		return "Returned to " + CardLabel(brand, last4)
@@ -309,14 +333,24 @@ func refundReturnDetail(method, brand, last4 string) string {
 	return "Recorded by the harbormaster's office"
 }
 
+// paymentLabel names what paid an online payment. It falls back to "bank" for a bank
+// payment whose details Stripe has not given yet, and to CardLabel otherwise.
+func paymentLabel(method, brand, last4 string) string {
+	if brand == "" && method == "us_bank_account" {
+		return "bank"
+	}
+	return CardLabel(brand, last4)
+}
+
 // cardBrandNames are the names a payer recognizes, for Stripe's brand codes.
 var cardBrandNames = map[string]string{
 	"visa": "Visa", "mastercard": "Mastercard", "amex": "American Express", "discover": "Discover",
 	"diners": "Diners Club", "jcb": "JCB", "unionpay": "UnionPay", "cartes_bancaires": "Cartes Bancaires",
 	"eftpos_au": "eftpos", "interac": "Interac", "link": "Link",
+	"us_bank_account": "Bank",
 }
 
-// CardLabel names the card that paid: "Visa •••• 4242", "Link", or plain "card" when Stripe
+// CardLabel names the card that paid: "Visa •••• 4242", "Bank •••• 6789", "Link", or plain "card" when Stripe
 // has not been read yet. The web mirrors this in lib/format.ts cardLabel.
 func CardLabel(brand, last4 string) string {
 	if brand == "" {

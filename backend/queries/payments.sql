@@ -276,9 +276,12 @@ VALUES ($1, $2, 'convenience_fee', $3, $4, $5, $6, $7)
 RETURNING id;
 
 -- name: ListPaymentCoverage :many
--- One row per paid/refunded line. Optional invoice/holder selectors limit which
+-- One row per line a payment covers. Optional invoice/holder selectors limit which
 -- payments are expanded, while every charge covered by each selected payment is still
--- returned for an honest whole-payment refund confirmation.
+-- returned for an honest whole-payment refund confirmation. A processing (clearing) bank
+-- payment is listed like a settled one. A failed bank payment (ach_failed_at) is listed too,
+-- so the history shows it: its rows are the lines still linked to it (re-owed, or the void
+-- fee), or ONE row with no charge on its checkout invoice once a later payment took the lines.
 WITH refund_states AS (
   SELECT payment_id,
          COALESCE(sum(amount_cents) FILTER (WHERE status = 'succeeded'), 0)::bigint AS refunded_amount_cents,
@@ -289,6 +292,7 @@ WITH refund_states AS (
 )
 SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
        p.method, p.status AS payment_status, p.card_brand, p.card_last4,
+       p.created_at AS payment_created_at, p.ach_failed_at,
        COALESCE(NULLIF(p.reference, ''), p.stripe_payment_intent_id, '') AS payment_reference,
        COALESCE(rs.refunded_amount_cents, 0)::bigint AS refunded_amount_cents,
        CASE
@@ -302,12 +306,16 @@ SELECT p.id AS payment_id, p.amount_cents AS payment_amount_cents,
        c.status AS charge_status,
        i.id AS invoice_id, i.invoice_number, i.issued_at
 FROM payments p
-JOIN charges c ON c.payment_id = p.id
-JOIN invoices i ON i.id = c.invoice_id
+LEFT JOIN charges c ON c.payment_id = p.id
+JOIN invoices i ON i.id = COALESCE(c.invoice_id, p.checkout_invoice_id)
 LEFT JOIN refund_states rs ON rs.payment_id = p.id
-WHERE p.status IN ('succeeded', 'refunded')
+WHERE (
+    (p.status IN ('succeeded', 'refunded', 'processing') AND c.id IS NOT NULL)
+    OR (p.status = 'failed' AND p.ach_failed_at IS NOT NULL)
+  )
   AND (
     sqlc.narg(invoice_id)::uuid IS NULL
+    OR p.checkout_invoice_id = sqlc.narg(invoice_id)
     OR EXISTS (
       SELECT 1 FROM charges selected
       WHERE selected.payment_id = p.id AND selected.invoice_id = sqlc.narg(invoice_id)
@@ -346,23 +354,27 @@ WHERE c.payment_id = $1
 ORDER BY c.created_at, c.id;
 
 -- name: ListPaymentsForPermitRecord :many
--- Settled payments that touched a permit record, matched through its charges by permit
--- id OR application id (the ListChargesForPermitRecord pattern). The query omits pending
--- and failed attempts: they carry no user-facing state until the per-method payment slice.
+-- Payments that touched a permit record, matched through its charges by permit id OR
+-- application id (the ListChargesForPermitRecord pattern): settled, refunded, processing
+-- (a bank debit still clearing) and failed bank debits (ach_failed_at). A failed bank
+-- payment also matches through its checkout invoice, because a later payment takes its
+-- re-owed lines. Pending and other failed attempts moved no money and are omitted.
 -- DISTINCT ON collapses a payment that covered several of the record's lines to one row.
 -- The rows come back in id order; the caller sorts by time.
 SELECT DISTINCT ON (p.id)
-       p.id, p.amount_cents, p.method, p.status, p.reference, p.card_brand, p.card_last4,
-       p.created_at, p.succeeded_at, p.refunded_at,
+       p.id, p.amount_cents, p.method, p.channel, p.status, p.reference, p.card_brand, p.card_last4,
+       p.created_at, p.succeeded_at, p.refunded_at, p.ach_failed_at,
        ri.display_name AS recorded_by_name,
        fi.display_name AS refunded_by_name
 FROM payments p
 JOIN charges c ON c.payment_id = p.id
+  OR (p.ach_failed_at IS NOT NULL AND c.invoice_id = p.checkout_invoice_id)
 LEFT JOIN users ru ON ru.id = p.recorded_by
 LEFT JOIN identities ri ON ri.id = ru.identity_id
 LEFT JOIN users fu ON fu.id = p.refunded_by
 LEFT JOIN identities fi ON fi.id = fu.identity_id
-WHERE p.status IN ('succeeded', 'refunded')
+WHERE (p.status IN ('succeeded', 'refunded', 'processing')
+       OR (p.status = 'failed' AND p.ach_failed_at IS NOT NULL))
   AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
     OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
 ORDER BY p.id;

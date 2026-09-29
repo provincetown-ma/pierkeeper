@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -38,6 +39,7 @@ func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice
 			Status: InvoicePaymentStatus(p.Status), Reference: p.Reference,
 			RefundStatus: InvoicePaymentRefundStatus(p.RefundStatus), RefundedAmountCents: p.RefundedAmountCents,
 			CardBrand: p.CardBrand, CardLast4: p.CardLast4,
+			CreatedAt: timePtrNonZero(p.CreatedAt), AchFailedAt: p.ACHFailedAt,
 			Charges: coverage,
 		})
 	}
@@ -220,4 +222,12 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 func (s *Server) cardsEnabled(ctx context.Context, tid uuid.UUID) bool {
 	st, err := s.finance.Status(ctx, tid)
 	return err == nil && st.Configured && st.CanAcceptPayments
+}
+
+// timePtrNonZero returns nil for the zero time, so an unknown date is omitted.
+func timePtrNonZero(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

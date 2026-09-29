@@ -1,7 +1,8 @@
 // queueLane sorts an application on the console into the column of whoever acts next, and
 // states that next step in one sentence. It is pure, so the rules are checkable without a page.
 //
-// "action"  — the harbormaster must do something now (decide, or assign a permit number).
+// "action"  — the harbormaster must do something now (decide, assign a permit number, or
+//             follow up a failed bank payment).
 // "payment" — the permit is issued and payment is required (all or part of the fee is owed).
 // "waiting" — someone else must act: the applicant replies or accepts; or a spot opens.
 // "done"    — nothing more is expected: issued and settled, rejected, or withdrawn.
@@ -15,6 +16,8 @@ export type QueueLaneInput = {
   paymentState?: string | null;
   balanceCents?: number | null;
   paidCents?: number | null;
+  // A bank payment on the record failed and its fee is owed again.
+  paymentFailed?: boolean | null;
   waitlistPosition?: number | null;
   waitlistSize?: number | null;
 };
@@ -55,6 +58,11 @@ export function queueLane(a: QueueLaneInput): { lane: QueueLane; next: string } 
 // A granted application is finished for the harbormaster only when its permit has a number.
 // After that, an owed balance is the holder's step, not the harbormaster's.
 function grantedLane(a: QueueLaneInput): { lane: QueueLane; next: string } {
+  // A failed bank payment comes first: the permit stays active, and only the harbormaster
+  // decides whether to chase the fee or cancel the permit. Nothing rebills automatically.
+  if (a.permitStatus === "active" && a.paymentFailed) {
+    return { lane: "action", next: "Payment failed: follow up or cancel" };
+  }
   if (a.permitStatus === "active" && !a.permitNumber) {
     return { lane: "action", next: "Assign a permit number" };
   }

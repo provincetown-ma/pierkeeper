@@ -129,6 +129,26 @@ describe("AdminConsole — Queue tab", () => {
     expect(screen.getByRole("button", { name: /queue/i })).toHaveTextContent("2");
   });
 
+  it("puts a record whose bank payment failed under Needs your action, and the registry can filter it", async () => {
+    const { user } = mount([
+      { ...submittedApp, id: "a5", reference: "2026-0005", applicantName: "Bounced Bea", status: "granted",
+        permitNumber: "K-5", permitStatus: "active", paymentState: "open", balanceCents: 35000, paymentFailed: true },
+      { ...submittedApp, id: "a6", reference: "2026-0006", applicantName: "Owing Otto", status: "granted",
+        permitNumber: "K-6", permitStatus: "active", paymentState: "open", balanceCents: 35000 },
+    ]);
+    await screen.findByText("Bounced Bea");
+    const action = screen.getByRole("list", { name: /needs your action/i });
+    expect(within(action).getByText("Bounced Bea")).toBeInTheDocument();
+    expect(within(action).getByText("Next: Payment failed: follow up or cancel")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: /payment required/i })).getByText("Owing Otto")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^permits$/i }));
+    await user.click(await screen.findByRole("button", { name: "Payment failed" }));
+    const records = screen.getByRole("list", { name: "Permit records" });
+    expect(within(records).getByText("Bounced Bea")).toBeInTheDocument();
+    expect(within(records).queryByText("Owing Otto")).not.toBeInTheDocument();
+  });
+
   it("switches to the Permits tab and shows the registry", async () => {
     const { user } = mount();
     await screen.findByText("Jane Boater"); // queue loaded

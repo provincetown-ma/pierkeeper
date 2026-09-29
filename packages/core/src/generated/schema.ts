@@ -3335,9 +3335,22 @@ export interface components {
             amountCents: number;
             /** @enum {string} */
             method: "card" | "us_bank_account" | "cash" | "check" | "other";
-            /** @enum {string} */
-            status: "succeeded" | "refunded";
+            /**
+             * @description processing = a bank payment still clearing (the ledger already counts it as paid). failed = the bank returned it and its fee is owed again. Only a succeeded payment can be refunded.
+             * @enum {string}
+             */
+            status: "succeeded" | "refunded" | "processing" | "failed";
             reference: string;
+            /**
+             * Format: date-time
+             * @description when the payment started
+             */
+            createdAt?: string;
+            /**
+             * Format: date-time
+             * @description when the bank returned a bank payment; null otherwise
+             */
+            achFailedAt?: string | null;
             /**
              * @description derived lifecycle for whole-payment refund UI
              * @enum {string}
@@ -3360,8 +3373,11 @@ export interface components {
             invoiceReference: string;
             description: string;
             amountCents: number;
-            /** @enum {string} */
-            status: "paid" | "refunded";
+            /**
+             * @description owed or void only on a failed bank payment's lines
+             * @enum {string}
+             */
+            status: "paid" | "refunded" | "owed" | "void";
         };
         InvoiceLineInput: {
             description: string;
@@ -3480,6 +3496,8 @@ export interface components {
             feeCents?: number | null;
             /** @description feeCents is an estimate (nothing billed yet) */
             feeEstimated?: boolean;
+            /** @description a bank payment on this record failed and its fee is owed again. A later payment clears it. */
+            paymentFailed?: boolean;
         };
         ApplicantSummary: {
             /** Format: uuid */

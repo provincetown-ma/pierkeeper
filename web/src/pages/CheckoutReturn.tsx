@@ -6,7 +6,7 @@ import { useBrand } from "../auth/ui";
 import { money } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 
-type View = "processing" | "succeeded" | "failed" | "canceling" | "canceled" | "cancel_failed" | "unknown";
+type View = "processing" | "bank_clearing" | "succeeded" | "failed" | "canceling" | "canceled" | "cancel_failed" | "unknown";
 
 const POLL_MS = 1500;
 const MAX_POLLS = 20; // ~30s, then stop and let the page say "still processing"
@@ -57,6 +57,12 @@ export default function CheckoutReturn() {
       setView("failed");
       return true;
     }
+    // A bank payment: authorized, counted as paid, still clearing at the bank. It stays in
+    // this state for days, so stop polling.
+    if (data.status === "processing") {
+      setView("bank_clearing");
+      return true;
+    }
     return false;
   }, [session]);
 
@@ -95,6 +101,15 @@ export default function CheckoutReturn() {
               Payment received{amountCents != null ? ` — ${money(amountCents)}` : ""}. Thank you.
             </p>
             <p className="text-slate-600">A receipt is on your invoice.</p>
+          </>
+        )}
+        {view === "bank_clearing" && (
+          <>
+            <p className="font-semibold text-green-700">
+              Bank payment received{amountCents != null ? ` — ${money(amountCents)}` : ""}. It counts as paid now and clears in
+              up to 4 business days.
+            </p>
+            <p className="text-slate-600">You do not need to pay again.</p>
           </>
         )}
         {view === "failed" && (

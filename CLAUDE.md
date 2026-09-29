@@ -1205,11 +1205,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   thread** (`ApplicationThread`) whenever the record has a linked application, so a message/
   request-info email CTA lands somewhere the applicant can read AND reply. The page also
   renders an **Activity** section: `PermitView.activity` is a read-only composition of
-  `permit_application_events` (status + audit), `payments` (`succeeded`/`refunded` only),
-  `payment_refunds` and `email_messages`, newest first, one plain sentence each
+  `permit_application_events` (status + audit), `payments` (`succeeded`, `refunded`,
+  `processing`, and failed bank payments with `ach_failed_at`), `payment_refunds` and
+  `email_messages`, newest first, one plain sentence each
   (`applications.ListPermitActivity` → the pure `composeActivity` in `activity.go`; queries
   `ListPaymentsForPermitRecord`/`ListRefundsForPermitRecord`/`ListEmailMessagesForRecord`,
-  matched by permit id OR application id like the charges). Nothing is written. **A card
+  matched by permit id OR application id like the charges; a failed bank payment also matches
+  through its `checkout_invoice_id`, because a later payment takes its re-owed lines). Nothing
+  is written. **"The applicant paid" vs "the harbormaster recorded" is decided by `channel`**
+  (`online` vs `offline`), never by `method == "card"` — a bank payment is the applicant's.
+  **Bank payments:** processing → "Paid $X by Bank •••• 6789 (clearing)"; cleared → "Paid $X
+  by Bank •••• 6789"; returned → TWO lines: the original "Paid …" at its time, and "Bank
+  payment of $X failed" (system, at `ach_failed_at`, detail "The fee is due again. The permit
+  stays active."). `CardLabel` names `us_bank_account` "Bank" (web `cardLabel` mirrors it). **A card
   refund is recorded twice and must show once:** the payment row's `status='refunded'` is
   the authority, so a `succeeded` `payment_refunds` row on an already-refunded payment is
   skipped; an in-flight row reads "in progress", a succeeded component on a not-yet-refunded
@@ -1256,8 +1264,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   own URL **`/permits/{permit number, else application id}`**; `RecordActions` (Approve with an
   inline permit number, Waitlist, Reject, Assign #, Revoke) sit above it (`relative z-10`).
   **The Queue tab is three columns by who acts next** (`web/src/lib/queueLane.ts`, pure +
-  unit-tested): **Needs your action** (submitted/under_review/approved → "Decide…", and an
-  ACTIVE permit with no number → "Assign a permit number"), **Payment required** (an issued
+  unit-tested): **Needs your action** (submitted/under_review/approved → "Decide…", an ACTIVE
+  permit whose bank payment failed → "Payment failed: follow up or cancel" [checked FIRST, before
+  the number and payment cases], and an ACTIVE permit with no number → "Assign a permit
+  number"), **Payment required** (an issued
   permit with money owed → "Payment required: $X due ($Y paid)" — a permit CAN be issued before
   it is paid; it stays valid and sits here), and **Waiting on others** (awaiting_applicant,
   proposed, offered, waitlisted). A finished record leaves the queue. The Queue badge counts
@@ -1270,7 +1280,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `paymentState` + `balanceCents`, computed by `ListApplicationsForQueue` (LATERAL joins to the
   latest permit and the record's charges, matched by application id OR permit id) through
   `billing.StatusForLines` — the same precedence as the permit page, so a refunded permit is
-  never "Paid". Test: `AdminConsole.test.tsx` (queue actions, the card link, the two columns
+  never "Paid". **`QueueApplication.paymentFailed`** is true when the record has an OWED line
+  whose `payment_id` names a payment with `ach_failed_at` (a returned bank debit keeps that
+  link); a later payment overwrites `payment_id`, which clears it. `HMRecord.paymentFailed`
+  carries it, and the registry has a **"Payment failed"** facet. Test: `AdminConsole.test.tsx` (queue actions, the card link, the two columns
   with payment badges and the badge count, tab switch to the registry).
 - **The Permits tab lists EVERY record, of any status (`RecordsRegistry`, `web/src/pages/AdminPermits.tsx`).**
   Applications in review, waitlisted, rejected and withdrawn ones sit beside active, expired and
@@ -2751,8 +2764,20 @@ Slice 3b (cart, instant-purchase types,
     (brand `us_bank_account`, the account's last four); `FakeProvider.SetBankPayment` fakes it.
     The details are recorded after the processing settlement too, and the startup fill is
     `ListOnlinePaymentsMissingDetails` (processing, succeeded or refunded online payments).
-  - `CheckoutStatus.status` gained `processing`. For Task 6: an owed line whose `payment_id`
-    names a payment with `ach_failed_at` is the "Payment failed: follow up or cancel" signal.
+  - `CheckoutStatus.status` gained `processing`; `/checkout/return` then says "Bank payment
+    received … It counts as paid now and clears in up to 4 business days." and stops polling.
+  - **Shown honestly everywhere (Task 6):** an owed line whose `payment_id` names a payment
+    with `ach_failed_at` is the queue's "Payment failed: follow up or cancel" signal (see the
+    console). `Invoice.payments[]` (`ListPaymentCoverage`) lists `processing` and failed bank
+    payments too, with `createdAt` + `achFailedAt` (`InvoicePayment.status` enum gained
+    `processing`/`failed`; a failed one's `charges` are the lines still linked to it, or none
+    once a later payment took them). `InvoiceShow` shows "Bank payment clearing — started
+    <date>. Usually up to 4 business days. You do not need to pay again."; the HM payments
+    list (`InvoiceRow`, `paymentStateSuffix`) reads "$X by Bank •••• 6789 · clearing" /
+    "· failed <date>". The refund action is offered only on `succeeded` payments, and the
+    refund 409 shows the server's message. The charge lists read the paying card/bank only
+    for a `paid`/`refunded` line (the JOIN condition), so a re-owed line never names the
+    failed account.
     Tests: `checkout_e2e_test.go` section 16 (whole balance, re-deliveries, refund refusal,
     clearing, the failure after appearing paid, pay-again, part-payment failure, failure
     before completion), `bank_failure_email_test.go`, the bank case of
