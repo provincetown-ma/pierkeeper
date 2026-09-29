@@ -264,3 +264,61 @@ ORDER BY p.created_at DESC, i.issued_at, c.created_at;
 -- Guards the disconnect action: a municipality that has taken money must keep the link
 -- to the Stripe account that holds the record. RLS scopes this to the tenant.
 SELECT COUNT(*) FROM payments;
+
+-- name: GetPaymentForRefundEmail :one
+-- What the refund email needs about the payment itself; the covered lines come from
+-- ListChargesForPayment. Read post-commit in its own tenant tx.
+SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
+       u.email AS holder_email
+FROM payments p
+JOIN users u ON u.id = p.holder_user_id
+WHERE p.id = $1;
+
+-- name: ListChargesForPayment :many
+-- Every line a payment settled (the convenience fee included — it was paid and refunded
+-- too), with the invoice reference parts. A pre-invoice charge has no invoice, hence the
+-- LEFT JOIN and the COALESCE (0 = no invoice).
+SELECT c.description, c.amount_cents, c.invoice_id, c.permit_id, c.application_id,
+       COALESCE(i.invoice_number, 0)::int AS invoice_number, i.issued_at
+FROM charges c
+LEFT JOIN invoices i ON i.id = c.invoice_id
+WHERE c.payment_id = $1
+ORDER BY c.created_at, c.id;
+
+-- name: ListPaymentsForPermitRecord :many
+-- Settled payments that touched a permit record (matched through its charges, by permit
+-- id OR application id, like ListChargesForPermitRecord). Pending and failed attempts are
+-- left out: they carry no user-facing state until the per-method payment slice.
+-- DISTINCT ON collapses a payment that covered several of the record's lines to one row.
+SELECT DISTINCT ON (p.id)
+       p.id, p.amount_cents, p.method, p.status, p.reference,
+       p.created_at, p.succeeded_at, p.refunded_at,
+       ri.display_name AS recorded_by_name,
+       fi.display_name AS refunded_by_name
+FROM payments p
+JOIN charges c ON c.payment_id = p.id
+LEFT JOIN users ru ON ru.id = p.recorded_by
+LEFT JOIN identities ri ON ri.id = ru.identity_id
+LEFT JOIN users fu ON fu.id = p.refunded_by
+LEFT JOIN identities fi ON fi.id = fu.identity_id
+WHERE p.status IN ('succeeded', 'refunded')
+  AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
+    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
+ORDER BY p.id, p.created_at;
+
+-- name: ListRefundsForPermitRecord :many
+-- Refund attempts on the payments of a permit record. The composer decides which to show:
+-- a succeeded attempt on an already-refunded payment is NOT listed again (the payment row
+-- is the authority), an in-flight one reads "in progress", a failed one is omitted.
+SELECT r.id, r.payment_id, r.amount_cents, r.status, r.source, r.created_at, r.updated_at,
+       i.display_name AS requested_by_name
+FROM payment_refunds r
+LEFT JOIN users u ON u.id = r.requested_by
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE r.payment_id IN (
+  SELECT c.payment_id FROM charges c
+  WHERE c.payment_id IS NOT NULL
+    AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
+      OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
+)
+ORDER BY r.created_at, r.id;

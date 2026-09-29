@@ -58,3 +58,14 @@ FROM email_events e
 JOIN email_messages m ON m.id = e.email_message_id
 WHERE m.application_id = sqlc.arg(application_id)
 ORDER BY e.occurred_at;
+
+-- name: ListEmailMessagesForRecord :many
+-- Every tracked email about a permit record, matched by permit id OR application id: a
+-- status email links by application, the invoice and refund emails link by whichever the
+-- first covered line carries, and the granted email carries both.
+SELECT id, kind, subject, recipient_email, created_at,
+       delivered_at, open_count, click_count, bounced_at
+FROM email_messages
+WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
+   OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
+ORDER BY created_at, id;

@@ -266,3 +266,62 @@ func (q *Queries) ListEmailMessagesForApplication(ctx context.Context, applicati
 	}
 	return items, nil
 }
+
+const listEmailMessagesForRecord = `-- name: ListEmailMessagesForRecord :many
+SELECT id, kind, subject, recipient_email, created_at,
+       delivered_at, open_count, click_count, bounced_at
+FROM email_messages
+WHERE ($1::uuid IS NOT NULL AND permit_id = $1)
+   OR ($2::uuid IS NOT NULL AND application_id = $2)
+ORDER BY created_at, id
+`
+
+type ListEmailMessagesForRecordParams struct {
+	PermitID      pgtype.UUID `json:"permit_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+type ListEmailMessagesForRecordRow struct {
+	ID             uuid.UUID          `json:"id"`
+	Kind           string             `json:"kind"`
+	Subject        string             `json:"subject"`
+	RecipientEmail string             `json:"recipient_email"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt    pgtype.Timestamptz `json:"delivered_at"`
+	OpenCount      int32              `json:"open_count"`
+	ClickCount     int32              `json:"click_count"`
+	BouncedAt      pgtype.Timestamptz `json:"bounced_at"`
+}
+
+// Every tracked email about a permit record, matched by permit id OR application id: a
+// status email links by application, the invoice and refund emails link by whichever the
+// first covered line carries, and the granted email carries both.
+func (q *Queries) ListEmailMessagesForRecord(ctx context.Context, arg ListEmailMessagesForRecordParams) ([]ListEmailMessagesForRecordRow, error) {
+	rows, err := q.db.Query(ctx, listEmailMessagesForRecord, arg.PermitID, arg.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEmailMessagesForRecordRow
+	for rows.Next() {
+		var i ListEmailMessagesForRecordRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Subject,
+			&i.RecipientEmail,
+			&i.CreatedAt,
+			&i.DeliveredAt,
+			&i.OpenCount,
+			&i.ClickCount,
+			&i.BouncedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
