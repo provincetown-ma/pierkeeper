@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import PermitShow from "./PermitShow";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server, defaultMe } from "../test/server";
 
 const PERMIT_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -293,6 +293,48 @@ describe("PermitShow", () => {
     );
     expect(await screen.findByText("Please send your registration.")).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/reply/i)).toBeInTheDocument();
+  });
+
+  it("lists the record's activity newest first, one sentence per entry", async () => {
+    const activity = [
+      { kind: "refund", at: "2026-09-07T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Refunded $720.00", detail: "Returned to the original card" },
+      { kind: "payment", at: "2026-09-05T10:00:00Z", actorKind: "applicant", actorName: "", summary: "Paid $720.00 by card", detail: "" },
+      { kind: "email", at: "2026-09-03T10:00:01Z", actorKind: "system", actorName: "", summary: "Mooring permit application update", detail: "Sent to jane@x.test" },
+      { kind: "status", at: "2026-09-03T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Permit granted", detail: "" },
+      { kind: "status", at: "2026-09-01T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+    ];
+    mountKey("ACT-1", { ...grantedView, permitNumber: "ACT-1", activity });
+    expect(await screen.findByText("#ACT-1")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Activity" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(items[0]).toHaveTextContent("Refunded $720.00");
+    expect(items[0]).toHaveTextContent("Returned to the original card");
+    expect(items[0]).toHaveTextContent("Boss Admin");
+    expect(items[1]).toHaveTextContent("Paid $720.00 by card");
+    // The default test viewer is an admin, not the holder, so the applicant is named as such.
+    expect(items[1]).toHaveTextContent("Applicant");
+    expect(items[2]).toHaveTextContent("Sent to jane@x.test");
+    expect(items[4]).toHaveTextContent("Application submitted");
+    expect(items[4]).toHaveTextContent("Jane Boater");
+  });
+
+  it("says 'You' for the holder's own actions when the holder is viewing", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test", role: "user" })));
+    mountKey("ACT-2", {
+      ...grantedView,
+      permitNumber: "ACT-2",
+      activity: [{ kind: "payment", at: "2026-09-05T10:00:00Z", actorKind: "applicant", actorName: "", summary: "Paid $720.00 by card", detail: "" }],
+    });
+    expect(await screen.findByText("#ACT-2")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Activity" });
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("You");
+  });
+
+  it("says so when there is no activity yet", async () => {
+    mountKey("QUIET-1", { ...grantedView, permitNumber: "QUIET-1", activity: [] });
+    expect(await screen.findByText("#QUIET-1")).toBeInTheDocument();
+    expect(screen.getByText("No activity yet.")).toBeInTheDocument();
   });
 
   it("shows a not-found state on 404", async () => {

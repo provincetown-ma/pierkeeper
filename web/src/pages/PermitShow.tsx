@@ -19,6 +19,7 @@ type PermitView = components["schemas"]["PermitView"];
 type OutstandingItem = components["schemas"]["OutstandingItem"];
 type Charge = components["schemas"]["Charge"];
 type PermitField = components["schemas"]["PermitField"];
+type ActivityEntry = components["schemas"]["ActivityEntry"];
 
 // PermitShow is the canonical read-only show page for a single permit record, reachable from
 // anywhere a permit or permit number appears. It resolves the record by permit number or UUID
@@ -48,6 +49,15 @@ const BALANCE_COLOR: Record<PayState, string> = {
   refunded: "#475569",
   void: "#475569",
   unbilled: "#475569",
+};
+
+// One dot colour per kind of entry (full class names so Tailwind keeps them).
+const ACTIVITY_DOT: Record<ActivityEntry["kind"], string> = {
+  status: "bg-sky-500",
+  audit: "bg-amber-500",
+  payment: "bg-emerald-500",
+  refund: "bg-rose-500",
+  email: "bg-slate-400",
 };
 
 export default function PermitShow() {
@@ -145,6 +155,7 @@ export default function PermitShow() {
   // has not been paid, which is the safe reading if the field is ever missing.
   const payState: PayState = (view.paymentState as PayState | undefined) ?? "unbilled";
   const locPoint = parsePoint(view.location?.point);
+  const activity = view.activity ?? [];
 
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
@@ -394,6 +405,32 @@ export default function PermitShow() {
           )}
         </div>
       </section>
+
+      {/* Activity: everything that happened to this record, newest first. The server composes
+          it from the tables that already record it; the page only renders sentences. */}
+      <section className="rounded-xl border bg-white p-5 mt-6">
+        <h2 id="activity-heading" className="text-sm font-semibold uppercase tracking-wide text-slate-400 mb-3">
+          Activity
+        </h2>
+        {activity.length === 0 ? (
+          <p className="text-sm text-slate-400">No activity yet.</p>
+        ) : (
+          <ol aria-labelledby="activity-heading" className="space-y-3">
+            {activity.map((a, i) => (
+              <li key={i} className="flex gap-3">
+                <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${ACTIVITY_DOT[a.kind] ?? "bg-slate-300"}`} aria-hidden />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-800">{a.summary}</div>
+                  {a.detail && <div className="text-xs text-slate-500 break-words">{a.detail}</div>}
+                  <div className="text-xs text-slate-400">
+                    {actorLabel(a, me?.email, view.holderEmail)} · {new Date(a.at).toLocaleString()}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </PageShell>
   );
 }
@@ -521,6 +558,18 @@ function PermitLocationMap({ lng, lat, color }: { lng: number; lat: number; colo
     };
   }, [lng, lat, color]);
   return <div ref={containerRef} className="rounded-xl border overflow-hidden" style={{ height: 240 }} />;
+}
+
+// actorLabel names who did a thing, from the reader's side. The holder reading their own
+// record sees "You" for their own actions. Anyone else sees the name. The system is
+// "System". The harbormaster is named when known, else just "Harbormaster".
+function actorLabel(a: ActivityEntry, viewerEmail?: string, holderEmail?: string | null): string {
+  if (a.actorKind === "applicant") {
+    if (viewerEmail && holderEmail && viewerEmail === holderEmail) return "You";
+    return a.actorName || "Applicant";
+  }
+  if (a.actorKind === "harbormaster") return a.actorName ? `Harbormaster · ${a.actorName}` : "Harbormaster";
+  return "System";
 }
 
 function Row({ label, value }: { label: string; value: string }) {
