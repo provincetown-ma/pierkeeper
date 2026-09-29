@@ -398,12 +398,13 @@ WHERE id = sqlc.arg(id) AND status = 'owed' AND amount_cents > sqlc.arg(paid_cen
 -- name: InsertPaidPortion :exec
 -- The paid part of a split line: a copy of the owed line for the amount paid, settled by this
 -- payment. Every line stays wholly paid or wholly owed, which the refund and re-owe logic rely on.
+-- reraised_from is copied, so a paid part of a re-owed line still traces to its refund.
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, status, method, reference, paid_at,
-                     recorded_by, payment_id)
+                     recorded_by, payment_id, reraised_from)
 SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
        src.description, sqlc.arg(paid_cents), src.gl_code, 'paid', sqlc.arg(method), sqlc.arg(reference), now(),
-       sqlc.narg(recorded_by), sqlc.arg(payment_id)
+       sqlc.narg(recorded_by), sqlc.arg(payment_id), src.reraised_from
 FROM charges src WHERE src.id = sqlc.arg(id);
 
 -- name: MarkPaymentFeePaid :execrows
@@ -415,3 +416,21 @@ WHERE payment_id = sqlc.arg(payment_id) AND kind = 'convenience_fee' AND status 
 -- The card processing fee a pending payment raised (0 in absorb mode).
 SELECT COALESCE(sum(amount_cents), 0)::int FROM charges
 WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'owed';
+
+-- name: PaymentHasPendingCheckout :one
+-- True when an invoice this payment settled has a card checkout in progress. A refund then
+-- waits: the pending-checkout guard would refuse the ledger change AFTER Stripe refunded.
+SELECT EXISTS (
+  SELECT 1 FROM payments pp
+  WHERE pp.method = 'card' AND pp.status = 'pending'
+    AND pp.checkout_invoice_id IN (SELECT c.invoice_id FROM charges c WHERE c.payment_id = $1)
+);
+
+-- name: PaymentCoversOtherPermit :one
+-- True when a payment also paid another permit's line. Refunding it "from this permit" would
+-- refund the other permit too, so the permit-level refund refuses it.
+SELECT EXISTS (
+  SELECT 1 FROM charges c
+  WHERE c.payment_id = sqlc.arg(payment_id) AND c.kind <> 'convenience_fee'
+    AND c.permit_id IS NOT NULL AND c.permit_id <> sqlc.arg(permit_id)::uuid
+);

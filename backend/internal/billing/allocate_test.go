@@ -41,6 +41,10 @@ func TestPlanAllocation(t *testing.T) {
 	if steps, err := PlanAllocation([]OwedLine{{ID: a, AmountCents: 50}}, 50); err != nil || len(steps) != 1 || steps[0].Split {
 		t.Fatalf("small full balance: %+v %v", steps, err)
 	}
+	// Paying $769.99 of $770 would leave 1¢, which no card can be charged.
+	if _, err := PlanAllocation(lines, 76999); !errors.Is(err, ErrRemainderTooSmall) {
+		t.Fatalf("tiny remainder: %v", err)
+	}
 	if _, err := PlanAllocation(nil, 100); !errors.Is(err, ErrNoOwedLines) {
 		t.Fatalf("nothing owed: %v", err)
 	}

@@ -18,6 +18,8 @@ var (
 	ErrPaymentTooLarge = errors.New("payment is more than the invoice owes")
 	// ErrPaymentTooSmall: a part-payment below MinPartialPaymentCents (→ 400).
 	ErrPaymentTooSmall = errors.New("payment is below the minimum")
+	// ErrRemainderTooSmall: a part-payment that would leave less than the minimum owed (→ 400).
+	ErrRemainderTooSmall = errors.New("part-payment leaves a remainder below the minimum")
 )
 
 // OwedLine is one owed invoice line, as the allocation planner sees it.
@@ -52,6 +54,10 @@ func PlanAllocation(lines []OwedLine, amountCents int) ([]AllocationStep, error)
 	}
 	if amountCents < total && amountCents < MinPartialPaymentCents {
 		return nil, ErrPaymentTooSmall
+	}
+	// Nor may it leave a remainder too small to pay: a card cannot be charged a few cents.
+	if rest := total - amountCents; rest > 0 && rest < MinPartialPaymentCents {
+		return nil, ErrRemainderTooSmall
 	}
 	steps := []AllocationStep{}
 	remaining := amountCents

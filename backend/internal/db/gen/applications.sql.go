@@ -733,8 +733,8 @@ FROM permit_applications a
   LEFT JOIN LATERAL (
     SELECT COALESCE(array_agg(c.status ORDER BY c.created_at), '{}') AS charge_statuses,
            COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'owed'), 0) AS balance_cents,
-           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'paid' AND c.kind <> 'convenience_fee'), 0) AS paid_cents,
-           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status IN ('owed','paid') AND c.kind <> 'convenience_fee'), 0) AS billed_cents
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'paid' AND c.kind = 'permit_fee'), 0) AS paid_cents,
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status IN ('owed','paid') AND c.kind = 'permit_fee'), 0) AS billed_cents
     FROM charges c
     WHERE c.application_id = a.id OR (pm.id IS NOT NULL AND c.permit_id = pm.id)
   ) ch ON true

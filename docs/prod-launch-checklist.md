@@ -290,6 +290,15 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       without refund" → the permit is revoked and the invoice stays paid. On another paid
       permit, "Revoke and refund" → revoked, refunded in full, nothing owed, one refund email.
       On an unpaid permit the menu offers no refund.
+- [ ] **Card at a glance.** A permit card shows its fee ("Fee $X", or "Estimated fee $X"
+      before approval), what is paid and what is due. An issued, unpaid permit sits under
+      "Payment required". A paid permit shows Refund beside Revoke; both open the same menu
+      INSIDE the card (no overlap with the next card).
+- [ ] **Part-payments.** Record a $100 cash part-payment on a $350 permit → "Fee $350.00 ·
+      $100.00 paid · $250.00 due", still under Payment required. As the boater, "Pay part of
+      the balance instead", $50 → Stripe shows a $50 line plus the fee on $50; after paying,
+      $200 due. Then pay the rest. Refund the permit → every payment refunded, the whole fee
+      owed again.
 - [ ] **One record everywhere.** The Permits tab lists every record (in review, rejected,
       withdrawn, active, revoked) with working filters; cards look the same as the queue's;
       Done items are gone from the queue.

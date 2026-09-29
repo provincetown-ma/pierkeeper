@@ -201,6 +201,8 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 		return RecordInvoicePayment400JSONResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrPaymentTooSmall):
 		return RecordInvoicePayment400JSONResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}, nil
+	case errors.Is(err, billing.ErrRemainderTooSmall):
+		return RecordInvoicePayment400JSONResponse{Message: "That would leave less than $1.00 owed. Pay the whole balance instead.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return RecordInvoicePayment404Response{}, nil
 	case errors.Is(err, billing.ErrNoOwedLines), errors.Is(err, billing.ErrCheckoutPending):

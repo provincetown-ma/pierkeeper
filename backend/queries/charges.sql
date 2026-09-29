@@ -48,5 +48,13 @@ ORDER BY created_at DESC;
 UPDATE charges SET status='void' WHERE permit_id=$1 AND status='owed'
 RETURNING invoice_id;
 
+-- name: GetChargeInvoice :one
+-- The invoice a charge is on, read WITHOUT a lock so the caller can lock the invoice first.
+-- Every payment path locks invoice, then lines; locking a line first could deadlock.
+SELECT invoice_id FROM charges WHERE id = $1;
+
 -- name: GetChargeForPayment :one
-SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1;
+-- Locked: a part-payment can shrink this line's amount, so the payment must record the amount
+-- the line has when it is marked paid, not an earlier reading.
+SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1
+FOR UPDATE;

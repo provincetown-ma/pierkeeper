@@ -644,10 +644,10 @@ func (q *Queries) HasSucceededPaymentRefund(ctx context.Context, paymentID uuid.
 const insertPaidPortion = `-- name: InsertPaidPortion :exec
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, status, method, reference, paid_at,
-                     recorded_by, payment_id)
+                     recorded_by, payment_id, reraised_from)
 SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
        src.description, $1, src.gl_code, 'paid', $2, $3, now(),
-       $4, $5
+       $4, $5, src.reraised_from
 FROM charges src WHERE src.id = $6
 `
 
@@ -662,6 +662,7 @@ type InsertPaidPortionParams struct {
 
 // The paid part of a split line: a copy of the owed line for the amount paid, settled by this
 // payment. Every line stays wholly paid or wholly owed, which the refund and re-owe logic rely on.
+// reraised_from is copied, so a paid part of a re-owed line still traces to its refund.
 func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionParams) error {
 	_, err := q.db.Exec(ctx, insertPaidPortion,
 		arg.PaidCents,
@@ -1262,6 +1263,45 @@ func (q *Queries) OwedFeeForPayment(ctx context.Context, paymentID pgtype.UUID) 
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const paymentCoversOtherPermit = `-- name: PaymentCoversOtherPermit :one
+SELECT EXISTS (
+  SELECT 1 FROM charges c
+  WHERE c.payment_id = $1 AND c.kind <> 'convenience_fee'
+    AND c.permit_id IS NOT NULL AND c.permit_id <> $2::uuid
+)
+`
+
+type PaymentCoversOtherPermitParams struct {
+	PaymentID pgtype.UUID `json:"payment_id"`
+	PermitID  uuid.UUID   `json:"permit_id"`
+}
+
+// True when a payment also paid another permit's line. Refunding it "from this permit" would
+// refund the other permit too, so the permit-level refund refuses it.
+func (q *Queries) PaymentCoversOtherPermit(ctx context.Context, arg PaymentCoversOtherPermitParams) (bool, error) {
+	row := q.db.QueryRow(ctx, paymentCoversOtherPermit, arg.PaymentID, arg.PermitID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const paymentHasPendingCheckout = `-- name: PaymentHasPendingCheckout :one
+SELECT EXISTS (
+  SELECT 1 FROM payments pp
+  WHERE pp.method = 'card' AND pp.status = 'pending'
+    AND pp.checkout_invoice_id IN (SELECT c.invoice_id FROM charges c WHERE c.payment_id = $1)
+)
+`
+
+// True when an invoice this payment settled has a card checkout in progress. A refund then
+// waits: the pending-checkout guard would refuse the ledger change AFTER Stripe refunded.
+func (q *Queries) PaymentHasPendingCheckout(ctx context.Context, paymentID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, paymentHasPendingCheckout, paymentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const reraiseRefundedPermitFees = `-- name: ReraiseRefundedPermitFees :many

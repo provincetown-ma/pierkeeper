@@ -1095,6 +1095,63 @@ func TestCheckoutE2E(t *testing.T) {
 	)); r.StatusCode != 200 {
 		t.Fatalf("restore absorb: %d", r.StatusCode)
 	}
+
+	// --- 14. part-payment edge cases ---
+	holderQ := mkUser("pay-parts-edges@x.test")
+	invQ := grantTo(holderQ, priced, "PAY-Q")
+	// A part-payment that would leave a few cents owed is refused: no card can be charged that.
+	if r := admin.post("/api/v1/admin/invoices/"+invQ.ID+"/record-payment", obj("method", "cash", "amountCents", 34950)); r.StatusCode != 400 {
+		t.Fatalf("part-payment leaving 50 cents: want 400, got %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/invoices/"+invQ.ID+"/record-payment", obj("method", "cash", "amountCents", 10000)); r.StatusCode != 204 {
+		t.Fatalf("offline part-payment: %d", r.StatusCode)
+	}
+	var cashQ string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM payments WHERE holder_user_id=(SELECT id FROM users WHERE email='pay-parts-edges@x.test') AND status='succeeded'`).Scan(&cashQ); err != nil {
+		t.Fatalf("cash payment: %v", err)
+	}
+	// The boater opens a $50 part-payment, then asks for $80: the first session is expired
+	// and a new one priced for $80, never the old amount handed back.
+	var s50, s80 struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderQ.post("/api/v1/invoices/"+invQ.ID+"/checkout", obj("amountCents", 5000)), &s50)
+	// While that card payment is open, refunding the earlier cash part is refused BEFORE any
+	// money moves (the ledger could not record it until the checkout finishes).
+	if r := admin.post("/api/v1/admin/payments/"+cashQ+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("refund during an open checkout: want 409, got %d", r.StatusCode)
+	}
+	var permitQ string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='PAY-Q'`).Scan(&permitQ); err != nil {
+		t.Fatalf("permit PAY-Q: %v", err)
+	}
+	if r := admin.post("/api/v1/admin/permits/"+permitQ+"/revoke", obj("refund", true)); r.StatusCode != 409 {
+		t.Fatalf("revoke and refund during an open checkout: want 409, got %d", r.StatusCode)
+	}
+	var statusQ string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE id=$1`, permitQ).Scan(&statusQ); err != nil || statusQ != "active" {
+		t.Fatalf("a refused revoke-and-refund must not revoke: %q %v", statusQ, err)
+	}
+	decode(t, holderQ.post("/api/v1/invoices/"+invQ.ID+"/checkout", obj("amountCents", 8000)), &s80)
+	if s80.SessionId == "" || s80.SessionId == s50.SessionId {
+		t.Fatalf("a new amount must get a new session: %q vs %q", s80.SessionId, s50.SessionId)
+	}
+	if sess := e.fakeStripe.Session(s80.SessionId); len(sess.Lines) != 1 || sess.Lines[0].AmountCents != 8000 {
+		t.Fatalf("the new session is for the new amount: %+v", sess.Lines)
+	}
+	var s50Status string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, s50.SessionId).Scan(&s50Status); err != nil || s50Status != "failed" {
+		t.Fatalf("the replaced attempt must be failed: %q %v", s50Status, err)
+	}
+	// Asking for an amount that would be refused (more than is owed) must NOT expire the
+	// session already open: the payer keeps it.
+	if r := holderQ.post("/api/v1/invoices/"+invQ.ID+"/checkout", obj("amountCents", 99999)); r.StatusCode != 400 {
+		t.Fatalf("an invalid new amount: want 400, got %d", r.StatusCode)
+	}
+	var s80Status string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, s80.SessionId).Scan(&s80Status); err != nil || s80Status != "pending" {
+		t.Fatalf("a refused new amount must leave the open session pending: %q %v", s80Status, err)
+	}
 }
 
 // postWebhook delivers a signed Stripe event to the test server's webhook endpoint,

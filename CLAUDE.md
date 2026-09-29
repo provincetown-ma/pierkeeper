@@ -1255,11 +1255,17 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `<Link>` whose `aria-label` names the type, number or reference, and person) to the record's
   own URL **`/permits/{permit number, else application id}`**; `RecordActions` (Approve with an
   inline permit number, Waitlist, Reject, Assign #, Revoke) sit above it (`relative z-10`).
-  **The Queue tab is two columns by who acts next** (`web/src/lib/queueLane.ts`, pure +
+  **The Queue tab is three columns by who acts next** (`web/src/lib/queueLane.ts`, pure +
   unit-tested): **Needs your action** (submitted/under_review/approved → "Decide…", and an
-  ACTIVE permit with no number → "Assign a permit number") and **Waiting on others**
-  (awaiting_applicant, proposed, offered, waitlisted, and a permit with a balance due). A
-  finished record leaves the queue. The Queue badge counts only the first column.
+  ACTIVE permit with no number → "Assign a permit number"), **Payment required** (an issued
+  permit with money owed → "Payment required: $X due ($Y paid)" — a permit CAN be issued before
+  it is paid; it stays valid and sits here), and **Waiting on others** (awaiting_applicant,
+  proposed, offered, waitlisted). A finished record leaves the queue. The Queue badge counts
+  only the first column. **Each card states the money at a glance** (`FeeLine` in
+  `RecordCard`): "Fee $720.00 · $200.00 paid · $520.00 due", or "Estimated fee $720.00" before
+  billing. `QueueApplication.feeCents` is the billed fee (owed + paid lines, card fees
+  excluded) or, before billing, the estimate from `billing.PermitFeeCents` over the type's
+  pricing and the vessel (`feeEstimated`); `paidCents` is what is paid toward it.
   `QueueApplication` carries `permitNumber`/`permitStatus` (null before a grant) plus
   `paymentState` + `balanceCents`, computed by `ListApplicationsForQueue` (LATERAL joins to the
   latest permit and the record's charges, matched by application id OR permit id) through
@@ -1299,10 +1305,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   THEN refunds each payment. Revoking first keeps the fee refunded, because the ledger re-owes a
   fee only for a permit that is still active. If a refund fails after the revoke, it answers 409
   "The permit is revoked, but N of M refunds failed" and the refund can be retried from the
-  invoice. Without `refund` the payments stand. The web offers both through ONE control,
-  **`RevokeControl`** (`web/src/ui/RevokeControl.tsx`): a drop-down with "Revoke and refund"
-  (hidden when nothing paid is standing: unbilled/open/refunded/void), "Revoke without refund"
-  and "Keep the permit", used on the record card and on the record page. `Service.RevokePermit`
+  invoice. Without `refund` the payments stand. **`POST /admin/permits/{id}/refund
+  {cancelPermit}`** is the same sequence from the money's side: it refunds every payment on the
+  permit (409 when nothing paid is standing) and, with `cancelPermit`, revokes first. Both
+  endpoints run ONE handler helper, `revokeOrRefundPermit`. **The web offers Refund and Revoke
+  side by side through ONE control, `PermitActions` (`web/src/ui/PermitActions.tsx`)**, on the
+  record card and the record page. Both open the shared **`ActionMenu`**
+  (`web/src/ui/ActionMenu.tsx`), which the invoice's per-payment `RefundMenu` also uses, so
+  every consequential money-and-permit choice looks and behaves the same. Refund: "Refund only"
+  (the permit stays active and goes back to unpaid) / "Refund and cancel the permit". Revoke:
+  "Revoke and refund" (only when something paid is standing) / "Revoke without refund". **The
+  menu opens IN the page flow** (`basis-full` in the card's wrapping action row) and pushes the
+  card taller. It is never a floating popover: the first version was, and a neighboring card's
+  `relative z-10` action row drew over it. `Service.RevokePermit`
   runs in one `WithTenantTx`: `GetPermitForRevoke` (404 if absent) → guard `status='active'` (else
   `ErrIllegalTransition`/409) → `RevokePermit` (`status='active'`-guarded flip to `revoked`, freeing
   the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop) → **void any still-owed
@@ -2775,6 +2790,38 @@ takes a `*billing.Service` in `NewService`.
   body = line paragraphs + "Total due" + pay-by-mail sentence, CTA **"View invoice"** →
   `/invoices/{id}`. `email_messages` has NO invoice FK — the audit row links via the first
   line's application/permit id (documented limitation).
+- **Part-payments (migration 0069).** A payment can pay PART of an invoice — the typical case
+  is a fisherman who gets the permit in January and pays through the season. The harbormaster
+  records one with `record-payment {amountCents}`; a boater pays one online with
+  `POST /invoices/{id}/checkout {amountCents}` (one "Part payment toward your balance" line
+  plus the card fee priced on the part). Minimum $1.00; above the balance → 400 with a reason.
+  **Every line stays wholly paid or wholly owed:** `billing.PlanAllocation` (pure) spreads the
+  amount over the owed non-fee lines oldest first, and `AllocatePaymentTx` SPLITS the line it
+  only partly covers — `InsertPaidPortion` adds the paid part as its own line on the payment,
+  `ShrinkOwedCharge` leaves the rest owed. Refund, re-owe and restore therefore work unchanged
+  on a part-payment. The payment records `applied_cents` (NULL = the whole balance, every older
+  payment); **card settlement reads it and never infers a part-payment from a mismatch**
+  (`settlePartialTx`: verify Stripe total = applied + fee and owed ≥ applied, mark the payment
+  succeeded FIRST so the pending-checkout guard allows the split, allocate, mark the fee paid).
+  Splits happen only at settlement, so an abandoned part-payment session changes no line. A
+  session already open for the invoice is resumed as it is, whatever amount is asked for.
+  **Guards (from a money-path review):** every payment path locks the INVOICE first, then its
+  lines (`RecordInvoicePayment` takes `GetInvoiceForCheckout`; the per-charge paths call
+  `lockChargeInvoice` before `GetChargeForPayment`, which is also `FOR UPDATE`). A part-payment
+  changes a line's AMOUNT without changing the number of owed lines, so an unlocked read let a
+  full payment record more money than it settled. A refund is refused (409) BEFORE Stripe is
+  called when a card checkout is open on the invoice (`PaymentHasPendingCheckout`): the guard
+  would otherwise refuse the ledger change after the money had gone back. A permit-level
+  refund is refused when a payment also paid another permit (`PaymentCoversOtherPermit`) —
+  refund that from the invoice. A part-payment may not leave less than $1.00 owed
+  (`ErrRemainderTooSmall`), since no card can be charged a few cents. Asking checkout for a
+  different amount than the open session expires that session and starts the new amount, but
+  only after the new amount is checked. Known limits: a part-paid invoice cannot be voided
+  whole (void its owed line instead); a new amount while an attempt is still UNATTACHED (an
+  ambiguous Stripe error) waits for that attempt to resolve.
+  **Nothing ever charges a boater without their action** (applying, paying, renewing, or a
+  future card-on-file the harbormaster uses deliberately). A refund-only or a failed ACH payment
+  puts the fee back as a balance owed — a bill, never a debit.
 - **Rules:** VOID requires zero paid lines (`ErrInvoiceHasPayments` → 409) and voids the
   owed lines; **invoice-level record-payment** (method cash/check/other) requires ≥1 owed
   line (`ErrNoOwedLines` → 409), mints ONE `payments` row (amount = owed total,

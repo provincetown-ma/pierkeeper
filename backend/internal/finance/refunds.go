@@ -21,6 +21,9 @@ var (
 	// The paid ledger remains intact and another admin request can safely try again.
 	ErrRefundFailed                 = errors.New("refund failed")
 	ErrRefundReconciliationRequired = errors.New("refund requires reconciliation")
+	// ErrPaymentSpansPermits: a payment on this permit also paid for another permit, so a
+	// refund "from this permit" would refund the other one too. Refund it from the invoice.
+	ErrPaymentSpansPermits = errors.New("payment also paid for another permit")
 )
 
 type preparedRefund struct {
@@ -58,6 +61,13 @@ func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uui
 		}
 		if p.Status != "succeeded" {
 			return ErrNotRefundable
+		}
+		// A card checkout in progress on the same invoice would refuse the ledger change
+		// AFTER Stripe had refunded. Refuse first, before any money moves.
+		if busy, err := q.PaymentHasPendingCheckout(ctx, pgUUIDv(paymentID)); err != nil {
+			return err
+		} else if busy {
+			return billing.ErrCheckoutPending
 		}
 		method = p.Method
 		if method != "card" {
@@ -466,6 +476,16 @@ func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uui
 			return err
 		}
 		for _, r := range rows {
+			if busy, err := q.PaymentHasPendingCheckout(ctx, pgUUIDv(r.ID)); err != nil {
+				return err
+			} else if busy {
+				return billing.ErrCheckoutPending
+			}
+			if other, err := q.PaymentCoversOtherPermit(ctx, gen.PaymentCoversOtherPermitParams{PaymentID: pgUUIDv(r.ID), PermitID: permitID}); err != nil {
+				return err
+			} else if other {
+				return ErrPaymentSpansPermits
+			}
 			if r.Method == "card" {
 				if s.provider == nil {
 					return ErrNotConfigured

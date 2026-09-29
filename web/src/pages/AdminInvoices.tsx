@@ -253,7 +253,7 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
         ? "Refund issued and the permit cancelled."
         : "Refund issued. The permit stays active and its fee is owed again.",
       errors: {
-        409: "That payment isn't refundable or needs reconciliation in Stripe.",
+        409: "That payment can't be refunded right now. It may already be refunded, need reconciliation in Stripe, or have an online payment in progress on this invoice (try again when it finishes).",
         503: "Online payments aren't configured.",
       },
       onSuccess: () => void onChange(),

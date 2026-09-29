@@ -436,7 +436,10 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 		return ErrInvalidMethod
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		inv, e := q.GetInvoice(ctx, id)
+		// Lock the invoice FIRST. A part-payment changes a line's AMOUNT without changing
+		// the number of owed lines, so reading the lines unlocked let a full payment record
+		// more money than the lines it settled. Card settlement takes the same lock.
+		inv, e := q.GetInvoiceForCheckout(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrInvoiceNotFound
 		}

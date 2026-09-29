@@ -87,6 +87,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 	var out CheckoutStart
 	var attemptID uuid.UUID
 	var request *CheckoutRequest
+	restart := false
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -106,6 +107,34 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		})
 		if e == nil {
 			hasSession := pending.StripeCheckoutSessionID != nil && *pending.StripeCheckoutSessionID != ""
+			// A different amount than the open attempt: expire it and start the new amount,
+			// rather than hand back a session for an amount the payer did not ask for.
+			changed, ce := requestedAmountChanged(ctx, q, pending.ID, pending.AppliedCents, invoiceID, amountCents)
+			if ce != nil {
+				return ce
+			}
+			if changed {
+				if !hasSession {
+					return ErrCheckoutUnresolved // an unattached attempt cannot be expired yet
+				}
+				// Check the NEW amount before expiring anything: an amount that would be
+				// refused must not cost the payer the session they already had open.
+				if amountCents > 0 {
+					rows, le := q.ListOwedLinesForAllocation(ctx, pgUUIDv(invoiceID))
+					if le != nil {
+						return le
+					}
+					plan := make([]billing.OwedLine, 0, len(rows))
+					for _, r := range rows {
+						plan = append(plan, billing.OwedLine{ID: r.ID, AmountCents: int(r.AmountCents)})
+					}
+					if _, pe := billing.PlanAllocation(plan, amountCents); pe != nil {
+						return pe
+					}
+				}
+				restart = true
+				return nil
+			}
 			if hasSession {
 				out = CheckoutStart{SessionID: *pending.StripeCheckoutSessionID, AccountID: account.StripeAccountID}
 				return nil
@@ -242,6 +271,14 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 	if err != nil {
 		return out, err
 	}
+	if restart {
+		// Expire the old session at Stripe and fail its attempt (voiding its fee), then start
+		// again once. After the cancel there is no open attempt, so this cannot loop.
+		if err := s.CancelCheckout(ctx, tid, holderID, invoiceID); err != nil {
+			return CheckoutStart{}, err
+		}
+		return s.StartInvoiceCheckout(ctx, tid, invoiceID, holderID, email, origin, amountCents)
+	}
 	if out.SessionID != "" {
 		session, err := s.provider.RetrieveCheckoutSession(ctx, out.AccountID, out.SessionID)
 		if err != nil {
@@ -293,6 +330,28 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 	})
 	out.ClientSecret = sess.ClientSecret
 	return out, err
+}
+
+// requestedAmountChanged reports whether a start request asks for a different amount than the
+// open attempt. 0, or exactly the whole owed balance, means "the whole balance".
+func requestedAmountChanged(ctx context.Context, q *gen.Queries, attemptID uuid.UUID, applied *int32, invoiceID uuid.UUID, requested int) (bool, error) {
+	owed, err := q.ListOwedChargesForInvoice(ctx, pgUUIDv(invoiceID))
+	if err != nil {
+		return false, err
+	}
+	fee, err := q.OwedFeeForPayment(ctx, pgUUIDv(attemptID))
+	if err != nil {
+		return false, err
+	}
+	balance := -int(fee)
+	for _, l := range owed {
+		balance += int(l.AmountCents)
+	}
+	wantWhole := requested == 0 || requested == balance
+	if applied == nil {
+		return !wantWhole, nil
+	}
+	return wantWhole || int(*applied) != requested, nil
 }
 
 // partialCheckoutLines is the session for a part-payment: one line for the part paid, and

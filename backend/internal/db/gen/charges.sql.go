@@ -47,6 +47,7 @@ func (q *Queries) CreateCharge(ctx context.Context, arg CreateChargeParams) (uui
 
 const getChargeForPayment = `-- name: GetChargeForPayment :one
 SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1
+FOR UPDATE
 `
 
 type GetChargeForPaymentRow struct {
@@ -57,6 +58,8 @@ type GetChargeForPaymentRow struct {
 	Status       string      `json:"status"`
 }
 
+// Locked: a part-payment can shrink this line's amount, so the payment must record the amount
+// the line has when it is marked paid, not an earlier reading.
 func (q *Queries) GetChargeForPayment(ctx context.Context, id uuid.UUID) (GetChargeForPaymentRow, error) {
 	row := q.db.QueryRow(ctx, getChargeForPayment, id)
 	var i GetChargeForPaymentRow
@@ -68,6 +71,19 @@ func (q *Queries) GetChargeForPayment(ctx context.Context, id uuid.UUID) (GetCha
 		&i.Status,
 	)
 	return i, err
+}
+
+const getChargeInvoice = `-- name: GetChargeInvoice :one
+SELECT invoice_id FROM charges WHERE id = $1
+`
+
+// The invoice a charge is on, read WITHOUT a lock so the caller can lock the invoice first.
+// Every payment path locks invoice, then lines; locking a line first could deadlock.
+func (q *Queries) GetChargeInvoice(ctx context.Context, id uuid.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getChargeInvoice, id)
+	var invoice_id pgtype.UUID
+	err := row.Scan(&invoice_id)
+	return invoice_id, err
 }
 
 const getPermitTypeWaitlistFee = `-- name: GetPermitTypeWaitlistFee :one

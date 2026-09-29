@@ -28,6 +28,8 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 		return StartInvoiceCheckout400JSONResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrPaymentTooSmall):
 		return StartInvoiceCheckout400JSONResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}, nil
+	case errors.Is(err, billing.ErrRemainderTooSmall):
+		return StartInvoiceCheckout400JSONResponse{Message: "That would leave less than $1.00 owed. Pay the whole balance instead.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return StartInvoiceCheckout404Response{}, nil
 	case errors.Is(err, finance.ErrNothingOwed),
@@ -122,6 +124,8 @@ func (s *Server) RefundPayment(ctx context.Context, req RefundPaymentRequestObje
 // refundErrorResponse maps a known refund refusal to its response, or nil.
 func refundErrorResponse(err error) RefundPaymentResponseObject {
 	switch {
+	case errors.Is(err, billing.ErrCheckoutPending):
+		return RefundPayment409Response{}
 	case errors.Is(err, finance.ErrPaymentNotFound):
 		return RefundPayment404Response{}
 	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrRefundFailed),

@@ -71,6 +71,12 @@ not wait for it:
   while the ledger is not: a processing payment has paid charges and no settled money. The
   one-attempt guard stops a second payment while it clears.
 
+**No automatic rebilling (confirmed 2026-09-29).** A failed ACH payment never retries a
+charge or debits any method on its own. It notifies the holder and the harbormasters and puts
+the fee back as a balance owed; someone must act. The same rule holds everywhere: a boater is
+charged only after their own action (applying, paying, renewing), or a card on file the
+harbormaster charges deliberately.
+
 This shares its ledger mechanics with the refund-only rule already built (re-raise the owed
 lines, linked by `charges.reraised_from`; migration 0068), so a failed ACH payment and a
 refund-only leave the record in the same state.

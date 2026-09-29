@@ -141,6 +141,9 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 		return ErrInvalidMethod
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if e := lockChargeInvoice(ctx, q, id); e != nil {
+			return e
+		}
 		c, e := q.GetChargeForPayment(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil // unknown id: preserve the guarded-update no-op
@@ -181,6 +184,9 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 // Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
 func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if e := lockChargeInvoice(ctx, q, id); e != nil {
+			return e
+		}
 		c, e := q.GetChargeForPayment(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil
@@ -197,6 +203,25 @@ func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 		return ErrCheckoutPending
 	}
 	return err
+}
+
+// lockChargeInvoice locks the invoice a charge is on, BEFORE the charge. Every payment path
+// takes invoice then lines (settlement, invoice-level payment); a per-charge path that took
+// the line first could deadlock against them. An unknown charge or one with no invoice locks
+// nothing, and the caller's own read decides what to do.
+func lockChargeInvoice(ctx context.Context, q *gen.Queries, chargeID uuid.UUID) error {
+	inv, e := q.GetChargeInvoice(ctx, chargeID)
+	if errors.Is(e, pgx.ErrNoRows) || (e == nil && !inv.Valid) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	_, e = q.GetInvoiceForCheckout(ctx, uuid.UUID(inv.Bytes))
+	if errors.Is(e, pgx.ErrNoRows) {
+		return nil
+	}
+	return e
 }
 
 // uuidOr unwraps a nullable pg uuid to uuid.Nil when absent.

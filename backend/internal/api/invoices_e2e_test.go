@@ -435,7 +435,8 @@ func TestInvoicesE2E(t *testing.T) {
 					SELECT count(*) FROM pg_stat_activity
 					WHERE datname = current_database()
 					  AND wait_event_type = 'Lock'
-					  AND position('UPDATE charges SET status' in query) > 0`).Scan(&waiting); err != nil {
+					  AND (position('UPDATE charges SET status' in query) > 0
+					       OR position('FOR UPDATE' in query) > 0)`).Scan(&waiting); err != nil {
 					t.Fatalf("inspect settlement race locks: %v", err)
 				}
 				if waiting >= want {
@@ -449,7 +450,10 @@ func TestInvoicesE2E(t *testing.T) {
 		}
 		waitForLocks(1) // the first updater owns the row and is waiting at the test gate
 		go post()
-		waitForLocks(2) // the second updater has read 'owed' and is waiting on the same row
+		// The second request is blocked too: on the invoice lock (invoice-level payment) or the
+		// charge lock (per-charge payment), taken BEFORE it reads what is owed. It reads the
+		// settled ledger once the first commits, so it can never record money twice.
+		waitForLocks(2)
 
 		var unlocked bool
 		if err := gate.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, lockKey).Scan(&unlocked); err != nil || !unlocked {
