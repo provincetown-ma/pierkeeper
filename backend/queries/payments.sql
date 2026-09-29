@@ -266,13 +266,16 @@ ORDER BY p.created_at DESC, i.issued_at, c.created_at;
 SELECT COUNT(*) FROM payments;
 
 -- name: GetPaymentForRefundEmail :one
--- What the refund email needs about the payment itself; the covered lines come from
--- ListChargesForPayment. Read post-commit in its own tenant tx.
+-- The payment facts the refund email needs. ListChargesForPayment supplies the lines.
+-- The sender reads this after the refund commits, in its own tenant tx. The status guard
+-- matters: Stripe can move a refund back to failed, and RestorePaymentAfterFailedRefund
+-- then flips the payment to succeeded. If that lands first, this returns no row and the
+-- sender says nothing, so a boater never reads "Refund issued" for money that did not come back.
 SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
        u.email AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
-WHERE p.id = $1;
+WHERE p.id = $1 AND p.status = 'refunded';
 
 -- name: ListChargesForPayment :many
 -- Every line a payment settled (the convenience fee included — it was paid and refunded
@@ -286,10 +289,11 @@ WHERE c.payment_id = $1
 ORDER BY c.created_at, c.id;
 
 -- name: ListPaymentsForPermitRecord :many
--- Settled payments that touched a permit record (matched through its charges, by permit
--- id OR application id, like ListChargesForPermitRecord). Pending and failed attempts are
--- left out: they carry no user-facing state until the per-method payment slice.
+-- Settled payments that touched a permit record, matched through its charges by permit
+-- id OR application id (the ListChargesForPermitRecord pattern). The query omits pending
+-- and failed attempts: they carry no user-facing state until the per-method payment slice.
 -- DISTINCT ON collapses a payment that covered several of the record's lines to one row.
+-- The rows come back in id order; the caller sorts by time.
 SELECT DISTINCT ON (p.id)
        p.id, p.amount_cents, p.method, p.status, p.reference,
        p.created_at, p.succeeded_at, p.refunded_at,
@@ -304,7 +308,7 @@ LEFT JOIN identities fi ON fi.id = fu.identity_id
 WHERE p.status IN ('succeeded', 'refunded')
   AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
     OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
-ORDER BY p.id, p.created_at;
+ORDER BY p.id;
 
 -- name: ListRefundsForPermitRecord :many
 -- Refund attempts on the payments of a permit record. The composer decides which to show:

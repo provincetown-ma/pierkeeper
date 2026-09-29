@@ -294,7 +294,7 @@ SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
        u.email AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
-WHERE p.id = $1;
+WHERE p.id = $1 AND p.status = 'refunded';  -- a later refund-failed webhook can restore the ledger; then no row ⇒ no email
 
 -- name: ListChargesForPayment :many
 -- Every line a payment settled (the convenience fee included — it was paid and refunded
@@ -326,7 +326,7 @@ LEFT JOIN identities fi ON fi.id = fu.identity_id
 WHERE p.status IN ('succeeded', 'refunded')
   AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
     OR (sqlc.narg(application_id)::uuid IS NOT NULL AND c.application_id = sqlc.narg(application_id)))
-ORDER BY p.id, p.created_at;
+ORDER BY p.id; -- the caller sorts by time
 
 -- name: ListRefundsForPermitRecord :many
 -- Refund attempts on the payments of a permit record. The composer decides which to show:
@@ -442,10 +442,12 @@ package applications
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -471,6 +473,11 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 		lines, e = q.ListChargesForPayment(ctx, pgUUID(&paymentID))
 		return e
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The ledger moved on before we read it (a refund-failed webhook restored the
+		// payment). Saying nothing is the correct outcome, not an error.
+		return
+	}
 	if err != nil {
 		log.Printf("refund email: payment %s: %v", paymentID, err)
 		return

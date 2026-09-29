@@ -456,7 +456,7 @@ SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
        u.email AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
-WHERE p.id = $1
+WHERE p.id = $1 AND p.status = 'refunded'
 `
 
 type GetPaymentForRefundEmailRow struct {
@@ -467,8 +467,11 @@ type GetPaymentForRefundEmailRow struct {
 	HolderEmail  string    `json:"holder_email"`
 }
 
-// What the refund email needs about the payment itself; the covered lines come from
-// ListChargesForPayment. Read post-commit in its own tenant tx.
+// The payment facts the refund email needs. ListChargesForPayment supplies the lines.
+// The sender reads this after the refund commits, in its own tenant tx. The status guard
+// matters: Stripe can move a refund back to failed, and RestorePaymentAfterFailedRefund
+// then flips the payment to succeeded. If that lands first, this returns no row and the
+// sender says nothing, so a boater never reads "Refund issued" for money that did not come back.
 func (q *Queries) GetPaymentForRefundEmail(ctx context.Context, id uuid.UUID) (GetPaymentForRefundEmailRow, error) {
 	row := q.db.QueryRow(ctx, getPaymentForRefundEmail, id)
 	var i GetPaymentForRefundEmailRow
@@ -831,7 +834,7 @@ LEFT JOIN identities fi ON fi.id = fu.identity_id
 WHERE p.status IN ('succeeded', 'refunded')
   AND (($1::uuid IS NOT NULL AND c.permit_id = $1)
     OR ($2::uuid IS NOT NULL AND c.application_id = $2))
-ORDER BY p.id, p.created_at
+ORDER BY p.id
 `
 
 type ListPaymentsForPermitRecordParams struct {
@@ -852,10 +855,11 @@ type ListPaymentsForPermitRecordRow struct {
 	RefundedByName *string            `json:"refunded_by_name"`
 }
 
-// Settled payments that touched a permit record (matched through its charges, by permit
-// id OR application id, like ListChargesForPermitRecord). Pending and failed attempts are
-// left out: they carry no user-facing state until the per-method payment slice.
+// Settled payments that touched a permit record, matched through its charges by permit
+// id OR application id (the ListChargesForPermitRecord pattern). The query omits pending
+// and failed attempts: they carry no user-facing state until the per-method payment slice.
 // DISTINCT ON collapses a payment that covered several of the record's lines to one row.
+// The rows come back in id order; the caller sorts by time.
 func (q *Queries) ListPaymentsForPermitRecord(ctx context.Context, arg ListPaymentsForPermitRecordParams) ([]ListPaymentsForPermitRecordRow, error) {
 	rows, err := q.db.Query(ctx, listPaymentsForPermitRecord, arg.PermitID, arg.ApplicationID)
 	if err != nil {
