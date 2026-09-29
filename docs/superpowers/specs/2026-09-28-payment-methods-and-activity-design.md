@@ -112,9 +112,12 @@ $720.00 permit at 2.9% + $0.30 for card and 0.8% capped at $5.00 for bank, with 
 | Method | Fee | Town covers | **You pay** |
 |---|---|---|---|
 | Bank transfer | $5.00 | $5.00 | **$0.00** — total $720.00 |
-| Card | $21.82 | $10.00 | **$11.82** — total $731.82 |
+| Card | $21.52 | $10.00 | **$11.52** — total $731.52 |
 
-With no cap, both read **$0.00**. In pass-through, the town covers nothing and the two
+With no cap, both read **$0.00**. (Corrected 2026-09-29: the card share is $11.52, not $11.82. The payer's
+total is $731.52; Stripe takes $21.22 + $0.30 = $21.52 of it, so the town nets exactly $710.00 = $720 − the
+$10 it covers. The first version subtracted $10 from the pass-through fee, $21.82, which is Stripe's cut on a
+LARGER total and overcharges the payer by $0.30. `PayerFeeCents` and its invariant test are the authority.) In pass-through, the town covers nothing and the two
 columns become $5.00 and $21.82. The payer always sees their own responsibility per method
 before they commit to one.
 
@@ -147,7 +150,7 @@ fee can only be honest if the method is known **before** the Session exists.
 The payer therefore chooses on our invoice page first:
 
 > **Pay by bank** — no charge to you · takes 3–5 business days
-> **Pay by card** — $11.82 processing fee · settles immediately
+> **Pay by card** — $11.52 processing fee · settles immediately
 
 The figures come from the table above and change with the mode and the cap; the page never
 states a fee it has not calculated for that municipality, that method and that invoice.
