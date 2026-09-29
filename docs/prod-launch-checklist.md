@@ -329,6 +329,25 @@ reach the other.
       If it reads "Stripe needs more information", the requirements list on the same page says what.
 - [ ] **Card readiness is unchanged.** "Ready to accept payments ✓" shows the same before and after.
 
+### Bank payment lifecycle (ACH plan Task 5) — staging (test mode)
+
+Use Stripe's test bank details: routing `110000000`. Each test is on its own invoice.
+
+- [ ] **A bank payment that clears.** Pay an invoice by bank with account `000123456789`.
+      At once the invoice reads **paid** and the payment row reads `processing`
+      (`SELECT status FROM payments …`). A refund of it is refused with "Wait until the bank
+      payment clears before refunding it." When Stripe sends `async_payment_succeeded`
+      (test mode: minutes), the payment reads `succeeded` and the invoice stays paid.
+- [ ] **A bank payment that fails after it appeared paid.** Pay by bank with the failing
+      account `000111111116`. The invoice first reads **paid**; after
+      `async_payment_failed` it is **open** again with the fee owed, the bank processing
+      fee line void, the payment `failed` with `ach_failed_at` set, and the **permit still
+      active**. The holder gets "Your bank payment did not go through — <town>" (one
+      `email_messages` row, kind `payment_failed`); every active harbormaster gets "A bank
+      payment failed". Nothing is charged again until the holder pays.
+- [ ] **Re-send each event from the Stripe Dashboard** (Workbench → Events → Resend). Nothing
+      changes and no second email arrives.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

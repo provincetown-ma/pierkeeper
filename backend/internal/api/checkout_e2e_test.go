@@ -1428,6 +1428,321 @@ func TestCheckoutE2E(t *testing.T) {
 		}
 	}
 	setFees("absorb", nil)
+
+	// --- 16. the bank (ACH) lifecycle: paid at authorization, reversed if the bank returns it ---
+	// (A CARD attempt that completes unpaid stays pending: section 6 covers that.)
+	checkoutEvent := func(typ, sessionID, intent, invoiceID string, amount int, paymentStatus string) []byte {
+		return fmt.Appendf(nil,
+			`{"id":"evt_%s_%s","object":"event","type":%q,"account":%q,"data":{"object":{"id":%q,"payment_intent":%q,"payment_status":%q,"amount_total":%d,"currency":"usd","metadata":{"invoiceId":%q}}}}`,
+			typ, sessionID, typ, acctID, sessionID, intent, paymentStatus, amount, invoiceID)
+	}
+	type bankPayment struct {
+		ID, Status, Brand, Last4 string
+		Failed                   bool
+	}
+	paymentBySession := func(sessionID string) bankPayment {
+		t.Helper()
+		var p bankPayment
+		var brand, last4 *string
+		if err := e.superPool.QueryRow(ctx,
+			`SELECT id::text, status, card_brand, card_last4, ach_failed_at IS NOT NULL FROM payments WHERE stripe_checkout_session_id=$1`, sessionID).
+			Scan(&p.ID, &p.Status, &brand, &last4, &p.Failed); err != nil {
+			t.Fatalf("payment for %s: %v", sessionID, err)
+		}
+		if brand != nil {
+			p.Brand = *brand
+		}
+		if last4 != nil {
+			p.Last4 = *last4
+		}
+		return p
+	}
+	failedEmails := func() (holderMails, adminMails int) {
+		t.Helper()
+		if err := e.superPool.QueryRow(ctx,
+			`SELECT count(*) FROM email_messages WHERE kind='payment_failed' AND tenant_id=$1`, e.tenantID).Scan(&holderMails); err != nil {
+			t.Fatalf("count payment_failed emails: %v", err)
+		}
+		for _, m := range e.mail.to(e.adminEmail) {
+			if m.Subject == "A bank payment failed" {
+				adminMails++
+			}
+		}
+		return holderMails, adminMails
+	}
+	startBank := func(c *client, invID string, amount int) string {
+		t.Helper()
+		body := obj("method", "us_bank_account")
+		if amount > 0 {
+			body["amountCents"] = amount
+		}
+		var st struct {
+			SessionId string `json:"sessionId"`
+		}
+		r := c.post("/api/v1/invoices/"+invID+"/checkout", body)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("bank checkout %s: %d", invID, r.StatusCode)
+		}
+		decode(t, r, &st)
+		return st.SessionId
+	}
+	setFees("pass_through", nil)
+	bankFee := func(subtotal int) int {
+		return finance.PayerFeeCents(finance.MethodBank, subtotal, policy("pass_through", nil))
+	}
+
+	// 16a. whole balance: completed + unpaid → the ledger is PAID now, the payment processing.
+	holderB := mkUser("pay-bank@x.test")
+	invB := grantTo(holderB, priced, "PAY-B")
+	sessB := startBank(holderB, invB.ID, 0)
+	amountB := 35000 + bankFee(35000)
+	e.fakeStripe.SetBankPayment("pi_bank_ok", "6789")
+	completedB := checkoutEvent("checkout.session.completed", sessB, "pi_bank_ok", invB.ID, amountB, "unpaid")
+	if c := postWebhook(t, e, completedB); c != http.StatusOK {
+		t.Fatalf("bank completed: want 200, got %d", c)
+	}
+	var bInv apiInvoice
+	decode(t, holderB.get("/api/v1/invoices/"+invB.ID), &bInv)
+	if bInv.Status != "paid" || bInv.BalanceCents != 0 {
+		t.Fatalf("an authorized bank payment counts as paid: %+v", bInv)
+	}
+	for _, c := range bInv.Charges {
+		if c.Status != "paid" || c.Method != "us_bank_account" || c.PaymentID == nil {
+			t.Fatalf("every line is paid by the bank payment: %+v", c)
+		}
+	}
+	pB := paymentBySession(sessB)
+	if pB.Status != "processing" || pB.Brand != "us_bank_account" || pB.Last4 != "6789" || pB.Failed {
+		t.Fatalf("the bank payment is processing and names its account: %+v", pB)
+	}
+	var pollB struct {
+		Status string `json:"status"`
+	}
+	decode(t, holderB.get("/api/v1/checkout/status?session="+sessB), &pollB)
+	if pollB.Status != "processing" {
+		t.Fatalf("status poll while clearing: %q", pollB.Status)
+	}
+	// Re-delivery changes nothing.
+	if c := postWebhook(t, e, completedB); c != http.StatusOK {
+		t.Fatalf("re-delivered bank completed: %d", c)
+	}
+	decode(t, holderB.get("/api/v1/invoices/"+invB.ID), &bInv)
+	if bInv.Status != "paid" || len(bInv.Charges) != 2 || paymentBySession(sessB).Status != "processing" {
+		t.Fatalf("re-delivery must not change a processing payment: %+v", bInv)
+	}
+	// Nothing is owed, so no second payment can start while the first is clearing.
+	if r := holderB.post("/api/v1/invoices/"+invB.ID+"/checkout", obj("method", "us_bank_account")); r.StatusCode != http.StatusConflict {
+		t.Fatalf("a second payment while clearing: want 409, got %d", r.StatusCode)
+	}
+	// A refund must wait until the bank clears the debit: Stripe cannot refund it yet.
+	rr := admin.post("/api/v1/admin/payments/"+pB.ID+"/refund", nil)
+	if rr.StatusCode != http.StatusConflict {
+		t.Fatalf("refund while clearing: want 409, got %d", rr.StatusCode)
+	}
+	var clearing struct {
+		Message string `json:"message"`
+	}
+	decode(t, rr, &clearing)
+	if clearing.Message != "Wait until the bank payment clears before refunding it." {
+		t.Fatalf("refund-while-clearing message: %q", clearing.Message)
+	}
+	var permitB string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='PAY-B'`).Scan(&permitB); err != nil {
+		t.Fatalf("permit PAY-B: %v", err)
+	}
+	rp = admin.post("/api/v1/admin/permits/"+permitB+"/refund", obj("cancelPermit", true))
+	if rp.StatusCode != http.StatusConflict {
+		t.Fatalf("permit refund while clearing: want 409, got %d", rp.StatusCode)
+	}
+	decode(t, rp, &clearing)
+	if clearing.Message != "Wait until the bank payment clears before refunding it." {
+		t.Fatalf("permit-refund-while-clearing message: %q", clearing.Message)
+	}
+	var permitBStatus string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE id=$1`, permitB).Scan(&permitBStatus); err != nil || permitBStatus != "active" {
+		t.Fatalf("a refused refund-and-cancel must not revoke: %q %v", permitBStatus, err)
+	}
+	// The bank clears it: the payment succeeds, the ledger stays as it is.
+	succeededB := checkoutEvent("checkout.session.async_payment_succeeded", sessB, "pi_bank_ok", invB.ID, amountB, "paid")
+	for i := 0; i < 2; i++ { // the second delivery is a re-delivery and changes nothing
+		if c := postWebhook(t, e, succeededB); c != http.StatusOK {
+			t.Fatalf("async succeeded (delivery %d): %d", i+1, c)
+		}
+		var clearedAt *string
+		if err := e.superPool.QueryRow(ctx, `SELECT succeeded_at::text FROM payments WHERE id=$1`, pB.ID).Scan(&clearedAt); err != nil || clearedAt == nil {
+			t.Fatalf("a cleared payment records when: %v %v", clearedAt, err)
+		}
+		decode(t, holderB.get("/api/v1/invoices/"+invB.ID), &bInv)
+		if p := paymentBySession(sessB); p.Status != "succeeded" || bInv.Status != "paid" || len(bInv.Charges) != 2 {
+			t.Fatalf("after the bank clears (delivery %d): payment %+v invoice %+v", i+1, p, bInv)
+		}
+	}
+	// A late failure event for a cleared payment changes nothing and emails no one.
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.async_payment_failed", sessB, "pi_bank_ok", invB.ID, amountB, "unpaid")); c != http.StatusOK {
+		t.Fatalf("stale failure: %d", c)
+	}
+	if h, a := failedEmails(); h != 0 || a != 0 || paymentBySession(sessB).Status != "succeeded" {
+		t.Fatalf("a stale failure must not reverse a cleared payment: holder=%d admin=%d", h, a)
+	}
+
+	// 16b. the bank returns the debit AFTER it counted as paid.
+	holderF := mkUser("pay-bank-fail@x.test")
+	invF := grantTo(holderF, priced, "PAY-BF")
+	sessF := startBank(holderF, invF.ID, 0)
+	amountF := 35000 + bankFee(35000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessF, "pi_bank_fail", invF.ID, amountF, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank completed (to fail): %d", c)
+	}
+	var fInv apiInvoice
+	decode(t, holderF.get("/api/v1/invoices/"+invF.ID), &fInv)
+	if fInv.Status != "paid" {
+		t.Fatalf("the bank payment first appears paid: %+v", fInv)
+	}
+	pF := paymentBySession(sessF)
+	failedF := checkoutEvent("checkout.session.async_payment_failed", sessF, "pi_bank_fail", invF.ID, amountF, "unpaid")
+	for i := 0; i < 2; i++ { // the second delivery is a re-delivery: no ledger change, no email
+		if c := postWebhook(t, e, failedF); c != http.StatusOK {
+			t.Fatalf("async failed (delivery %d): %d", i+1, c)
+		}
+		decode(t, holderF.get("/api/v1/invoices/"+invF.ID), &fInv)
+		if fInv.Status != "open" || fInv.BalanceCents != 35000 {
+			t.Fatalf("the fee is owed again on the same invoice (delivery %d): %+v", i+1, fInv)
+		}
+		owedLines, voidFees := 0, 0
+		for _, c := range fInv.Charges {
+			switch {
+			case c.Kind == "convenience_fee":
+				if c.Status != "void" {
+					t.Fatalf("the failed payment's fee line is void: %+v", c)
+				}
+				voidFees++
+			case c.Status == "owed":
+				owedLines++
+				// The owed line keeps the link to the failed payment (the queue reads it).
+				if c.PaymentID == nil || *c.PaymentID != pF.ID || c.Method != "" {
+					t.Fatalf("the owed line links the failed payment and names no method: %+v", c)
+				}
+			default:
+				t.Fatalf("unexpected line after the failure: %+v", c)
+			}
+		}
+		if owedLines != 1 || voidFees != 1 {
+			t.Fatalf("one owed line and one void fee: owed=%d void=%d", owedLines, voidFees)
+		}
+		if p := paymentBySession(sessF); p.Status != "failed" || !p.Failed {
+			t.Fatalf("the payment is failed with ach_failed_at: %+v", p)
+		}
+		var permitFStatus string
+		if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE permit_number='PAY-BF'`).Scan(&permitFStatus); err != nil || permitFStatus != "active" {
+			t.Fatalf("the permit stays issued: %q %v", permitFStatus, err)
+		}
+		if h, a := failedEmails(); h != 1 || a != 1 {
+			t.Fatalf("exactly one holder and one harbormaster email (delivery %d): holder=%d admin=%d", i+1, h, a)
+		}
+	}
+	var failedTo string
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT recipient_email FROM email_messages WHERE kind='payment_failed' AND tenant_id=$1`, e.tenantID).Scan(&failedTo); err != nil || failedTo != "pay-bank-fail@x.test" {
+		t.Fatalf("the holder is emailed: %q %v", failedTo, err)
+	}
+	holderMail := e.mail.to("pay-bank-fail@x.test")
+	last := holderMail[len(holderMail)-1]
+	if !strings.Contains(last.TextBody, "did not go through") || !strings.Contains(last.TextBody, "$350.00 is due again") ||
+		!strings.Contains(last.TextBody, "/invoices/"+invF.ID) {
+		t.Fatalf("holder email body:\n%s", last.TextBody)
+	}
+	// Nothing is charged again automatically: no new attempt exists for the invoice.
+	var liveAttempts int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM payments WHERE checkout_invoice_id=$1 AND status IN ('pending','processing')`, invF.ID).Scan(&liveAttempts); err != nil || liveAttempts != 0 {
+		t.Fatalf("no automatic retry: %d %v", liveAttempts, err)
+	}
+	// The holder pays again by their own action; the new payment takes over the line.
+	var cardF struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderF.post("/api/v1/invoices/"+invF.ID+"/checkout", nil), &cardF)
+	cardFee := finance.PayerFeeCents(finance.MethodCard, 35000, policy("pass_through", nil))
+	if c := postWebhook(t, e, completed(cardF.SessionId, "pi_after_bank_fail", invF.ID, 35000+cardFee, "paid")); c != http.StatusOK {
+		t.Fatalf("pay again by card: %d", c)
+	}
+	decode(t, holderF.get("/api/v1/invoices/"+invF.ID), &fInv)
+	if fInv.Status != "paid" {
+		t.Fatalf("paid again: %+v", fInv)
+	}
+	for _, c := range fInv.Charges {
+		if c.Status == "paid" && (c.PaymentID == nil || *c.PaymentID == pF.ID) {
+			t.Fatalf("the new payment owns the line it paid: %+v", c)
+		}
+	}
+
+	// 16c. a part-payment by bank that fails: only the part is owed again.
+	holderPF := mkUser("pay-bank-part@x.test")
+	invPF := grantTo(holderPF, priced, "PAY-BP")
+	sessPF := startBank(holderPF, invPF.ID, 10000)
+	amountPF := 10000 + bankFee(10000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessPF, "pi_bank_part", invPF.ID, amountPF, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank part completed: %d", c)
+	}
+	var pfInv apiInvoice
+	decode(t, holderPF.get("/api/v1/invoices/"+invPF.ID), &pfInv)
+	if pfInv.Status != "open" || pfInv.BalanceCents != 25000 || sumBy(pfInv, "paid") != 10000 {
+		t.Fatalf("a bank part-payment counts as paid for the part: %+v", pfInv)
+	}
+	pPF := paymentBySession(sessPF)
+	if pPF.Status != "processing" {
+		t.Fatalf("the part payment is processing: %+v", pPF)
+	}
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.async_payment_failed", sessPF, "pi_bank_part", invPF.ID, amountPF, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank part failed: %d", c)
+	}
+	decode(t, holderPF.get("/api/v1/invoices/"+invPF.ID), &pfInv)
+	if pfInv.Status != "open" || pfInv.BalanceCents != 35000 || sumBy(pfInv, "owed") != 35000 || sumBy(pfInv, "paid") != 0 {
+		t.Fatalf("only the part is owed again: %+v", pfInv)
+	}
+	reowedPart, remainder := 0, 0
+	for _, c := range pfInv.Charges {
+		if c.Kind == "convenience_fee" {
+			if c.Status != "void" {
+				t.Fatalf("the part payment's fee is void: %+v", c)
+			}
+			continue
+		}
+		if c.PaymentID != nil && *c.PaymentID == pPF.ID {
+			reowedPart += c.AmountCents
+		} else {
+			remainder += c.AmountCents
+		}
+	}
+	if reowedPart != 10000 || remainder != 25000 {
+		t.Fatalf("the re-owed part links the failed payment, the remainder is unchanged: part=%d rest=%d", reowedPart, remainder)
+	}
+	if h, a := failedEmails(); h != 2 || a != 2 {
+		t.Fatalf("the part failure emails once each: holder=%d admin=%d", h, a)
+	}
+
+	// 16d. the failure arrives BEFORE the completion (Stripe does not order events): the
+	// pending attempt fails as before, nothing was paid, nobody is emailed, and the late
+	// completion changes nothing.
+	holderE := mkUser("pay-bank-early@x.test")
+	invE := grantTo(holderE, priced, "PAY-BE")
+	sessE := startBank(holderE, invE.ID, 0)
+	amountE := 35000 + bankFee(35000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.async_payment_failed", sessE, "pi_bank_early", invE.ID, amountE, "unpaid")); c != http.StatusOK {
+		t.Fatalf("early failure: %d", c)
+	}
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessE, "pi_bank_early", invE.ID, amountE, "unpaid")); c != http.StatusOK {
+		t.Fatalf("late completion: %d", c)
+	}
+	var eInv apiInvoice
+	decode(t, holderE.get("/api/v1/invoices/"+invE.ID), &eInv)
+	if p := paymentBySession(sessE); p.Status != "failed" || p.Failed || eInv.Status != "open" || eInv.BalanceCents != 35000 {
+		t.Fatalf("an early failure fails the pending attempt only: payment %+v invoice %+v", p, eInv)
+	}
+	if h, a := failedEmails(); h != 2 || a != 2 {
+		t.Fatalf("a pending failure emails no one: holder=%d admin=%d", h, a)
+	}
+	setFees("absorb", nil)
 }
 
 // postWebhook delivers a signed Stripe event to the test server's webhook endpoint,

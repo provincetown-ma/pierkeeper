@@ -267,10 +267,11 @@ func (e ChargeStatus) Valid() bool {
 
 // Defines values for CheckoutStatusStatus.
 const (
-	CheckoutStatusStatusFailed    CheckoutStatusStatus = "failed"
-	CheckoutStatusStatusPending   CheckoutStatusStatus = "pending"
-	CheckoutStatusStatusRefunded  CheckoutStatusStatus = "refunded"
-	CheckoutStatusStatusSucceeded CheckoutStatusStatus = "succeeded"
+	CheckoutStatusStatusFailed     CheckoutStatusStatus = "failed"
+	CheckoutStatusStatusPending    CheckoutStatusStatus = "pending"
+	CheckoutStatusStatusProcessing CheckoutStatusStatus = "processing"
+	CheckoutStatusStatusRefunded   CheckoutStatusStatus = "refunded"
+	CheckoutStatusStatusSucceeded  CheckoutStatusStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the CheckoutStatusStatus enum.
@@ -279,6 +280,8 @@ func (e CheckoutStatusStatus) Valid() bool {
 	case CheckoutStatusStatusFailed:
 		return true
 	case CheckoutStatusStatusPending:
+		return true
+	case CheckoutStatusStatusProcessing:
 		return true
 	case CheckoutStatusStatusRefunded:
 		return true
@@ -1854,11 +1857,13 @@ type CheckoutStatus struct {
 	AmountCents int `json:"amountCents"`
 
 	// InvoiceId the invoice this Checkout attempt priced
-	InvoiceId *openapi_types.UUID  `json:"invoiceId,omitempty"`
-	Status    CheckoutStatusStatus `json:"status"`
+	InvoiceId *openapi_types.UUID `json:"invoiceId,omitempty"`
+
+	// Status processing = a bank payment was authorized and counts as paid; the bank has not cleared it yet
+	Status CheckoutStatusStatus `json:"status"`
 }
 
-// CheckoutStatusStatus defines model for CheckoutStatus.Status.
+// CheckoutStatusStatus processing = a bank payment was authorized and counts as paid; the bank has not cleared it yet
 type CheckoutStatusStatus string
 
 // ConnectRequest defines model for ConnectRequest.
@@ -10611,12 +10616,18 @@ func (response RefundPayment404Response) VisitRefundPaymentResponse(w http.Respo
 	return nil
 }
 
-type RefundPayment409Response struct {
-}
+type RefundPayment409JSONResponse ErrorResponse
 
-func (response RefundPayment409Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+func (response RefundPayment409JSONResponse) VisitRefundPaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RefundPayment503Response struct {

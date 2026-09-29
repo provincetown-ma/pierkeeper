@@ -24,6 +24,9 @@ var (
 	// ErrPaymentSpansPermits: a payment on this permit also paid for another permit, so a
 	// refund "from this permit" would refund the other one too. Refund it from the invoice.
 	ErrPaymentSpansPermits = errors.New("payment also paid for another permit")
+	// ErrPaymentClearing: a bank payment counts as paid but the bank has not cleared it yet.
+	// Stripe cannot refund an uncleared debit, so the refund waits (→ 409).
+	ErrPaymentClearing = errors.New("the bank payment has not cleared yet")
 )
 
 type preparedRefund struct {
@@ -60,6 +63,9 @@ func (s *Service) RefundPayment(ctx context.Context, tid, paymentID, adminID uui
 		}
 		if err != nil {
 			return err
+		}
+		if p.Status == "processing" {
+			return ErrPaymentClearing
 		}
 		if p.Status != "succeeded" {
 			return ErrNotRefundable
@@ -430,6 +436,9 @@ func (s *Service) PermitsForRefund(ctx context.Context, tid, paymentID uuid.UUID
 		if err != nil {
 			return err
 		}
+		if p.Status == "processing" {
+			return ErrPaymentClearing
+		}
 		if p.Status != "succeeded" {
 			return ErrNotRefundable
 		}
@@ -469,7 +478,8 @@ type RefundablePayment struct {
 }
 
 // PaymentsForPermitRefund returns the payments that paid for a permit, for "revoke and
-// refund". It refuses BEFORE the caller revokes anything: an online payment needs a
+// refund". It refuses BEFORE the caller revokes anything: a bank payment still clearing
+// cannot be refunded yet (ErrPaymentClearing), an online payment needs a
 // configured provider, and an online payment with a partial dashboard refund cannot be
 // refunded whole.
 func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uuid.UUID) ([]RefundablePayment, error) {
@@ -480,6 +490,9 @@ func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uui
 			return err
 		}
 		for _, r := range rows {
+			if r.Status == "processing" {
+				return ErrPaymentClearing
+			}
 			if busy, err := q.PaymentHasPendingCheckout(ctx, pgUUIDv(r.ID)); err != nil {
 				return err
 			} else if busy {

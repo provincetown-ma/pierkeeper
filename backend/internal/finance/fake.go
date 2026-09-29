@@ -406,3 +406,9 @@ func (f *FakeProvider) SetPaymentCard(paymentIntentID string, card PaymentCard) 
 	}
 	f.cards[paymentIntentID] = card
 }
+
+// SetBankPayment makes the fake report a bank (ACH) debit for one payment intent, as Stripe
+// does in payment_method_details.us_bank_account.
+func (f *FakeProvider) SetBankPayment(paymentIntentID, last4 string) {
+	f.SetPaymentCard(paymentIntentID, PaymentCard{Brand: MethodBank, Last4: last4})
+}

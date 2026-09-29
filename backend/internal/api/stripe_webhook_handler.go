@@ -82,15 +82,16 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		var err error
 		switch string(event.Type) {
 		case "checkout.session.completed", "checkout.session.async_payment_succeeded":
-			// Checkout completion is not proof of funds for delayed methods. Sessions are
-			// explicitly card-only, and this check remains as defense in depth.
-			if sess.PaymentStatus != "paid" {
-				log.Printf("stripe webhook: %s %s is not paid (%q); leaving pending", event.Type, sess.ID, sess.PaymentStatus)
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			err = s.finance.SettleCheckout(r.Context(), tid, event.Account, sess.ID, sess.PaymentIntent, paymentID, invoiceID, sess.AmountTotal, sess.Currency)
-		case "checkout.session.async_payment_failed", "checkout.session.expired":
+			// The service decides by payment_status and the attempt's method: "paid" settles
+			// (or clears a processing bank debit); a bank attempt completing "unpaid" is an
+			// authorized debit that counts as paid (processing); a card attempt completing
+			// "unpaid" stays pending.
+			err = s.finance.SettleCheckout(r.Context(), tid, event.Account, sess.ID, sess.PaymentIntent, paymentID, invoiceID, sess.AmountTotal, sess.Currency, sess.PaymentStatus)
+		case "checkout.session.async_payment_failed":
+			// A pending attempt fails as before. A processing bank debit that the bank
+			// returned is reversed: its lines are owed again and both parties are emailed.
+			err = s.finance.FailAsyncPayment(r.Context(), tid, event.Account, sess.ID, sess.PaymentIntent, paymentID, invoiceID)
+		case "checkout.session.expired":
 			err = s.finance.FailCheckout(r.Context(), tid, event.Account, sess.ID, paymentID, invoiceID)
 		}
 		if err != nil {

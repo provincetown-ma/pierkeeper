@@ -31,3 +31,17 @@ func TestNotifyRefundedFiresOnlyWhenApplied(t *testing.T) {
 		t.Fatalf("applied=true must notify once with the payment id, got %v", got)
 	}
 }
+
+// SetBankFailureNotifier stores the notifier FailAsyncPayment calls after a reversal commits.
+func TestSetBankFailureNotifier(t *testing.T) {
+	s := &Service{}
+	if s.onBankFailed != nil {
+		t.Fatal("an unwired service has no bank-failure notifier")
+	}
+	called := 0
+	s.SetBankFailureNotifier(func(context.Context, uuid.UUID, uuid.UUID) { called++ })
+	s.onBankFailed(context.Background(), uuid.New(), uuid.New())
+	if called != 1 {
+		t.Fatalf("notifier calls: %d", called)
+	}
+}

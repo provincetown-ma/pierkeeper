@@ -30,15 +30,16 @@ type PaymentProvider interface {
 	// idempotency key is the durable refund-attempt id, so a retry after a lost
 	// provider response recovers the original refund and its authoritative status.
 	CreateRefund(ctx context.Context, req RefundRequest) (Refund, error)
-	// PaymentCard reads which card paid a payment intent (its brand and last four), from the
-	// intent's latest charge on the connected account. A Link payment has no card number to
-	// show, so it returns brand "link" and an empty last four.
+	// PaymentCard reads what paid a payment intent (its brand and last four), from the
+	// intent's latest charge on the connected account. A bank debit returns brand
+	// "us_bank_account" and the bank account's last four. A Link payment has no card number
+	// to show, so it returns brand "link" and an empty last four.
 	PaymentCard(ctx context.Context, accountID, paymentIntentID string) (PaymentCard, error)
 }
 
 // PaymentCard is the card that paid, as a payer recognizes it.
 type PaymentCard struct {
-	Brand string // "visa", "mastercard", "amex", …, or "link"
+	Brand string // "visa", "mastercard", "amex", …, "us_bank_account", or "link"
 	Last4 string // "" when the method has no card number to show
 }
 

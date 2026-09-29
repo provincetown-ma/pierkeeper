@@ -3283,8 +3283,11 @@ export interface components {
             settles: "immediately" | "in up to 4 business days";
         };
         CheckoutStatus: {
-            /** @enum {string} */
-            status: "pending" | "succeeded" | "failed" | "refunded";
+            /**
+             * @description processing = a bank payment was authorized and counts as paid; the bank has not cleared it yet
+             * @enum {string}
+             */
+            status: "pending" | "processing" | "succeeded" | "failed" | "refunded";
             amountCents: number;
             /**
              * Format: uuid
@@ -8341,12 +8344,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not refundable */
+            /** @description not refundable now: already refunded, needs reconciliation, an online payment is in progress on the invoice, or a bank payment has not cleared (the message says which) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description payments not configured on the server */
             503: {

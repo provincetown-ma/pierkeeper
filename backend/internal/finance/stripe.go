@@ -204,6 +204,9 @@ func (p *StripeProvider) PaymentCard(ctx context.Context, accountID, paymentInte
 	switch {
 	case d.Card != nil:
 		return PaymentCard{Brand: string(d.Card.Brand), Last4: d.Card.Last4}, nil
+	case d.USBankAccount != nil:
+		// A bank (ACH) debit: the brand names the instrument, the last four are the account's.
+		return PaymentCard{Brand: MethodBank, Last4: d.USBankAccount.Last4}, nil
 	case d.Link != nil:
 		return PaymentCard{Brand: "link"}, nil
 	}

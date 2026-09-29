@@ -200,12 +200,19 @@ func (s *Server) RefundPayment(ctx context.Context, req RefundPaymentRequestObje
 func refundErrorResponse(err error) RefundPaymentResponseObject {
 	switch {
 	case errors.Is(err, billing.ErrCheckoutPending):
-		return RefundPayment409Response{}
+		return RefundPayment409JSONResponse{Message: "An online payment is in progress on this invoice. Try again when it finishes."}
+	case errors.Is(err, finance.ErrPaymentClearing):
+		return RefundPayment409JSONResponse{Message: "Wait until the bank payment clears before refunding it."}
 	case errors.Is(err, finance.ErrPaymentNotFound):
 		return RefundPayment404Response{}
-	case errors.Is(err, finance.ErrNotRefundable), errors.Is(err, finance.ErrRefundFailed),
-		errors.Is(err, finance.ErrRefundReconciliationRequired), errors.Is(err, finance.ErrPaymentsUnavailable):
-		return RefundPayment409Response{}
+	case errors.Is(err, finance.ErrNotRefundable):
+		return RefundPayment409JSONResponse{Message: "This payment cannot be refunded. It may already be refunded, or partly refunded in Stripe."}
+	case errors.Is(err, finance.ErrRefundFailed):
+		return RefundPayment409JSONResponse{Message: "Stripe did not accept the refund. Try again."}
+	case errors.Is(err, finance.ErrRefundReconciliationRequired):
+		return RefundPayment409JSONResponse{Message: "An earlier refund of this payment is unresolved. Check it in Stripe."}
+	case errors.Is(err, finance.ErrPaymentsUnavailable):
+		return RefundPayment409JSONResponse{Message: "This harbor cannot take online payments now."}
 	case errors.Is(err, finance.ErrNotConfigured):
 		return RefundPayment503Response{}
 	}

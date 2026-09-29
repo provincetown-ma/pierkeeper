@@ -583,6 +583,8 @@ func (s *Server) revokeOrRefundPermit(ctx context.Context, tid, permitID, admin 
 		switch {
 		case errors.Is(err, finance.ErrNotConfigured):
 			return RevokeResult{}, 503, "A card payment needs refunding, but online payments are not configured.", nil
+		case errors.Is(err, finance.ErrPaymentClearing):
+			return RevokeResult{}, 409, "Wait until the bank payment clears before refunding it.", nil
 		case errors.Is(err, finance.ErrNotRefundable):
 			return RevokeResult{}, 409, "A payment on this permit was partly refunded in Stripe. Finish that refund in Stripe first.", nil
 		case errors.Is(err, billing.ErrCheckoutPending):

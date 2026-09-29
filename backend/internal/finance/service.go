@@ -53,6 +53,9 @@ type Service struct {
 	// because that package owns applicant email (the mirror of SetCardPaymentsAvailable).
 	// Nil means no-op. If the notifier fails, nothing re-sends it: the ledger is the record.
 	onRefunded func(ctx context.Context, tenantID, paymentID uuid.UUID)
+	// The service calls onBankFailed after the transaction that reversed a returned bank
+	// debit commits, once per reversal (the holder and harbormaster emails). Nil means no-op.
+	onBankFailed func(ctx context.Context, tenantID, paymentID uuid.UUID)
 }
 
 func NewService(store *db.Store, provider PaymentProvider) *Service {
@@ -63,6 +66,13 @@ func NewService(store *db.Store, provider PaymentProvider) *Service {
 // email). It runs post-commit and best-effort: it can never roll money back.
 func (s *Service) SetRefundNotifier(fn func(ctx context.Context, tenantID, paymentID uuid.UUID)) {
 	s.onRefunded = fn
+}
+
+// SetBankFailureNotifier wires what happens after a bank payment that counted as paid is
+// returned by the bank (the "bank payment failed" emails). It runs post-commit and
+// best-effort, and only for the event that made the change, never for a re-delivery.
+func (s *Service) SetBankFailureNotifier(fn func(ctx context.Context, tenantID, paymentID uuid.UUID)) {
+	s.onBankFailed = fn
 }
 
 // notifyRefunded is the nil-safe, applied-gated call. Callers pass the `applied` result of

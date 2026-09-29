@@ -1342,7 +1342,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown payment }
-        "409": { description: not refundable }
+        "409": { description: "not refundable now: already refunded, needs reconciliation, an online payment is in progress on the invoice, or a bank payment has not cleared (the message says which)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "503": { description: payments not configured on the server }
   /admin/invoices:
     get:
@@ -2615,7 +2615,7 @@ components:
       type: object
       required: [status, amountCents]
       properties:
-        status: { type: string, enum: [pending, succeeded, failed, refunded] }
+        status: { type: string, enum: [pending, processing, succeeded, failed, refunded], description: "processing = a bank payment was authorized and counts as paid; the bank has not cleared it yet" }
         amountCents: { type: integer }
         invoiceId: { type: string, format: uuid, nullable: true, description: "the invoice this Checkout attempt priced" }
     Invoice:

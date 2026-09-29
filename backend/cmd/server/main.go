@@ -117,6 +117,9 @@ func main() {
 	// A payment that comes back in full emails the holder. Fires after the commit, never
 	// inside it. A refund from the Stripe dashboard takes this path too (via the webhook).
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
+	// A bank payment that counted as paid and was then returned by the bank emails the
+	// holder (the fee is owed again) and the harbormasters. After the commit, once.
+	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
 	// Fill the card (brand + last four) of card payments taken before it was recorded.
 	go financesvc.BackfillPaymentCards(context.Background())
 

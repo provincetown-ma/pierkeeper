@@ -167,6 +167,56 @@ UPDATE payments SET status='succeeded', succeeded_at=now(), stripe_payment_inten
   checkout_invoice_id=COALESCE(checkout_invoice_id, $3)
 WHERE id=$1 AND status='pending';
 
+-- name: MarkPaymentProcessing :execrows
+-- A bank (ACH) debit was authorized: Checkout completed with payment_status=unpaid. The
+-- ledger counts it as paid now (the harbormaster's rule), and the payment waits here until
+-- the bank clears or returns it. Guarded to 'pending' so a re-delivered event no-ops.
+UPDATE payments SET status='processing', stripe_payment_intent_id=$2,
+  checkout_invoice_id=COALESCE(checkout_invoice_id, $3)
+WHERE id=$1 AND status='pending';
+
+-- name: MarkPaymentCleared :execrows
+-- The bank cleared a processing debit. The ledger is already paid, so only the payment
+-- changes. Guarded to 'processing' so a re-delivered event no-ops.
+UPDATE payments SET status='succeeded', succeeded_at=now()
+WHERE id=$1 AND status='processing';
+
+-- name: MarkBankPaymentFailed :execrows
+-- The bank returned a debit that the ledger already counted as paid. Guarded to
+-- 'processing': 0 rows means a re-delivered event, and the caller then does nothing.
+UPDATE payments SET status='failed', ach_failed_at=now()
+WHERE id=$1 AND status='processing';
+
+-- name: ReowePaymentCharges :many
+-- A returned bank debit puts what it paid back on the same invoice as owed. payment_id
+-- stays: it links the owed line to the failed payment (the queue reads it), and a later
+-- payment overwrites it. A line of a permit the harbormaster revoked meanwhile becomes void
+-- instead, because revoking clears what the permit owes. The fee line is handled apart.
+UPDATE charges c
+SET status = CASE WHEN EXISTS (
+      SELECT 1 FROM permits pm WHERE pm.id = c.permit_id AND pm.status = 'revoked'
+    ) THEN 'void' ELSE 'owed' END,
+    method = '', reference = '', paid_at = NULL, recorded_by = NULL
+WHERE c.payment_id = $1 AND c.status = 'paid' AND c.kind <> 'convenience_fee'
+RETURNING c.invoice_id;
+
+-- name: VoidPaidFeeChargeForPayment :many
+-- The processing fee of a returned bank debit: the payer never paid it, and the next payment
+-- prices its own fee, so it is void, not owed.
+UPDATE charges SET status = 'void', method = '', reference = '', paid_at = NULL
+WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'paid'
+RETURNING invoice_id;
+
+-- name: GetFailedBankPaymentForEmail :one
+-- The facts for the two "bank payment failed" emails. Read after the reversal commits.
+-- The status guard means a payment that is not a returned bank debit sends nothing.
+SELECT p.id, p.amount_cents, p.holder_user_id, u.email AS holder_email,
+       ident.display_name AS holder_name
+FROM payments p
+JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE p.id = $1 AND p.status = 'failed' AND p.ach_failed_at IS NOT NULL;
+
 -- name: MarkPaymentFailed :execrows
 UPDATE payments SET status='failed', checkout_invoice_id=COALESCE(checkout_invoice_id, $2)
 WHERE id=$1 AND status='pending';
@@ -288,6 +338,7 @@ WHERE p.id = $1 AND p.status = 'refunded';
 -- too), with the invoice reference parts. A pre-invoice charge has no invoice, hence the
 -- LEFT JOIN and the COALESCE (0 = no invoice).
 SELECT c.description, c.amount_cents, c.invoice_id, c.permit_id, c.application_id,
+       c.status, c.kind,
        COALESCE(i.invoice_number, 0)::int AS invoice_number, i.issued_at
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
@@ -372,11 +423,12 @@ SELECT DISTINCT permit_id::uuid AS permit_id FROM charges
 WHERE payment_id = $1 AND permit_id IS NOT NULL;
 
 -- name: ListRefundablePaymentsForPermit :many
--- The succeeded payments that paid for a permit ("revoke and refund" refunds each in full).
-SELECT DISTINCT p.id, p.amount_cents, p.method, p.channel
+-- The payments that paid for a permit ("revoke and refund" refunds each in full). A bank
+-- payment still clearing is listed too, so the caller refuses it instead of skipping it.
+SELECT DISTINCT p.id, p.amount_cents, p.method, p.channel, p.status
 FROM payments p
 JOIN charges c ON c.payment_id = p.id
-WHERE c.permit_id = $1 AND p.status = 'succeeded';
+WHERE c.permit_id = $1 AND p.status IN ('succeeded','processing');
 
 -- name: SetPaymentAppliedCents :exec
 -- Records that a payment pays PART of its invoice (see migration 0069).
@@ -446,11 +498,12 @@ SELECT EXISTS (
 UPDATE payments SET card_brand = sqlc.arg(card_brand), card_last4 = sqlc.narg(card_last4)
 WHERE id = sqlc.arg(id) AND card_brand IS NULL;
 
--- name: ListCardPaymentsMissingDetails :many
--- Settled online payments whose card is not known yet (taken before migration 0070, or a
--- fetch that failed). The server fills them on start.
+-- name: ListOnlinePaymentsMissingDetails :many
+-- Settled online payments (card or bank) whose instrument is not known yet (taken before
+-- migration 0070, or a fetch that failed). A bank payment that is still clearing counts:
+-- the ledger already shows it paid. The server fills them on start.
 SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
-WHERE channel = 'online' AND status IN ('succeeded','refunded')
+WHERE channel = 'online' AND status IN ('processing','succeeded','refunded')
   AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
 ORDER BY created_at
 LIMIT 200;

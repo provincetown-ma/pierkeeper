@@ -647,10 +647,17 @@ func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID
 	return out, err
 }
 
-// SettleCheckout records a paid session after proving Stripe's amount/currency and the
+// SettleCheckout records a completed session after proving Stripe's amount/currency and the
 // current locked invoice balance still match the pending payment. Idempotent re-delivery
 // sees a terminal payment and no-ops.
-func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID, paymentIntentID string, webhookPaymentID, webhookInvoiceID uuid.UUID, amountCents int, currency string) error {
+//
+// paymentStatus is the session's payment_status. A bank (ACH) attempt completes "unpaid":
+// the debit is authorized but the bank has not cleared it. The harbormaster's rule is that
+// it counts as paid NOW, so the ledger is settled exactly as for a paid session and the
+// payment goes to 'processing' (not succeeded). A card attempt that completes unpaid stays
+// pending, as before. A later "paid" event on a processing payment means the bank cleared
+// it: the payment becomes succeeded and the ledger does not change.
+func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID, paymentIntentID string, webhookPaymentID, webhookInvoiceID uuid.UUID, amountCents int, currency, paymentStatus string) error {
 	var settled uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		p, e := checkoutPaymentForEvent(ctx, q, eventAccountID, sessionID, webhookPaymentID)
@@ -660,7 +667,22 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		if e != nil {
 			return e
 		}
+		if p.Status == "processing" {
+			if paymentStatus != "paid" {
+				return nil // a re-delivered completion: the debit is still clearing
+			}
+			return clearBankPaymentTx(ctx, q, p, paymentIntentID, amountCents, currency)
+		}
 		if p.Status != "pending" {
+			return nil
+		}
+		processing := false
+		switch {
+		case paymentStatus == "paid":
+		case paymentStatus == "unpaid" && p.Method == MethodBank:
+			processing = true
+		default:
+			log.Printf("checkout %s: payment %s (%s) is not paid (%q); leaving pending", sessionID, p.ID, p.Method, paymentStatus)
 			return nil
 		}
 		invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
@@ -689,7 +711,7 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			currentTotal += int(line.AmountCents)
 		}
 		if p.AppliedCents != nil {
-			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, p.Method, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
+			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, p.Method, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID, processing)
 			if done {
 				settled = p.ID
 			}
@@ -698,9 +720,7 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		if len(owed) == 0 || currentTotal != int(p.AmountCents) {
 			return ErrCheckoutMismatch
 		}
-		n, e := q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
-			ID: p.ID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
-		})
+		n, e := markSettledTx(ctx, q, p.ID, paymentIntentID, invoiceID, processing)
 		if e != nil {
 			return e
 		}
@@ -720,14 +740,40 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
 	if err == nil && settled != uuid.Nil {
-		// After the commit, read which card paid. Best-effort: the payment is already
-		// correct, and a failed read is filled on the next server start.
+		// After the commit, read what paid (card, bank or Link). Best-effort: the payment is
+		// already correct, and a failed read is filled on the next server start.
 		s.recordPaymentCard(ctx, tid, settled, eventAccountID, paymentIntentID)
 	}
 	return err
 }
 
-// recordPaymentCard asks Stripe which card paid and stores its brand and last four.
+// markSettledTx is the idempotency gate of a settlement: pending → succeeded, or pending →
+// processing for an authorized bank debit. 0 rows means someone settled it first.
+func markSettledTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentIntentID string, invoiceID uuid.UUID, processing bool) (int64, error) {
+	if processing {
+		return q.MarkPaymentProcessing(ctx, gen.MarkPaymentProcessingParams{
+			ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
+		})
+	}
+	return q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
+		ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
+	})
+}
+
+// clearBankPaymentTx records that the bank cleared a processing debit. The ledger was
+// settled when the debit was authorized, so only the payment changes. The event must name
+// the same payment intent and amount; anything else is an integrity failure (5xx, retried).
+func clearBankPaymentTx(ctx context.Context, q *gen.Queries, p gen.GetPaymentForCheckoutEventRow, paymentIntentID string, amountCents int, currency string) error {
+	if currency != "usd" || amountCents != int(p.AmountCents) ||
+		(paymentIntentID != "" && p.StripePaymentIntentID != nil && *p.StripePaymentIntentID != paymentIntentID) {
+		return ErrCheckoutMismatch
+	}
+	_, err := q.MarkPaymentCleared(ctx, p.ID) // 0 rows: already cleared, a re-delivery
+	return err
+}
+
+// recordPaymentCard asks Stripe what paid and stores its brand and last four: a card's brand,
+// "us_bank_account" with the bank account's last four, or "link".
 func (s *Service) recordPaymentCard(ctx context.Context, tid, paymentID uuid.UUID, accountID, paymentIntentID string) {
 	if s.provider == nil || accountID == "" || paymentIntentID == "" {
 		return
@@ -750,7 +796,7 @@ func (s *Service) recordPaymentCard(ctx context.Context, tid, paymentID uuid.UUI
 	}
 }
 
-// BackfillPaymentCards fills the card of settled card payments that have none (taken before
+// BackfillPaymentCards fills the card or bank of settled online payments that have none (taken before
 // migration 0070, or whose read failed). Run once at start, per tenant, best-effort.
 func (s *Service) BackfillPaymentCards(ctx context.Context) {
 	if s.provider == nil {
@@ -762,10 +808,10 @@ func (s *Service) BackfillPaymentCards(ctx context.Context) {
 		return
 	}
 	for _, t := range tenants {
-		var rows []gen.ListCardPaymentsMissingDetailsRow
+		var rows []gen.ListOnlinePaymentsMissingDetailsRow
 		if err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
 			var e error
-			rows, e = q.ListCardPaymentsMissingDetails(ctx)
+			rows, e = q.ListOnlinePaymentsMissingDetails(ctx)
 			return e
 		}); err != nil {
 			log.Printf("card backfill: tenant %s: %v", t.ID, err)
@@ -786,12 +832,13 @@ func (s *Service) BackfillPaymentCards(ctx context.Context) {
 	}
 }
 
-// settlePartialTx settles a part-payment: the payment is marked succeeded FIRST (the
+// settlePartialTx settles a part-payment: the payment is marked succeeded (or processing,
+// for an authorized bank debit) FIRST (the
 // pending-checkout guard then allows the line changes), exactly applied cents are allocated
 // to the owed lines (splitting one if needed), and the fee this payment raised is marked
 // paid. Every amount is verified before anything changes: Stripe's total must equal applied
 // plus fee, and the invoice must still owe at least the applied amount.
-func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, method string, applied, amount, owedTotal int, paymentIntentID string) (bool, error) {
+func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, method string, applied, amount, owedTotal int, paymentIntentID string, processing bool) (bool, error) {
 	fee, err := q.OwedFeeForPayment(ctx, pgUUIDv(paymentID))
 	if err != nil {
 		return false, err
@@ -799,9 +846,7 @@ func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID
 	if applied+int(fee) != amount || owedTotal-int(fee) < applied {
 		return false, ErrCheckoutMismatch
 	}
-	n, err := q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
-		ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
-	})
+	n, err := markSettledTx(ctx, q, paymentID, paymentIntentID, invoiceID, processing)
 	if err != nil {
 		return false, err
 	}
@@ -838,35 +883,108 @@ func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, eventAccountI
 		if p.Status != "pending" {
 			return nil
 		}
-		invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
-		if p.CheckoutInvoiceID.Valid {
-			invoiceID = uuid.UUID(p.CheckoutInvoiceID.Bytes)
-			if webhookInvoiceID != uuid.Nil && webhookInvoiceID != invoiceID {
-				return ErrCheckoutMismatch
-			}
-		}
-		if invoiceID == uuid.Nil {
+		return failPendingTx(ctx, q, p, webhookInvoiceID)
+	})
+}
+
+// failPendingTx fails a pending attempt (nothing was paid) and voids the fee it raised.
+func failPendingTx(ctx context.Context, q *gen.Queries, p gen.GetPaymentForCheckoutEventRow, webhookInvoiceID uuid.UUID) error {
+	invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
+	if p.CheckoutInvoiceID.Valid {
+		invoiceID = uuid.UUID(p.CheckoutInvoiceID.Bytes)
+		if webhookInvoiceID != uuid.Nil && webhookInvoiceID != invoiceID {
 			return ErrCheckoutMismatch
 		}
-		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
-		if e != nil || inv.HolderUserID != p.HolderUserID {
-			if e != nil {
-				return e
-			}
+	}
+	if invoiceID == uuid.Nil {
+		return ErrCheckoutMismatch
+	}
+	inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+	if e != nil || inv.HolderUserID != p.HolderUserID {
+		if e != nil {
+			return e
+		}
+		return ErrCheckoutMismatch
+	}
+	n, e := q.MarkPaymentFailed(ctx, gen.MarkPaymentFailedParams{ID: p.ID, CheckoutInvoiceID: pgUUIDv(invoiceID)})
+	if e != nil {
+		return e
+	}
+	if n == 0 {
+		return nil // already settled or already failed
+	}
+	if e := q.VoidFeeChargeForPayment(ctx, pgUUIDv(p.ID)); e != nil {
+		return e
+	}
+	return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
+}
+
+// FailAsyncPayment handles checkout.session.async_payment_failed.
+//
+// A pending attempt (the completion event has not arrived, or never will) failed before
+// anything was paid: it is failed and its fee voided, exactly as FailCheckout does.
+//
+// A processing payment is a bank debit the ledger already counted as paid, and the bank
+// returned it. In ONE transaction: the payment becomes failed with ach_failed_at; every line
+// it paid is owed again on the same invoice (keeping payment_id, the link to the failed
+// payment that the queue reads); its processing fee is void; each invoice is re-derived.
+// The permit is NOT touched: it stays issued (only the harbormaster cancels). Nothing is
+// charged again automatically. After the commit, and only when this call made the change,
+// the bank-failure notifier emails the holder and the harbormasters.
+//
+// If another online payment is in progress on the same invoice, the lines cannot change
+// until it finishes (its amount is fixed): this returns billing.ErrCheckoutPending, the
+// webhook answers 500, and Stripe retries later.
+func (s *Service) FailAsyncPayment(ctx context.Context, tid uuid.UUID, eventAccountID, sessionID, paymentIntentID string, webhookPaymentID, webhookInvoiceID uuid.UUID) error {
+	var reversed uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		p, e := checkoutPaymentForEvent(ctx, q, eventAccountID, sessionID, webhookPaymentID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		switch p.Status {
+		case "pending":
+			return failPendingTx(ctx, q, p, webhookInvoiceID)
+		case "processing":
+		default:
+			return nil // already failed or cleared: a re-delivery or a stale event
+		}
+		if paymentIntentID != "" && p.StripePaymentIntentID != nil && *p.StripePaymentIntentID != paymentIntentID {
 			return ErrCheckoutMismatch
 		}
-		n, e := q.MarkPaymentFailed(ctx, gen.MarkPaymentFailedParams{ID: p.ID, CheckoutInvoiceID: pgUUIDv(invoiceID)})
+		if webhookInvoiceID != uuid.Nil && p.CheckoutInvoiceID.Valid && uuid.UUID(p.CheckoutInvoiceID.Bytes) != webhookInvoiceID {
+			return ErrCheckoutMismatch
+		}
+		if busy, e := q.PaymentHasPendingCheckout(ctx, pgUUIDv(p.ID)); e != nil {
+			return e
+		} else if busy {
+			return billing.ErrCheckoutPending
+		}
+		n, e := q.MarkBankPaymentFailed(ctx, p.ID)
 		if e != nil {
 			return e
 		}
 		if n == 0 {
-			return nil // already settled or already failed
+			return nil // the idempotency gate: no ledger change, no email
 		}
-		if e := q.VoidFeeChargeForPayment(ctx, pgUUIDv(p.ID)); e != nil {
+		reowed, e := q.ReowePaymentCharges(ctx, pgUUIDv(p.ID))
+		if e != nil {
 			return e
 		}
-		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
+		voided, e := q.VoidPaidFeeChargeForPayment(ctx, pgUUIDv(p.ID))
+		if e != nil {
+			return e
+		}
+		reversed = p.ID
+		return syncRefundInvoices(ctx, q, append(reowed, voided...))
 	})
+	if err == nil && reversed != uuid.Nil && s.onBankFailed != nil {
+		s.onBankFailed(ctx, tid, reversed)
+	}
+	return err
 }
 
 func checkoutPaymentForEvent(ctx context.Context, q *gen.Queries, eventAccountID, sessionID string, webhookPaymentID uuid.UUID) (gen.GetPaymentForCheckoutEventRow, error) {

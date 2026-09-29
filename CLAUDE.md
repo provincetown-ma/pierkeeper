@@ -2701,9 +2701,62 @@ Slice 3b (cart, instant-purchase types,
   the STORED attempt's method, and the whole-balance rebuild reads the stored fee charge. The
   payment UUID is the Stripe idempotency key, so a different request under it would be
   refused; `FakeProvider` now refuses a reused key with different parameters too, so a test
-  catches a drifting rebuild. **Bank settlement is the next change (plan Task 5):** until it
-  lands, a bank session that completes `unpaid` stays pending, which is safe (nothing is
-  credited). Tests: `checkout_e2e_test.go` section 15, `finance/exclusions_test.go`.
+  catches a drifting rebuild. Bank settlement is the next bullet. Tests:
+  `checkout_e2e_test.go` section 15, `finance/exclusions_test.go`.
+- **The bank (ACH) lifecycle (ACH plan Task 5).** The harbormaster's rules: a bank payment
+  counts as PAID when the debit is authorized; if the bank later returns it, the permit stays
+  issued, the fee is owed again on the same invoice, the holder and the harbormasters are
+  emailed, and NOTHING is charged again automatically. Payment statuses:
+  `pending → processing → succeeded`, or `processing → failed` (with `ach_failed_at`).
+  - **Authorized:** a bank attempt (`method='us_bank_account'`) completes Checkout with
+    `payment_status=unpaid`. `SettleCheckout(…, paymentStatus)` settles the LEDGER exactly as a
+    paid session does (same amount/currency/owed-total checks, part-payments through
+    `settlePartialTx`, fee line paid, lines carry method `us_bank_account`), but the gate is
+    **`MarkPaymentProcessing`** (guarded `status='pending'`) instead of `MarkPaymentSucceeded`
+    (`markSettledTx` picks one). A CARD attempt that completes unpaid still stays pending. The
+    invoice reads paid, so no second payment can start while the debit clears.
+  - **Cleared:** a `paid` event (`async_payment_succeeded`) on a processing payment →
+    **`MarkPaymentCleared`** (guarded `status='processing'`, sets `succeeded_at`); the ledger
+    does not change (`clearBankPaymentTx` still checks the intent + amount). If the success
+    arrives while the attempt is still `pending` (the completion was lost or comes later),
+    it settles straight to succeeded by the normal paid path.
+  - **Returned:** `async_payment_failed` → **`FailAsyncPayment`**. On a processing payment,
+    in ONE tenant tx: **`MarkBankPaymentFailed`** (guarded `status='processing'`, sets
+    `ach_failed_at`; 0 rows = re-delivery → no change, no email); **`ReowePaymentCharges`**
+    puts every paid non-fee line of that payment back to `owed` (clears method/reference/
+    paid_at, **keeps `payment_id`** — the link from the owed line to the failed payment that
+    the queue flag reads; a later payment overwrites it). A line of a permit the harbormaster
+    REVOKED meanwhile becomes `void` instead, because revoking clears what a permit owes;
+    **`VoidPaidFeeChargeForPayment`** voids its processing fee; every invoice is re-derived.
+    If another online payment is pending on the same invoice, the lines are frozen: it
+    returns `billing.ErrCheckoutPending`, the webhook answers 500, and Stripe retries. On a
+    still-`pending` attempt it does what it always did (fail + void the fee; nothing was paid).
+    `checkout.session.expired` still calls `FailCheckout` (pending only).
+  - **Emails, after the commit, once:** `finance.Service.SetBankFailureNotifier` (wired in
+    `main.go` and `setupMapAPI` to `applications.Service.SendBankPaymentFailedEmails`) fires
+    only when THIS call made the reversal. The holder gets a tracked email (kind
+    `payment_failed`, "Your bank payment did not go through — <town>", "View invoice"
+    button via `tenantHost`); the active harbormasters get an untracked notice ("A bank
+    payment failed"). Copy is pure in `bank_failure_email.go` (`bankFailedHolderBody`,
+    `bankFailedAdminLine`); when nothing is owed again (the permit was revoked) the copy
+    says so instead of "your permit stays active". **The permit is never revoked by any of this.**
+  - **Refunds wait:** a `processing` payment cannot be refunded (Stripe cannot refund an
+    uncleared debit). `RefundPayment`, `PermitsForRefund` and `PaymentsForPermitRefund` return
+    **`ErrPaymentClearing`** → 409 "Wait until the bank payment clears before refunding it."
+    on both `/admin/payments/{id}/refund` (whose 409 now carries an `ErrorResponse` message
+    for every refusal) and the permit refund/revoke-and-refund endpoints.
+    `ListRefundablePaymentsForPermit` lists processing payments too, so the permit refund
+    refuses them instead of skipping them.
+  - **What paid:** `StripeProvider.PaymentCard` reads `payment_method_details.us_bank_account`
+    (brand `us_bank_account`, the account's last four); `FakeProvider.SetBankPayment` fakes it.
+    The details are recorded after the processing settlement too, and the startup fill is
+    `ListOnlinePaymentsMissingDetails` (processing, succeeded or refunded online payments).
+  - `CheckoutStatus.status` gained `processing`. For Task 6: an owed line whose `payment_id`
+    names a payment with `ach_failed_at` is the "Payment failed: follow up or cancel" signal.
+    Tests: `checkout_e2e_test.go` section 16 (whole balance, re-deliveries, refund refusal,
+    clearing, the failure after appearing paid, pay-again, part-payment failure, failure
+    before completion), `bank_failure_email_test.go`, the bank case of
+    `TestStripePaymentCardContract`.
 - **The channel says HOW a payment arrived; the method says only the instrument.**
   `payments.channel` (`online|offline`, migration 0071) says HOW a payment arrived; `method`
   says only the instrument (`card|us_bank_account|cash|check|other`). Every query and guard
@@ -2735,14 +2788,17 @@ Slice 3b (cart, instant-purchase types,
   fails the attempt + voids its fee immediately; an ambiguous transport/5xx result remains
   resumable, and signed `metadata.paymentId` lets a terminal webhook bind the Session even
   if the browser never retries. Settlement verifies
-  `payment_status=paid`, USD, Stripe total = stored amount = the current locked owed-line
+  `payment_status=paid` (or `unpaid` on a bank attempt, which settles as processing), USD, Stripe total = stored amount = the current locked owed-line
   total, and the affected row count before commit. While pending, offline payment, void,
   withdrawal/rejection cleanup, and permit revocation roll back with 409; the guard also
   freezes a legacy pending holder's lines until reconciliation. Cancellation records failure
   only after Stripe confirms expiration.
 - **Webhook** (`/api/v1/webhooks/stripe`) handles —
-  paid `checkout.session.completed`/`async_payment_succeeded` → settle (lines paid by card,
-  invoice synced), `checkout.session.expired`/`async_payment_failed` → fail + fee void,
+  `checkout.session.completed`/`async_payment_succeeded` → `SettleCheckout` with the session's
+  `payment_status` (paid → settle; a bank attempt completing unpaid → processing; a paid
+  event on a processing payment → cleared), `async_payment_failed` → `FailAsyncPayment`
+  (pending → fail + fee void; processing → the bank reversal above),
+  `checkout.session.expired` → fail + fee void,
   and `refund.created`/`refund.updated`/`refund.failed` → persist the authoritative refund
   lifecycle. `charge.refunded` remains a compatibility snapshot and only forwards embedded
   identified refund objects; it never invents successful coverage. Each
@@ -2763,7 +2819,7 @@ Slice 3b (cart, instant-purchase types,
   (Stripe rejects it) and needs none — it settles like the card behind it. Because a
   denylist is open-ended, **enabling any other payment method in a municipality's Stripe
   Dashboard requires revisiting the fee model first** (see the per-method fee slice).
-  Unpaid completion remains pending. Every Session carries a stable
+  A card attempt's unpaid completion remains pending. Every Session carries a stable
   **`integration_identifier`** (`harbor-invoice-…`, required on API 2026-03-25.dahlia+)
   so the Stripe Dashboard can group this integration's sessions; the 8-letter suffix is
   a one-time tag, never regenerated. Stripe does not guarantee event order, so processing is keyed

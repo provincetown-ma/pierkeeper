@@ -254,6 +254,38 @@ func (q *Queries) CreatePendingOnlinePayment(ctx context.Context, arg CreatePend
 	return id, err
 }
 
+const getFailedBankPaymentForEmail = `-- name: GetFailedBankPaymentForEmail :one
+SELECT p.id, p.amount_cents, p.holder_user_id, u.email AS holder_email,
+       ident.display_name AS holder_name
+FROM payments p
+JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
+WHERE p.id = $1 AND p.status = 'failed' AND p.ach_failed_at IS NOT NULL
+`
+
+type GetFailedBankPaymentForEmailRow struct {
+	ID           uuid.UUID `json:"id"`
+	AmountCents  int32     `json:"amount_cents"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+	HolderEmail  string    `json:"holder_email"`
+	HolderName   *string   `json:"holder_name"`
+}
+
+// The facts for the two "bank payment failed" emails. Read after the reversal commits.
+// The status guard means a payment that is not a returned bank debit sends nothing.
+func (q *Queries) GetFailedBankPaymentForEmail(ctx context.Context, id uuid.UUID) (GetFailedBankPaymentForEmailRow, error) {
+	row := q.db.QueryRow(ctx, getFailedBankPaymentForEmail, id)
+	var i GetFailedBankPaymentForEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.AmountCents,
+		&i.HolderUserID,
+		&i.HolderEmail,
+		&i.HolderName,
+	)
+	return i, err
+}
+
 const getLivePaymentRefund = `-- name: GetLivePaymentRefund :one
 SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
 FROM payment_refunds
@@ -689,44 +721,9 @@ func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionPa
 	return err
 }
 
-const listCardPaymentsMissingDetails = `-- name: ListCardPaymentsMissingDetails :many
-SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
-WHERE channel = 'online' AND status IN ('succeeded','refunded')
-  AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
-ORDER BY created_at
-LIMIT 200
-`
-
-type ListCardPaymentsMissingDetailsRow struct {
-	ID                    uuid.UUID `json:"id"`
-	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
-	CheckoutAccountID     *string   `json:"checkout_account_id"`
-}
-
-// Settled online payments whose card is not known yet (taken before migration 0070, or a
-// fetch that failed). The server fills them on start.
-func (q *Queries) ListCardPaymentsMissingDetails(ctx context.Context) ([]ListCardPaymentsMissingDetailsRow, error) {
-	rows, err := q.db.Query(ctx, listCardPaymentsMissingDetails)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListCardPaymentsMissingDetailsRow
-	for rows.Next() {
-		var i ListCardPaymentsMissingDetailsRow
-		if err := rows.Scan(&i.ID, &i.StripePaymentIntentID, &i.CheckoutAccountID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listChargesForPayment = `-- name: ListChargesForPayment :many
 SELECT c.description, c.amount_cents, c.invoice_id, c.permit_id, c.application_id,
+       c.status, c.kind,
        COALESCE(i.invoice_number, 0)::int AS invoice_number, i.issued_at
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
@@ -740,6 +737,8 @@ type ListChargesForPaymentRow struct {
 	InvoiceID     pgtype.UUID        `json:"invoice_id"`
 	PermitID      pgtype.UUID        `json:"permit_id"`
 	ApplicationID pgtype.UUID        `json:"application_id"`
+	Status        string             `json:"status"`
+	Kind          string             `json:"kind"`
 	InvoiceNumber int32              `json:"invoice_number"`
 	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
 }
@@ -762,9 +761,48 @@ func (q *Queries) ListChargesForPayment(ctx context.Context, paymentID pgtype.UU
 			&i.InvoiceID,
 			&i.PermitID,
 			&i.ApplicationID,
+			&i.Status,
+			&i.Kind,
 			&i.InvoiceNumber,
 			&i.IssuedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOnlinePaymentsMissingDetails = `-- name: ListOnlinePaymentsMissingDetails :many
+SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
+WHERE channel = 'online' AND status IN ('processing','succeeded','refunded')
+  AND stripe_payment_intent_id IS NOT NULL AND card_brand IS NULL
+ORDER BY created_at
+LIMIT 200
+`
+
+type ListOnlinePaymentsMissingDetailsRow struct {
+	ID                    uuid.UUID `json:"id"`
+	StripePaymentIntentID *string   `json:"stripe_payment_intent_id"`
+	CheckoutAccountID     *string   `json:"checkout_account_id"`
+}
+
+// Settled online payments (card or bank) whose instrument is not known yet (taken before
+// migration 0070, or a fetch that failed). A bank payment that is still clearing counts:
+// the ledger already shows it paid. The server fills them on start.
+func (q *Queries) ListOnlinePaymentsMissingDetails(ctx context.Context) ([]ListOnlinePaymentsMissingDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listOnlinePaymentsMissingDetails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOnlinePaymentsMissingDetailsRow
+	for rows.Next() {
+		var i ListOnlinePaymentsMissingDetailsRow
+		if err := rows.Scan(&i.ID, &i.StripePaymentIntentID, &i.CheckoutAccountID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1048,10 +1086,10 @@ func (q *Queries) ListPermitsCoveredByPayment(ctx context.Context, paymentID pgt
 }
 
 const listRefundablePaymentsForPermit = `-- name: ListRefundablePaymentsForPermit :many
-SELECT DISTINCT p.id, p.amount_cents, p.method, p.channel
+SELECT DISTINCT p.id, p.amount_cents, p.method, p.channel, p.status
 FROM payments p
 JOIN charges c ON c.payment_id = p.id
-WHERE c.permit_id = $1 AND p.status = 'succeeded'
+WHERE c.permit_id = $1 AND p.status IN ('succeeded','processing')
 `
 
 type ListRefundablePaymentsForPermitRow struct {
@@ -1059,9 +1097,11 @@ type ListRefundablePaymentsForPermitRow struct {
 	AmountCents int32     `json:"amount_cents"`
 	Method      string    `json:"method"`
 	Channel     string    `json:"channel"`
+	Status      string    `json:"status"`
 }
 
-// The succeeded payments that paid for a permit ("revoke and refund" refunds each in full).
+// The payments that paid for a permit ("revoke and refund" refunds each in full). A bank
+// payment still clearing is listed too, so the caller refuses it instead of skipping it.
 func (q *Queries) ListRefundablePaymentsForPermit(ctx context.Context, permitID pgtype.UUID) ([]ListRefundablePaymentsForPermitRow, error) {
 	rows, err := q.db.Query(ctx, listRefundablePaymentsForPermit, permitID)
 	if err != nil {
@@ -1076,6 +1116,7 @@ func (q *Queries) ListRefundablePaymentsForPermit(ctx context.Context, permitID 
 			&i.AmountCents,
 			&i.Method,
 			&i.Channel,
+			&i.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -1148,6 +1189,21 @@ func (q *Queries) ListRefundsForPermitRecord(ctx context.Context, arg ListRefund
 		return nil, err
 	}
 	return items, nil
+}
+
+const markBankPaymentFailed = `-- name: MarkBankPaymentFailed :execrows
+UPDATE payments SET status='failed', ach_failed_at=now()
+WHERE id=$1 AND status='processing'
+`
+
+// The bank returned a debit that the ledger already counted as paid. Guarded to
+// 'processing': 0 rows means a re-delivered event, and the caller then does nothing.
+func (q *Queries) MarkBankPaymentFailed(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markBankPaymentFailed, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markChargePaidByPayment = `-- name: MarkChargePaidByPayment :execrows
@@ -1233,6 +1289,21 @@ func (q *Queries) MarkPaymentChargesRefunded(ctx context.Context, paymentID pgty
 	return items, nil
 }
 
+const markPaymentCleared = `-- name: MarkPaymentCleared :execrows
+UPDATE payments SET status='succeeded', succeeded_at=now()
+WHERE id=$1 AND status='processing'
+`
+
+// The bank cleared a processing debit. The ledger is already paid, so only the payment
+// changes. Guarded to 'processing' so a re-delivered event no-ops.
+func (q *Queries) MarkPaymentCleared(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentCleared, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markPaymentFailed = `-- name: MarkPaymentFailed :execrows
 UPDATE payments SET status='failed', checkout_invoice_id=COALESCE(checkout_invoice_id, $2)
 WHERE id=$1 AND status='pending'
@@ -1265,6 +1336,29 @@ type MarkPaymentFeePaidParams struct {
 // The processing fee a partial payment raised is paid by that same payment, with its method.
 func (q *Queries) MarkPaymentFeePaid(ctx context.Context, arg MarkPaymentFeePaidParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markPaymentFeePaid, arg.Method, arg.Reference, arg.PaymentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markPaymentProcessing = `-- name: MarkPaymentProcessing :execrows
+UPDATE payments SET status='processing', stripe_payment_intent_id=$2,
+  checkout_invoice_id=COALESCE(checkout_invoice_id, $3)
+WHERE id=$1 AND status='pending'
+`
+
+type MarkPaymentProcessingParams struct {
+	ID                    uuid.UUID   `json:"id"`
+	StripePaymentIntentID *string     `json:"stripe_payment_intent_id"`
+	CheckoutInvoiceID     pgtype.UUID `json:"checkout_invoice_id"`
+}
+
+// A bank (ACH) debit was authorized: Checkout completed with payment_status=unpaid. The
+// ledger counts it as paid now (the harbormaster's rule), and the payment waits here until
+// the bank clears or returns it. Guarded to 'pending' so a re-delivered event no-ops.
+func (q *Queries) MarkPaymentProcessing(ctx context.Context, arg MarkPaymentProcessingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentProcessing, arg.ID, arg.StripePaymentIntentID, arg.CheckoutInvoiceID)
 	if err != nil {
 		return 0, err
 	}
@@ -1375,6 +1469,40 @@ func (q *Queries) PaymentHasPendingCheckout(ctx context.Context, paymentID pgtyp
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const reowePaymentCharges = `-- name: ReowePaymentCharges :many
+UPDATE charges c
+SET status = CASE WHEN EXISTS (
+      SELECT 1 FROM permits pm WHERE pm.id = c.permit_id AND pm.status = 'revoked'
+    ) THEN 'void' ELSE 'owed' END,
+    method = '', reference = '', paid_at = NULL, recorded_by = NULL
+WHERE c.payment_id = $1 AND c.status = 'paid' AND c.kind <> 'convenience_fee'
+RETURNING c.invoice_id
+`
+
+// A returned bank debit puts what it paid back on the same invoice as owed. payment_id
+// stays: it links the owed line to the failed payment (the queue reads it), and a later
+// payment overwrites it. A line of a permit the harbormaster revoked meanwhile becomes void
+// instead, because revoking clears what the permit owes. The fee line is handled apart.
+func (q *Queries) ReowePaymentCharges(ctx context.Context, paymentID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, reowePaymentCharges, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reraiseRefundedPermitFees = `-- name: ReraiseRefundedPermitFees :many
@@ -1666,6 +1794,34 @@ WHERE invoice_id=$1 AND kind='convenience_fee' AND status='owed'
 func (q *Queries) VoidOwedFeeChargesForInvoice(ctx context.Context, invoiceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, voidOwedFeeChargesForInvoice, invoiceID)
 	return err
+}
+
+const voidPaidFeeChargeForPayment = `-- name: VoidPaidFeeChargeForPayment :many
+UPDATE charges SET status = 'void', method = '', reference = '', paid_at = NULL
+WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'paid'
+RETURNING invoice_id
+`
+
+// The processing fee of a returned bank debit: the payer never paid it, and the next payment
+// prices its own fee, so it is void, not owed.
+func (q *Queries) VoidPaidFeeChargeForPayment(ctx context.Context, paymentID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, voidPaidFeeChargeForPayment, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var invoice_id pgtype.UUID
+		if err := rows.Scan(&invoice_id); err != nil {
+			return nil, err
+		}
+		items = append(items, invoice_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const voidReraisedChargesForPayment = `-- name: VoidReraisedChargesForPayment :many
