@@ -2906,7 +2906,17 @@ Slice 3b (cart, instant-purchase types,
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
   (404 unknown / 409 not refundable / 503 unconfigured). Note `ErrNotConfigured` maps to
   **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.
-- **Web:** `InvoiceShow` opens **`InvoicePayment`** when the payer selects **Pay online**.
+- **Web:** **Pay online** (or "Pay this amount online" for a part amount) first opens
+  **`PaymentMethodChooser`** (`web/src/ui/PaymentMethodChooser.tsx`). It fetches
+  `GET /invoices/{id}/payment-options` for the amount being paid (the whole balance, or the
+  part amount with `amountCents`, fetched again when the payer changes it) and lists card and
+  bank, each with the SERVER's fee, timing and total ("Pay by bank — $0.00 fee · clears in up
+  to 4 business days", "Total $400.00"). The page never calculates a fee. An unavailable method
+  is a disabled radio with its `unavailableReason`; when only one is available it is
+  pre-selected, but the payer still sees its fee before paying. "Continue to payment" POSTs
+  checkout with `{method, amountCents?}` and then `InvoiceShow` opens **`InvoicePayment`**.
+  **Change payment method** closes the form and reopens the chooser; a new choice POSTs again
+  and the server restarts the attempt. Test: `InvoiceShow.test.tsx`.
   `CheckoutElementsProvider` initializes Stripe.js on the connected account with `ui_mode=elements`;
   the form displays authoritative line items and the fee-inclusive total and calls
   `checkout.confirm({redirect: "if_required"})`. Card-only payments stay in the app.

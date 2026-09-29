@@ -351,6 +351,12 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       record leaves Needs your action.
 - [ ] **Re-send each event from the Stripe Dashboard** (Workbench → Events → Resend). Nothing
       changes and no second email arrives.
+- [ ] **The payer sees both fees before the payment form.** On an open invoice, click **Pay
+      online**. Before any Stripe form opens, the page lists "Pay by card" and "Pay by bank",
+      each with its fee, its timing and its total, and the numbers match the fee settings on
+      `/admin/finances`. Choose a part amount → both fees change for that amount. On a town
+      without bank payments, "Pay by bank" is disabled with its reason and card is selected.
+      Choose bank, then **Change payment method** → card: the Stripe form shows the card fee line.
 
 ## F. Post-launch (first real money)
 

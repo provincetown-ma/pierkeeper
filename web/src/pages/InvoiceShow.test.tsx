@@ -40,6 +40,30 @@ const openInvoice = {
   ],
 };
 
+// The server prices each method for the amount. The page shows these numbers as they are.
+function options(amountCents: number, bank: Partial<{ available: boolean; unavailableReason: string }> = {}) {
+  const cardFee = Math.round(amountCents * 0.03);
+  return [
+    { method: "card", available: true, feeCents: cardFee, totalCents: amountCents + cardFee, settles: "immediately" },
+    { method: "us_bank_account", available: bank.available ?? true, ...(bank.unavailableReason ? { unavailableReason: bank.unavailableReason } : {}), feeCents: 0, totalCents: amountCents, settles: "in up to 4 business days" },
+  ];
+}
+
+const optionsHandler = (bank?: Partial<{ available: boolean; unavailableReason: string }>) =>
+  http.get("*/api/v1/invoices/inv-1/payment-options", ({ request }) => {
+    const amount = Number(new URL(request.url).searchParams.get("amountCents") ?? 40000);
+    return HttpResponse.json(options(amount, bank));
+  });
+
+const session = { clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" };
+
+// Opens Pay online, chooses card, and continues to the Stripe form.
+async function payByCard(user: { click: (el: Element) => Promise<void> }) {
+  await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+  await user.click(await screen.findByRole("radio", { name: /pay by card/i }));
+  await user.click(screen.getByRole("button", { name: "Continue to payment" }));
+}
+
 const paidInvoice = {
   ...openInvoice,
   id: "inv-2",
@@ -120,13 +144,14 @@ describe("InvoiceShow", () => {
   it("embeds payment on the invoice, shows the final fee-inclusive total, and confirms without a hosted redirect", async () => {
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
-      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
     );
     const { user } = renderWithProviders(<InvoiceShow />, {
       route: "/invoices/inv-1",
       routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Confirming receipt</p> }],
     });
-    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await payByCard(user);
     expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
     expect(screen.getByText("Secure card details")).toBeInTheDocument();
     expect(stripeMocks.load).toHaveBeenCalledWith("pk_test_platform", { stripeAccount: "acct_town" });
@@ -138,15 +163,20 @@ describe("InvoiceShow", () => {
 
   it("lets the boater pay part of the balance online, and shows the server's reason for a bad amount", async () => {
     const bodies: unknown[] = [];
+    const priced: (string | null)[] = [];
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
-      http.post("*/api/v1/invoices/inv-1/checkout", async ({ request }) => {
-        const body = (await request.json()) as { amountCents?: number };
-        bodies.push(body);
-        if ((body.amountCents ?? 0) > 40000) {
+      http.get("*/api/v1/invoices/inv-1/payment-options", ({ request }) => {
+        const amount = new URL(request.url).searchParams.get("amountCents");
+        priced.push(amount);
+        if (Number(amount) > 40000) {
           return HttpResponse.json({ message: "That is more than the invoice owes.", field: "amountCents" }, { status: 400 });
         }
-        return HttpResponse.json({ clientSecret: "cs_2_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_2" });
+        return HttpResponse.json(options(Number(amount ?? 40000)));
+      }),
+      http.post("*/api/v1/invoices/inv-1/checkout", async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...session, sessionId: "cs_2" });
       }),
     );
     const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
@@ -158,18 +188,79 @@ describe("InvoiceShow", () => {
     await user.clear(amount);
     await user.type(amount, "150.50");
     await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
+    // The chooser re-prices for the part amount: card 3% of $150.50 = $4.52 (server numbers).
+    expect(await screen.findByRole("radio", { name: /pay by card — \$4\.52 fee · immediate/i })).toBeInTheDocument();
+    expect(screen.getByText("Total $155.02")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /pay by card/i }));
+    await user.click(screen.getByRole("button", { name: "Continue to payment" }));
     expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
-    expect(bodies).toEqual([{ amountCents: 50000 }, { amountCents: 15050 }]);
+    expect(priced).toEqual(["50000", "15050"]);
+    expect(bodies).toEqual([{ method: "card", amountCents: 15050 }]);
+  });
+
+  it("shows each method's fee, timing and total before the payment form", async () => {
+    server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)), optionsHandler());
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    const card = await screen.findByRole("radio", { name: /pay by card — \$12\.00 fee · immediate/i });
+    const bank = screen.getByRole("radio", { name: /pay by bank — \$0\.00 fee · clears in up to 4 business days/i });
+    expect(card).not.toBeChecked();
+    expect(bank).not.toBeChecked();
+    expect(screen.getByText("Total $412.00")).toBeInTheDocument();
+    expect(screen.getByText("Total $400.00")).toBeInTheDocument();
+    // No Stripe form until the payer chooses.
+    expect(screen.queryByRole("region", { name: "Pay invoice" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue to payment" })).toBeDisabled();
+  });
+
+  it("starts a bank checkout, and lets the payer go back and switch to card", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", async ({ request }) => {
+        const body = (await request.json()) as { method: string };
+        bodies.push(body);
+        return HttpResponse.json({ ...session, sessionId: `cs_${body.method}` });
+      }),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await user.click(await screen.findByRole("radio", { name: /pay by bank/i }));
+    await user.click(screen.getByRole("button", { name: "Continue to payment" }));
+    expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change payment method" }));
+    // The chooser remembers the bank choice; the payer switches to card.
+    expect(await screen.findByRole("radio", { name: /pay by bank/i })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: /pay by card/i }));
+    await user.click(screen.getByRole("button", { name: "Continue to payment" }));
+    expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
+    expect(bodies).toEqual([{ method: "us_bank_account" }, { method: "card" }]);
+  });
+
+  it("disables an unavailable method with its reason, and pre-selects the only available one", async () => {
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      optionsHandler({ available: false, unavailableReason: "This harbor cannot take bank payments yet." }),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    const bank = await screen.findByRole("radio", { name: /pay by bank/i });
+    expect(bank).toBeDisabled();
+    expect(screen.getByText("This harbor cannot take bank payments yet.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /pay by card/i })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
   });
 
   it("keeps a declined payment in the invoice form for correction", async () => {
     stripeMocks.confirm.mockResolvedValueOnce({ type: "error", error: { message: "Your card was declined." } });
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
-      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
     );
     const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }] });
-    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Pay $412.00" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your card was declined.");
     expect(screen.getByRole("button", { name: "Pay $412.00" })).toBeEnabled();
@@ -179,14 +270,15 @@ describe("InvoiceShow", () => {
     let canceledInvoice: unknown;
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
-      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ clientSecret: "cs_1_secret_test", accountId: "acct_town", publishableKey: "pk_test_platform", sessionId: "cs_1" })),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
       http.post("*/api/v1/checkout/cancel", async ({ request }) => { canceledInvoice = await request.json(); return new HttpResponse(null, { status: 204 }); }),
     );
     const { user } = renderWithProviders(<InvoiceShow />, {
       route: "/invoices/inv-1",
       routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <CheckoutReturn /> }],
     });
-    await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
+    await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
     expect(await screen.findByText("Payment canceled.")).toBeInTheDocument();
     expect(canceledInvoice).toEqual({ invoiceId: "inv-1" });

@@ -9,6 +9,8 @@ import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
 import { InvoicePayment } from "../ui/InvoicePayment";
+import { PaymentMethodChooser, type PaymentMethod } from "../ui/PaymentMethodChooser";
+import { serverMessage } from "../lib/apiCall";
 import { ChargeStatusBadge } from "./MyApplications";
 
 type Invoice = components["schemas"]["Invoice"];
@@ -46,11 +48,17 @@ export default function InvoiceShow() {
   // Part-payment: a fisherman may pay the permit off in parts. Blank = the whole balance.
   const [partOpen, setPartOpen] = useState(false);
   const [partDollars, setPartDollars] = useState("");
+  // The payer chooses card or bank, with each fee shown, before the Stripe form opens.
+  // choosing holds the amount being priced (undefined = the whole balance).
+  const [choosing, setChoosing] = useState<{ amountCents?: number } | null>(null);
+  const [method, setMethod] = useState<PaymentMethod | undefined>(undefined);
 
   useEffect(() => {
     if (!id) return;
     let active = true;
     setCheckout(null);
+    setChoosing(null);
+    setMethod(undefined);
     setLoaded(false);
     setNotFound(false);
     void api.GET("/invoices/{id}", { params: { path: { id } } }).then(({ data, response }) => {
@@ -67,24 +75,25 @@ export default function InvoiceShow() {
 
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
 
-  async function payOnline(amountCents?: number) {
+  async function payOnline(chosen: PaymentMethod, amountCents?: number) {
     if (!id || paying) return;
     setPaying(true);
     try {
       const { data, error, response } = await api.POST("/invoices/{id}/checkout", {
         params: { path: { id } },
-        body: amountCents ? { amountCents } : {},
+        body: amountCents ? { method: chosen, amountCents } : { method: chosen },
       });
       if (activeInvoiceId.current !== id) return;
       if (response.status === 400) {
-        flash.error((error as { message?: string } | undefined)?.message ?? "Check the amount and try again.");
+        flash.error(serverMessage(error) ?? "Check the amount and try again.");
         return;
       }
       if (response.status === 409) {
-        flash.error("This invoice can't start a payment right now. Refresh it to check its payment status.");
+        flash.error(serverMessage(error) ?? "This invoice can't start a payment right now. Refresh it to check its payment status.");
         return;
       }
       if (!response.ok || !data?.clientSecret || !data.publishableKey) throw new Error("unavailable");
+      setMethod(chosen);
       setCheckout(data);
     } catch {
       flash.error("Couldn't start the payment. Please try again.");
@@ -153,10 +162,18 @@ export default function InvoiceShow() {
               <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
             ) : invoice.balanceCents > 0 ? (
               <div className="space-y-3">
-                {checkout && id ? <InvoicePayment key={checkout.sessionId} session={checkout} invoiceId={id} /> : invoice.payable && (
+                {checkout && id ? (
                   <div className="space-y-2">
-                    <Button type="button" className="w-full" onClick={() => void payOnline()} disabled={paying}>
-                      {paying ? "Starting…" : `Pay ${money(invoice.balanceCents)} online`}
+                    {/* The server restarts the attempt when the payer picks a different method. */}
+                    <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setCheckout(null)}>
+                      Change payment method
+                    </button>
+                    <InvoicePayment key={checkout.sessionId} session={checkout} invoiceId={id} />
+                  </div>
+                ) : invoice.payable && id && (
+                  <div className="space-y-2">
+                    <Button type="button" className="w-full" onClick={() => setChoosing({})} disabled={paying}>
+                      {`Pay ${money(invoice.balanceCents)} online`}
                     </Button>
                     {!partOpen ? (
                       <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setPartOpen(true)}>
@@ -169,7 +186,7 @@ export default function InvoiceShow() {
                           e.preventDefault();
                           const cents = dollarsToCents(partDollars || "0");
                           if (!cents || Number.isNaN(cents)) return;
-                          void payOnline(cents);
+                          setChoosing({ amountCents: cents });
                         }}
                       >
                         <label className="text-sm text-slate-600">
@@ -184,12 +201,22 @@ export default function InvoiceShow() {
                           />
                         </label>
                         <Button type="submit" disabled={paying || !partDollars.trim()}>
-                          {paying ? "Starting…" : "Pay this amount online"}
+                          Pay this amount online
                         </Button>
                         <p className="basis-full text-xs text-slate-500">
-                          At least $1.00. The rest stays due. Any card processing fee is priced on this amount.
+                          At least $1.00. The rest stays due. Any processing fee is priced on this amount.
                         </p>
                       </form>
+                    )}
+                    {choosing && (
+                      <PaymentMethodChooser
+                        invoiceId={id}
+                        amountCents={choosing.amountCents}
+                        initialMethod={method}
+                        busy={paying}
+                        onChoose={(m) => void payOnline(m, choosing.amountCents)}
+                        onClose={() => setChoosing(null)}
+                      />
                     )}
                   </div>
                 )}
