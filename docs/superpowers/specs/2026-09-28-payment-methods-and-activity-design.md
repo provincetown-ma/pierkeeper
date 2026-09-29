@@ -1,7 +1,7 @@
 # Payment methods, pay-at-apply, and the permit activity record (design)
 
 **Date:** 2026-09-28
-**Status:** Draft for approval
+**Status:** Approved; slices 1, 2 and 4 built (ACH: plan 2026-09-29-ach-payments.md). Slice 3 open.
 **Scope:** ACH as a payment option with per-method fees and a cap on what a municipality
 covers;
 paying at apply time with the card charged at grant; a refund email; and one activity

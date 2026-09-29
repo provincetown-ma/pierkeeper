@@ -2414,8 +2414,7 @@ Cart/instant purchase and reports remain future work.
   (a test pins them equal). The PUT is a full overwrite (absent `contributionCapCents` =
   null); validation returns `ErrorResponse` with the `field` (`SettingsError`), and a
   **fee GL code is required whenever the payer may pay a fee** — pass_through, or absorb
-  with a cap. **Checkout does NOT use the bank fee or the cap yet**; it still prices the
-  card fee through `ConvenienceFeeCents` until the method chooser ships (ACH plan, Task 4).
+  with a cap. **Checkout prices every fee with this rule** (see "The payer chooses card or bank").
   On the $720.00 example (card 2.9% + $0.30, bank 0.8% capped $5.00, cap $10.00) the payer
   pays $0.00 for bank and **$11.52** for card — not the spec table's $11.82, which
   subtracts $10 from the fee on a larger total and overcharges by $0.30.
@@ -2868,7 +2867,7 @@ Slice 3b (cart, instant-purchase types,
   **`excluded_payment_method_types`** denylist instead — `excludedMethodsFor(method)` in
   `internal/finance/checkout.go` (a card session uses `nonCardCheckoutMethods`; a bank session
   swaps `us_bank_account` for `card`), every value validated against the API enum — excluding
-  methods that are (1) **delayed-settlement** (`us_bank_account`, `pay_by_bank`, `crypto`:
+  methods that are (1) **delayed-settlement** (`pay_by_bank`, `crypto`; `us_bank_account` is offered only on a bank session, which has its own lifecycle:
   `SettleCheckout` only credits the ledger on `payment_status=paid`, so a "processing" ACH
   would leave the payer believing a still-open invoice was settled) or (2) **materially
   different in cost** (BNPL + wallets: in pass-through mode the convenience-fee line is
@@ -3380,8 +3379,9 @@ slice adds its checklist entries there in the same change (convention #12 applie
     not a shortcut here. The spec for that work is
     `docs/superpowers/specs/2026-09-28-payment-methods-and-activity-design.md`; its slice 4
     (the refund email + the permit activity record) is **built** — see "Online invoice
-    payment" and "Permit show page". Slices 1–3 (the `channel` column, per-method fees with
-    a municipal contribution cap, pay at apply via SetupIntent) are next.
+    payment" and "Permit show page". Slices 1–2 (the `channel` column; per-method fees with a municipal contribution cap;
+    bank (ACH) payments, plan `docs/superpowers/plans/2026-09-29-ach-payments.md`) are
+    **built**. Slice 3 (pay at apply via SetupIntent) is next.
     (A gap found on the way is fixed: `Submit` now emails "application received" to a
     logged-in applicant who is already a member too. Arm (a) of the applicant switch once
     left `toEmail` empty, so only anonymous and auto-joined applicants got it.)

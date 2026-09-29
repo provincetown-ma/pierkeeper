@@ -228,14 +228,14 @@ aren't payable (that's the correct behavior, and worth confirming).
       merchant capability/requirements changes; unsigned `/api/v1/webhooks/stripe-v2` → 401.
 - [ ] **Register detour:** signed out, open an invoice link → login prompt → "create
       account" → after registering you land on the invoice, not the map.
-- [ ] **Payment methods shown (the `excluded_payment_method_types` swap):** on the embedded
-      payment form, confirm the payer is offered **card** (plus Apple/Google Pay and Link
-      where the browser supports them) and **NOT** ACH / "US bank account", pay-by-bank,
-      Klarna/Affirm/Afterpay, Cash App, Amazon Pay or PayPal. This is the guard that keeps
-      the pass-through fee honest and keeps the ledger from settling a still-processing
-      payment. A Stripe **400 naming `excluded_payment_method_types`** means an identifier
-      in `nonCardCheckoutMethods` is wrong — checkout would be fully broken, so this must
-      be exercised on staging before any prod push.
+- [ ] **Payment methods shown (the `excluded_payment_method_types` swap):** choose **card**
+      in the method chooser, then confirm the embedded form offers **card** (plus Apple/Google
+      Pay and Link where the browser supports them) and **NOT** "US bank account", pay-by-bank,
+      Klarna/Affirm/Afterpay, Cash App, Amazon Pay or PayPal. Choose **bank** on another
+      invoice and confirm the form offers **only** "US bank account" (Link may still appear;
+      Stripe cannot exclude it). A Stripe **400 naming `excluded_payment_method_types`**
+      means an identifier in `excludedMethodsFor` is wrong: checkout would be fully broken,
+      so exercise both methods on staging before any prod push.
 - [ ] **Link is present, not excluded:** Link appearing is expected and correct — it is not
       an excludable type and settles like the card behind it.
 - [ ] **Stripe notification banner:** `/admin/finances` → open bank setup → Stripe's own
