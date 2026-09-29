@@ -1217,11 +1217,12 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `updated_at`), failed/canceled rows are omitted, and several partials that add up to a
   full refund fold into one "Refunded" line. Actors are `applicant | harbormaster | system`
   (the events table says `admin`; a resident reads "harbormaster"). **What only an admin
-  sees:** the handler passes `IsAdminHere()` as `forAdmin`, which adds email delivery
-  telemetry ("Delivered · Opened ×2 · Link clicked") AND the harbormaster's free-text notes
-  on status transitions. Gate on the ACTION, not the actor: the audit actions (revoke, renew,
-  assign number) write their notes in code and belong to the holder, but a renewal is
-  stamped with the applicant actor and an assigned number with the admin actor. The web
+  sees:** the handler passes `IsAdminHere()` as `forAdmin`. That flag adds email delivery
+  telemetry ("Delivered · Opened ×2 · Link clicked"). It also adds the harbormaster's
+  free-text notes on status transitions, and a harbormaster name that is only an email
+  address. Gate on the ACTION, not the actor. The audit actions (revoke, renew, assign
+  number) write their notes in code, and those notes belong to the holder. But a renewal is
+  stamped with the applicant actor, and an assigned number with the admin actor. The web
   (`PermitShow`) renders the sentences as an `<ol aria-labelledby>` list with a dot per kind;
   `actorLabel` says "You" for the holder's own actions, and the page has ONE
   `viewerIsHolder` check (`me.email === view.holderEmail`, which the server sends to every

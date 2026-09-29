@@ -92,6 +92,8 @@ func TestEventDetailAndActor(t *testing.T) {
 		// the admin actor. Both notes are written in code, so the holder sees them.
 		{"renewal term shown to holder", ApplicationEventDTO{ToStatus: eventPermitRenewed, ActorKind: "applicant", ActorName: "Jane", Note: "permit renewed; new term ends 2027-01-01"}, false, "permit renewed; new term ends 2027-01-01", "Jane"},
 		{"assigned number shown to holder", ApplicationEventDTO{ToStatus: eventPermitNumberAssigned, ActorKind: "admin", ActorName: "Boss", Note: "permit number assigned: 123"}, false, "permit number assigned: 123", "Boss"},
+		{"admin email fallback hidden from holder", ApplicationEventDTO{ToStatus: "granted", ActorKind: "admin", ActorName: "boss@ptown.test"}, false, "", ""},
+		{"admin email fallback shown to admin", ApplicationEventDTO{ToStatus: "granted", ActorKind: "admin", ActorName: "boss@ptown.test"}, true, "", "boss@ptown.test"},
 		{"system placeholder name is blanked", ApplicationEventDTO{ToStatus: "offered", ActorKind: "system", ActorName: "system", Note: "auto-advanced"}, false, "auto-advanced", ""},
 		{"note equal to the summary is suppressed for admin", ApplicationEventDTO{ToStatus: eventPermitRevoked, ActorKind: "admin", ActorName: "Boss", Note: "PERMIT REVOKED"}, true, "", "Boss"},
 	}
@@ -100,7 +102,7 @@ func TestEventDetailAndActor(t *testing.T) {
 			if got := eventDetail(c.ev, c.forAdmin); got != c.wantDetail {
 				t.Fatalf("detail %q want %q", got, c.wantDetail)
 			}
-			if got := eventActorName(c.ev); got != c.wantActor {
+			if got := eventActorName(c.ev, c.forAdmin); got != c.wantActor {
 				t.Fatalf("actor %q want %q", got, c.wantActor)
 			}
 		})

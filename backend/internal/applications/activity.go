@@ -137,7 +137,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 			kind = "audit"
 		}
 		out = append(out, ActivityEntry{
-			Kind: kind, At: ev.CreatedAt.UTC(), ActorKind: readerActorKind(ev.ActorKind), ActorName: eventActorName(ev),
+			Kind: kind, At: ev.CreatedAt.UTC(), ActorKind: readerActorKind(ev.ActorKind), ActorName: eventActorName(ev, forAdmin),
 			Summary: statusSentence(ev.ToStatus), Detail: eventDetail(ev, forAdmin),
 		})
 	}
@@ -254,9 +254,14 @@ func readerActorKind(actorKind string) string {
 }
 
 // eventActorName blanks the placeholder "system" name, so the entry does not read
-// "system · system".
-func eventActorName(ev ApplicationEventDTO) string {
+// "system · system". For a holder it also blanks a harbormaster name that is only an email
+// address (the fallback when the admin has no display name): the resident's page then reads
+// "Harbormaster", and staff addresses stay off it.
+func eventActorName(ev ApplicationEventDTO, forAdmin bool) string {
 	if ev.ActorName == "system" {
+		return ""
+	}
+	if !forAdmin && ev.ActorKind == "admin" && strings.Contains(ev.ActorName, "@") {
 		return ""
 	}
 	return ev.ActorName
