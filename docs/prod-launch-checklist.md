@@ -351,6 +351,18 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       record leaves Needs your action.
 - [ ] **Re-send each event from the Stripe Dashboard** (Workbench → Events → Resend). Nothing
       changes and no second email arrives.
+- [ ] **Only instant verification.** Pay by bank and look at the Stripe form: it offers the
+      instant bank login (Financial Connections) only, with no "enter account details
+      manually" link that leads to microdeposits. In the Dashboard, the Checkout Session shows
+      `payment_method_options.us_bank_account.verification_method = instant`.
+- [ ] **A failure while the rest is being paid.** Pay part of an invoice by bank with the
+      failing account `000111111116`. Before Stripe fails it, open **Pay online** for the rest
+      and leave the Stripe form open. When `async_payment_failed` arrives, the webhook answers
+      200 (Workbench → Events shows it delivered once, no retries), the payment reads
+      `failed` with `ach_failed_at`, and the open form for the rest is expired. The invoice is
+      open with the failed part owed again, and exactly one holder email and one harbormaster
+      email arrive. If Stripe could not expire the form (the payer finished it first), the
+      part comes back as owed within 10 minutes (the bank-failure sweep), still with one email each.
 - [ ] **The payer sees both fees before the payment form.** On an open invoice, click **Pay
       online**. Before any Stripe form opens, the page lists "Pay by card" and "Pay by bank",
       each with its fee, its timing and its total, and the numbers match the fee settings on

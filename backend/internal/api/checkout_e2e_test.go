@@ -1830,6 +1830,136 @@ func TestCheckoutE2E(t *testing.T) {
 	if h, a := failedEmails(); h != 2 || a != 2 {
 		t.Fatalf("a pending failure emails no one: holder=%d admin=%d", h, a)
 	}
+
+	// 16e. the bank returns a part-payment while a checkout for the rest is in progress on the
+	// same invoice, and Stripe refuses to expire that session (the payer just completed it).
+	// The failure is recorded at once and the webhook acks for good. The lines stay paid until
+	// the other payment finishes; the sweep then puts the part back as owed and emails once.
+	holderX := mkUser("pay-bank-blocked@x.test")
+	invX := grantTo(holderX, priced, "PAY-BX")
+	sessX1 := startBank(holderX, invX.ID, 10000)
+	amountX1 := 10000 + bankFee(10000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessX1, "pi_bank_blocked", invX.ID, amountX1, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank part completed (to block): %d", c)
+	}
+	pX1 := paymentBySession(sessX1)
+	var restX struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderX.post("/api/v1/invoices/"+invX.ID+"/checkout", nil), &restX)
+	if restX.SessionId == "" {
+		t.Fatal("a checkout for the rest of the balance opens")
+	}
+	e.fakeStripe.SetExpireError(errors.New("session already completed"))
+	failedX1 := checkoutEvent("checkout.session.async_payment_failed", sessX1, "pi_bank_blocked", invX.ID, amountX1, "unpaid")
+	for i := 0; i < 2; i++ { // the second delivery is a re-delivery: still blocked, still no email
+		if c := postWebhook(t, e, failedX1); c != http.StatusOK {
+			t.Fatalf("blocked failure (delivery %d): want 200, got %d", i+1, c)
+		}
+		if p := paymentBySession(sessX1); p.Status != "failed" || !p.Failed {
+			t.Fatalf("the failure is recorded even while blocked: %+v", p)
+		}
+		var xInv apiInvoice
+		decode(t, holderX.get("/api/v1/invoices/"+invX.ID), &xInv)
+		if sumBy(xInv, "paid") != 10000 {
+			t.Fatalf("the lines stay paid while another payment holds them: %+v", xInv)
+		}
+		if h, a := failedEmails(); h != 2 || a != 2 {
+			t.Fatalf("no email before the lines change: holder=%d admin=%d", h, a)
+		}
+	}
+	e.fakeStripe.SetExpireError(nil)
+	// The other payment finishes (the payer paid the rest by card).
+	restFee := finance.PayerFeeCents(finance.MethodCard, 25000, policy("pass_through", nil))
+	if c := postWebhook(t, e, completed(restX.SessionId, "pi_rest_after_block", invX.ID, 25000+restFee, "paid")); c != http.StatusOK {
+		t.Fatalf("rest paid: %d", c)
+	}
+	for i := 0; i < 2; i++ { // the second sweep and the re-delivery change nothing
+		e.finance.SweepBankFailuresForTenant(ctx, e.tenantID)
+		if c := postWebhook(t, e, failedX1); c != http.StatusOK {
+			t.Fatalf("failure after the sweep (round %d): %d", i+1, c)
+		}
+		var xInv apiInvoice
+		decode(t, holderX.get("/api/v1/invoices/"+invX.ID), &xInv)
+		if xInv.Status != "open" || xInv.BalanceCents != 10000 {
+			t.Fatalf("the sweep puts the failed part back as owed (round %d): %+v", i+1, xInv)
+		}
+		for _, c := range xInv.Charges {
+			if c.PaymentID != nil && *c.PaymentID == pX1.ID && c.Kind != "convenience_fee" && c.Status != "owed" {
+				t.Fatalf("the failed payment's line is owed again: %+v", c)
+			}
+			if c.PaymentID != nil && *c.PaymentID == pX1.ID && c.Kind == "convenience_fee" && c.Status != "void" {
+				t.Fatalf("the failed payment's fee is void: %+v", c)
+			}
+		}
+		if h, a := failedEmails(); h != 3 || a != 3 {
+			t.Fatalf("exactly one holder and one harbormaster email (round %d): holder=%d admin=%d", i+1, h, a)
+		}
+	}
+
+	// 16f. the same, but Stripe expires the blocking session: the webhook completes the
+	// reversal at once, and the expired attempt is failed with its fee voided.
+	holderY := mkUser("pay-bank-expire@x.test")
+	invY := grantTo(holderY, priced, "PAY-BY")
+	sessY1 := startBank(holderY, invY.ID, 10000)
+	amountY1 := 10000 + bankFee(10000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessY1, "pi_bank_expire", invY.ID, amountY1, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank part completed (to expire): %d", c)
+	}
+	var restY struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderY.post("/api/v1/invoices/"+invY.ID+"/checkout", nil), &restY)
+	failedY1 := checkoutEvent("checkout.session.async_payment_failed", sessY1, "pi_bank_expire", invY.ID, amountY1, "unpaid")
+	if c := postWebhook(t, e, failedY1); c != http.StatusOK {
+		t.Fatalf("failure with an expirable blocker: %d", c)
+	}
+	if s := e.fakeStripe.Session(restY.SessionId); s == nil || !s.Expired {
+		t.Fatal("the blocking session is expired at Stripe")
+	}
+	if p := paymentBySession(restY.SessionId); p.Status != "failed" || p.Failed {
+		t.Fatalf("the expired attempt is failed, not a bank failure: %+v", p)
+	}
+	var yInv apiInvoice
+	decode(t, holderY.get("/api/v1/invoices/"+invY.ID), &yInv)
+	if yInv.Status != "open" || yInv.BalanceCents != 35000 || sumBy(yInv, "paid") != 0 {
+		t.Fatalf("the whole balance is owed again at once: %+v", yInv)
+	}
+	if h, a := failedEmails(); h != 4 || a != 4 {
+		t.Fatalf("one email each for the expired-blocker reversal: holder=%d admin=%d", h, a)
+	}
+	if c := postWebhook(t, e, failedY1); c != http.StatusOK {
+		t.Fatalf("re-delivered failure: %d", c)
+	}
+	e.finance.SweepBankFailuresForTenant(ctx, e.tenantID)
+	if h, a := failedEmails(); h != 4 || a != 4 {
+		t.Fatalf("a re-delivery and a sweep send nothing more: holder=%d admin=%d", h, a)
+	}
+
+	// 16g. Stripe records a refund while the debit clears. It cannot apply yet (only a cleared
+	// payment is refunded); when the bank clears the debit, the refund is applied.
+	holderR := mkUser("pay-bank-refund@x.test")
+	invR := grantTo(holderR, priced, "PAY-BR")
+	sessR := startBank(holderR, invR.ID, 0)
+	amountR := 35000 + bankFee(35000)
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", sessR, "pi_bank_refund", invR.ID, amountR, "unpaid")); c != http.StatusOK {
+		t.Fatalf("bank completed (to refund): %d", c)
+	}
+	refundR := fmt.Appendf(nil,
+		`{"id":"evt_refund_clearing","object":"event","type":"refund.created","account":%q,"data":{"object":{"id":"re_clearing","payment_intent":"pi_bank_refund","amount":%d,"currency":"usd","status":"succeeded","metadata":{}}}}`,
+		acctID, amountR)
+	if c := postWebhook(t, e, refundR); c != http.StatusOK {
+		t.Fatalf("refund while clearing: %d", c)
+	}
+	if p := paymentBySession(sessR); p.Status != "processing" {
+		t.Fatalf("a refund cannot apply while the debit clears: %+v", p)
+	}
+	if c := postWebhook(t, e, checkoutEvent("checkout.session.async_payment_succeeded", sessR, "pi_bank_refund", invR.ID, amountR, "paid")); c != http.StatusOK {
+		t.Fatalf("bank cleared (with refund): %d", c)
+	}
+	if p := paymentBySession(sessR); p.Status != "refunded" {
+		t.Fatalf("clearing applies the refund Stripe recorded: %+v", p)
+	}
 	setFees("absorb", nil)
 }
 

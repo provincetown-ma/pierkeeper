@@ -126,6 +126,13 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 		ReturnURL:                  stripe.String(req.SuccessURL),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
+	if req.BankVerificationMethod != "" {
+		params.PaymentMethodOptions = &stripe.CheckoutSessionCreatePaymentMethodOptionsParams{
+			USBankAccount: &stripe.CheckoutSessionCreatePaymentMethodOptionsUSBankAccountParams{
+				VerificationMethod: stripe.String(req.BankVerificationMethod),
+			},
+		}
+	}
 	if req.Email != "" {
 		params.CustomerEmail = stripe.String(req.Email)
 	}

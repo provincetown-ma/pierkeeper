@@ -2688,7 +2688,10 @@ Slice 3b (cart, instant-purchase types,
   **`GET /invoices/{id}/payment-options?amountCents=`** (holder only; not yours → 404) returns
   one `PaymentOption` per method, card first: `{method: card|us_bank_account, available,
   unavailableReason?, feeCents, totalCents, settles: "immediately"|"in up to 4 business days"}`.
-  It is read-only: it creates no attempt, no fee line, and makes no Stripe call. `available`
+  It is read-only: it creates no attempt, no fee line, makes no Stripe call, and takes no
+  row locks (`GetInvoiceForPaymentOptions`, `ListOwedLinesForAllocationRead`). A method
+  whose fee is above zero but has no existing fee GL row is unavailable, the same rule as
+  the checkout's `ErrFeeNotBookable`. `available`
   comes from the stored account row through the ONE rule per method
   (`CanAcceptPaymentsWith` / `CanAcceptBankPaymentsWith`). `amountCents` omitted = the whole
   balance; a part amount is checked by the same `billing.PlanAllocation` rules and 400
@@ -2728,31 +2731,58 @@ Slice 3b (cart, instant-purchase types,
     **`MarkPaymentProcessing`** (guarded `status='pending'`) instead of `MarkPaymentSucceeded`
     (`markSettledTx` picks one). A CARD attempt that completes unpaid still stays pending. The
     invoice reads paid, so no second payment can start while the debit clears.
+    **Only an instantly verified account counts as paid:** a bank session sends
+    `payment_method_options.us_bank_account.verification_method=instant`
+    (`CheckoutRequest.BankVerificationMethod`, set by the pure `bankVerificationFor(method)`
+    from the STORED method, so a resume rebuilds the identical request). Stripe's default
+    falls back to microdeposits; that payer completes Checkout `unpaid` with the intent in
+    `requires_action` and nothing authorized, which settlement would count as paid. When a
+    bank attempt settles with a non-bank method (Link, which cannot be excluded), the server
+    logs one line (`a bank attempt was paid by "link"`).
   - **Cleared:** a `paid` event (`async_payment_succeeded`) on a processing payment →
     **`MarkPaymentCleared`** (guarded `status='processing'`, sets `succeeded_at`); the ledger
     does not change (`clearBankPaymentTx` still checks the intent + amount). If the success
     arrives while the attempt is still `pending` (the completion was lost or comes later),
-    it settles straight to succeeded by the normal paid path.
-  - **Returned:** `async_payment_failed` → **`FailAsyncPayment`**. On a processing payment,
-    in ONE tenant tx: **`MarkBankPaymentFailed`** (guarded `status='processing'`, sets
-    `ach_failed_at`; 0 rows = re-delivery → no change, no email); **`ReowePaymentCharges`**
+    it settles straight to succeeded by the normal paid path. **Clearing reconciles
+    refunds:** a refund Stripe recorded while the debit was processing is stored but cannot
+    apply (only a succeeded payment is refunded), so after `MarkPaymentCleared` changes the
+    row, `SettleCheckout` runs `reconcileRefundCoverageTx` and, when it flips the payment to
+    refunded, sends the refund email.
+  - **Returned:** `async_payment_failed` → **`FailAsyncPayment`**, in TWO steps so the
+    failure can never be lost. **Step 1 (durable, cannot be blocked):** its own tenant tx,
+    **`MarkBankPaymentFailed`** (guarded `status='processing'`, sets `ach_failed_at`); the
+    webhook then acks 200 for good. **Step 2, the reversal (`reverseBankFailure` in
+    `finance/bank_failure.go`), its own tx, idempotent:** `LockBankFailureForReversal` locks
+    the failed payment; **`ReowePaymentCharges`**
     puts every paid non-fee line of that payment back to `owed` (clears method/reference/
     paid_at, **keeps `payment_id`** — the link from the owed line to the failed payment that
     the queue flag reads; a later payment overwrites it). A line of a permit the harbormaster
     REVOKED meanwhile becomes `void` instead, because revoking clears what a permit owes;
     **`VoidPaidFeeChargeForPayment`** voids its processing fee; every invoice is re-derived.
-    If another online payment is pending on the same invoice, the lines are frozen: it
-    returns `billing.ErrCheckoutPending`, the webhook answers 500, and Stripe retries. On a
-    still-`pending` attempt it does what it always did (fail + void the fee; nothing was paid).
+    **A blocked reversal completes later, never lost.** If another online payment is pending
+    on the invoice (`PaymentHasPendingCheckout`, or the `charges_no_active_checkout` trigger
+    for a legacy attempt), its amount is fixed and the lines cannot change.
+    `completeBankReversal` then expires each blocking attempt that HAS a session id at
+    Stripe and fails it locally (`expireBlockingCheckouts` → `FailCheckout`, as the
+    cancel-return does), and tries once more. An attempt with NO session id is never failed
+    locally (Stripe may hold a session we do not know, and failing it could lose a real
+    payment); it is left to finish. Still blocked → it logs and returns; the webhook still
+    acks. **`SweepBankFailures`** (every 10 minutes in `cmd/server/main.go`, per tenant)
+    lists `ListUnreversedBankFailures` (`status='failed' AND ach_failed_at IS NOT NULL` with
+    a still-`paid` line) and runs `completeBankReversal` on each. A re-delivered failure
+    event runs it too. On a still-`pending` attempt it does what it always did (fail + void
+    the fee; nothing was paid).
     `checkout.session.expired` still calls `FailCheckout` (pending only).
   - **Emails, after the commit, once:** `finance.Service.SetBankFailureNotifier` (wired in
     `main.go` and `setupMapAPI` to `applications.Service.SendBankPaymentFailedEmails`) fires
-    only when THIS call made the reversal. The holder gets a tracked email (kind
+    only when THIS reversal re-owed lines (`ReowePaymentCharges` rows > 0), never on the
+    status flip, so the webhook, its re-deliveries and the sweep email once between them. The holder gets a tracked email (kind
     `payment_failed`, "Your bank payment did not go through — <town>", "View invoice"
     button via `tenantHost`); the active harbormasters get an untracked notice ("A bank
     payment failed"). Copy is pure in `bank_failure_email.go` (`bankFailedHolderBody`,
     `bankFailedAdminLine`); when nothing is owed again (the permit was revoked) the copy
-    says so instead of "your permit stays active". **The permit is never revoked by any of this.**
+    says so instead of "your permit stays active", and an invoice with no permit line (a
+    manual or waitlist invoice) names no permit at all. **The permit is never revoked by any of this.**
   - **Refunds wait:** a `processing` payment cannot be refunded (Stripe cannot refund an
     uncleared debit). `RefundPayment`, `PermitsForRefund` and `PaymentsForPermitRefund` return
     **`ErrPaymentClearing`** → 409 "Wait until the bank payment clears before refunding it."
@@ -2780,8 +2810,11 @@ Slice 3b (cart, instant-purchase types,
     failed account.
     Tests: `checkout_e2e_test.go` section 16 (whole balance, re-deliveries, refund refusal,
     clearing, the failure after appearing paid, pay-again, part-payment failure, failure
-    before completion), `bank_failure_email_test.go`, the bank case of
-    `TestStripePaymentCardContract`.
+    before completion, 16e a failure blocked by a checkout for the rest that the sweep
+    completes, 16f a blocking session expired at once, 16g a refund recorded while clearing),
+    `bank_failure_email_test.go`, the bank case of `TestStripePaymentCardContract`, the
+    bank-session verification in `TestStripeV1CheckoutAndRefundContracts` and
+    `TestCheckoutRequestBankVerification`.
 - **The channel says HOW a payment arrived; the method says only the instrument.**
   `payments.channel` (`online|offline`, migration 0071) says HOW a payment arrived; `method`
   says only the instrument (`card|us_bank_account|cash|check|other`). Every query and guard

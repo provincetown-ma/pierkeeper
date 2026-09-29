@@ -77,10 +77,14 @@ type CheckoutRequest struct {
 	// is priced for that method, so the session excludes every other method (see
 	// excludedMethodsFor). Link cannot be excluded.
 	ExcludedPaymentMethodTypes []string
-	IdempotencyKey             string // durable local attempt id; identical retries return one session
-	SuccessURL                 string
-	CancelURL                  string
-	Email                      string // prefills the payer's email
+	// BankVerificationMethod is payment_method_options.us_bank_account.verification_method.
+	// "instant" on a bank session, so no payer completes Checkout on an account verified
+	// only later by microdeposits. Empty sends nothing.
+	BankVerificationMethod string
+	IdempotencyKey         string // durable local attempt id; identical retries return one session
+	SuccessURL             string
+	CancelURL              string
+	Email                  string // prefills the payer's email
 	// Metadata rides on the session for webhook validation and manual reconciliation.
 	Metadata map[string]string
 }

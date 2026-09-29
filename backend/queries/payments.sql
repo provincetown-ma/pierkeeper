@@ -207,6 +207,30 @@ UPDATE charges SET status = 'void', method = '', reference = '', paid_at = NULL
 WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'paid'
 RETURNING invoice_id;
 
+-- name: LockBankFailureForReversal :one
+-- The returned bank debit whose lines are to be put back as owed. Locks the payment row, so a
+-- re-delivered webhook and the sweep reverse it one at a time. No row: not a returned debit.
+SELECT id FROM payments
+WHERE id = $1 AND status = 'failed' AND ach_failed_at IS NOT NULL
+FOR UPDATE;
+
+-- name: ListUnreversedBankFailures :many
+-- Returned bank debits whose lines still read paid: the failure is recorded, but another
+-- online payment on the invoice held the lines when it arrived. The sweep reverses them.
+SELECT p.id FROM payments p
+WHERE p.status = 'failed' AND p.ach_failed_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM charges c WHERE c.payment_id = p.id AND c.status = 'paid')
+ORDER BY p.ach_failed_at, p.id;
+
+-- name: ListCheckoutsBlockingPayment :many
+-- The online payments in progress on the invoices a payment settled. Their amount is fixed,
+-- so the lines of those invoices cannot change until each one finishes or is expired.
+SELECT pp.id, pp.holder_user_id, pp.checkout_invoice_id, pp.stripe_checkout_session_id,
+       pp.checkout_account_id
+FROM payments pp
+WHERE pp.channel = 'online' AND pp.status = 'pending'
+  AND pp.checkout_invoice_id IN (SELECT c.invoice_id FROM charges c WHERE c.payment_id = $1);
+
 -- name: GetFailedBankPaymentForEmail :one
 -- The facts for the two "bank payment failed" emails. Read after the reversal commits.
 -- The status guard means a payment that is not a returned bank debit sends nothing.
@@ -453,6 +477,12 @@ SELECT id, amount_cents FROM charges
 WHERE invoice_id = $1 AND status = 'owed' AND kind <> 'convenience_fee'
 ORDER BY created_at, id
 FOR UPDATE;
+
+-- name: ListOwedLinesForAllocationRead :many
+-- ListOwedLinesForAllocation without the row locks, for read-only pricing (payment options).
+SELECT id, amount_cents FROM charges
+WHERE invoice_id = $1 AND status = 'owed' AND kind <> 'convenience_fee'
+ORDER BY created_at, id;
 
 -- name: MarkChargePaidByPayment :execrows
 UPDATE charges SET status = 'paid', method = sqlc.arg(method), reference = sqlc.arg(reference),

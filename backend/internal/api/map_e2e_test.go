@@ -43,6 +43,7 @@ type mapEnv struct {
 	store      *db.Store
 	mail       *captureMailer
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
+	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -146,7 +147,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

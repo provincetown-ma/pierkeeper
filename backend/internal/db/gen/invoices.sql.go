@@ -174,6 +174,26 @@ func (q *Queries) GetInvoiceForCheckout(ctx context.Context, id uuid.UUID) (GetI
 	return i, err
 }
 
+const getInvoiceForPaymentOptions = `-- name: GetInvoiceForPaymentOptions :one
+SELECT i.id, i.holder_user_id, i.status
+FROM invoices i
+WHERE i.id = $1
+`
+
+type GetInvoiceForPaymentOptionsRow struct {
+	ID           uuid.UUID `json:"id"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+	Status       string    `json:"status"`
+}
+
+// The invoice facts the payment-options read needs. No lock: that read changes nothing.
+func (q *Queries) GetInvoiceForPaymentOptions(ctx context.Context, id uuid.UUID) (GetInvoiceForPaymentOptionsRow, error) {
+	row := q.db.QueryRow(ctx, getInvoiceForPaymentOptions, id)
+	var i GetInvoiceForPaymentOptionsRow
+	err := row.Scan(&i.ID, &i.HolderUserID, &i.Status)
+	return i, err
+}
+
 const listChargesForInvoice = `-- name: ListChargesForInvoice :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.payment_id, c.description,
        c.amount_cents, c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at,

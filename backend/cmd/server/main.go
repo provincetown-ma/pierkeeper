@@ -151,6 +151,19 @@ func main() {
 		}
 	}()
 
+	// Bank-failure sweep: a returned bank payment is recorded as failed at once, but its lines
+	// are put back as owed only when no other online payment is in progress on the invoice.
+	// This completes the ones that were blocked. Every 10 minutes; idempotent; it emails only
+	// when it changes the lines. Untested-by-design here (the tested logic is in the service).
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			financesvc.SweepBankFailures(context.Background())
+			<-ticker.C
+		}
+	}()
+
 	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
 	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
 	// the notifier so it picks up immediately rather than waiting for the poll tick.

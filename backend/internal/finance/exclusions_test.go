@@ -1,6 +1,10 @@
 package finance
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
 
 // stripeExcludableMethods are the values Stripe accepts in a Checkout Session's
 // excluded_payment_method_types (API 2026-08-26.dahlia). "link" is deliberately absent:
@@ -79,3 +83,19 @@ func TestFeeDescription(t *testing.T) {
 		t.Fatal("fee descriptions changed")
 	}
 }
+
+// A bank session asks for instant verification only, so a payer can never complete Checkout
+// on an account that microdeposits verify later. The value comes from the stored method
+// alone, so a resumed attempt rebuilds the identical request.
+func TestCheckoutRequestBankVerification(t *testing.T) {
+	bank := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodBank, nil, "s", "c", "e")
+	if bank.BankVerificationMethod != "instant" {
+		t.Fatalf("bank session verification = %q, want instant", bank.BankVerificationMethod)
+	}
+	card := checkoutRequest("acct", uuidFrom(1), uuidFrom(2), MethodCard, nil, "s", "c", "e")
+	if card.BankVerificationMethod != "" {
+		t.Fatalf("card session verification = %q, want none", card.BankVerificationMethod)
+	}
+}
+
+func uuidFrom(b byte) uuid.UUID { return uuid.UUID{b} }

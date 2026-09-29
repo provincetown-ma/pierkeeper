@@ -776,6 +776,50 @@ func (q *Queries) ListChargesForPayment(ctx context.Context, paymentID pgtype.UU
 	return items, nil
 }
 
+const listCheckoutsBlockingPayment = `-- name: ListCheckoutsBlockingPayment :many
+SELECT pp.id, pp.holder_user_id, pp.checkout_invoice_id, pp.stripe_checkout_session_id,
+       pp.checkout_account_id
+FROM payments pp
+WHERE pp.channel = 'online' AND pp.status = 'pending'
+  AND pp.checkout_invoice_id IN (SELECT c.invoice_id FROM charges c WHERE c.payment_id = $1)
+`
+
+type ListCheckoutsBlockingPaymentRow struct {
+	ID                      uuid.UUID   `json:"id"`
+	HolderUserID            uuid.UUID   `json:"holder_user_id"`
+	CheckoutInvoiceID       pgtype.UUID `json:"checkout_invoice_id"`
+	StripeCheckoutSessionID *string     `json:"stripe_checkout_session_id"`
+	CheckoutAccountID       *string     `json:"checkout_account_id"`
+}
+
+// The online payments in progress on the invoices a payment settled. Their amount is fixed,
+// so the lines of those invoices cannot change until each one finishes or is expired.
+func (q *Queries) ListCheckoutsBlockingPayment(ctx context.Context, paymentID pgtype.UUID) ([]ListCheckoutsBlockingPaymentRow, error) {
+	rows, err := q.db.Query(ctx, listCheckoutsBlockingPayment, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCheckoutsBlockingPaymentRow
+	for rows.Next() {
+		var i ListCheckoutsBlockingPaymentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HolderUserID,
+			&i.CheckoutInvoiceID,
+			&i.StripeCheckoutSessionID,
+			&i.CheckoutAccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOnlinePaymentsMissingDetails = `-- name: ListOnlinePaymentsMissingDetails :many
 SELECT id, stripe_payment_intent_id, checkout_account_id FROM payments
 WHERE channel = 'online' AND status IN ('processing','succeeded','refunded')
@@ -869,6 +913,38 @@ func (q *Queries) ListOwedLinesForAllocation(ctx context.Context, invoiceID pgty
 	var items []ListOwedLinesForAllocationRow
 	for rows.Next() {
 		var i ListOwedLinesForAllocationRow
+		if err := rows.Scan(&i.ID, &i.AmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwedLinesForAllocationRead = `-- name: ListOwedLinesForAllocationRead :many
+SELECT id, amount_cents FROM charges
+WHERE invoice_id = $1 AND status = 'owed' AND kind <> 'convenience_fee'
+ORDER BY created_at, id
+`
+
+type ListOwedLinesForAllocationReadRow struct {
+	ID          uuid.UUID `json:"id"`
+	AmountCents int32     `json:"amount_cents"`
+}
+
+// ListOwedLinesForAllocation without the row locks, for read-only pricing (payment options).
+func (q *Queries) ListOwedLinesForAllocationRead(ctx context.Context, invoiceID pgtype.UUID) ([]ListOwedLinesForAllocationReadRow, error) {
+	rows, err := q.db.Query(ctx, listOwedLinesForAllocationRead, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwedLinesForAllocationReadRow
+	for rows.Next() {
+		var i ListOwedLinesForAllocationReadRow
 		if err := rows.Scan(&i.ID, &i.AmountCents); err != nil {
 			return nil, err
 		}
@@ -1209,6 +1285,50 @@ func (q *Queries) ListRefundsForPermitRecord(ctx context.Context, arg ListRefund
 		return nil, err
 	}
 	return items, nil
+}
+
+const listUnreversedBankFailures = `-- name: ListUnreversedBankFailures :many
+SELECT p.id FROM payments p
+WHERE p.status = 'failed' AND p.ach_failed_at IS NOT NULL
+  AND EXISTS (SELECT 1 FROM charges c WHERE c.payment_id = p.id AND c.status = 'paid')
+ORDER BY p.ach_failed_at, p.id
+`
+
+// Returned bank debits whose lines still read paid: the failure is recorded, but another
+// online payment on the invoice held the lines when it arrived. The sweep reverses them.
+func (q *Queries) ListUnreversedBankFailures(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnreversedBankFailures)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockBankFailureForReversal = `-- name: LockBankFailureForReversal :one
+SELECT id FROM payments
+WHERE id = $1 AND status = 'failed' AND ach_failed_at IS NOT NULL
+FOR UPDATE
+`
+
+// The returned bank debit whose lines are to be put back as owed. Locks the payment row, so a
+// re-delivered webhook and the sweep reverse it one at a time. No row: not a returned debit.
+func (q *Queries) LockBankFailureForReversal(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockBankFailureForReversal, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const markBankPaymentFailed = `-- name: MarkBankPaymentFailed :execrows

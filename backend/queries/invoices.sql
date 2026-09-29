@@ -34,6 +34,12 @@ LEFT JOIN identities ident ON ident.id = u.identity_id
 WHERE i.id = $1
 FOR UPDATE OF i;
 
+-- name: GetInvoiceForPaymentOptions :one
+-- The invoice facts the payment-options read needs. No lock: that read changes nothing.
+SELECT i.id, i.holder_user_id, i.status
+FROM invoices i
+WHERE i.id = $1;
+
 -- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
        u.email AS holder_email, ident.display_name AS holder_name,

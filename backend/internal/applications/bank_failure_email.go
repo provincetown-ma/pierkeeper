@@ -52,7 +52,11 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 	meta := emailMeta{Kind: "payment_failed", RecipientUserID: &p.HolderUserID}
 	dueAgain := 0
 	var owed []string
+	forPermit := false // a manual or waitlist invoice has no permit to call active
 	for _, l := range lines {
+		if l.PermitID.Valid && l.Kind != "convenience_fee" {
+			forPermit = true
+		}
 		if invoiceID == nil && l.InvoiceID.Valid && l.InvoiceNumber > 0 {
 			id := uuid.UUID(l.InvoiceID.Bytes)
 			invoiceID = &id
@@ -83,7 +87,7 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 			Brand:     brand,
 			Preheader: "Your bank payment of " + money(int(p.AmountCents)) + " did not go through.",
 			Heading:   "Your bank payment did not go through",
-			Body:      bankFailedHolderBody(int(p.AmountCents), dueAgain, invoiceRef, owed),
+			Body:      bankFailedHolderBody(int(p.AmountCents), dueAgain, invoiceRef, owed, forPermit),
 			Button:    btn,
 		}, meta)
 	}
@@ -96,7 +100,7 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 		Brand:     brand,
 		Preheader: "A bank payment failed.",
 		Heading:   bankFailedAdminSubject,
-		Body:      []string{bankFailedAdminLine(holder, int(p.AmountCents), dueAgain, invoiceRef)},
+		Body:      []string{bankFailedAdminLine(holder, int(p.AmountCents), dueAgain, invoiceRef, forPermit)},
 		Button:    btn,
 	})
 }
@@ -113,8 +117,9 @@ func bankFailedHolderSubject(town string) string {
 // database. amountCents is what the bank debit was for (the fee included); dueAgainCents is
 // what is owed again (the fee is not). lines are the owed-again lines, already formatted.
 // When nothing is owed again, the harbormaster cancelled the permit before the bank returned
-// the payment, so the copy does not say the permit stays active.
-func bankFailedHolderBody(amountCents, dueAgainCents int, invoiceRef string, lines []string) []string {
+// the payment, so the copy does not say the permit stays active. forPermit is false for an
+// invoice with no permit (a manual or waitlist invoice): the copy then names no permit.
+func bankFailedHolderBody(amountCents, dueAgainCents int, invoiceRef string, lines []string, forPermit bool) []string {
 	first := "Your bank payment of " + money(amountCents)
 	if invoiceRef != "" {
 		first += " for invoice " + invoiceRef
@@ -123,14 +128,17 @@ func bankFailedHolderBody(amountCents, dueAgainCents int, invoiceRef string, lin
 	if dueAgainCents <= 0 {
 		return []string{first, "The harbormaster cancelled the permit, so nothing is due again."}
 	}
-	first += " Your permit stays active. " + money(dueAgainCents) + " is due again."
+	if forPermit {
+		first += " Your permit stays active."
+	}
+	first += " " + money(dueAgainCents) + " is due again."
 	body := []string{first}
 	body = append(body, lines...)
 	return append(body, "Pay online by card or bank, or by check or cash at the harbormaster's office.")
 }
 
 // bankFailedAdminLine is the harbormaster notice's copy. Pure, like bankFailedHolderBody.
-func bankFailedAdminLine(holder string, amountCents, dueAgainCents int, invoiceRef string) string {
+func bankFailedAdminLine(holder string, amountCents, dueAgainCents int, invoiceRef string, forPermit bool) string {
 	if holder == "" {
 		holder = "A holder"
 	}
@@ -141,6 +149,9 @@ func bankFailedAdminLine(holder string, amountCents, dueAgainCents int, invoiceR
 	line += " failed."
 	if dueAgainCents <= 0 {
 		return line + " The permit was already cancelled, so nothing is owed again."
+	}
+	if !forPermit {
+		return line + " " + money(dueAgainCents) + " is owed again on the invoice."
 	}
 	return line + " The permit stays active and is back in your queue."
 }

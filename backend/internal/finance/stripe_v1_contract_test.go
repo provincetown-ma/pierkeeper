@@ -26,7 +26,7 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 			if r.Method != http.MethodPost {
 				t.Errorf("create session method = %s", r.Method)
 			}
-			if got := r.Header.Get("Idempotency-Key"); got != "checkout-attempt-123" {
+			if got := r.Header.Get("Idempotency-Key"); got != "checkout-attempt-123" && got != "checkout-attempt-bank" {
 				t.Errorf("create session idempotency key = %q", got)
 			}
 			want := map[string]string{
@@ -49,6 +49,15 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 			// payment methods. We must never send it.
 			if got := r.Form.Get("payment_method_types[0]"); got != "" {
 				t.Errorf("payment_method_types must never be sent, got %q", got)
+			}
+			if r.Header.Get("Idempotency-Key") == "checkout-attempt-bank" {
+				// A bank session asks for instant verification only (no microdeposits).
+				want = map[string]string{
+					"payment_method_options[us_bank_account][verification_method]": "instant",
+					"excluded_payment_method_types[0]":                             "card",
+				}
+			} else if got := r.Form.Get("payment_method_options[us_bank_account][verification_method]"); got != "" {
+				t.Errorf("a card session sends no bank verification, got %q", got)
 			}
 			for key, expected := range want {
 				if got := r.Form.Get(key); got != expected {
@@ -104,6 +113,16 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 	}
 	if session.ID != "cs_123" || session.ClientSecret != "cs_123_secret_test" {
 		t.Fatalf("created session = %+v", session)
+	}
+	if _, err := provider.CreateCheckoutSession(context.Background(), CheckoutRequest{
+		AccountID:                  accountID,
+		Lines:                      []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
+		ExcludedPaymentMethodTypes: excludedMethodsFor(MethodBank),
+		BankVerificationMethod:     bankVerificationFor(MethodBank),
+		IdempotencyKey:             "checkout-attempt-bank",
+		SuccessURL:                 "https://town.test/checkout/success",
+	}); err != nil {
+		t.Fatalf("CreateCheckoutSession (bank): %v", err)
 	}
 	if err := provider.ExpireCheckoutSession(context.Background(), accountID, session.ID); err != nil {
 		t.Fatalf("ExpireCheckoutSession: %v", err)
