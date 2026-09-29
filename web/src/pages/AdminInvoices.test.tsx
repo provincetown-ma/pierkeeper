@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { InvoicesView, refundConfirmText } from "./AdminInvoices";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { InvoicesView, refundMenuText } from "./AdminInvoices";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 const openInvoice = {
@@ -164,8 +164,8 @@ describe("AdminInvoices (InvoicesView)", () => {
     expect(created).toBeNull();
   });
 
-  it("refunds a paid invoice after confirmation", async () => {
-    const refunded: string[] = [];
+  it("refunds from a drop-down menu that asks whether the permit continues", async () => {
+    const refunded: { id: string; cancelPermit?: boolean }[] = [];
     let accepted = false;
     const paid = {
       ...openInvoice,
@@ -203,49 +203,58 @@ describe("AdminInvoices (InvoicesView)", () => {
       ),
       http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json(glList)),
       http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json(users)),
-      http.post("*/api/v1/admin/payments/:id/refund", ({ params }) => {
-        refunded.push(params.id as string);
+      http.post("*/api/v1/admin/payments/:id/refund", async ({ params, request }) => {
+        const body = (await request.json()) as { cancelPermit?: boolean };
+        refunded.push({ id: params.id as string, cancelPermit: body.cancelPermit });
         accepted = true;
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const confirmSpy = window.confirm;
-    window.confirm = () => true;
-    try {
-      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
-      await screen.findByText("2026-0043");
-      await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
-      await waitFor(() => expect(refunded).toEqual(["pay-7"]));
-      expect(await screen.findByText("Refund request accepted. Stripe status will update here.")).toBeInTheDocument();
-      expect(await screen.findByText("Refund pending in Stripe")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /refund \$350\.00 payment/i })).not.toBeInTheDocument();
-    } finally {
-      window.confirm = confirmSpy;
-    }
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await screen.findByText("2026-0043");
+    // Opening the menu sends nothing; it asks the question first.
+    await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
+    const menu = screen.getByRole("group", { name: "Refund options" });
+    expect(within(menu).getByText("Refund the $350.00 card payment?")).toBeInTheDocument();
+    expect(refunded).toEqual([]);
+    // "Keep the payment" closes it without refunding.
+    await user.click(within(menu).getByRole("button", { name: "Keep the payment" }));
+    expect(screen.queryByRole("group", { name: "Refund options" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
+    await user.click(screen.getByRole("button", { name: /^Refund only/ }));
+    await waitFor(() => expect(refunded).toEqual([{ id: "pay-7", cancelPermit: false }]));
+    expect(await screen.findByText("Refund issued. The permit stays active and its fee is owed again.")).toBeInTheDocument();
+    expect(await screen.findByText("Refund pending in Stripe")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /refund \$350\.00 payment/i })).not.toBeInTheDocument();
   });
 });
 
-describe("refundConfirmText", () => {
+describe("refundMenuText", () => {
   const charges = [
     { invoiceReference: "2026-0002", description: "Dock Box permit", amountCents: 5000 },
     { invoiceReference: "2026-0002", description: "Card processing fee", amountCents: 181 },
   ];
 
   it("tells the harbormaster that Stripe returns a card payment by itself", () => {
-    const text = refundConfirmText({ amountCents: 5181, method: "card", charges });
-    expect(text).toContain("Refund the $51.81 card payment?");
-    expect(text).toContain("• 2026-0002: Card processing fee ($1.81)");
-    expect(text).toContain("Stripe returns $51.81 to the card that paid.");
-    expect(text).toContain("The permit stays active.");
-    // The offline wording must never appear on a card refund.
-    expect(text).not.toMatch(/office must return/);
+    const t = refundMenuText({ amountCents: 5181, method: "card", charges });
+    expect(t.question).toBe("Refund the $51.81 card payment?");
+    expect(t.lines).toContain("2026-0002: Card processing fee ($1.81)");
+    expect(t.money).toContain("Stripe returns $51.81 to the card that paid.");
+    expect(t.money).not.toMatch(/office must return/);
   });
 
   it("tells the harbormaster that an offline refund moves no money by itself", () => {
-    const text = refundConfirmText({ amountCents: 5000, method: "check", charges: charges.slice(0, 1) });
-    expect(text).toContain("Refund the $50.00 check payment?");
-    expect(text).toContain("No money moves by itself: the office must return $50.00 to the payer.");
-    expect(text).not.toMatch(/Stripe/);
-    expect(refundConfirmText({ amountCents: 100, method: "other", charges: [] })).toContain("Refund the $1.00 payment?");
+    const t = refundMenuText({ amountCents: 5000, method: "check", charges: charges.slice(0, 1) });
+    expect(t.question).toBe("Refund the $50.00 check payment?");
+    expect(t.money).toContain("No money moves by itself: the office must return $50.00 to the payer.");
+    expect(t.money).not.toMatch(/Stripe/);
+    expect(refundMenuText({ amountCents: 100, method: "other", charges: [] }).question).toBe("Refund the $1.00 payment?");
+  });
+
+  it("says what each choice does to the permit", () => {
+    const t = refundMenuText({ amountCents: 100, method: "cash", charges: [] });
+    expect(t.cancel).toMatch(/revoked/);
+    expect(t.only).toMatch(/stays active.*owed again/);
   });
 });

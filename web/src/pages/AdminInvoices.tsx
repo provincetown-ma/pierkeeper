@@ -201,8 +201,13 @@ export function InvoicesView({ brand }: { brand: string }) {
   );
 }
 
-function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => Promise<void> }) {
+// InvoiceRow is one invoice with every harbormaster action on it: record an offline payment,
+// void, resend the email, and refund a payment. The console's Payments tab and the record
+// page (RecordPayments) both render it, so an invoice behaves the same everywhere.
+export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => Promise<void> | void }) {
   const flash = useFlash();
+  // The payment whose refund menu is open, or null.
+  const [refunding, setRefunding] = useState<string | null>(null);
   const [method, setMethod] = useState<"cash" | "check" | "other">("check");
   const [reference, setReference] = useState("");
 
@@ -232,17 +237,22 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
       onSuccess: onChange,
     });
   }
-  async function refund(payment: InvoicePayment) {
-    if (!window.confirm(refundConfirmText(payment))) return;
-    await apiCall(() => api.POST("/admin/payments/{id}/refund", { params: { path: { id: payment.id } } }), {
+  async function refund(payment: InvoicePayment, cancelPermit: boolean) {
+    setRefunding(null);
+    await apiCall(
+      () => api.POST("/admin/payments/{id}/refund", { params: { path: { id: payment.id } }, body: { cancelPermit } }),
+      {
       flash,
-      success: "Refund request accepted. Stripe status will update here.",
+      success: cancelPermit
+        ? "Refund issued and the permit cancelled."
+        : "Refund issued. The permit stays active and its fee is owed again.",
       errors: {
         409: "That payment isn't refundable or needs reconciliation in Stripe.",
         503: "Online payments aren't configured.",
       },
-      onSuccess: onChange,
-    });
+      onSuccess: () => void onChange(),
+      },
+    );
   }
   async function resend() {
     await apiCall(() => api.POST("/admin/invoices/{id}/resend", { params: { path: { id: invoice.id } } }), {
@@ -310,7 +320,13 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
             if (payment.refundStatus === "succeeded")
               return <span key={payment.id} className="text-sm text-emerald-700">Refund confirmed</span>;
             return (
-              <button key={payment.id} type="button" className="text-sm text-red-700 underline" onClick={() => void refund(payment)}>
+              <button
+                key={payment.id}
+                type="button"
+                aria-expanded={refunding === payment.id}
+                className="text-sm text-red-700 underline"
+                onClick={() => setRefunding((cur) => (cur === payment.id ? null : payment.id))}
+              >
                 Refund {money(payment.amountCents)} payment
               </button>
             );
@@ -319,32 +335,84 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
           Resend email
         </button>
       </div>
+      {invoice.payments
+        .filter((payment) => payment.id === refunding)
+        .map((payment) => (
+          <RefundMenu
+            key={payment.id}
+            payment={payment}
+            onRefund={(cancel) => void refund(payment, cancel)}
+            onClose={() => setRefunding(null)}
+          />
+        ))}
     </li>
   );
 }
 
-// refundConfirmText is the confirmation a harbormaster reads before refunding. It says what
-// actually happens for THIS payment's method. A card refund moves money by itself; an offline
+// RefundMenu drops down under a payment and asks the one question a refund needs: does the
+// permit continue? Each choice says, in advance, what it does to the permit and the ledger.
+function RefundMenu({
+  payment,
+  onRefund,
+  onClose,
+}: {
+  payment: InvoicePayment;
+  onRefund: (cancelPermit: boolean) => void;
+  onClose: () => void;
+}) {
+  const t = refundMenuText(payment);
+  return (
+    <div role="group" aria-label="Refund options" className="rounded-lg border border-red-200 bg-red-50 p-3 space-y-3">
+      <div className="text-slate-800 font-medium">{t.question}</div>
+      <ul className="text-slate-600 list-none space-y-0.5">
+        {t.lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <p className="text-slate-600">{t.money}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => onRefund(true)}
+          className="rounded-md border border-red-300 bg-white p-2 text-left hover:bg-red-100"
+        >
+          <span className="block font-medium text-red-800">Refund and cancel the permit</span>
+          <span className="block text-xs text-slate-600">{t.cancel}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onRefund(false)}
+          className="rounded-md border border-slate-300 bg-white p-2 text-left hover:bg-slate-100"
+        >
+          <span className="block font-medium text-slate-800">Refund only</span>
+          <span className="block text-xs text-slate-600">{t.only}</span>
+        </button>
+      </div>
+      <button type="button" onClick={onClose} className="text-sm text-slate-500 underline">
+        Keep the payment
+      </button>
+    </div>
+  );
+}
+
+// refundMenuText is the wording of the refund menu, for THIS payment's method. It is pure,
+// so the promises it makes are checkable. A card refund moves money by itself; an offline
 // refund only records that the office returned it, so the text must not promise otherwise.
-export function refundConfirmText(payment: {
+export function refundMenuText(payment: {
   amountCents: number;
   method: string;
   charges: { invoiceReference: string; description: string; amountCents: number }[];
-}): string {
+}): { question: string; lines: string[]; money: string; cancel: string; only: string } {
   const amount = money(payment.amountCents);
-  const coverage = payment.charges
-    .map((c) => `• ${c.invoiceReference}: ${c.description} (${money(c.amountCents)})`)
-    .join("\n");
   const noun = payment.method === "card" ? "card payment" : payment.method === "other" ? "payment" : `${payment.method} payment`;
-  const what =
-    payment.method === "card"
-      ? `Stripe returns ${amount} to the card that paid. The payer's bank can take 5 to 10 business days to show it.`
-      : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer.`;
-  return [
-    `Refund the ${amount} ${noun}?`,
-    `These charges become refunded:\n${coverage}`,
-    what,
-    "The payer gets an email when the refund is complete.",
-    "The permit stays active. To cancel it, revoke it on the Permits tab.",
-  ].join("\n\n");
+  return {
+    question: `Refund the ${amount} ${noun}?`,
+    lines: payment.charges.map((c) => `${c.invoiceReference}: ${c.description} (${money(c.amountCents)})`),
+    money:
+      payment.method === "card"
+        ? `Stripe returns ${amount} to the card that paid. The payer's bank can take 5 to 10 business days to show it. The payer gets an email when the refund is complete.`
+        : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer. The payer gets an email.`,
+    cancel: "The permit is revoked and its spot is freed. Nothing is owed afterwards.",
+    only: "The permit stays active. Its fee is owed again on the same invoice, and can be paid by any method.",
+  };
 }
