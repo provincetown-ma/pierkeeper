@@ -2610,6 +2610,13 @@ components:
         vessel: { $ref: "#/components/schemas/VesselIntake" }
         waitlistPosition: { type: integer, nullable: true, description: "1-based FIFO position on the type's waitlist (only when status is waitlisted/offered)" }
         waitlistSize: { type: integer, nullable: true, description: "size of the type's waitlist (only when status is waitlisted/offered)" }
+        permitNumber: { type: string, nullable: true, description: "the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant" }
+        permitStatus: { type: string, nullable: true, description: "the granted permit's status (active|expired|revoked); null before a grant" }
+        paymentState:
+          type: string
+          enum: [unbilled, open, paid, refunded, void]
+          description: "what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance."
+        balanceCents: { type: integer, description: "sum of the record's owed charges" }
     ApplicantSummary:
       type: object
       required: [userId, email, accountStatus, emailVerified]

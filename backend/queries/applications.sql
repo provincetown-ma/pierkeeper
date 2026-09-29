@@ -74,15 +74,35 @@ SELECT count(*)::int FROM permit_applications
 WHERE status IN ('submitted', 'under_review', 'proposed');
 
 -- name: ListApplicationsForQueue :many
+-- Each application with what the console card shows at a glance: the granted permit (its
+-- number and status, NULL before a grant) and the record's charges. The charges match by
+-- application id OR the permit's id, like ListChargesForPermitRecord. The caller turns
+-- charge_statuses into one payment state with billing.StatusForLines.
 SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       u.email AS applicant_email, i.display_name AS applicant_name
+       u.email AS applicant_email, i.display_name AS applicant_name,
+       -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
+       -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
+       COALESCE(pm.permit_number, '')::text AS permit_number,
+       COALESCE(pm.status, '')::text AS permit_status,
+       ch.charge_statuses::text[] AS charge_statuses, ch.balance_cents::int AS balance_cents
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
   JOIN permit_types pt ON pt.id = a.permit_type_id
+  LEFT JOIN LATERAL (
+    SELECT p.id, p.permit_number, p.status FROM permits p
+    WHERE p.application_id = a.id
+    ORDER BY p.created_at DESC LIMIT 1
+  ) pm ON true
+  LEFT JOIN LATERAL (
+    SELECT COALESCE(array_agg(c.status ORDER BY c.created_at), '{}') AS charge_statuses,
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'owed'), 0) AS balance_cents
+    FROM charges c
+    WHERE c.application_id = a.id OR (pm.id IS NOT NULL AND c.permit_id = pm.id)
+  ) ch ON true
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many

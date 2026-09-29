@@ -3338,6 +3338,17 @@ export interface components {
             waitlistPosition?: number | null;
             /** @description size of the type's waitlist (only when status is waitlisted/offered) */
             waitlistSize?: number | null;
+            /** @description the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant */
+            permitNumber?: string | null;
+            /** @description the granted permit's status (active|expired|revoked); null before a grant */
+            permitStatus?: string | null;
+            /**
+             * @description what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
+             * @enum {string}
+             */
+            paymentState?: "unbilled" | "open" | "paid" | "refunded" | "void";
+            /** @description sum of the record's owed charges */
+            balanceCents?: number;
         };
         ApplicantSummary: {
             /** Format: uuid */

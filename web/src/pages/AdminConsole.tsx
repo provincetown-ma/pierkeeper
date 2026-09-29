@@ -10,6 +10,8 @@ import { PageShell } from "../ui/PageShell";
 import { StatusBadge, ChargeStatusBadge } from "./MyApplications";
 import { PermitsRegistry } from "./AdminPermits";
 import { InvoicesView } from "./AdminInvoices";
+import type { components } from "@harbor/core";
+import { queueLane, type QueueLane } from "../lib/queueLane";
 
 // The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
 // awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
@@ -17,20 +19,23 @@ import { InvoicesView } from "./AdminInvoices";
 const CONSOLE_TABS = ["queue", "permits", "waitlists", "payments"] as const;
 type ConsoleTab = (typeof CONSOLE_TABS)[number];
 
-type QueueApp = {
-  id: string;
-  kind: string;
-  status: string;
-  reference?: string;
-  note?: string;
-  applicantEmail: string;
-  applicantName?: string | null;
-  phone?: string;
-  permitTypeName?: string;
-  fieldValues?: Record<string, unknown>;
-  vessel?: { name?: string; type?: string; loaFt?: number };
-  waitlistPosition?: number | null;
-  waitlistSize?: number | null;
+type QueueApp = components["schemas"]["QueueApplication"];
+
+// The three console columns, by who acts next (see lib/queueLane).
+const LANES: { key: QueueLane; title: string; empty: string }[] = [
+  { key: "action", title: "Needs your action", empty: "Nothing needs you right now." },
+  { key: "waiting", title: "Waiting on others", empty: "Nothing is waiting on the applicant." },
+  { key: "done", title: "Done", empty: "Nothing finished yet." },
+];
+
+// What the record's charges amount to, as one badge. Four of the five states have a zero
+// balance, so the badge reads paymentState and never the balance alone.
+const PAYMENT_BADGE: Record<string, { label: (cents: number) => string; cls: string }> = {
+  unbilled: { label: () => "Not billed", cls: "bg-slate-100 text-slate-600" },
+  open: { label: (c) => `${money(c)} due`, cls: "bg-amber-100 text-amber-800" },
+  paid: { label: () => "Paid", cls: "bg-green-100 text-green-800" },
+  refunded: { label: () => "Refunded", cls: "bg-slate-200 text-slate-700" },
+  void: { label: () => "Cancelled", cls: "bg-slate-100 text-slate-500" },
 };
 
 type PermitField = { id?: string; label: string; type: string };
@@ -194,15 +199,29 @@ export default function AdminConsole() {
     );
   }
 
+  // The Queue badge counts only what needs the harbormaster, not every application ever made.
+  const lanes = useMemo(() => {
+    const m: Record<QueueLane, { app: QueueApp; next: string }[]> = { action: [], waiting: [], done: [] };
+    for (const a of apps) {
+      const { lane, next } = queueLane(a);
+      m[lane].push({ app: a, next });
+    }
+    return m;
+  }, [apps]);
+
   const tabs: { key: ConsoleTab; label: string; badge?: number }[] = [
-    { key: "queue", label: "Queue", badge: apps.length || undefined },
+    { key: "queue", label: "Queue", badge: lanes.action.length || undefined },
     { key: "permits", label: "Permits", badge: pendingCount || undefined },
     { key: "waitlists", label: "Waitlists" },
     { key: "payments", label: "Payments" },
   ];
 
   return (
-    <PageShell title="Permits & applications" backLink={{ to: "/", label: "Back to map" }} maxWidth="max-w-4xl">
+    <PageShell
+      title="Permits & applications"
+      backLink={{ to: "/", label: "Back to map" }}
+      maxWidth={tab === "queue" ? "max-w-7xl" : "max-w-4xl"}
+    >
       {/* Tab bar: scrolls horizontally on narrow screens so all four fit on mobile. */}
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map((t) => {
@@ -228,12 +247,30 @@ export default function AdminConsole() {
 
       <div className="mt-5">
         {tab === "queue" && (
-          <ul className="space-y-3">
-            {apps.map((a) => (
-              <QueueRow key={a.id} app={a} fieldLabels={fieldLabels} brand={brand} onAct={act} />
+          <div className="grid gap-6 lg:grid-cols-3">
+            {LANES.map((lane) => (
+              <section key={lane.key} aria-labelledby={`lane-${lane.key}`}>
+                <h2 id={`lane-${lane.key}`} className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                  {lane.title}
+                  <span className="ml-1.5 font-normal text-slate-400">{lanes[lane.key].length}</span>
+                </h2>
+                <ul className="space-y-3" aria-labelledby={`lane-${lane.key}`}>
+                  {lanes[lane.key].map(({ app, next }) => (
+                    <QueueRow
+                      key={app.id}
+                      app={app}
+                      next={next}
+                      needsAction={lane.key === "action"}
+                      fieldLabels={fieldLabels}
+                      brand={brand}
+                      onAct={act}
+                    />
+                  ))}
+                  {lanes[lane.key].length === 0 && <li className="text-sm text-slate-400">{lane.empty}</li>}
+                </ul>
+              </section>
             ))}
-            {apps.length === 0 && <li className="text-slate-400">No applications awaiting review.</li>}
-          </ul>
+          </div>
         )}
         {tab === "permits" && <PermitsRegistry />}
         {tab === "waitlists" && (
@@ -305,13 +342,21 @@ function WaitlistView({
   );
 }
 
+// QueueRow is one application card. The whole card links to the application (a stretched
+// link covers it); the action buttons and the permit-number input sit above that link, so
+// they act without navigating. The card shows the lifecycle at a glance: the application
+// status, the permit number once granted, the payment state, and the next step.
 function QueueRow({
   app,
+  next,
+  needsAction,
   fieldLabels,
   brand,
   onAct,
 }: {
   app: QueueApp;
+  next: string;
+  needsAction: boolean;
   fieldLabels: Map<string, PermitField>;
   brand: string;
   onAct: (id: string, verb: ActionVerb, permitNumber?: string) => Promise<void>;
@@ -328,49 +373,58 @@ function QueueRow({
       value: fmtValue(val),
     }));
   }, [app.fieldValues, fieldLabels]);
+  const who = app.applicantName || app.applicantEmail;
+  const pay = PAYMENT_BADGE[app.paymentState ?? "unbilled"] ?? PAYMENT_BADGE.unbilled;
+  const actions = ACTIONS[app.status] ?? [];
 
   return (
-    <li className="rounded-xl border bg-white p-4">
-      <div className="flex justify-between items-center">
-        <div>
-          <div className="font-medium text-slate-800">{app.applicantName || app.applicantEmail}</div>
+    <li className="relative rounded-xl border bg-white p-4 hover:border-slate-300 hover:shadow-sm">
+      <Link
+        to={`/admin/applications/${app.id}`}
+        aria-label={`Open ${app.permitTypeName ?? "application"} ${app.reference ?? ""} for ${who}`.replace(/\s+/g, " ")}
+        className="absolute inset-0 rounded-xl"
+      />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-medium text-slate-800">{who}</div>
           <div className="text-xs text-slate-400">
             {app.permitTypeName ?? (mooring ? "Mooring" : "Permit")}
             {app.reference ? ` · ${app.reference}` : ""}
-            {mooring ? ` · ${app.kind}` : ""} · {app.applicantEmail}{app.phone ? ` · ${app.phone}` : ""}
+            {app.permitNumber ? ` · Permit #${app.permitNumber}` : ""}
           </div>
-          {app.vessel?.name && (
-            <div className="text-sm text-slate-600 mt-1">
-              🛥 {app.vessel.name} · {app.vessel.type}{app.vessel.loaFt ? ` · ${app.vessel.loaFt} ft` : ""}
-            </div>
-          )}
-          {fields.length > 0 && (
-            <dl className="mt-1 text-sm text-slate-600 space-y-0.5">
-              {fields.map((f, i) => (
-                <div key={i}>
-                  <span className="text-slate-400">{f.label}:</span> {f.value}
-                </div>
-              ))}
-            </dl>
-          )}
-          {app.note && <div className="text-sm text-slate-500 mt-1">“{app.note}”</div>}
         </div>
-        <div className="flex items-center gap-3">
-          {app.status === "waitlisted" && app.waitlistPosition != null && (
-            <span className="text-xs text-slate-500">
-              #{app.waitlistPosition}{app.waitlistSize != null ? ` of ${app.waitlistSize}` : ""}
-            </span>
-          )}
-          {app.status === "offered" && (
-            <span className="text-xs text-slate-500">awaiting applicant response</span>
-          )}
-          <Link to={`/admin/applications/${app.id}`} className="text-sm hover:underline" style={{ color: brand }}>Open →</Link>
+        <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge status={app.status} />
+          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${pay.cls}`}>{pay.label(app.balanceCents ?? 0)}</span>
         </div>
       </div>
 
-      {(ACTIONS[app.status] ?? []).length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div
+        className={`mt-2 text-sm font-medium ${needsAction ? "" : "text-slate-600"}`}
+        style={needsAction ? { color: brand } : undefined}
+      >
+        {needsAction ? "Next: " : ""}
+        {next}
+      </div>
+
+      {app.vessel?.name && (
+        <div className="mt-1 text-sm text-slate-600">
+          🛥 {app.vessel.name} · {app.vessel.type}{app.vessel.loaFt ? ` · ${app.vessel.loaFt} ft` : ""}
+        </div>
+      )}
+      {fields.length > 0 && (
+        <dl className="mt-1 text-sm text-slate-600 space-y-0.5">
+          {fields.map((f, i) => (
+            <div key={i}>
+              <span className="text-slate-400">{f.label}:</span> {f.value}
+            </div>
+          ))}
+        </dl>
+      )}
+      {app.note && <div className="text-sm text-slate-500 mt-1">“{app.note}”</div>}
+
+      {actions.length > 0 && (
+        <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2">
           {granting ? (
             <>
               <input
@@ -395,11 +449,11 @@ function QueueRow({
               </button>
             </>
           ) : (
-            (ACTIONS[app.status] ?? []).map((a2) => (
+            actions.map((a2) => (
               <button
                 key={a2.verb}
                 onClick={() => (a2.verb === "approve" ? setGranting(true) : void onAct(app.id, a2.verb))}
-                className="rounded border px-2 py-1 text-sm hover:bg-slate-50"
+                className="rounded border bg-white px-2 py-1 text-sm hover:bg-slate-50"
                 style={{ color: brand, borderColor: brand }}
               >
                 {a2.label}
@@ -408,7 +462,6 @@ function QueueRow({
           )}
         </div>
       )}
-
     </li>
   );
 }

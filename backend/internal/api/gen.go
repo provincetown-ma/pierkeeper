@@ -1051,6 +1051,33 @@ func (e ProfileFieldInputType) Valid() bool {
 	}
 }
 
+// Defines values for QueueApplicationPaymentState.
+const (
+	QueueApplicationPaymentStateOpen     QueueApplicationPaymentState = "open"
+	QueueApplicationPaymentStatePaid     QueueApplicationPaymentState = "paid"
+	QueueApplicationPaymentStateRefunded QueueApplicationPaymentState = "refunded"
+	QueueApplicationPaymentStateUnbilled QueueApplicationPaymentState = "unbilled"
+	QueueApplicationPaymentStateVoid     QueueApplicationPaymentState = "void"
+)
+
+// Valid indicates whether the value is a known member of the QueueApplicationPaymentState enum.
+func (e QueueApplicationPaymentState) Valid() bool {
+	switch e {
+	case QueueApplicationPaymentStateOpen:
+		return true
+	case QueueApplicationPaymentStatePaid:
+		return true
+	case QueueApplicationPaymentStateRefunded:
+		return true
+	case QueueApplicationPaymentStateUnbilled:
+		return true
+	case QueueApplicationPaymentStateVoid:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SettingsInputDepthUnit.
 const (
 	SettingsInputDepthUnitFt SettingsInputDepthUnit = "ft"
@@ -1293,22 +1320,22 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 
 // Defines values for ListInvoicesParamsStatus.
 const (
-	Open     ListInvoicesParamsStatus = "open"
-	Paid     ListInvoicesParamsStatus = "paid"
-	Refunded ListInvoicesParamsStatus = "refunded"
-	Void     ListInvoicesParamsStatus = "void"
+	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
+	ListInvoicesParamsStatusPaid     ListInvoicesParamsStatus = "paid"
+	ListInvoicesParamsStatusRefunded ListInvoicesParamsStatus = "refunded"
+	ListInvoicesParamsStatusVoid     ListInvoicesParamsStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
 func (e ListInvoicesParamsStatus) Valid() bool {
 	switch e {
-	case Open:
+	case ListInvoicesParamsStatusOpen:
 		return true
-	case Paid:
+	case ListInvoicesParamsStatusPaid:
 		return true
-	case Refunded:
+	case ListInvoicesParamsStatusRefunded:
 		return true
-	case Void:
+	case ListInvoicesParamsStatusVoid:
 		return true
 	default:
 		return false
@@ -2823,12 +2850,24 @@ type QueueApplication struct {
 	ApplicantEmail string  `json:"applicantEmail"`
 	ApplicantName  *string `json:"applicantName,omitempty"`
 
+	// BalanceCents sum of the record's owed charges
+	BalanceCents *int `json:"balanceCents,omitempty"`
+
 	// FieldValues the type's custom field values
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
 	Id          openapi_types.UUID      `json:"id"`
 	Kind        string                  `json:"kind"`
 	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
 	Note        *string                 `json:"note,omitempty"`
+
+	// PaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
+	PaymentState *QueueApplicationPaymentState `json:"paymentState,omitempty"`
+
+	// PermitNumber the granted permit's number; empty while it waits for the harbormaster to assign one; null before a grant
+	PermitNumber *string `json:"permitNumber,omitempty"`
+
+	// PermitStatus the granted permit's status (active|expired|revoked); null before a grant
+	PermitStatus *string `json:"permitStatus,omitempty"`
 
 	// PermitTypeName the permit type this application is for
 	PermitTypeName *string `json:"permitTypeName,omitempty"`
@@ -2846,6 +2885,9 @@ type QueueApplication struct {
 	// WaitlistSize size of the type's waitlist (only when status is waitlisted/offered)
 	WaitlistSize *int `json:"waitlistSize,omitempty"`
 }
+
+// QueueApplicationPaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
+type QueueApplicationPaymentState string
 
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {

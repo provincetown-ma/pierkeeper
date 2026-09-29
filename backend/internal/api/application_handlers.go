@@ -236,7 +236,14 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		Phone:            &a.Phone,
 		Vessel:           &VesselIntake{Name: &a.VesselName, Type: &a.VesselType, LoaFt: loa},
 		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
+		PermitNumber: a.PermitNumber, PermitStatus: a.PermitStatus,
+		PaymentState: queuePaymentState(a.PaymentState), BalanceCents: &a.BalanceCents,
 	}
+}
+
+func queuePaymentState(s string) *QueueApplicationPaymentState {
+	v := QueueApplicationPaymentState(s)
+	return &v
 }
 
 // permitToAPI maps a service Permit to the generated API model. Empty dates become a

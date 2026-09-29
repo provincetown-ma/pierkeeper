@@ -88,14 +88,16 @@ func TestPermitActivityE2E(t *testing.T) {
 		return true
 	}
 
-	// --- application phase: the "Application submitted" status entry is the oldest line.
-	// A logged-in applicant who is already a member gets no submit-confirmation email
-	// (Submit sets the recipient only for auto-joined and anonymous applicants), so the
-	// phase can hold exactly one entry. ---
+	// --- application phase: the status entry + the "application received" email. The
+	// holder is already a member here; Submit once sent that email only to anonymous and
+	// newly joined applicants. ---
 	v := read(holder, app.Id)
 	got := summaries(v)
-	if len(got) == 0 || got[len(got)-1] != "Application submitted" {
+	if len(got) < 2 || got[len(got)-1] != "Application submitted" {
 		t.Fatalf("application-phase activity: %v", got)
+	}
+	if !contains(got, "Dinghy rack application received") {
+		t.Fatalf("a member's submit must send the received email: %v", got)
 	}
 	if !newestFirst(v) {
 		t.Fatalf("activity must be newest first: %+v", v.Activity)
@@ -104,6 +106,31 @@ func TestPermitActivityE2E(t *testing.T) {
 		if a.Kind == "email" && strings.Contains(a.Detail, "Delivered") {
 			t.Fatalf("holder must not see delivery telemetry: %+v", a)
 		}
+	}
+
+	// queueCard reads this application's console card, as the harbormaster sees it.
+	type card struct {
+		Id           string  `json:"id"`
+		Status       string  `json:"status"`
+		PermitNumber *string `json:"permitNumber"`
+		PermitStatus *string `json:"permitStatus"`
+		PaymentState string  `json:"paymentState"`
+		BalanceCents int     `json:"balanceCents"`
+	}
+	queueCard := func() card {
+		t.Helper()
+		var all []card
+		decode(t, admin.get("/api/v1/admin/applications"), &all)
+		for _, c := range all {
+			if c.Id == app.Id {
+				return c
+			}
+		}
+		t.Fatalf("application %s missing from the queue", app.Id)
+		return card{}
+	}
+	if c := queueCard(); c.PermitNumber != nil || c.PermitStatus != nil || c.PaymentState != "unbilled" || c.BalanceCents != 0 {
+		t.Fatalf("a submitted application has no permit and is unbilled: %+v", c)
 	}
 
 	// --- grant → "Permit granted" + the granted and invoice emails ---
@@ -119,6 +146,9 @@ func TestPermitActivityE2E(t *testing.T) {
 		t.Fatalf("grant should raise one invoiced charge: %+v", v.Charges)
 	}
 	invoiceID := *v.Charges[0].InvoiceId
+	if c := queueCard(); c.PermitNumber == nil || *c.PermitNumber != "ACT-1" || c.PermitStatus == nil || *c.PermitStatus != "active" || c.PaymentState != "open" || c.BalanceCents != 4000 {
+		t.Fatalf("a granted, unpaid permit shows its number and the amount due: %+v", c)
+	}
 
 	// --- offline payment → a payment entry attributed to the harbormaster ---
 	if r := admin.post("/api/v1/admin/invoices/"+invoiceID+"/record-payment", obj("method", "check", "reference", "#777")); r.StatusCode != 204 {
@@ -127,6 +157,10 @@ func TestPermitActivityE2E(t *testing.T) {
 	v = read(holder, "ACT-1")
 	if v.Activity[0].Kind != "payment" || v.Activity[0].Summary != "Harbormaster recorded a $40.00 check payment" || v.Activity[0].ActorKind != "harbormaster" || v.Activity[0].Detail != "Reference #777" {
 		t.Fatalf("payment entry: %+v", v.Activity[0])
+	}
+
+	if c := queueCard(); c.PaymentState != "paid" || c.BalanceCents != 0 {
+		t.Fatalf("after payment the card reads paid: %+v", c)
 	}
 
 	// --- offline refund → a refund entry AND one refund email, recorded for the record ---
@@ -152,6 +186,9 @@ func TestPermitActivityE2E(t *testing.T) {
 	}
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("offline refund must email the holder once, got %d", n)
+	}
+	if c := queueCard(); c.PaymentState != "refunded" || c.BalanceCents != 0 {
+		t.Fatalf("a refunded permit is not paid up: %+v", c)
 	}
 	// A second refund request is refused (409) and sends nothing more.
 	if r := admin.post("/api/v1/admin/payments/"+paymentID+"/refund", nil); r.StatusCode != 409 {

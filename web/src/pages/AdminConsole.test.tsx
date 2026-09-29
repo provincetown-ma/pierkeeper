@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminConsole from "./AdminConsole";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // A submitted non-mooring application — the single terminal Approve model: the queue
@@ -79,10 +79,47 @@ describe("AdminConsole — Queue tab", () => {
     expect(approveHit).toBe(false);
   });
 
-  it("links the row to the detail/workspace", async () => {
+  it("makes the whole card one link to the detail/workspace", async () => {
     mount();
-    const open = await screen.findByRole("link", { name: /open/i });
+    const open = await screen.findByRole("link", { name: "Open Kayak rack 2026-0001 for Jane Boater" });
     expect(open).toHaveAttribute("href", "/admin/applications/a1");
+  });
+
+  it("sorts cards into columns by who acts next, with payment state and the next step", async () => {
+    mount([
+      { ...submittedApp, paymentState: "unbilled", balanceCents: 0 },
+      // Granted but unnumbered: the harbormaster still owes it a permit number.
+      { ...submittedApp, id: "a2", reference: "2026-0002", applicantName: "Numberless Ned", status: "granted",
+        permitNumber: "", permitStatus: "active", paymentState: "open", balanceCents: 5000 },
+      // Granted and numbered, but unpaid: the holder's turn.
+      { ...submittedApp, id: "a3", reference: "2026-0003", applicantName: "Owing Olive", status: "granted",
+        permitNumber: "K-3", permitStatus: "active", paymentState: "open", balanceCents: 5000 },
+      // Granted, numbered and refunded: finished, and NOT paid up.
+      { ...submittedApp, id: "a4", reference: "2026-0004", applicantName: "Refunded Rae", status: "granted",
+        permitNumber: "K-4", permitStatus: "active", paymentState: "refunded", balanceCents: 0 },
+    ]);
+    await screen.findByText("Jane Boater");
+    const action = screen.getByRole("list", { name: /needs your action/i });
+    const waiting = screen.getByRole("list", { name: /waiting on others/i });
+    const done = screen.getByRole("list", { name: /^done/i });
+
+    expect(within(action).getByText("Jane Boater")).toBeInTheDocument();
+    expect(within(action).getByText("Next: Decide: approve, waitlist or reject")).toBeInTheDocument();
+    expect(within(action).getByText("Not billed")).toBeInTheDocument();
+    expect(within(action).getByText("Numberless Ned")).toBeInTheDocument();
+    expect(within(action).getByText("Next: Assign a permit number")).toBeInTheDocument();
+
+    expect(within(waiting).getByText("Owing Olive")).toBeInTheDocument();
+    expect(within(waiting).getByText("Waiting for payment: $50.00 due")).toBeInTheDocument();
+    expect(within(waiting).getByText("$50.00 due")).toBeInTheDocument();
+    expect(within(waiting).getByText(/Permit #K-3/)).toBeInTheDocument();
+
+    expect(within(done).getByText("Refunded Rae")).toBeInTheDocument();
+    expect(within(done).getByText("Refunded")).toBeInTheDocument();
+    expect(within(done).queryByText("Paid")).not.toBeInTheDocument();
+
+    // The Queue badge counts only what needs the harbormaster (2), not all four.
+    expect(screen.getByRole("button", { name: /queue/i })).toHaveTextContent("2");
   });
 
   it("switches to the Permits tab and shows the registry", async () => {
