@@ -3117,6 +3117,8 @@ export interface components {
             insurance?: components["schemas"]["PermitInsurance"] | null;
             /** @description required-to-approve applicant-profile fields the boater still needs to satisfy (application phase) */
             outstanding?: components["schemas"]["OutstandingItem"][];
+            /** @description Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written. */
+            activity?: components["schemas"]["ActivityEntry"][];
         };
         OutstandingItem: {
             fieldKey: string;
@@ -3136,6 +3138,27 @@ export interface components {
             effectiveDate: string;
             /** @description YYYY-MM-DD or empty */
             expiryDate: string;
+        };
+        /** @description One line of a permit record's history. */
+        ActivityEntry: {
+            /** @enum {string} */
+            kind: "status" | "audit" | "payment" | "refund" | "email";
+            /**
+             * Format: date-time
+             * @description RFC3339, UTC
+             */
+            at: string;
+            /**
+             * @description who did it, in the reader's words (the events table says admin; the record says harbormaster)
+             * @enum {string}
+             */
+            actorKind: "applicant" | "harbormaster" | "system";
+            /** @description display name or email; empty for the system */
+            actorName: string;
+            /** @description one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00' */
+            summary: string;
+            /** @description a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only */
+            detail: string;
         };
         CheckoutStart: {
             /** @description Checkout Session secret; never persist or log */

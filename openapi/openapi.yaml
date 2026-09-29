@@ -2456,6 +2456,10 @@ components:
         billingPeriod: { type: string, description: "the permit type's billing period (one_time|seasonal|annual|…)" }
         insurance: { allOf: [{ $ref: "#/components/schemas/PermitInsurance" }], nullable: true, description: "the insurance policy linked to the application's vessel (null when none)" }
         outstanding: { type: array, items: { $ref: "#/components/schemas/OutstandingItem" }, description: "required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)" }
+        activity:
+          type: array
+          description: "Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written."
+          items: { $ref: "#/components/schemas/ActivityEntry" }
     OutstandingItem:
       type: object
       required: [fieldKey, label, type]
@@ -2473,6 +2477,17 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, description: "YYYY-MM-DD or empty" }
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
+    ActivityEntry:
+      type: object
+      required: [kind, at, actorKind, actorName, summary, detail]
+      description: "One line of a permit record's history."
+      properties:
+        kind: { type: string, enum: [status, audit, payment, refund, email] }
+        at: { type: string, format: date-time, description: "RFC3339, UTC" }
+        actorKind: { type: string, enum: [applicant, harbormaster, system], description: "who did it, in the reader's words (the events table says admin; the record says harbormaster)" }
+        actorName: { type: string, description: "display name or email; empty for the system" }
+        summary: { type: string, description: "one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'" }
+        detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
     CheckoutStart:
       type: object
       required: [clientSecret, publishableKey, accountId, sessionId]

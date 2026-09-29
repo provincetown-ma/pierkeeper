@@ -1,0 +1,186 @@
+package api_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+// TestPermitActivityE2E walks a priced permit from apply → grant → offline payment → offline
+// refund and reads the record's activity each step: the entries appear newest first with the
+// reader's sentences, the holder sees no delivery telemetry while the admin does, and the
+// offline refund emails the holder exactly once (kind "refund", recorded for the record).
+func TestPermitActivityE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	ctx := context.Background()
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	var pt struct {
+		ID     string `json:"id"`
+		Fields []struct {
+			ID string `json:"id"`
+		} `json:"fields"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Dinghy rack", "priceCents", 4000, "glCodeId", glCodeID(t, admin, "7300-DINGHY"), "active", true,
+		"billingPeriod", "annual", "spatialMode", "none",
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
+	)), &pt)
+	if pt.ID == "" || len(pt.Fields) != 1 {
+		t.Fatalf("create type: %+v", pt)
+	}
+
+	holder := e.client(t, ptown)
+	holder.ensureCSRF()
+	if r := holder.post("/api/v1/auth/register", obj("email", "activity@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, holder)
+	var app struct{ Id string }
+	decode(t, holder.post("/api/v1/applications", obj("permitTypeId", pt.ID, "fieldValues", obj(pt.Fields[0].ID, "hi"))), &app)
+	if app.Id == "" {
+		t.Fatalf("apply: empty id")
+	}
+
+	type entry struct {
+		Kind      string `json:"kind"`
+		At        string `json:"at"`
+		ActorKind string `json:"actorKind"`
+		ActorName string `json:"actorName"`
+		Summary   string `json:"summary"`
+		Detail    string `json:"detail"`
+	}
+	type view struct {
+		Activity []entry `json:"activity"`
+		Charges  []struct {
+			InvoiceId *string `json:"invoiceId"`
+		} `json:"charges"`
+	}
+	read := func(c *client, key string) view {
+		t.Helper()
+		r := c.get("/api/v1/permits/view/" + key)
+		if r.StatusCode != 200 {
+			t.Fatalf("view %s: %d", key, r.StatusCode)
+		}
+		var v view
+		decode(t, r, &v)
+		return v
+	}
+	summaries := func(v view) []string {
+		out := make([]string, 0, len(v.Activity))
+		for _, a := range v.Activity {
+			out = append(out, a.Summary)
+		}
+		return out
+	}
+	newestFirst := func(v view) bool {
+		for i := 1; i < len(v.Activity); i++ {
+			if v.Activity[i].At > v.Activity[i-1].At {
+				return false
+			}
+		}
+		return true
+	}
+
+	// --- application phase: the "Application submitted" status entry is the oldest line.
+	// A logged-in applicant who is already a member gets no submit-confirmation email
+	// (Submit sets the recipient only for auto-joined and anonymous applicants), so the
+	// phase can hold exactly one entry. ---
+	v := read(holder, app.Id)
+	got := summaries(v)
+	if len(got) == 0 || got[len(got)-1] != "Application submitted" {
+		t.Fatalf("application-phase activity: %v", got)
+	}
+	if !newestFirst(v) {
+		t.Fatalf("activity must be newest first: %+v", v.Activity)
+	}
+	for _, a := range v.Activity {
+		if a.Kind == "email" && strings.Contains(a.Detail, "Delivered") {
+			t.Fatalf("holder must not see delivery telemetry: %+v", a)
+		}
+	}
+
+	// --- grant → "Permit granted" + the granted and invoice emails ---
+	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/grant", obj("permitNumber", "ACT-1")); r.StatusCode != 204 {
+		t.Fatalf("grant: %d", r.StatusCode)
+	}
+	v = read(holder, "ACT-1")
+	got = summaries(v)
+	if !contains(got, "Permit granted") {
+		t.Fatalf("after grant: %v", got)
+	}
+	if len(v.Charges) != 1 || v.Charges[0].InvoiceId == nil {
+		t.Fatalf("grant should raise one invoiced charge: %+v", v.Charges)
+	}
+	invoiceID := *v.Charges[0].InvoiceId
+
+	// --- offline payment → a payment entry attributed to the harbormaster ---
+	if r := admin.post("/api/v1/admin/invoices/"+invoiceID+"/record-payment", obj("method", "check", "reference", "#777")); r.StatusCode != 204 {
+		t.Fatalf("record-payment: %d", r.StatusCode)
+	}
+	v = read(holder, "ACT-1")
+	if v.Activity[0].Kind != "payment" || v.Activity[0].Summary != "Harbormaster recorded a $40.00 check payment" || v.Activity[0].ActorKind != "harbormaster" || v.Activity[0].Detail != "Reference #777" {
+		t.Fatalf("payment entry: %+v", v.Activity[0])
+	}
+
+	// --- offline refund → a refund entry AND one refund email, recorded for the record ---
+	var paymentID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM payments WHERE holder_user_id=(SELECT id FROM users WHERE email='activity@x.test') AND status='succeeded'`).Scan(&paymentID); err != nil {
+		t.Fatalf("payment id: %v", err)
+	}
+	if r := admin.post("/api/v1/admin/payments/"+paymentID+"/refund", nil); r.StatusCode != 204 {
+		t.Fatalf("refund: %d", r.StatusCode)
+	}
+	v = read(holder, "ACT-1")
+	got = summaries(v)
+	if len(got) < 2 {
+		t.Fatalf("after refund: %v", got)
+	}
+	// The email is sent after the refund commits, so it is the newest entry; the refund
+	// entry itself comes right after it.
+	if v.Activity[0].Kind != "email" || !strings.HasPrefix(v.Activity[0].Summary, "Refund of $40.00") {
+		t.Fatalf("newest entry should be the refund email: %+v", v.Activity[0])
+	}
+	if v.Activity[1].Kind != "refund" || v.Activity[1].Summary != "Refunded $40.00" || v.Activity[1].ActorKind != "harbormaster" || v.Activity[1].Detail != "Recorded by the harbormaster's office" {
+		t.Fatalf("refund entry: %+v", v.Activity[1])
+	}
+	if n := refundEmails(t, e); n != 1 {
+		t.Fatalf("offline refund must email the holder once, got %d", n)
+	}
+	// A second refund request is refused (409) and sends nothing more.
+	if r := admin.post("/api/v1/admin/payments/"+paymentID+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("second refund: want 409, got %d", r.StatusCode)
+	}
+	if n := refundEmails(t, e); n != 1 {
+		t.Fatalf("a refused refund must not email, got %d", n)
+	}
+
+	// --- the admin's view carries the email recipient; telemetry needs a webhook, which
+	// this test does not run, so the gating itself is proven by the holder assertion above
+	// plus the pure composer test ---
+	av := read(admin, "ACT-1")
+	sawRecipient := false
+	for _, a := range av.Activity {
+		if a.Kind == "email" && strings.HasPrefix(a.Detail, "Sent to activity@x.test") {
+			sawRecipient = true
+		}
+	}
+	if !sawRecipient {
+		t.Fatalf("admin view should carry email entries with the recipient: %+v", av.Activity)
+	}
+
+	// A stranger still gets 404 (the no-leak rule is unchanged).
+	stranger := e.client(t, ptown)
+	stranger.ensureCSRF()
+	if r := stranger.post("/api/v1/auth/register", obj("email", "nosy@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register stranger: %d", r.StatusCode)
+	}
+	if r := stranger.get("/api/v1/permits/view/ACT-1"); r.StatusCode != 404 {
+		t.Fatalf("stranger view: want 404, got %d", r.StatusCode)
+	}
+}

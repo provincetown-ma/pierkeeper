@@ -19,6 +19,54 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ActivityEntryActorKind.
+const (
+	Applicant    ActivityEntryActorKind = "applicant"
+	Harbormaster ActivityEntryActorKind = "harbormaster"
+	System       ActivityEntryActorKind = "system"
+)
+
+// Valid indicates whether the value is a known member of the ActivityEntryActorKind enum.
+func (e ActivityEntryActorKind) Valid() bool {
+	switch e {
+	case Applicant:
+		return true
+	case Harbormaster:
+		return true
+	case System:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivityEntryKind.
+const (
+	Audit   ActivityEntryKind = "audit"
+	Email   ActivityEntryKind = "email"
+	Payment ActivityEntryKind = "payment"
+	Refund  ActivityEntryKind = "refund"
+	Status  ActivityEntryKind = "status"
+)
+
+// Valid indicates whether the value is a known member of the ActivityEntryKind enum.
+func (e ActivityEntryKind) Valid() bool {
+	switch e {
+	case Audit:
+		return true
+	case Email:
+		return true
+	case Payment:
+		return true
+	case Refund:
+		return true
+	case Status:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminVesselTypeInsuranceRequired.
 const (
 	AdminVesselTypeInsuranceRequiredOptional             AdminVesselTypeInsuranceRequired = "optional"
@@ -1309,6 +1357,31 @@ func (e ListAdminsParamsRole) Valid() bool {
 	}
 }
 
+// ActivityEntry One line of a permit record's history.
+type ActivityEntry struct {
+	// ActorKind who did it, in the reader's words (the events table says admin; the record says harbormaster)
+	ActorKind ActivityEntryActorKind `json:"actorKind"`
+
+	// ActorName display name or email; empty for the system
+	ActorName string `json:"actorName"`
+
+	// At RFC3339, UTC
+	At time.Time `json:"at"`
+
+	// Detail a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only
+	Detail string            `json:"detail"`
+	Kind   ActivityEntryKind `json:"kind"`
+
+	// Summary one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'
+	Summary string `json:"summary"`
+}
+
+// ActivityEntryActorKind who did it, in the reader's words (the events table says admin; the record says harbormaster)
+type ActivityEntryActorKind string
+
+// ActivityEntryKind defines model for ActivityEntry.Kind.
+type ActivityEntryKind string
+
 // AddDomainRequest defines model for AddDomainRequest.
 type AddDomainRequest struct {
 	Hostname  string `json:"hostname"`
@@ -2592,6 +2665,9 @@ type PermitTypeInputWaitlistMode string
 
 // PermitView The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits.
 type PermitView struct {
+	// Activity Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written.
+	Activity *[]ActivityEntry `json:"activity,omitempty"`
+
 	// ApplicationId the source/in-progress application id
 	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
 

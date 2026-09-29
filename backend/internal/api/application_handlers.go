@@ -333,7 +333,8 @@ func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObje
 	if !okT || !okI || (!id.IsTenantMember() && !id.IsAdminHere()) {
 		return GetPermitView401Response{}, nil
 	}
-	rec, err := s.apps.GetPermitRecord(ctx, t.ID, id.MembershipID, id.IsAdminHere(), req.Key)
+	isAdmin := id.IsAdminHere()
+	rec, err := s.apps.GetPermitRecord(ctx, t.ID, id.MembershipID, isAdmin, req.Key)
 	if errors.Is(err, applications.ErrNotFound) {
 		return GetPermitView404Response{}, nil
 	}
@@ -344,12 +345,17 @@ func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return GetPermitView200JSONResponse(permitRecordToAPI(rec, charges, balance)), nil
+	// forAdmin: the record adds email delivery telemetry and the harbormaster's notes for an admin.
+	activity, err := s.apps.ListPermitActivity(ctx, t.ID, rec.PermitID, rec.ApplicationID, isAdmin)
+	if err != nil {
+		return nil, err
+	}
+	return GetPermitView200JSONResponse(permitRecordToAPI(rec, charges, balance, activity)), nil
 }
 
-// permitRecordToAPI maps a service PermitRecord (+ the composed charges/balance) to the
-// generated PermitView model.
-func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int) PermitView {
+// permitRecordToAPI maps a service PermitRecord (+ the composed charges/balance/activity) to the
+// generated PermitView model. The activity list is always present in the response, possibly empty.
+func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int, activity []applications.ActivityEntry) PermitView {
 	out := PermitView{
 		Phase:          rec.Phase,
 		PermitTypeName: rec.PermitTypeName,
@@ -459,6 +465,14 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 		}
 		out.Location = &loc
 	}
+	entries := make([]ActivityEntry, 0, len(activity))
+	for _, a := range activity {
+		entries = append(entries, ActivityEntry{
+			Kind: ActivityEntryKind(a.Kind), At: a.At, ActorKind: ActivityEntryActorKind(a.ActorKind),
+			ActorName: a.ActorName, Summary: a.Summary, Detail: a.Detail,
+		})
+	}
+	out.Activity = &entries
 	return out
 }
 
