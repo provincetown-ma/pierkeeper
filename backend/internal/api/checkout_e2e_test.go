@@ -1174,6 +1174,260 @@ func TestCheckoutE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, s80.SessionId).Scan(&s80Status); err != nil || s80Status != "pending" {
 		t.Fatalf("a refused new amount must leave the open session pending: %q %v", s80Status, err)
 	}
+
+	// --- 15. choose card or bank: each method's fee first, then a session for that method ---
+	type payOption struct {
+		Method            string  `json:"method"`
+		Available         bool    `json:"available"`
+		UnavailableReason *string `json:"unavailableReason"`
+		FeeCents          int     `json:"feeCents"`
+		TotalCents        int     `json:"totalCents"`
+		Settles           string  `json:"settles"`
+	}
+	options := func(c *client, invID, query string) map[string]payOption {
+		t.Helper()
+		var list []payOption
+		r := c.get("/api/v1/invoices/" + invID + "/payment-options" + query)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("payment options %s%s: %d", invID, query, r.StatusCode)
+		}
+		decode(t, r, &list)
+		if len(list) != 2 || list[0].Method != "card" || list[1].Method != "us_bank_account" {
+			t.Fatalf("want card then bank: %+v", list)
+		}
+		return map[string]payOption{"card": list[0], "bank": list[1]}
+	}
+	setFees := func(mode string, contributionCap any) {
+		t.Helper()
+		body := obj(
+			"convenienceFeeMode", mode, "convenienceFeePercentBp", 290,
+			"convenienceFeeFixedCents", 30, "convenienceFeeGlCodeId", feeGL,
+			"achFeePercentBp", 80, "achFeeFixedCents", 0, "achFeeCapCents", 500,
+		)
+		if contributionCap != nil {
+			body["contributionCapCents"] = contributionCap
+		}
+		if r := putJSON(admin, "/api/v1/admin/finance-settings", body); r.StatusCode != 200 {
+			t.Fatalf("set fees %s cap=%v: %d", mode, contributionCap, r.StatusCode)
+		}
+	}
+	policy := func(mode string, contributionCap *int) finance.FeePolicy {
+		return finance.FeePolicy{
+			Mode: mode, ContributionCap: contributionCap,
+			Card: finance.MethodFee{PercentBp: 290, FixedCents: 30},
+			Bank: finance.MethodFee{PercentBp: 80, CapCents: 500},
+		}
+	}
+	big := mkPricedType("Big slip pay", "7500-BIG", 100000)
+	holderM := mkUser("pay-methods@x.test")
+	invM := grantTo(holderM, big, "PAY-M")
+
+	// 15a. absorb with no cap: the town covers every fee. Bank is not active yet.
+	setFees("absorb", nil)
+	opts := options(holderM, invM.ID, "")
+	if opts["card"].FeeCents != 0 || opts["bank"].FeeCents != 0 || opts["card"].TotalCents != 100000 || opts["bank"].TotalCents != 100000 {
+		t.Fatalf("absorb with no cap: both fees 0: %+v", opts)
+	}
+	if !opts["card"].Available || opts["card"].Settles != "immediately" {
+		t.Fatalf("card is available and immediate: %+v", opts["card"])
+	}
+	if opts["bank"].Available || opts["bank"].UnavailableReason == nil || *opts["bank"].UnavailableReason == "" ||
+		opts["bank"].Settles != "in up to 4 business days" {
+		t.Fatalf("bank is unavailable with a reason until the capability is active: %+v", opts["bank"])
+	}
+	// A part amount is priced on the part.
+	if part := options(holderM, invM.ID, "?amountCents=20000"); part["card"].TotalCents != 20000 || part["bank"].TotalCents != 20000 {
+		t.Fatalf("part amount options: %+v", part)
+	}
+	// A bad amount gets the checkout's own 400; a stranger gets the invoice's 404.
+	if r := holderM.get("/api/v1/invoices/" + invM.ID + "/payment-options?amountCents=200000"); r.StatusCode != 400 {
+		t.Fatalf("options above the balance: want 400, got %d", r.StatusCode)
+	}
+	if r := holderM.get("/api/v1/invoices/" + invM.ID + "/payment-options?amountCents=50"); r.StatusCode != 400 {
+		t.Fatalf("options below the minimum: want 400, got %d", r.StatusCode)
+	}
+	if r := stranger.get("/api/v1/invoices/" + invM.ID + "/payment-options"); r.StatusCode != 404 {
+		t.Fatalf("stranger options: want 404, got %d", r.StatusCode)
+	}
+	// Reading the options creates nothing.
+	var attempts int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE checkout_invoice_id=$1`, invM.ID).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("options must not create a payment attempt: %d %v", attempts, err)
+	}
+
+	// 15b. a bank checkout while the account cannot take bank payments → 409 with a reason.
+	r := holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", obj("method", "us_bank_account"))
+	if r.StatusCode != http.StatusConflict {
+		t.Fatalf("bank checkout before the capability: want 409, got %d", r.StatusCode)
+	}
+	var refusal struct {
+		Message string `json:"message"`
+	}
+	decode(t, r, &refusal)
+	if refusal.Message != "This harbor cannot take bank payments yet." {
+		t.Fatalf("bank refusal message: %q", refusal.Message)
+	}
+	if r := holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", obj("method", "cheque")); r.StatusCode != 400 {
+		t.Fatalf("an unknown method: want 400, got %d", r.StatusCode)
+	}
+
+	// Activate bank payments on the connected account; the status read persists it.
+	e.fakeStripe.SetBankPaymentsStatus(acctID, "active")
+	var bankSt struct {
+		CanAcceptBankPayments bool `json:"canAcceptBankPayments"`
+	}
+	decode(t, admin.get("/api/v1/admin/finance/status"), &bankSt)
+	if !bankSt.CanAcceptBankPayments {
+		t.Fatal("bank payments should be enabled after the capability is active")
+	}
+
+	// 15c. pass-through: card is grossed up; bank is the flat $5.00 cap on a large amount.
+	setFees("pass_through", nil)
+	opts = options(holderM, invM.ID, "")
+	wantCard := finance.PayerFeeCents(finance.MethodCard, 100000, policy("pass_through", nil))
+	if wantCard != finance.ConvenienceFeeCents(100000, 290, 30) {
+		t.Fatalf("pass-through card fee must be the grossed-up fee: %d", wantCard)
+	}
+	if !opts["bank"].Available || opts["card"].FeeCents != wantCard || opts["bank"].FeeCents != 500 ||
+		opts["card"].TotalCents != 100000+wantCard || opts["bank"].TotalCents != 100500 {
+		t.Fatalf("pass-through options: %+v (want card %d, bank 500)", opts, wantCard)
+	}
+
+	// 15d. absorb with a $10 cap: the payer covers only the card fee above the cap.
+	capTen := 1000
+	setFees("absorb", 1000)
+	opts = options(holderM, invM.ID, "")
+	wantCapped := finance.PayerFeeCents(finance.MethodCard, 100000, policy("absorb", &capTen))
+	if wantCapped <= 0 || opts["card"].FeeCents != wantCapped || opts["bank"].FeeCents != 0 {
+		t.Fatalf("absorb with a cap: card %d (want %d), bank %d (want 0)", opts["card"].FeeCents, wantCapped, opts["bank"].FeeCents)
+	}
+	// The checkout charges exactly what the options stated (the payer now pays the excess).
+	var capStart struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", nil), &capStart)
+	capSess := e.fakeStripe.Session(capStart.SessionId)
+	if len(capSess.Lines) != 2 || capSess.Lines[1].AmountCents != wantCapped || capSess.Lines[1].Description != "Card processing fee" {
+		t.Fatalf("absorb-with-cap card session: %+v", capSess.Lines)
+	}
+
+	// 15e. switching method with a session open: the card session is expired and failed,
+	// and a new session opens for the bank only.
+	setFees("pass_through", nil)
+	var bankStart struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", obj("method", "us_bank_account")), &bankStart)
+	if bankStart.SessionId == "" || bankStart.SessionId == capStart.SessionId {
+		t.Fatalf("a new method must get a new session: %q vs %q", bankStart.SessionId, capStart.SessionId)
+	}
+	if !e.fakeStripe.Session(capStart.SessionId).Expired {
+		t.Fatal("the card session must be expired at Stripe")
+	}
+	var capStatus string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM payments WHERE stripe_checkout_session_id=$1`, capStart.SessionId).Scan(&capStatus); err != nil || capStatus != "failed" {
+		t.Fatalf("the replaced card attempt must be failed: %q %v", capStatus, err)
+	}
+	bankSess := e.fakeStripe.Session(bankStart.SessionId)
+	bankExcluded := map[string]bool{}
+	for _, m := range bankSess.ExcludedPaymentMethodTypes {
+		bankExcluded[m] = true
+	}
+	if !bankExcluded["card"] || bankExcluded["us_bank_account"] || bankExcluded["link"] || !bankExcluded["klarna"] {
+		t.Fatalf("a bank session excludes card and every other method, never the bank: %+v", bankSess.ExcludedPaymentMethodTypes)
+	}
+	var bankMethod, bankChannel string
+	var bankAmount int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT method, channel, amount_cents FROM payments WHERE stripe_checkout_session_id=$1`, bankStart.SessionId).
+		Scan(&bankMethod, &bankChannel, &bankAmount); err != nil {
+		t.Fatalf("bank payment row: %v", err)
+	}
+	wantBank := finance.PayerFeeCents(finance.MethodBank, 100000, policy("pass_through", nil)) // 500
+	if bankMethod != "us_bank_account" || bankChannel != "online" || bankAmount != 100000+wantBank {
+		t.Fatalf("bank attempt: method=%q channel=%q amount=%d", bankMethod, bankChannel, bankAmount)
+	}
+	if len(bankSess.Lines) != 2 || bankSess.Lines[1].Description != "Bank processing fee" || bankSess.Lines[1].AmountCents != wantBank {
+		t.Fatalf("bank fee line: %+v", bankSess.Lines)
+	}
+	var bankInv apiInvoice
+	decode(t, holderM.get("/api/v1/invoices/"+invM.ID), &bankInv)
+	owedFeeLines := 0
+	for _, c := range bankInv.Charges {
+		if c.Kind == "convenience_fee" && c.Status == "owed" {
+			owedFeeLines++
+			if c.Description != "Bank processing fee" || c.AmountCents != wantBank || c.GlCode != "4700-CCFEE" {
+				t.Fatalf("bank fee charge: %+v", c)
+			}
+		}
+	}
+	if owedFeeLines != 1 {
+		t.Fatalf("only the bank attempt's fee is owed: %d", owedFeeLines)
+	}
+	// The same method again resumes the same session.
+	var bankAgain struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", obj("method", "us_bank_account")), &bankAgain)
+	if bankAgain.SessionId != bankStart.SessionId {
+		t.Fatalf("a repeat bank start must resume: %s vs %s", bankAgain.SessionId, bankStart.SessionId)
+	}
+	// Omitting the method means card: that is a change, so it switches back.
+	var cardAgain struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", nil), &cardAgain)
+	if cardAgain.SessionId == bankStart.SessionId || !e.fakeStripe.Session(bankStart.SessionId).Expired {
+		t.Fatal("switching back to card must expire the bank session")
+	}
+	if l := e.fakeStripe.Session(cardAgain.SessionId).Lines; len(l) != 2 || l[1].Description != "Card processing fee" || l[1].AmountCents != wantCard {
+		t.Fatalf("card session after switching back: %+v", l)
+	}
+	if r := holderM.post("/api/v1/checkout/cancel", obj("invoiceId", invM.ID)); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("cancel: %d", r.StatusCode)
+	}
+
+	// 15f. RESUME: a lost Stripe response on a bank attempt, whole balance and part. The
+	// retry rebuilds the IDENTICAL request (the fake refuses a reused key with different
+	// parameters, as Stripe does), so Stripe returns the one session it made.
+	for _, amount := range []int{0, 30000} {
+		body := obj("method", "us_bank_account")
+		if amount > 0 {
+			body["amountCents"] = amount
+		}
+		before := e.fakeStripe.SessionCount()
+		e.fakeStripe.FailNextCheckoutResponse(errors.New("connection reset"))
+		if r := holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", body); r.StatusCode < 500 {
+			t.Fatalf("lost bank response (amount %d): want 5xx, got %d", amount, r.StatusCode)
+		}
+		var resumed struct {
+			SessionId string `json:"sessionId"`
+		}
+		rr := holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", body)
+		if rr.StatusCode != http.StatusOK {
+			t.Fatalf("resume bank attempt (amount %d): %d", amount, rr.StatusCode)
+		}
+		decode(t, rr, &resumed)
+		if e.fakeStripe.SessionCount() != before+1 {
+			t.Fatalf("resume must not create a second session (amount %d)", amount)
+		}
+		rs := e.fakeStripe.Session(resumed.SessionId)
+		subtotal := 100000
+		if amount > 0 {
+			subtotal = amount
+		}
+		fee := finance.PayerFeeCents(finance.MethodBank, subtotal, policy("pass_through", nil))
+		if last := rs.Lines[len(rs.Lines)-1]; last.Description != "Bank processing fee" || last.AmountCents != fee {
+			t.Fatalf("resumed bank fee line (amount %d): %+v", amount, rs.Lines)
+		}
+		if !(map[string]bool{"card": true})[rs.ExcludedPaymentMethodTypes[0]] {
+			t.Fatalf("resumed bank session excludes card first: %+v", rs.ExcludedPaymentMethodTypes)
+		}
+		if r := holderM.post("/api/v1/checkout/cancel", obj("invoiceId", invM.ID)); r.StatusCode != http.StatusNoContent {
+			t.Fatalf("cancel resumed attempt: %d", r.StatusCode)
+		}
+	}
+	setFees("absorb", nil)
 }
 
 // postWebhook delivers a signed Stripe event to the test server's webhook endpoint,

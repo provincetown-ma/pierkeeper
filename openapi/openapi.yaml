@@ -1257,11 +1257,29 @@ paths:
         "200": { description: invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
+  /invoices/{id}/payment-options:
+    get:
+      operationId: getInvoicePaymentOptions
+      summary: The ways the holder can pay this invoice online, each with its fee (holder)
+      description: "Read-only. For card and bank, says whether this municipality can take the method, the fee the payer covers, and the total. amountCents prices a part-payment with the same rules the checkout uses; omit it for the whole balance. The fee comes from the same rule the checkout charges, so the page never states a fee the checkout would not charge."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: amountCents, in: query, required: false, schema: { type: integer }, description: "price a part-payment; omit for the whole balance" }
+      responses:
+        "200":
+          description: one option per method, card first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/PaymentOption" } }
+        "400": { description: "an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "404": { description: unknown, or not yours }
+        "409": { description: nothing owed on this invoice, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /invoices/{id}/checkout:
     post:
       operationId: startInvoiceCheckout
-      summary: Open an in-app Stripe Elements session to pay this invoice by card (holder)
-      description: "With amountCents, pays PART of the balance (at least 100, less than the balance); the card processing fee is priced on that amount. A session already open for this invoice is returned as it is, whatever amount is asked for: cancel it to choose another amount."
+      summary: Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+      description: "method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -1271,13 +1289,14 @@ paths:
             schema:
               type: object
               properties:
+                method: { type: string, enum: [card, us_bank_account], description: "how the payer pays; omit for card" }
                 amountCents: { type: integer, description: "pay part of the balance; omit to pay it all" }
       responses:
         "200": { description: credentials for the in-app payment form, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
-        "400": { description: "an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "400": { description: "an unknown method, or an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
-        "409": { description: nothing owed, or this municipality can't accept cards yet }
+        "409": { description: "nothing owed, a payment still in progress, or this municipality can't take the chosen method yet", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /checkout/status:
     get:
       operationId: getCheckoutStatus
@@ -2581,6 +2600,17 @@ components:
         publishableKey: { type: string }
         accountId: { type: string, description: "connected account for Stripe.js direct charges" }
         sessionId: { type: string }
+    PaymentOption:
+      type: object
+      description: One way to pay an invoice online, with the fee the payer covers for it.
+      required: [method, available, feeCents, totalCents, settles]
+      properties:
+        method: { type: string, enum: [card, us_bank_account] }
+        available: { type: boolean, description: "this municipality can take this method now" }
+        unavailableReason: { type: string, description: "why not, safe to show the payer; present only when available is false" }
+        feeCents: { type: integer, description: "the processing fee the payer covers (0 when the municipality covers it)" }
+        totalCents: { type: integer, description: "the amount paid plus feeCents" }
+        settles: { type: string, enum: [immediately, "in up to 4 business days"] }
     CheckoutStatus:
       type: object
       required: [status, amountCents]
@@ -2612,7 +2642,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         amountCents: { type: integer, description: "full payment amount, potentially spanning several invoices" }
-        method: { type: string, enum: [card, cash, check, other] }
+        method: { type: string, enum: [card, us_bank_account, cash, check, other] }
         status: { type: string, enum: [succeeded, refunded] }
         reference: { type: string }
         refundStatus: { type: string, enum: [none, pending, requires_action, partial, succeeded], description: "derived lifecycle for whole-payment refund UI" }

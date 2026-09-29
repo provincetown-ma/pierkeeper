@@ -495,10 +495,11 @@ func (e InvoiceStatus) Valid() bool {
 
 // Defines values for InvoicePaymentMethod.
 const (
-	InvoicePaymentMethodCard  InvoicePaymentMethod = "card"
-	InvoicePaymentMethodCash  InvoicePaymentMethod = "cash"
-	InvoicePaymentMethodCheck InvoicePaymentMethod = "check"
-	InvoicePaymentMethodOther InvoicePaymentMethod = "other"
+	InvoicePaymentMethodCard          InvoicePaymentMethod = "card"
+	InvoicePaymentMethodCash          InvoicePaymentMethod = "cash"
+	InvoicePaymentMethodCheck         InvoicePaymentMethod = "check"
+	InvoicePaymentMethodOther         InvoicePaymentMethod = "other"
+	InvoicePaymentMethodUsBankAccount InvoicePaymentMethod = "us_bank_account"
 )
 
 // Valid indicates whether the value is a known member of the InvoicePaymentMethod enum.
@@ -511,6 +512,8 @@ func (e InvoicePaymentMethod) Valid() bool {
 	case InvoicePaymentMethodCheck:
 		return true
 	case InvoicePaymentMethodOther:
+		return true
+	case InvoicePaymentMethodUsBankAccount:
 		return true
 	default:
 		return false
@@ -592,6 +595,42 @@ func (e PaymentCoverageChargeStatus) Valid() bool {
 	case PaymentCoverageChargeStatusPaid:
 		return true
 	case PaymentCoverageChargeStatusRefunded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentOptionMethod.
+const (
+	PaymentOptionMethodCard          PaymentOptionMethod = "card"
+	PaymentOptionMethodUsBankAccount PaymentOptionMethod = "us_bank_account"
+)
+
+// Valid indicates whether the value is a known member of the PaymentOptionMethod enum.
+func (e PaymentOptionMethod) Valid() bool {
+	switch e {
+	case PaymentOptionMethodCard:
+		return true
+	case PaymentOptionMethodUsBankAccount:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentOptionSettles.
+const (
+	Immediately         PaymentOptionSettles = "immediately"
+	InUpTo4BusinessDays PaymentOptionSettles = "in up to 4 business days"
+)
+
+// Valid indicates whether the value is a known member of the PaymentOptionSettles enum.
+func (e PaymentOptionSettles) Valid() bool {
+	switch e {
+	case Immediately:
+		return true
+	case InUpTo4BusinessDays:
 		return true
 	default:
 		return false
@@ -1371,19 +1410,19 @@ func (e ListInvoicesParamsStatus) Valid() bool {
 
 // Defines values for RecordInvoicePaymentJSONBodyMethod.
 const (
-	RecordInvoicePaymentJSONBodyMethodCash  RecordInvoicePaymentJSONBodyMethod = "cash"
-	RecordInvoicePaymentJSONBodyMethodCheck RecordInvoicePaymentJSONBodyMethod = "check"
-	RecordInvoicePaymentJSONBodyMethodOther RecordInvoicePaymentJSONBodyMethod = "other"
+	Cash  RecordInvoicePaymentJSONBodyMethod = "cash"
+	Check RecordInvoicePaymentJSONBodyMethod = "check"
+	Other RecordInvoicePaymentJSONBodyMethod = "other"
 )
 
 // Valid indicates whether the value is a known member of the RecordInvoicePaymentJSONBodyMethod enum.
 func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
 	switch e {
-	case RecordInvoicePaymentJSONBodyMethodCash:
+	case Cash:
 		return true
-	case RecordInvoicePaymentJSONBodyMethodCheck:
+	case Check:
 		return true
-	case RecordInvoicePaymentJSONBodyMethodOther:
+	case Other:
 		return true
 	default:
 		return false
@@ -1405,6 +1444,24 @@ func (e ListAdminsParamsRole) Valid() bool {
 	case All:
 		return true
 	case User:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StartInvoiceCheckoutJSONBodyMethod.
+const (
+	Card          StartInvoiceCheckoutJSONBodyMethod = "card"
+	UsBankAccount StartInvoiceCheckoutJSONBodyMethod = "us_bank_account"
+)
+
+// Valid indicates whether the value is a known member of the StartInvoiceCheckoutJSONBodyMethod enum.
+func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
+	switch e {
+	case Card:
+		return true
+	case UsBankAccount:
 		return true
 	default:
 		return false
@@ -2446,6 +2503,29 @@ type PaymentCoverageCharge struct {
 // PaymentCoverageChargeStatus defines model for PaymentCoverageCharge.Status.
 type PaymentCoverageChargeStatus string
 
+// PaymentOption One way to pay an invoice online, with the fee the payer covers for it.
+type PaymentOption struct {
+	// Available this municipality can take this method now
+	Available bool `json:"available"`
+
+	// FeeCents the processing fee the payer covers (0 when the municipality covers it)
+	FeeCents int                  `json:"feeCents"`
+	Method   PaymentOptionMethod  `json:"method"`
+	Settles  PaymentOptionSettles `json:"settles"`
+
+	// TotalCents the amount paid plus feeCents
+	TotalCents int `json:"totalCents"`
+
+	// UnavailableReason why not, safe to show the payer; present only when available is false
+	UnavailableReason *string `json:"unavailableReason,omitempty"`
+}
+
+// PaymentOptionMethod defines model for PaymentOption.Method.
+type PaymentOptionMethod string
+
+// PaymentOptionSettles defines model for PaymentOption.Settles.
+type PaymentOptionSettles string
+
 // PendingCount defines model for PendingCount.
 type PendingCount struct {
 	Count int `json:"count"`
@@ -3344,6 +3424,18 @@ type GetCheckoutStatusParams struct {
 type StartInvoiceCheckoutJSONBody struct {
 	// AmountCents pay part of the balance; omit to pay it all
 	AmountCents *int `json:"amountCents,omitempty"`
+
+	// Method how the payer pays; omit for card
+	Method *StartInvoiceCheckoutJSONBodyMethod `json:"method,omitempty"`
+}
+
+// StartInvoiceCheckoutJSONBodyMethod defines parameters for StartInvoiceCheckout.
+type StartInvoiceCheckoutJSONBodyMethod string
+
+// GetInvoicePaymentOptionsParams defines parameters for GetInvoicePaymentOptions.
+type GetInvoicePaymentOptionsParams struct {
+	// AmountCents price a part-payment; omit for the whole balance
+	AmountCents *int `form:"amountCents,omitempty" json:"amountCents,omitempty"`
 }
 
 // GetDepthAtParams defines parameters for GetDepthAt.
@@ -3932,9 +4024,12 @@ type ServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Open an in-app Stripe Elements session to pay this invoice by card (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The ways the holder can pay this invoice online, each with its fee (holder)
+	// (GET /invoices/{id}/payment-options)
+	GetInvoicePaymentOptions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetInvoicePaymentOptionsParams)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(w http.ResponseWriter, r *http.Request)
@@ -4751,9 +4846,15 @@ func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Open an in-app Stripe Elements session to pay this invoice by card (holder)
+// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
 // (POST /invoices/{id}/checkout)
 func (_ Unimplemented) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The ways the holder can pay this invoice online, each with its fee (holder)
+// (GET /invoices/{id}/payment-options)
+func (_ Unimplemented) GetInvoicePaymentOptions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetInvoicePaymentOptionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7608,6 +7709,48 @@ func (siw *ServerInterfaceWrapper) StartInvoiceCheckout(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// GetInvoicePaymentOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetInvoicePaymentOptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetInvoicePaymentOptionsParams
+
+	// ------------- Optional query parameter "amountCents" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "amountCents", r.URL.Query(), &params.AmountCents, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "amountCents"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "amountCents", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInvoicePaymentOptions(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMap operation middleware
 func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request) {
 
@@ -8543,6 +8686,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/invoices/{id}/checkout", wrapper.StartInvoiceCheckout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/invoices/{id}/payment-options", wrapper.GetInvoicePaymentOptions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
@@ -13872,12 +14018,85 @@ func (response StartInvoiceCheckout404Response) VisitStartInvoiceCheckoutRespons
 	return nil
 }
 
-type StartInvoiceCheckout409Response struct {
+type StartInvoiceCheckout409JSONResponse ErrorResponse
+
+func (response StartInvoiceCheckout409JSONResponse) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
-func (response StartInvoiceCheckout409Response) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
-	w.WriteHeader(409)
+type GetInvoicePaymentOptionsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetInvoicePaymentOptionsParams
+}
+
+type GetInvoicePaymentOptionsResponseObject interface {
+	VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetInvoicePaymentOptions200JSONResponse []PaymentOption
+
+func (response GetInvoicePaymentOptions200JSONResponse) VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvoicePaymentOptions400JSONResponse ErrorResponse
+
+func (response GetInvoicePaymentOptions400JSONResponse) VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvoicePaymentOptions401Response struct {
+}
+
+func (response GetInvoicePaymentOptions401Response) VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
 	return nil
+}
+
+type GetInvoicePaymentOptions404Response struct {
+}
+
+func (response GetInvoicePaymentOptions404Response) VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetInvoicePaymentOptions409JSONResponse ErrorResponse
+
+func (response GetInvoicePaymentOptions409JSONResponse) VisitGetInvoicePaymentOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetMapRequestObject struct {
@@ -14954,9 +15173,12 @@ type StrictServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
-	// Open an in-app Stripe Elements session to pay this invoice by card (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(ctx context.Context, request StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error)
+	// The ways the holder can pay this invoice online, each with its fee (holder)
+	// (GET /invoices/{id}/payment-options)
+	GetInvoicePaymentOptions(ctx context.Context, request GetInvoicePaymentOptionsRequestObject) (GetInvoicePaymentOptionsResponseObject, error)
 	// The full harbor render payload (public; tenant required)
 	// (GET /map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
@@ -18744,6 +18966,33 @@ func (sh *strictHandler) StartInvoiceCheckout(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(StartInvoiceCheckoutResponseObject); ok {
 		if err := validResponse.VisitStartInvoiceCheckoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInvoicePaymentOptions operation middleware
+func (sh *strictHandler) GetInvoicePaymentOptions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetInvoicePaymentOptionsParams) {
+	var request GetInvoicePaymentOptionsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInvoicePaymentOptions(ctx, request.(GetInvoicePaymentOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInvoicePaymentOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInvoicePaymentOptionsResponseObject); ok {
+		if err := validResponse.VisitGetInvoicePaymentOptionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -1528,6 +1528,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/payment-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ways the holder can pay this invoice online, each with its fee (holder)
+         * @description Read-only. For card and bank, says whether this municipality can take the method, the fee the payer covers, and the total. amountCents prices a part-payment with the same rules the checkout uses; omit it for the whole balance. The fee comes from the same rule the checkout charges, so the page never states a fee the checkout would not charge.
+         */
+        get: operations["getInvoicePaymentOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/checkout": {
         parameters: {
             query?: never;
@@ -1538,8 +1558,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open an in-app Stripe Elements session to pay this invoice by card (holder)
-         * @description With amountCents, pays PART of the balance (at least 100, less than the balance); the card processing fee is priced on that amount. A session already open for this invoice is returned as it is, whatever amount is asked for: cancel it to choose another amount.
+         * Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+         * @description method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one.
          */
         post: operations["startInvoiceCheckout"];
         delete?: never;
@@ -3247,6 +3267,21 @@ export interface components {
             accountId: string;
             sessionId: string;
         };
+        /** @description One way to pay an invoice online, with the fee the payer covers for it. */
+        PaymentOption: {
+            /** @enum {string} */
+            method: "card" | "us_bank_account";
+            /** @description this municipality can take this method now */
+            available: boolean;
+            /** @description why not, safe to show the payer; present only when available is false */
+            unavailableReason?: string;
+            /** @description the processing fee the payer covers (0 when the municipality covers it) */
+            feeCents: number;
+            /** @description the amount paid plus feeCents */
+            totalCents: number;
+            /** @enum {string} */
+            settles: "immediately" | "in up to 4 business days";
+        };
         CheckoutStatus: {
             /** @enum {string} */
             status: "pending" | "succeeded" | "failed" | "refunded";
@@ -3296,7 +3331,7 @@ export interface components {
             /** @description full payment amount, potentially spanning several invoices */
             amountCents: number;
             /** @enum {string} */
-            method: "card" | "cash" | "check" | "other";
+            method: "card" | "us_bank_account" | "cash" | "check" | "other";
             /** @enum {string} */
             status: "succeeded" | "refunded";
             reference: string;
@@ -8058,31 +8093,27 @@ export interface operations {
             };
         };
     };
-    startInvoiceCheckout: {
+    getInvoicePaymentOptions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description price a part-payment; omit for the whole balance */
+                amountCents?: number;
+            };
             header?: never;
             path: {
                 id: string;
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    /** @description pay part of the balance; omit to pay it all */
-                    amountCents?: number;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description credentials for the in-app payment form */
+            /** @description one option per method, card first */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CheckoutStart"];
+                    "application/json": components["schemas"]["PaymentOption"][];
                 };
             };
             /** @description an amount above the balance or below the minimum */
@@ -8108,12 +8139,80 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description nothing owed */
+            /** @description nothing owed on this invoice */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    startInvoiceCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description how the payer pays; omit for card
+                     * @enum {string}
+                     */
+                    method?: "card" | "us_bank_account";
+                    /** @description pay part of the balance; omit to pay it all */
+                    amountCents?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description credentials for the in-app payment form */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutStart"];
+                };
+            };
+            /** @description an unknown method, or an amount above the balance or below the minimum */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content?: never;
+            };
+            /** @description unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description nothing owed, a payment still in progress, or this municipality can't take the chosen method yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

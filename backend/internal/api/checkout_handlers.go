@@ -11,36 +11,111 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-// StartInvoiceCheckout opens an in-app Stripe Elements session for the holder's invoice.
+// StartInvoiceCheckout opens an in-app Stripe Elements session for the holder's invoice,
+// for the method the payer chose (card when omitted).
 func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
 	if !okT || !okI || !id.IsTenantMember() {
 		return StartInvoiceCheckout401Response{}, nil
 	}
-	amount := 0
+	amount, method := 0, ""
 	if req.Body != nil && req.Body.AmountCents != nil {
 		amount = *req.Body.AmountCents
 	}
-	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, id.MembershipID, id.Email, webOrigin(hostFrom(ctx)), amount)
-	switch {
-	case errors.Is(err, billing.ErrPaymentTooLarge):
-		return StartInvoiceCheckout400JSONResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}, nil
-	case errors.Is(err, billing.ErrPaymentTooSmall):
-		return StartInvoiceCheckout400JSONResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}, nil
-	case errors.Is(err, billing.ErrRemainderTooSmall):
-		return StartInvoiceCheckout400JSONResponse{Message: "That would leave less than $1.00 owed. Pay the whole balance instead.", Field: fieldPtr("amountCents")}, nil
-	case errors.Is(err, billing.ErrInvoiceNotFound):
+	if req.Body != nil && req.Body.Method != nil {
+		method = string(*req.Body.Method)
+	}
+	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, id.MembershipID, id.Email, webOrigin(hostFrom(ctx)), method, amount)
+	if resp := paymentAmountError(err); resp != nil {
+		return StartInvoiceCheckout400JSONResponse(*resp), nil
+	}
+	if errors.Is(err, finance.ErrUnknownMethod) {
+		return StartInvoiceCheckout400JSONResponse{Message: "Choose card or bank.", Field: fieldPtr("method")}, nil
+	}
+	if errors.Is(err, billing.ErrInvoiceNotFound) {
 		return StartInvoiceCheckout404Response{}, nil
-	case errors.Is(err, finance.ErrNothingOwed),
-		errors.Is(err, finance.ErrCheckoutUnresolved),
-		errors.Is(err, finance.ErrPaymentsUnavailable),
-		errors.Is(err, finance.ErrNotConfigured):
-		return StartInvoiceCheckout409Response{}, nil
-	case err != nil:
+	}
+	if msg := checkoutRefusal(err); msg != "" {
+		return StartInvoiceCheckout409JSONResponse{Message: msg}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return StartInvoiceCheckout200JSONResponse(CheckoutStart{ClientSecret: start.ClientSecret, AccountId: start.AccountID, PublishableKey: s.stripePublishableKey, SessionId: start.SessionID}), nil
+}
+
+// GetInvoicePaymentOptions lists card and bank for the holder's invoice, each with its fee.
+// Read-only: it creates no payment attempt and makes no Stripe call.
+func (s *Server) GetInvoicePaymentOptions(ctx context.Context, req GetInvoicePaymentOptionsRequestObject) (GetInvoicePaymentOptionsResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || !id.IsTenantMember() {
+		return GetInvoicePaymentOptions401Response{}, nil
+	}
+	amount := 0
+	if req.Params.AmountCents != nil {
+		amount = *req.Params.AmountCents
+	}
+	opts, err := s.finance.PaymentOptions(ctx, t.ID, req.Id, id.MembershipID, amount)
+	if resp := paymentAmountError(err); resp != nil {
+		return GetInvoicePaymentOptions400JSONResponse(*resp), nil
+	}
+	if errors.Is(err, billing.ErrInvoiceNotFound) {
+		return GetInvoicePaymentOptions404Response{}, nil
+	}
+	if errors.Is(err, finance.ErrNothingOwed) {
+		return GetInvoicePaymentOptions409JSONResponse{Message: "Nothing is owed on this invoice."}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(GetInvoicePaymentOptions200JSONResponse, 0, len(opts))
+	for _, o := range opts {
+		opt := PaymentOption{
+			Method: PaymentOptionMethod(o.Method), Available: o.Available,
+			FeeCents: o.FeeCents, TotalCents: o.TotalCents, Settles: PaymentOptionSettles(o.Settles),
+		}
+		if o.UnavailableReason != "" {
+			reason := o.UnavailableReason
+			opt.UnavailableReason = &reason
+		}
+		out = append(out, opt)
+	}
+	return out, nil
+}
+
+// paymentAmountError maps a refused payment amount to its 400 body, or nil. The checkout
+// and the payment options share it, so both say the same thing about the same amount.
+func paymentAmountError(err error) *ErrorResponse {
+	switch {
+	case errors.Is(err, billing.ErrPaymentTooLarge):
+		return &ErrorResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}
+	case errors.Is(err, billing.ErrPaymentTooSmall):
+		return &ErrorResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}
+	case errors.Is(err, billing.ErrRemainderTooSmall):
+		return &ErrorResponse{Message: "That would leave less than $1.00 owed. Pay the whole balance instead.", Field: fieldPtr("amountCents")}
+	}
+	return nil
+}
+
+// checkoutRefusal is the reason a checkout cannot start now (409), or "".
+func checkoutRefusal(err error) string {
+	switch {
+	case errors.Is(err, finance.ErrNothingOwed):
+		return "Nothing is owed on this invoice."
+	case errors.Is(err, finance.ErrCheckoutUnresolved):
+		return "A payment for this invoice is still in progress. Try again in a few minutes."
+	case errors.Is(err, finance.ErrBankPaymentsUnavailable):
+		return "This harbor cannot take bank payments yet."
+	case errors.Is(err, finance.ErrPaymentsUnavailable):
+		return "This harbor cannot take card payments yet."
+	case errors.Is(err, finance.ErrFeeNotBookable):
+		return "This harbor has not finished setting up its processing fee. Pay by check or cash, or ask the harbormaster."
+	case errors.Is(err, finance.ErrNotConfigured):
+		return "Online payment is not available."
+	}
+	return ""
 }
 
 // GetCheckoutStatus is the return page's poll (holder-scoped, no PII).

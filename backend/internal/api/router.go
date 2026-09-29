@@ -137,6 +137,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/invoices/mine", si.ListMyInvoices)
 			r.Get("/invoices/{id}", si.GetInvoice)
 			// Online payment: open a hosted Checkout session, poll it, tear it down.
+			r.Get("/invoices/{id}/payment-options", si.GetInvoicePaymentOptions)
 			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
 			r.Get("/checkout/status", si.GetCheckoutStatus)
 			r.Post("/checkout/cancel", si.CancelCheckout)

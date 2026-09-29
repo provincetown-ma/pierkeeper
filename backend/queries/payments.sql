@@ -58,7 +58,7 @@ FOR UPDATE;
 -- name: GetPendingCheckoutForInvoice :one
 SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents, p.applied_cents,
        p.checkout_success_url, p.checkout_cancel_url, p.checkout_email,
-       p.checkout_account_id
+       p.checkout_account_id, p.method
 FROM payments p
 WHERE p.checkout_invoice_id = $1 AND p.holder_user_id = $2
   AND p.channel = 'online' AND p.status = 'pending'

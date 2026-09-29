@@ -25,7 +25,177 @@ var (
 	// ErrCheckoutMismatch is an integrity failure between Stripe's event and the locked
 	// local amount/invoice. It is intentionally a 5xx so Stripe retries after repair.
 	ErrCheckoutMismatch = errors.New("checkout event does not match the pending payment")
+	// ErrUnknownMethod: the payer asked for a payment method we do not offer (→ 400).
+	ErrUnknownMethod = errors.New("unknown payment method")
+	// ErrBankPaymentsUnavailable: the municipality's Stripe account cannot take bank (ACH)
+	// payments yet (→ 409). Card payments may still work.
+	ErrBankPaymentsUnavailable = errors.New("bank payments unavailable for this municipality")
+	// ErrFeeNotBookable: the payer would cover a fee, but the municipality has no GL code to
+	// book it to (→ 409). We refuse rather than create a fee line that no account receives.
+	ErrFeeNotBookable = errors.New("the processing fee has no GL code")
 )
+
+// NormalizeMethod returns the payment method a request asks for. Empty means card, so
+// every caller from before the method choice keeps working.
+func NormalizeMethod(method string) (string, error) {
+	switch method {
+	case "", MethodCard:
+		return MethodCard, nil
+	case MethodBank:
+		return MethodBank, nil
+	}
+	return "", ErrUnknownMethod
+}
+
+// methodAvailable applies the ONE availability rule for each method to the stored account.
+func methodAvailable(account gen.GetStripeAccountForTenantRow, method string) error {
+	if method == MethodBank {
+		if !CanAcceptBankPaymentsWith(account.BankPaymentsStatus, account.Closed) {
+			return ErrBankPaymentsUnavailable
+		}
+		return nil
+	}
+	if !CanAcceptPaymentsWith(account.CardPaymentsStatus, account.Closed) {
+		return ErrPaymentsUnavailable
+	}
+	return nil
+}
+
+// planAmount decides what one payment pays from the owed lines: the whole balance when
+// amountCents is 0 (or equals the balance), else a part-payment checked with the same rule
+// that settlement allocates by. applied is 0 for the whole balance.
+func planAmount(lines []billing.OwedLine, amountCents int) (subtotal, applied int, err error) {
+	for _, l := range lines {
+		subtotal += l.AmountCents
+	}
+	if subtotal <= 0 {
+		return 0, 0, ErrNothingOwed
+	}
+	if amountCents > 0 && amountCents != subtotal {
+		if _, err := billing.PlanAllocation(lines, amountCents); err != nil {
+			return 0, 0, err
+		}
+		return amountCents, amountCents, nil
+	}
+	return subtotal, 0, nil
+}
+
+// owedAllocationLines are the invoice's owed lines without any processing-fee line: what a
+// payment pays. A fee line belongs to the attempt that raised it.
+func owedAllocationLines(ctx context.Context, q *gen.Queries, invoiceID uuid.UUID) ([]billing.OwedLine, error) {
+	rows, err := q.ListOwedLinesForAllocation(ctx, pgUUIDv(invoiceID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]billing.OwedLine, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, billing.OwedLine{ID: r.ID, AmountCents: int(r.AmountCents)})
+	}
+	return out, nil
+}
+
+// checkoutFee prices the fee the payer covers for this method and subtotal, and resolves
+// the GL code it is booked to. A fee with no GL code is refused, never created unbooked.
+func checkoutFee(ctx context.Context, q *gen.Queries, tid uuid.UUID, method string, subtotal int) (int, string, error) {
+	settings, err := loadSettingsTx(ctx, q, tid)
+	if err != nil {
+		return 0, "", err
+	}
+	fee := PayerFeeCents(method, subtotal, settings.Policy())
+	if fee <= 0 {
+		return 0, "", nil
+	}
+	if settings.GLCodeID == nil {
+		return 0, "", ErrFeeNotBookable
+	}
+	gl, err := q.GetGLCode(ctx, *settings.GLCodeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", ErrFeeNotBookable
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	return fee, gl.Code, nil
+}
+
+// Settlement times the payer sees before they choose a method.
+const (
+	SettlesImmediately = "immediately"
+	SettlesBank        = "in up to 4 business days"
+)
+
+// PaymentOption is one way to pay an invoice online, priced for this town and amount.
+type PaymentOption struct {
+	Method            string
+	Available         bool
+	UnavailableReason string
+	FeeCents          int
+	TotalCents        int
+	Settles           string
+}
+
+// PaymentOptions lists card and bank for the holder's invoice, each with the fee the payer
+// covers and whether the municipality can take the method now. It is read-only: it creates
+// no attempt and no fee line, and it makes no Stripe call (availability is the stored
+// account row). The fee comes from the same PayerFeeCents rule the checkout charges, so the
+// page never states a fee the checkout would not charge. Holder-scoped: a non-holder gets
+// the invoice's 404.
+func (s *Service) PaymentOptions(ctx context.Context, tid, invoiceID, holderID uuid.UUID, amountCents int) ([]PaymentOption, error) {
+	account, accountErr := s.stripeAccount(ctx, tid)
+	if accountErr != nil && !errors.Is(accountErr, ErrPaymentsUnavailable) {
+		return nil, accountErr
+	}
+	online := s.provider != nil && accountErr == nil
+	var out []PaymentOption
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return billing.ErrInvoiceNotFound
+		}
+		if e != nil {
+			return e
+		}
+		if inv.HolderUserID != holderID {
+			return billing.ErrInvoiceNotFound
+		}
+		if inv.Status != "open" {
+			return ErrNothingOwed
+		}
+		lines, e := owedAllocationLines(ctx, q, invoiceID)
+		if e != nil {
+			return e
+		}
+		subtotal, _, e := planAmount(lines, amountCents)
+		if e != nil {
+			return e
+		}
+		settings, e := loadSettingsTx(ctx, q, tid)
+		if e != nil {
+			return e
+		}
+		for _, method := range []string{MethodCard, MethodBank} {
+			opt := PaymentOption{Method: method, Available: true, Settles: SettlesImmediately}
+			if method == MethodBank {
+				opt.Settles = SettlesBank
+			}
+			opt.FeeCents = PayerFeeCents(method, subtotal, settings.Policy())
+			opt.TotalCents = subtotal + opt.FeeCents
+			switch {
+			case !online:
+				opt.Available, opt.UnavailableReason = false, "This harbor does not take online payments yet."
+			case methodAvailable(account, method) != nil && method == MethodBank:
+				opt.Available, opt.UnavailableReason = false, "This harbor cannot take bank payments yet."
+			case methodAvailable(account, method) != nil:
+				opt.Available, opt.UnavailableReason = false, "This harbor cannot take card payments yet."
+			case opt.FeeCents > 0 && settings.GLCodeID == nil:
+				opt.Available, opt.UnavailableReason = false, "This harbor has not finished setting up its processing fee."
+			}
+			out = append(out, opt)
+		}
+		return nil
+	})
+	return out, err
+}
 
 // CheckoutStart initializes the in-app payment form. Secrets are never persisted.
 type CheckoutStart struct {
@@ -64,8 +234,11 @@ func (s *Service) accountID(ctx context.Context, tid uuid.UUID) (string, error) 
 // and the money settles to its bank). Holder-scoped — a non-holder gets the invoice's
 // 404, never a hint that it exists.
 //
-// When the tenant passes the card fee through, a convenience_fee charge is raised on the
-// same invoice so the invoice always states what is actually being charged. Repeated
+// method is card (the default when empty) or us_bank_account. The session offers that
+// method only (excludedMethodsFor), and the fee the payer covers is priced for it by
+// PayerFeeCents. When that fee is above zero, a convenience_fee charge is raised on the
+// same invoice so the invoice always states what is actually being charged. A different
+// method or amount than the open attempt expires that attempt and starts again. Repeated
 // starts are idempotent: the invoice row is locked and the existing live session is
 // returned, so Stripe can never have two chargeable sessions for one invoice.
 //
@@ -76,7 +249,11 @@ func (s *Service) accountID(ctx context.Context, tid uuid.UUID) (string, error) 
 // amountCents 0 pays the whole balance. A smaller amount pays part of it: the session carries
 // one "Part payment" line plus the fee priced on that amount, and the payment records the
 // amount as applied_cents so settlement allocates exactly that (billing.AllocatePaymentTx).
-func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin string, amountCents int) (CheckoutStart, error) {
+func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin, method string, amountCents int) (CheckoutStart, error) {
+	method, err := NormalizeMethod(method)
+	if err != nil {
+		return CheckoutStart{}, err
+	}
 	if s.provider == nil {
 		return CheckoutStart{}, ErrNotConfigured
 	}
@@ -108,30 +285,31 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		})
 		if e == nil {
 			hasSession := pending.StripeCheckoutSessionID != nil && *pending.StripeCheckoutSessionID != ""
-			// A different amount than the open attempt: expire it and start the new amount,
-			// rather than hand back a session for an amount the payer did not ask for.
+			// A different amount or method than the open attempt: expire it and start the new
+			// request, rather than hand back a session the payer did not ask for.
 			changed, ce := requestedAmountChanged(ctx, q, pending.ID, pending.AppliedCents, invoiceID, amountCents)
 			if ce != nil {
 				return ce
 			}
-			if changed {
+			if changed || pending.Method != method {
 				if !hasSession {
 					return ErrCheckoutUnresolved // an unattached attempt cannot be expired yet
 				}
-				// Check the NEW amount before expiring anything: an amount that would be
+				// Check the NEW request before expiring anything: a request that would be
 				// refused must not cost the payer the session they already had open.
-				if amountCents > 0 {
-					rows, le := q.ListOwedLinesForAllocation(ctx, pgUUIDv(invoiceID))
-					if le != nil {
-						return le
-					}
-					plan := make([]billing.OwedLine, 0, len(rows))
-					for _, r := range rows {
-						plan = append(plan, billing.OwedLine{ID: r.ID, AmountCents: int(r.AmountCents)})
-					}
-					if _, pe := billing.PlanAllocation(plan, amountCents); pe != nil {
-						return pe
-					}
+				if e := methodAvailable(account, method); e != nil {
+					return e
+				}
+				lines, le := owedAllocationLines(ctx, q, invoiceID)
+				if le != nil {
+					return le
+				}
+				subtotal, _, pe := planAmount(lines, amountCents)
+				if pe != nil {
+					return pe
+				}
+				if _, _, fe := checkoutFee(ctx, q, tid, method, subtotal); fe != nil {
+					return fe
 				}
 				restart = true
 				return nil
@@ -160,13 +338,13 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 				if applied+int(fee) != int(pending.AmountCents) || total-int(fee) < applied {
 					return ErrCheckoutMismatch
 				}
-				lines = partialCheckoutLines(applied, int(fee))
+				lines = partialCheckoutLines(applied, int(fee), pending.Method)
 			} else if len(lines) == 0 || total != int(pending.AmountCents) {
 				return ErrCheckoutMismatch
 			}
 			attemptID = pending.ID
 			prepared := checkoutRequest(
-				*pending.CheckoutAccountID, attemptID, invoiceID, lines,
+				*pending.CheckoutAccountID, attemptID, invoiceID, pending.Method, lines,
 				*pending.CheckoutSuccessUrl, *pending.CheckoutCancelUrl, pending.CheckoutEmail,
 			)
 			request = &prepared
@@ -187,8 +365,8 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if inv.Status != "open" {
 			return ErrNothingOwed
 		}
-		if !CanAcceptPaymentsWith(account.CardPaymentsStatus, account.Closed) {
-			return ErrPaymentsUnavailable
+		if e := methodAvailable(account, method); e != nil {
+			return e
 		}
 
 		// Restart safety, BEFORE pricing.
@@ -202,45 +380,34 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if len(owed) == 0 {
 			return ErrNothingOwed
 		}
-		lines, subtotal := checkoutLines(owed)
-		applied := 0
-		if amountCents > 0 && amountCents != subtotal {
-			// A part-payment. Check it the same way settlement will allocate it.
-			plan := make([]billing.OwedLine, 0, len(owed))
-			for _, l := range owed {
-				plan = append(plan, billing.OwedLine{ID: l.ID, AmountCents: int(l.AmountCents)})
-			}
-			if _, e := billing.PlanAllocation(plan, amountCents); e != nil {
-				return e
-			}
-			applied = amountCents
-			subtotal = amountCents
-			lines = partialCheckoutLines(applied, 0)
+		// A part-payment is checked the same way settlement will allocate it.
+		plan := make([]billing.OwedLine, 0, len(owed))
+		for _, l := range owed {
+			plan = append(plan, billing.OwedLine{ID: l.ID, AmountCents: int(l.AmountCents)})
 		}
-
-		// Pass-through fee (absorb mode adds nothing), priced on what this payment pays.
-		fee, feeGL, feeCode := 0, uuid.Nil, ""
-		if fs, e := q.GetFinanceSettings(ctx, tid); e == nil {
-			if fs.ConvenienceFeeMode == FeeModePassThrough && fs.ConvenienceFeeGlCodeID.Valid {
-				fee = ConvenienceFeeCents(subtotal, int(fs.ConvenienceFeePercentBp), int(fs.ConvenienceFeeFixedCents))
-				feeGL = uuid.UUID(fs.ConvenienceFeeGlCodeID.Bytes)
-			}
-		} else if !errors.Is(e, pgx.ErrNoRows) {
+		subtotal, applied, e := planAmount(plan, amountCents)
+		if e != nil {
 			return e
 		}
-		if fee > 0 {
-			gl, e := q.GetGLCode(ctx, feeGL)
-			if e != nil {
-				return e
+		// The fee the payer covers for THIS method, priced on what this payment pays.
+		fee, feeCode, e := checkoutFee(ctx, q, tid, method, subtotal)
+		if e != nil {
+			return e
+		}
+		var lines []CheckoutLine
+		if applied > 0 {
+			lines = partialCheckoutLines(applied, fee, method)
+		} else {
+			lines, _ = checkoutLines(owed)
+			if fee > 0 {
+				lines = append(lines, CheckoutLine{Description: feeDescription(method), AmountCents: fee})
 			}
-			feeCode = gl.Code
-			lines = append(lines, CheckoutLine{Description: feeDescription, AmountCents: fee})
 		}
 
 		successURL := origin + "/checkout/return?session={CHECKOUT_SESSION_ID}"
 		cancelURL := origin + "/checkout/return?cancel=1&invoice=" + invoiceID.String()
 		payID, e := q.CreatePendingOnlinePayment(ctx, gen.CreatePendingOnlinePaymentParams{
-			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee), Method: "card",
+			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee), Method: method,
 			CheckoutInvoiceID: pgUUIDv(invoiceID), CheckoutSuccessUrl: strPtr(successURL),
 			CheckoutCancelUrl: strPtr(cancelURL), CheckoutEmail: email,
 			CheckoutAccountID: strPtr(account.StripeAccountID),
@@ -258,14 +425,14 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if fee > 0 {
 			if _, e := q.CreateFeeCharge(ctx, gen.CreateFeeChargeParams{
 				TenantID: tid, HolderUserID: holderID, InvoiceID: pgUUIDv(invoiceID),
-				PaymentID: pgUUIDv(payID), Description: feeDescription,
+				PaymentID: pgUUIDv(payID), Description: feeDescription(method),
 				AmountCents: int32(fee), GlCode: feeCode,
 			}); e != nil {
 				return e
 			}
 		}
 		attemptID = payID
-		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, lines, successURL, cancelURL, email)
+		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, method, lines, successURL, cancelURL, email)
 		request = &prepared
 		return nil
 	})
@@ -278,7 +445,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		if err := s.CancelCheckout(ctx, tid, holderID, invoiceID); err != nil {
 			return CheckoutStart{}, err
 		}
-		return s.StartInvoiceCheckout(ctx, tid, invoiceID, holderID, email, origin, amountCents)
+		return s.StartInvoiceCheckout(ctx, tid, invoiceID, holderID, email, origin, method, amountCents)
 	}
 	if out.SessionID != "" {
 		session, err := s.provider.RetrieveCheckoutSession(ctx, out.AccountID, out.SessionID)
@@ -356,11 +523,12 @@ func requestedAmountChanged(ctx context.Context, q *gen.Queries, attemptID uuid.
 }
 
 // partialCheckoutLines is the session for a part-payment: one line for the part paid, and
-// the fee line when there is one. Deterministic, so a resumed attempt sends the same request.
-func partialCheckoutLines(applied, fee int) []CheckoutLine {
+// the fee line when there is one. Deterministic, so a resumed attempt sends the same request
+// (its method comes from the stored attempt, so the fee line reads the same).
+func partialCheckoutLines(applied, fee int, method string) []CheckoutLine {
 	lines := []CheckoutLine{{Description: partialDescription, AmountCents: applied}}
 	if fee > 0 {
-		lines = append(lines, CheckoutLine{Description: feeDescription, AmountCents: fee})
+		lines = append(lines, CheckoutLine{Description: feeDescription(method), AmountCents: fee})
 	}
 	return lines
 }
@@ -396,15 +564,37 @@ func checkoutLines(rows []gen.ListOwedChargesForInvoiceRow) ([]CheckoutLine, int
 // excludable (Stripe rejects it) and needs no exclusion: it settles like the card behind it.
 // Enabling any other method in the Stripe Dashboard requires revisiting the fee model first
 // — see the per-method fee slice in the finance spec.
+//
+// This is the list for a CARD session. A bank session uses excludedMethodsFor(MethodBank).
 var nonCardCheckoutMethods = []string{
 	"us_bank_account", "pay_by_bank", "crypto", // delayed settlement
 	"klarna", "affirm", "afterpay_clearpay", "zip", "sunbit", // BNPL
 	"cashapp", "amazon_pay", "paypal", // wallets
 }
 
-func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
+// excludedMethodsFor is the denylist for a session of the chosen method, so the session
+// offers that method only. Card: nonCardCheckoutMethods. Bank: "card" plus every entry of
+// that list except us_bank_account.
+//
+// Link cannot be excluded (Stripe rejects "link" in this list), so Link can still appear
+// on a bank session. Settlement records what actually paid; a Link payment settles as
+// paid at once, like a card.
+func excludedMethodsFor(method string) []string {
+	if method != MethodBank {
+		return nonCardCheckoutMethods
+	}
+	out := []string{"card"}
+	for _, m := range nonCardCheckoutMethods {
+		if m != MethodBank {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, method string, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
 	return CheckoutRequest{
-		AccountID: accountID, Lines: lines, ExcludedPaymentMethodTypes: nonCardCheckoutMethods,
+		AccountID: accountID, Lines: lines, ExcludedPaymentMethodTypes: excludedMethodsFor(method),
 		IdempotencyKey: "hm-checkout-session:" + paymentID.String(),
 		SuccessURL:     successURL, CancelURL: cancelURL, Email: email,
 		Metadata: map[string]string{"invoiceId": invoiceID.String(), "paymentId": paymentID.String()},
@@ -424,9 +614,14 @@ func (s *Service) failUnattachedCheckout(ctx context.Context, tid, paymentID, in
 	})
 }
 
-// feeDescription is the payer-facing label for the pass-through card fee (also the
+// feeDescription is the payer-facing label for the processing fee of a method (also the
 // charge's description, so it reads the same on the invoice and the Stripe page).
-const feeDescription = "Card processing fee"
+func feeDescription(method string) string {
+	if method == MethodBank {
+		return "Bank processing fee"
+	}
+	return "Card processing fee"
+}
 
 // CheckoutStatusFor is the return page's poll: holder-scoped, status only.
 func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID, sessionID string) (CheckoutStatus, error) {

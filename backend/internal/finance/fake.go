@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sync"
 )
 
@@ -20,6 +21,7 @@ type FakeProvider struct {
 	AccountLookups        []AccountLookupOptions
 	accountByKey          map[string]string
 	checkoutByKey         map[string]string
+	checkoutReqByKey      map[string]CheckoutRequest // the first request per key, to check replays
 	refundByKey           map[string]fakeRefund
 	Refunds               []string // payment intents CreateRefund was called with
 	cards                 map[string]PaymentCard
@@ -160,6 +162,12 @@ func (f *FakeProvider) CreateCheckoutSession(_ context.Context, req CheckoutRequ
 		f.checkoutByKey = map[string]string{}
 	}
 	if id, ok := f.checkoutByKey[req.IdempotencyKey]; req.IdempotencyKey != "" && ok {
+		// Stripe refuses a key reused with different parameters (idempotency_error). The
+		// fake does too, so a resume that rebuilds a different request fails the test.
+		if first, seen := f.checkoutReqByKey[req.IdempotencyKey]; seen && !reflect.DeepEqual(first, req) {
+			return CheckoutSession{}, wrapCheckoutCreateError(
+				fmt.Errorf("fake: idempotency key %s reused with different parameters", req.IdempotencyKey), false)
+		}
 		s := f.Sessions[id]
 		return CheckoutSession{ID: s.ID, ClientSecret: s.ID + "_secret_fake"}, nil
 	}
@@ -177,6 +185,10 @@ func (f *FakeProvider) CreateCheckoutSession(_ context.Context, req CheckoutRequ
 	}
 	if req.IdempotencyKey != "" {
 		f.checkoutByKey[req.IdempotencyKey] = id
+		if f.checkoutReqByKey == nil {
+			f.checkoutReqByKey = map[string]CheckoutRequest{}
+		}
+		f.checkoutReqByKey[req.IdempotencyKey] = req
 	}
 	if f.nextCheckoutResultErr != nil {
 		err := f.nextCheckoutResultErr

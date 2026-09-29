@@ -2671,6 +2671,39 @@ Slice 3b (cart, instant-purchase types,
   **belonging to that payment**.
   (This diverges from the spec's "fee raised at success time" — deliberately, so the
   invoice never lies about the amount.)
+- **The payer chooses card or bank, and sees each fee first (ACH plan Task 4).**
+  **`GET /invoices/{id}/payment-options?amountCents=`** (holder only; not yours → 404) returns
+  one `PaymentOption` per method, card first: `{method: card|us_bank_account, available,
+  unavailableReason?, feeCents, totalCents, settles: "immediately"|"in up to 4 business days"}`.
+  It is read-only: it creates no attempt, no fee line, and makes no Stripe call. `available`
+  comes from the stored account row through the ONE rule per method
+  (`CanAcceptPaymentsWith` / `CanAcceptBankPaymentsWith`). `amountCents` omitted = the whole
+  balance; a part amount is checked by the same `billing.PlanAllocation` rules and 400
+  messages as the checkout (`paymentAmountError`). **`POST /invoices/{id}/checkout {method?,
+  amountCents?}`** — `method` defaults to `card`, so every older caller keeps working. A bank
+  choice when the account cannot take bank payments → **409** "This harbor cannot take bank
+  payments yet." Every checkout 409 now carries an `ErrorResponse` message (`checkoutRefusal`).
+  **Every fee is priced by `finance.PayerFeeCents(method, subtotal, settings.Policy())`**, in
+  the options AND the checkout, so the page never states a fee the checkout would not charge.
+  This changed ONE existing behaviour on purpose: absorb with a contribution cap now charges
+  the payer the fee above the cap (absorb with no cap still charges nothing). A fee > 0 with
+  no fee GL code is refused (**409**, `ErrFeeNotBookable`), never booked nowhere. The fee line
+  reads "Card processing fee" or "Bank processing fee" (`feeDescription(method)`), and the
+  attempt stores the method in `payments.method` (`card`/`us_bank_account`;
+  `finance.MethodBank` is the Stripe name `us_bank_account`). **The session offers the chosen
+  method only** — `excludedMethodsFor(method)`: card → `nonCardCheckoutMethods`; bank →
+  `card` plus that list without `us_bank_account`. **`link` cannot be excluded** (Stripe
+  rejects it), so Link can still appear on a bank session; settlement records what actually
+  paid. **A different METHOD than the open attempt is a change, like a different amount:**
+  the new request is checked first (availability, amount, fee GL), then the old session is
+  expired and failed (its fee voided) and a new one opens. **Resume rebuilds the identical
+  request** for both methods and both whole and part amounts: the part-payment fee line uses
+  the STORED attempt's method, and the whole-balance rebuild reads the stored fee charge. The
+  payment UUID is the Stripe idempotency key, so a different request under it would be
+  refused; `FakeProvider` now refuses a reused key with different parameters too, so a test
+  catches a drifting rebuild. **Bank settlement is the next change (plan Task 5):** until it
+  lands, a bank session that completes `unpaid` stays pending, which is safe (nothing is
+  credited). Tests: `checkout_e2e_test.go` section 15, `finance/exclusions_test.go`.
 - **The channel says HOW a payment arrived; the method says only the instrument.**
   `payments.channel` (`online|offline`, migration 0071) says HOW a payment arrived; `method`
   says only the instrument (`card|us_bank_account|cash|check|other`). Every query and guard
@@ -2718,8 +2751,9 @@ Slice 3b (cart, instant-purchase types,
   failure → 500 so Stripe retries. Checkout **never sends the forbidden
   `payment_method_types` allowlist** (it disables dynamic payment methods and takes the
   Stripe Dashboard out of the loop). It narrows with the sanctioned
-  **`excluded_payment_method_types`** denylist instead — `nonCardCheckoutMethods` in
-  `internal/finance/checkout.go`, every value validated against the API enum — excluding
+  **`excluded_payment_method_types`** denylist instead — `excludedMethodsFor(method)` in
+  `internal/finance/checkout.go` (a card session uses `nonCardCheckoutMethods`; a bank session
+  swaps `us_bank_account` for `card`), every value validated against the API enum — excluding
   methods that are (1) **delayed-settlement** (`us_bank_account`, `pay_by_bank`, `crypto`:
   `SettleCheckout` only credits the ledger on `payment_status=paid`, so a "processing" ACH
   would leave the payer believing a still-open invoice was settled) or (2) **materially
@@ -2785,8 +2819,9 @@ Slice 3b (cart, instant-purchase types,
   (refund-only reopens the invoice, a failed refund voids the re-owed line, refund-and-cancel
   revokes and leaves nothing owed, a refused refund-and-cancel revokes nothing),
   `permit_activity_e2e_test.go` (the due-again email line), `AdminInvoices.test.tsx`.
-- **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 when
-  nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
+- **Endpoints:** boater `GET /invoices/{id}/payment-options?amountCents=` (card + bank, each
+  with its fee), `POST /invoices/{id}/checkout {method?, amountCents?}` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 with a message when
+  nothing owed / the town can't take the chosen method / no fee GL code), `GET /checkout/status?session=` (holder-scoped
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
   (404 unknown / 409 not refundable / 503 unconfigured). Note `ErrNotConfigured` maps to
   **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.

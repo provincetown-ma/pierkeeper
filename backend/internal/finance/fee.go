@@ -21,8 +21,8 @@ package finance
 // Absorb-mode municipalities never call this.
 //
 // This is the card, C = 0 case of PayerFeeCents: PayerFeeCents(MethodCard, S, a
-// pass_through policy) gives the same value. Checkout still calls this function until the
-// method chooser ships.
+// pass_through policy) gives the same value. Checkout prices every fee with PayerFeeCents;
+// this function stays as the reference for that case.
 //
 // percentBp of 10000 or more cannot be recovered at all: every cent added is taken again,
 // so no finite total nets the subtotal. Settings validation rejects that, and this function
@@ -49,10 +49,11 @@ func ConvenienceFeeCents(subtotalCents, percentBp, fixedCents int) int {
 	return total - subtotalCents
 }
 
-// Payment methods a payer can choose at online checkout.
+// Payment methods a payer can choose at online checkout. The values are Stripe's payment
+// method type names, and payments.method stores the same values.
 const (
 	MethodCard = "card"
-	MethodBank = "bank"
+	MethodBank = "us_bank_account"
 )
 
 // MethodFee is what Stripe charges for one payment method. CapCents is the most Stripe

@@ -72,9 +72,9 @@ type CheckoutRequest struct {
 	// ExcludedPaymentMethodTypes narrows the payer's options WITHOUT the forbidden
 	// payment_method_types allowlist (Stripe requires dynamic payment methods so the
 	// Dashboard stays authoritative). It is a denylist, so newly enabled methods appear
-	// by default; pass-through mode excludes the methods whose processing cost differs
-	// materially from a card, because the fee line is priced at the card rate before the
-	// payer ever picks a method.
+	// by default. The payer picks card or bank BEFORE the session opens, and the fee line
+	// is priced for that method, so the session excludes every other method (see
+	// excludedMethodsFor). Link cannot be excluded.
 	ExcludedPaymentMethodTypes []string
 	IdempotencyKey             string // durable local attempt id; identical retries return one session
 	SuccessURL                 string

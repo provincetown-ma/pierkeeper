@@ -80,30 +80,38 @@ func (fs FinanceSettings) payerMayPayFee() bool {
 // GetSettings returns the tenant's finance settings, or the documented defaults when
 // no row exists yet (a save creates it — the harbor_settings upsert pattern).
 func (s *Service) GetSettings(ctx context.Context, tid uuid.UUID) (FinanceSettings, error) {
-	out := defaultSettings()
+	var out FinanceSettings
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		r, e := q.GetFinanceSettings(ctx, tid)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		out = FinanceSettings{
-			Mode: r.ConvenienceFeeMode, PercentBp: int(r.ConvenienceFeePercentBp), FixedCents: int(r.ConvenienceFeeFixedCents), GLCode: r.ConvenienceFeeGlCode,
-			AchPercentBp: int(r.AchFeePercentBp), AchFixedCents: int(r.AchFeeFixedCents), AchCapCents: int(r.AchFeeCapCents),
-		}
-		if r.ContributionCapCents != nil {
-			c := int(*r.ContributionCapCents)
-			out.ContributionCapCents = &c
-		}
-		if r.ConvenienceFeeGlCodeID.Valid {
-			id := uuid.UUID(r.ConvenienceFeeGlCodeID.Bytes)
-			out.GLCodeID = &id
-		}
-		return nil
+		var e error
+		out, e = loadSettingsTx(ctx, q, tid)
+		return e
 	})
 	return out, err
+}
+
+// loadSettingsTx reads the tenant's finance settings inside the caller's transaction, or
+// the documented defaults when no row exists yet.
+func loadSettingsTx(ctx context.Context, q *gen.Queries, tid uuid.UUID) (FinanceSettings, error) {
+	r, err := q.GetFinanceSettings(ctx, tid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return defaultSettings(), nil
+	}
+	if err != nil {
+		return FinanceSettings{}, err
+	}
+	out := FinanceSettings{
+		Mode: r.ConvenienceFeeMode, PercentBp: int(r.ConvenienceFeePercentBp), FixedCents: int(r.ConvenienceFeeFixedCents), GLCode: r.ConvenienceFeeGlCode,
+		AchPercentBp: int(r.AchFeePercentBp), AchFixedCents: int(r.AchFeeFixedCents), AchCapCents: int(r.AchFeeCapCents),
+	}
+	if r.ContributionCapCents != nil {
+		c := int(*r.ContributionCapCents)
+		out.ContributionCapCents = &c
+	}
+	if r.ConvenienceFeeGlCodeID.Valid {
+		id := uuid.UUID(r.ConvenienceFeeGlCodeID.Bytes)
+		out.GLCodeID = &id
+	}
+	return out, nil
 }
 
 // SaveSettings validates + upserts the tenant's finance settings. pass_through
