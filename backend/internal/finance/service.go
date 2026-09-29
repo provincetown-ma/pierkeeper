@@ -46,10 +46,28 @@ var (
 type Service struct {
 	store    *db.Store
 	provider PaymentProvider // nil ⇒ online payments not configured
+	// onRefunded is called AFTER the transaction that flipped a payment to refunded has
+	// committed, once per flip. Injected (the applications package owns applicant email),
+	// mirroring applications.SetCardPaymentsAvailable in the other direction. Nil ⇒ no-op.
+	onRefunded func(ctx context.Context, tenantID, paymentID uuid.UUID)
 }
 
 func NewService(store *db.Store, provider PaymentProvider) *Service {
 	return &Service{store: store, provider: provider}
+}
+
+// SetRefundNotifier wires what happens after a payment becomes fully refunded (the refund
+// email). It runs post-commit and best-effort: it can never roll money back.
+func (s *Service) SetRefundNotifier(fn func(ctx context.Context, tenantID, paymentID uuid.UUID)) {
+	s.onRefunded = fn
+}
+
+// notifyRefunded is the nil-safe, applied-gated call. Callers pass the `applied` result of
+// applyRefundTx so a re-delivered webhook (0 rows updated) never emails twice.
+func (s *Service) notifyRefunded(ctx context.Context, tenantID, paymentID uuid.UUID, applied bool) {
+	if applied && s.onRefunded != nil {
+		s.onRefunded(ctx, tenantID, paymentID)
+	}
 }
 
 // GLCode is one registry entry.

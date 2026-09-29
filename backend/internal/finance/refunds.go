@@ -153,7 +153,9 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 	if event.ID == "" || event.PaymentIntentID == "" || event.AmountCents <= 0 || event.Currency != "usd" || !validRefundStatus(event.Status) {
 		return nil
 	}
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	var applied bool
+	var paymentID uuid.UUID
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		payment, err := q.GetPaymentByIntentForRefund(ctx, strPtr(event.PaymentIntentID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -161,6 +163,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 		if err != nil {
 			return err
 		}
+		paymentID = payment.ID
 		if payment.Method != "card" || event.AmountCents > int(payment.AmountCents) {
 			return nil // malformed or unrelated refund
 		}
@@ -182,7 +185,8 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			if createErr != nil {
 				return createErr
 			}
-			return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
+			applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
+			return err
 		}
 		if attemptID == uuid.Nil {
 			return nil // known conflict/stale event; do not create a dashboard attempt
@@ -197,8 +201,14 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 		if err != nil {
 			return err
 		}
-		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.notifyRefunded(ctx, tid, paymentID, applied)
+	return nil
 }
 
 // HandleChargeRefunded accepts identified refund data extracted from a charge snapshot.
@@ -249,6 +259,7 @@ func (s *Service) recordRefundResult(ctx context.Context, tid uuid.UUID, prepare
 		return "", fmt.Errorf("invalid refund response: id=%q status=%q amount=%d currency=%q", result.ID, result.Status, result.AmountCents, result.Currency)
 	}
 	var storedStatus string
+	var applied bool
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		payment, err := q.GetPaymentForRefund(ctx, prepared.paymentID)
 		if err != nil {
@@ -272,8 +283,12 @@ func (s *Service) recordRefundResult(ctx context.Context, tid uuid.UUID, prepare
 			return err
 		}
 		storedStatus = updated.Status
-		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		return err
 	})
+	if err == nil {
+		s.notifyRefunded(ctx, tid, prepared.paymentID, applied)
+	}
 	return storedStatus, err
 }
 
@@ -294,19 +309,20 @@ func nullableActor(raw pgtype.UUID) *uuid.UUID {
 	return &id
 }
 
-func (s *Service) reconcileRefundCoverageTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentAmount int32, actor *uuid.UUID) error {
+func (s *Service) reconcileRefundCoverageTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentAmount int32, actor *uuid.UUID) (bool, error) {
 	total, err := q.SucceededPaymentRefundTotal(ctx, paymentID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if total >= int64(paymentAmount) {
 		return s.applyRefundTx(ctx, q, paymentID, actor)
 	}
-	return s.restoreRefundTx(ctx, q, paymentID)
+	return false, s.restoreRefundTx(ctx, q, paymentID)
 }
 
 func (s *Service) failRefundAttempt(ctx context.Context, tid uuid.UUID, prepared preparedRefund) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	var applied bool
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		payment, err := q.GetPaymentForRefund(ctx, prepared.paymentID)
 		if err != nil {
 			return err
@@ -322,26 +338,46 @@ func (s *Service) failRefundAttempt(ctx context.Context, tid uuid.UUID, prepared
 		if err != nil {
 			return err
 		}
-		return s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
-	})
-}
-
-func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adminID *uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return s.applyRefundTx(ctx, q, paymentID, adminID)
-	})
-}
-
-func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, adminID *uuid.UUID) error {
-	n, err := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{ID: paymentID, RefundedBy: pgUUIDp(adminID)})
-	if err != nil || n == 0 {
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
 		return err
-	}
-	invoiceIDs, err := q.MarkPaymentChargesRefunded(ctx, pgUUIDv(paymentID))
+	})
 	if err != nil {
 		return err
 	}
-	return syncRefundInvoices(ctx, q, invoiceIDs)
+	s.notifyRefunded(ctx, tid, prepared.paymentID, applied)
+	return nil
+}
+
+func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adminID *uuid.UUID) error {
+	var applied bool
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var e error
+		applied, e = s.applyRefundTx(ctx, q, paymentID, adminID)
+		return e
+	})
+	if err != nil {
+		return err
+	}
+	s.notifyRefunded(ctx, tid, paymentID, applied)
+	return nil
+}
+
+// applyRefundTx flips the payment and its lines to refunded. It reports whether the flip
+// happened HERE: MarkPaymentRefunded is guarded to status='succeeded', so a re-delivered
+// event updates 0 rows and reports false — that is what stops a second refund email.
+func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, adminID *uuid.UUID) (bool, error) {
+	n, err := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{ID: paymentID, RefundedBy: pgUUIDp(adminID)})
+	if err != nil {
+		return false, err
+	}
+	if n == 0 {
+		return false, nil
+	}
+	invoiceIDs, err := q.MarkPaymentChargesRefunded(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return false, err
+	}
+	return true, syncRefundInvoices(ctx, q, invoiceIDs)
 }
 
 func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID) error {
