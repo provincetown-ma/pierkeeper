@@ -14,6 +14,7 @@ import type { components } from "@harbor/core";
 import type { QueueLane } from "../lib/queueLane";
 import { buildRecords, type HMRecord } from "../lib/records";
 import { RecordCard } from "../ui/RecordCard";
+import { RevokeControl } from "../ui/RevokeControl";
 
 // The admin console unifies the permit lifecycle into one tabbed view: Queue (applications
 // awaiting a decision) · Permits (the issued-permit registry) · Waitlists · Payments. It replaced
@@ -209,17 +210,8 @@ export default function AdminConsole() {
     );
   }
 
-  async function revoke(permitId: string) {
-    if (!window.confirm("Revoke this permit? This frees the spot. Paid fees stay paid; refund them separately.")) return;
-    await apiCall(() => api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } }), {
-      flash,
-      success: "Permit revoked.",
-      onSuccess: () => void load(),
-    });
-  }
-
   const actionsFor = (r: HMRecord) => (
-    <RecordActions record={r} brand={brand} onAct={act} onAssign={assignNumber} onRevoke={revoke} />
+    <RecordActions record={r} brand={brand} onAct={act} onAssign={assignNumber} onChanged={() => void load()} />
   );
 
   const tabs: { key: ConsoleTab; label: string; badge?: number }[] = [
@@ -390,13 +382,13 @@ function RecordActions({
   brand,
   onAct,
   onAssign,
-  onRevoke,
+  onChanged,
 }: {
   record: HMRecord;
   brand: string;
   onAct: (id: string, verb: ActionVerb, permitNumber?: string) => Promise<void>;
   onAssign: (permitId: string, permitNumber: string) => Promise<void>;
-  onRevoke: (permitId: string) => Promise<void>;
+  onChanged: () => void;
 }) {
   const [granting, setGranting] = useState(false);
   const [draft, setDraft] = useState("");
@@ -462,11 +454,7 @@ function RecordActions({
           </button>
         </>
       )}
-      {revocable && (
-        <button onClick={() => void onRevoke(r.permitId as string)} className={`${btn} border-red-200 text-red-700`}>
-          Revoke
-        </button>
-      )}
+      {revocable && <RevokeControl permitId={r.permitId as string} paymentState={r.paymentState} onDone={onChanged} />}
     </>
   );
 }

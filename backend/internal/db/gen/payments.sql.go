@@ -917,6 +917,40 @@ func (q *Queries) ListPermitsCoveredByPayment(ctx context.Context, paymentID pgt
 	return items, nil
 }
 
+const listRefundablePaymentsForPermit = `-- name: ListRefundablePaymentsForPermit :many
+SELECT DISTINCT p.id, p.amount_cents, p.method
+FROM payments p
+JOIN charges c ON c.payment_id = p.id
+WHERE c.permit_id = $1 AND p.status = 'succeeded'
+`
+
+type ListRefundablePaymentsForPermitRow struct {
+	ID          uuid.UUID `json:"id"`
+	AmountCents int32     `json:"amount_cents"`
+	Method      string    `json:"method"`
+}
+
+// The succeeded payments that paid for a permit ("revoke and refund" refunds each in full).
+func (q *Queries) ListRefundablePaymentsForPermit(ctx context.Context, permitID pgtype.UUID) ([]ListRefundablePaymentsForPermitRow, error) {
+	rows, err := q.db.Query(ctx, listRefundablePaymentsForPermit, permitID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRefundablePaymentsForPermitRow
+	for rows.Next() {
+		var i ListRefundablePaymentsForPermitRow
+		if err := rows.Scan(&i.ID, &i.AmountCents, &i.Method); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRefundsForPermitRecord = `-- name: ListRefundsForPermitRecord :many
 SELECT r.id, r.payment_id, r.amount_cents, r.status, r.source, r.created_at, r.updated_at,
        i.display_name AS requested_by_name

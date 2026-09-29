@@ -364,3 +364,10 @@ WHERE r.status = 'owed'
 -- The permits a payment paid for ("refund and cancel" revokes these first).
 SELECT DISTINCT permit_id::uuid AS permit_id FROM charges
 WHERE payment_id = $1 AND permit_id IS NOT NULL;
+
+-- name: ListRefundablePaymentsForPermit :many
+-- The succeeded payments that paid for a permit ("revoke and refund" refunds each in full).
+SELECT DISTINCT p.id, p.amount_cents, p.method
+FROM payments p
+JOIN charges c ON c.payment_id = p.id
+WHERE c.permit_id = $1 AND p.status = 'succeeded';

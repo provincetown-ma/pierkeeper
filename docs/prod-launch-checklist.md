@@ -286,6 +286,10 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       due again. Pay it again by card and by check: both work.
 - [ ] **Refund and cancel.** Refund another paid permit with "Refund and cancel the permit" →
       the permit is revoked, the invoice reads refunded, nothing is owed.
+- [ ] **Revoke with or without refund.** On a paid permit, Revoke opens a menu. "Revoke
+      without refund" → the permit is revoked and the invoice stays paid. On another paid
+      permit, "Revoke and refund" → revoked, refunded in full, nothing owed, one refund email.
+      On an unpaid permit the menu offers no refund.
 - [ ] **One record everywhere.** The Permits tab lists every record (in review, rejected,
       withdrawn, active, revoked) with working filters; cards look the same as the queue's;
       Done items are gone from the queue.

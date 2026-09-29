@@ -1290,7 +1290,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `GET /permits/view/{key}` the boater's page uses.
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**
   the HM revokes an active permit to free its slot/spot via admin `POST /admin/permits/{id}/revoke`
-  (`auth.RequireAdmin`, 204; unknown → 404, non-active → 409, non-admin → 403). `Service.RevokePermit`
+  (`auth.RequireAdmin`, **200 + `RevokeResult {refundedCount, refundedCents}`**; unknown → 404,
+  non-active → 409 `ErrorResponse`, non-admin → 403). **Revoke with or without refund:** the
+  body `{refund: true}` also refunds, in full, every succeeded payment that paid for the permit
+  (`ListRefundablePaymentsForPermit`). The handler checks them first
+  (`finance.PaymentsForPermitRefund`: a card payment needs a configured provider → 503, a card
+  payment with a partial dashboard refund → 409), so a refusal changes nothing. It then revokes,
+  THEN refunds each payment. Revoking first keeps the fee refunded, because the ledger re-owes a
+  fee only for a permit that is still active. If a refund fails after the revoke, it answers 409
+  "The permit is revoked, but N of M refunds failed" and the refund can be retried from the
+  invoice. Without `refund` the payments stand. The web offers both through ONE control,
+  **`RevokeControl`** (`web/src/ui/RevokeControl.tsx`): a drop-down with "Revoke and refund"
+  (hidden when nothing paid is standing: unbilled/open/refunded/void), "Revoke without refund"
+  and "Keep the permit", used on the record card and on the record page. `Service.RevokePermit`
   runs in one `WithTenantTx`: `GetPermitForRevoke` (404 if absent) → guard `status='active'` (else
   `ErrIllegalTransition`/409) → `RevokePermit` (`status='active'`-guarded flip to `revoked`, freeing
   the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop) → **void any still-owed

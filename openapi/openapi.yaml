@@ -1147,13 +1147,20 @@ paths:
     post:
       operationId: revokePermit
       summary: HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+      description: "With refund, every succeeded payment that paid for the permit is checked BEFORE anything changes (a payment that cannot be refunded refuses the whole request), the permit is revoked, and then each payment is refunded in full. Revoking first keeps the fee refunded rather than owed again."
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevokeRequest" }
       responses:
-        "204": { description: revoked }
+        "200": { description: revoked, content: { application/json: { schema: { $ref: "#/components/schemas/RevokeResult" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: permit not found }
-        "409": { description: permit not active }
+        "409": { description: "permit not active, a payment cannot be refunded, or the permit was revoked but a refund failed (the message says which)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: "a card payment needs refunding but online payments are not configured", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/permits/run-expiration-sweep:
     post:
       operationId: runExpirationSweep
@@ -2494,6 +2501,16 @@ components:
         actorName: { type: string, description: "display name or email; empty for the system" }
         summary: { type: string, description: "one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'" }
         detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
+    RevokeRequest:
+      type: object
+      properties:
+        refund: { type: boolean, description: "also refund, in full, every payment that paid for the permit (default false: payments stand)" }
+    RevokeResult:
+      type: object
+      required: [refundedCount, refundedCents]
+      properties:
+        refundedCount: { type: integer, description: "payments refunded (0 when refund was not asked for, or nothing had been paid)" }
+        refundedCents: { type: integer, description: "their total" }
     RefundRequest:
       type: object
       properties:

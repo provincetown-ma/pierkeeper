@@ -8,6 +8,7 @@ import { Card } from "../ui/Card";
 import { PaymentBadge } from "../ui/RecordCard";
 import { PermitStatusBadge } from "./MyApplications";
 import { InvoiceRow } from "./AdminInvoices";
+import { RevokeControl } from "../ui/RevokeControl";
 
 type PermitView = components["schemas"]["PermitView"];
 type Invoice = components["schemas"]["Invoice"];
@@ -66,16 +67,6 @@ export function RecordPermitPanel({
     );
   }
 
-  async function revoke() {
-    if (!permitId) return;
-    if (!window.confirm("Revoke this permit? This frees the spot. Paid fees stay paid; refund them below if needed.")) return;
-    await apiCall(() => api.POST("/admin/permits/{id}/revoke", { params: { path: { id: permitId } } }), {
-      flash,
-      success: "Permit revoked.",
-      onSuccess: () => void onChanged(),
-    });
-  }
-
   return (
     <Card className="p-4 mb-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -126,10 +117,8 @@ export function RecordPermitPanel({
               </button>
             </span>
           )}
-          {active && (
-            <button onClick={() => void revoke()} className="rounded border border-red-200 bg-white px-2 py-1 text-sm text-red-700 hover:bg-red-50">
-              Revoke permit
-            </button>
+          {active && permitId && (
+            <RevokeControl permitId={permitId} paymentState={view.paymentState} label="Revoke permit" onDone={() => void onChanged()} />
           )}
         </div>
       ) : (

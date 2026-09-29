@@ -30,15 +30,16 @@ const permits = [
   permit({ id: "p9", applicationId: null, permitNumber: "OLD-9", status: "revoked", holderName: "Pat Legacy", periodStart: "2024-04-01", periodEnd: "2024-10-01" }),
 ];
 
-function mount(opts: { onRevoke?: (id: string) => void; onAssign?: (id: string, n: string) => void } = {}) {
+function mount(opts: { onRevoke?: (id: string, refund?: boolean) => void; onAssign?: (id: string, n: string) => void } = {}) {
   server.use(
     http.get("*/api/v1/admin/applications", () => HttpResponse.json(apps)),
     http.get("*/api/v1/admin/permits", () => HttpResponse.json(permits)),
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 1 })),
-    http.post("*/api/v1/admin/permits/:id/revoke", ({ params }) => {
-      opts.onRevoke?.(params.id as string);
-      return new HttpResponse(null, { status: 204 });
+    http.post("*/api/v1/admin/permits/:id/revoke", async ({ params, request }) => {
+      const body = (await request.json()) as { refund?: boolean };
+      opts.onRevoke?.(params.id as string, body.refund);
+      return HttpResponse.json({ refundedCount: body.refund ? 1 : 0, refundedCents: body.refund ? 5000 : 0 });
     }),
     http.post("*/api/v1/admin/permits/:id/assign-number", async ({ params, request }) => {
       const body = (await request.json()) as { permitNumber: string };
@@ -93,20 +94,27 @@ describe("AdminConsole — Permits tab (every record)", () => {
     expect(names()).toEqual(["Rae Refunded"]);
   });
 
-  it("revokes an active permit and assigns a pending number from the card", async () => {
-    const revoked: string[] = [];
+  it("revokes from a menu (with or without refund) and assigns a pending number from the card", async () => {
+    const revoked: [string, boolean | undefined][] = [];
     const assigned: [string, string][] = [];
-    const { user } = mount({ onRevoke: (id) => revoked.push(id), onAssign: (id, n) => assigned.push([id, n]) });
+    const { user } = mount({ onRevoke: (id, refund) => revoked.push([id, refund]), onAssign: (id, n) => assigned.push([id, n]) });
     await screen.findByText("Pat Legacy");
-    const confirm = window.confirm;
-    window.confirm = () => true;
-    try {
-      const olive = screen.getByRole("link", { name: /for Olive Owing/ }).closest("li") as HTMLElement;
-      await user.click(within(olive).getByRole("button", { name: "Revoke" }));
-      await waitFor(() => expect(revoked).toEqual(["p3"]));
-    } finally {
-      window.confirm = confirm;
-    }
+    // Olive owes money (nothing paid is standing), so the menu offers no refund.
+    const olive = screen.getByRole("link", { name: /for Olive Owing/ }).closest("li") as HTMLElement;
+    await user.click(within(olive).getByRole("button", { name: "Revoke" }));
+    const oliveMenu = within(olive).getByRole("group", { name: "Revoke options" });
+    expect(within(oliveMenu).queryByRole("button", { name: /^Revoke and refund/ })).not.toBeInTheDocument();
+    await user.click(within(oliveMenu).getByRole("button", { name: /^Revoke without refund/ }));
+    await waitFor(() => expect(revoked).toEqual([["p3", false]]));
+    expect(await screen.findByText("Permit revoked. Its payments stand.")).toBeInTheDocument();
+
+    // Ned paid, so the menu offers the refund too.
+    const ned0 = screen.getByRole("link", { name: /for Ned Numberless/ }).closest("li") as HTMLElement;
+    await user.click(within(ned0).getByRole("button", { name: "Revoke" }));
+    await user.click(within(ned0).getByRole("button", { name: /^Revoke and refund/ }));
+    await waitFor(() => expect(revoked).toEqual([["p3", false], ["p4", true]]));
+    expect(await screen.findByText("Permit revoked and $50.00 refunded.")).toBeInTheDocument();
+
     const ned = screen.getByRole("link", { name: /for Ned Numberless/ }).closest("li") as HTMLElement;
     await user.type(within(ned).getByRole("textbox", { name: "Assign permit number for Ned Numberless" }), "K-4");
     await user.click(within(ned).getByRole("button", { name: "Assign #" }));

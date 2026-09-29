@@ -859,6 +859,55 @@ func TestCheckoutE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE permit_number='PAY-4'`).Scan(&permitStatus); err != nil || permitStatus != "revoked" {
 		t.Fatalf("refund and cancel must revoke the permit: status=%q err=%v", permitStatus, err)
 	}
+	// --- 9c. revoke with and without refund, from the permit's side ---
+	// Revoke WITHOUT refund: the permit ends, its paid fee stands.
+	holder6 := mkUser("pay-revoke-keep@x.test")
+	inv6 := grantTo(holder6, priced, "PAY-6")
+	if r := admin.post("/api/v1/admin/invoices/"+inv6.ID+"/record-payment", obj("method", "check")); r.StatusCode != 204 {
+		t.Fatalf("record check: %d", r.StatusCode)
+	}
+	var permit6 string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='PAY-6'`).Scan(&permit6); err != nil {
+		t.Fatalf("permit PAY-6: %v", err)
+	}
+	emailsBeforeRevoke := refundEmails(t, e)
+	var kept struct{ RefundedCount, RefundedCents int }
+	decode(t, admin.post("/api/v1/admin/permits/"+permit6+"/revoke", obj("refund", false)), &kept)
+	var inv6After apiInvoice
+	decode(t, admin.get("/api/v1/invoices/"+inv6.ID), &inv6After)
+	if kept.RefundedCount != 0 || inv6After.Status != "paid" || refundEmails(t, e) != emailsBeforeRevoke {
+		t.Fatalf("revoke without refund must leave the payment standing: result=%+v invoice=%+v", kept, inv6After)
+	}
+	// Revoke AND refund: revoked first, then every payment on it refunded in full; the fee
+	// stays refunded (not owed again) because the permit is no longer active.
+	holder7 := mkUser("pay-revoke-refund@x.test")
+	inv7 := grantTo(holder7, priced, "PAY-7")
+	if r := admin.post("/api/v1/admin/invoices/"+inv7.ID+"/record-payment", obj("method", "cash")); r.StatusCode != 204 {
+		t.Fatalf("record cash: %d", r.StatusCode)
+	}
+	var permit7 string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='PAY-7'`).Scan(&permit7); err != nil {
+		t.Fatalf("permit PAY-7: %v", err)
+	}
+	var refunded7 struct{ RefundedCount, RefundedCents int }
+	r7 := admin.post("/api/v1/admin/permits/"+permit7+"/revoke", obj("refund", true))
+	if r7.StatusCode != 200 {
+		t.Fatalf("revoke and refund: %d", r7.StatusCode)
+	}
+	decode(t, r7, &refunded7)
+	var inv7After apiInvoice
+	decode(t, admin.get("/api/v1/invoices/"+inv7.ID), &inv7After)
+	if refunded7.RefundedCount != 1 || refunded7.RefundedCents != 35000 || inv7After.Status != "refunded" || reraised(inv7After) != 0 {
+		t.Fatalf("revoke and refund must refund the fee and owe nothing: result=%+v invoice=%+v", refunded7, inv7After)
+	}
+	if n := refundEmails(t, e); n != emailsBeforeRevoke+1 {
+		t.Fatalf("revoke and refund must send one refund email, got %d want %d", n, emailsBeforeRevoke+1)
+	}
+	var status7 string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE id=$1`, permit7).Scan(&status7); err != nil || status7 != "revoked" {
+		t.Fatalf("revoke and refund must revoke: status=%q err=%v", status7, err)
+	}
+
 	// A payment that cannot be refunded is refused BEFORE anything is revoked: PAY-3's check
 	// payment is already refunded, so "refund and cancel" answers 409 and PAY-3 stays active.
 	if r := admin.post("/api/v1/admin/payments/"+offlinePaymentID+"/refund", obj("cancelPermit", true)); r.StatusCode != 409 {

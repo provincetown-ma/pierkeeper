@@ -101,7 +101,7 @@ func TestRevokePermitE2E(t *testing.T) {
 
 		// Revoke the granted permit → slot freed.
 		pid := permitIDFor(id1)
-		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 204 {
+		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 200 {
 			t.Fatalf("revoke expected 204, got %d", r.StatusCode)
 		}
 		var revoked string
@@ -166,7 +166,7 @@ func TestRevokePermitE2E(t *testing.T) {
 		}
 
 		pid := permitIDFor(id1)
-		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 204 {
+		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 200 {
 			t.Fatalf("revoke expected 204, got %d", r.StatusCode)
 		}
 		if got := dbStatus(idW); got != "offered" {
@@ -195,7 +195,7 @@ func TestRevokePermitE2E(t *testing.T) {
 		}
 
 		pid := permitIDFor(id1)
-		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 204 {
+		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 200 {
 			t.Fatalf("revoke expected 204, got %d", r.StatusCode)
 		}
 		if got := dbStatus(idW); got != "waitlisted" {
@@ -229,7 +229,7 @@ func TestRevokePermitE2E(t *testing.T) {
 		}
 
 		// Revoke → the owed charge is voided.
-		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 204 {
+		if r := admin.post("/api/v1/admin/permits/"+pid+"/revoke", nil); r.StatusCode != 200 {
 			t.Fatalf("revoke expected 204, got %d", r.StatusCode)
 		}
 		var owedAfter, voided int
@@ -287,7 +287,7 @@ func TestRevokePermitE2E(t *testing.T) {
 			spotsType.ID).Scan(&freedPermitID, &freedSpotID); err != nil {
 			t.Fatalf("query a granted spots permit: %v", err)
 		}
-		if r := admin.post("/api/v1/admin/permits/"+freedPermitID+"/revoke", nil); r.StatusCode != 204 {
+		if r := admin.post("/api/v1/admin/permits/"+freedPermitID+"/revoke", nil); r.StatusCode != 200 {
 			t.Fatalf("revoke spots permit expected 204, got %d", r.StatusCode)
 		}
 

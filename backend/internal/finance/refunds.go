@@ -447,3 +447,40 @@ func syncRefundInvoices(ctx context.Context, q *gen.Queries, invoiceIDs []pgtype
 	}
 	return nil
 }
+
+// RefundablePayment is a succeeded payment that paid for a permit.
+type RefundablePayment struct {
+	ID          uuid.UUID
+	AmountCents int
+	Method      string
+}
+
+// PaymentsForPermitRefund returns the payments that paid for a permit, for "revoke and
+// refund". It refuses BEFORE the caller revokes anything: a card payment needs a configured
+// provider, and a card payment with a partial dashboard refund cannot be refunded whole.
+func (s *Service) PaymentsForPermitRefund(ctx context.Context, tid, permitID uuid.UUID) ([]RefundablePayment, error) {
+	var out []RefundablePayment
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, err := q.ListRefundablePaymentsForPermit(ctx, pgUUIDv(permitID))
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.Method == "card" {
+				if s.provider == nil {
+					return ErrNotConfigured
+				}
+				refunded, err := q.SucceededPaymentRefundTotal(ctx, r.ID)
+				if err != nil {
+					return err
+				}
+				if refunded > 0 && refunded < int64(r.AmountCents) {
+					return ErrNotRefundable
+				}
+			}
+			out = append(out, RefundablePayment{ID: r.ID, AmountCents: int(r.AmountCents), Method: r.Method})
+		}
+		return nil
+	})
+	return out, err
+}

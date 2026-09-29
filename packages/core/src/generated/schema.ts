@@ -1392,7 +1392,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in) */
+        /**
+         * HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
+         * @description With refund, every succeeded payment that paid for the permit is checked BEFORE anything changes (a payment that cannot be refunded refuses the whole request), the permit is revoked, and then each payment is refunded in full. Revoking first keeps the fee refunded rather than owed again.
+         */
         post: operations["revokePermit"];
         delete?: never;
         options?: never;
@@ -3162,6 +3165,16 @@ export interface components {
             summary: string;
             /** @description a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only */
             detail: string;
+        };
+        RevokeRequest: {
+            /** @description also refund, in full, every payment that paid for the permit (default false: payments stand) */
+            refund?: boolean;
+        };
+        RevokeResult: {
+            /** @description payments refunded (0 when refund was not asked for, or nothing had been paid) */
+            refundedCount: number;
+            /** @description their total */
+            refundedCents: number;
         };
         RefundRequest: {
             /** @description also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again) */
@@ -7601,14 +7614,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RevokeRequest"];
+            };
+        };
         responses: {
             /** @description revoked */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RevokeResult"];
+                };
             };
             /** @description unauth */
             401: {
@@ -7631,12 +7650,23 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description permit not active */
+            /** @description permit not active, a payment cannot be refunded, or the permit was revoked but a refund failed (the message says which) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a card payment needs refunding but online payments are not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

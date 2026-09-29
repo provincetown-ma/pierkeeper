@@ -2902,6 +2902,21 @@ type RegisterRequest struct {
 	Password    string              `json:"password"`
 }
 
+// RevokeRequest defines model for RevokeRequest.
+type RevokeRequest struct {
+	// Refund also refund, in full, every payment that paid for the permit (default false: payments stand)
+	Refund *bool `json:"refund,omitempty"`
+}
+
+// RevokeResult defines model for RevokeResult.
+type RevokeResult struct {
+	// RefundedCents their total
+	RefundedCents int `json:"refundedCents"`
+
+	// RefundedCount payments refunded (0 when refund was not asked for, or nothing had been paid)
+	RefundedCount int `json:"refundedCount"`
+}
+
 // SetPasswordRequest defines model for SetPasswordRequest.
 type SetPasswordRequest struct {
 	Password string `json:"password"`
@@ -3348,6 +3363,9 @@ type UpdatePermitTypeJSONRequestBody = PermitTypeInput
 
 // AssignPermitNumberJSONRequestBody defines body for AssignPermitNumber for application/json ContentType.
 type AssignPermitNumberJSONRequestBody AssignPermitNumberJSONBody
+
+// RevokePermitJSONRequestBody defines body for RevokePermit for application/json ContentType.
+type RevokePermitJSONRequestBody = RevokeRequest
 
 // SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
@@ -10685,19 +10703,26 @@ func (response AssignPermitNumber409Response) VisitAssignPermitNumberResponse(w 
 }
 
 type RevokePermitRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *RevokePermitJSONRequestBody
 }
 
 type RevokePermitResponseObject interface {
 	VisitRevokePermitResponse(w http.ResponseWriter) error
 }
 
-type RevokePermit204Response struct {
-}
+type RevokePermit200JSONResponse RevokeResult
 
-func (response RevokePermit204Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response RevokePermit200JSONResponse) VisitRevokePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RevokePermit401Response struct {
@@ -10724,12 +10749,32 @@ func (response RevokePermit404Response) VisitRevokePermitResponse(w http.Respons
 	return nil
 }
 
-type RevokePermit409Response struct {
+type RevokePermit409JSONResponse ErrorResponse
+
+func (response RevokePermit409JSONResponse) VisitRevokePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
-func (response RevokePermit409Response) VisitRevokePermitResponse(w http.ResponseWriter) error {
-	w.WriteHeader(409)
-	return nil
+type RevokePermit503JSONResponse ErrorResponse
+
+func (response RevokePermit503JSONResponse) VisitRevokePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetProfileSchemaRequestObject struct {
@@ -16305,6 +16350,16 @@ func (sh *strictHandler) RevokePermit(w http.ResponseWriter, r *http.Request, id
 	var request RevokePermitRequestObject
 
 	request.Id = id
+
+	var body RevokePermitJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokePermit(ctx, request.(RevokePermitRequestObject))

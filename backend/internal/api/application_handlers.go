@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -528,16 +531,48 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 	if !okT || !okI {
 		return nil, errNoTenant
 	}
+	refund := req.Body != nil && req.Body.Refund != nil && *req.Body.Refund
+	// "Revoke and refund": check every payment can be refunded BEFORE revoking, so a refusal
+	// changes nothing. Revoke FIRST, then refund: the ledger re-owes a fee only for a permit
+	// that is still active when the refund completes, so this order keeps the fee refunded.
+	var payments []finance.RefundablePayment
+	if refund {
+		var err error
+		payments, err = s.finance.PaymentsForPermitRefund(ctx, t.ID, req.Id)
+		switch {
+		case errors.Is(err, finance.ErrNotConfigured):
+			return RevokePermit503JSONResponse{Message: "A card payment needs refunding, but online payments are not configured."}, nil
+		case errors.Is(err, finance.ErrNotRefundable):
+			return RevokePermit409JSONResponse{Message: "A payment on this permit was partly refunded in Stripe. Finish that refund in Stripe, then revoke."}, nil
+		case err != nil:
+			return nil, err
+		}
+	}
 	err := s.apps.RevokePermit(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
 		return RevokePermit404Response{}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
-		return RevokePermit409Response{}, nil
+		return RevokePermit409JSONResponse{Message: "This permit is not active, so it cannot be revoked."}, nil
 	case err != nil:
 		return nil, err
 	}
-	return RevokePermit204Response{}, nil
+	out := RevokeResult{}
+	failed := 0
+	for _, p := range payments {
+		if rerr := s.finance.RefundPayment(ctx, t.ID, p.ID, id.MembershipID); rerr != nil {
+			log.Printf("revoke and refund: permit %s payment %s: %v", req.Id, p.ID, rerr)
+			failed++
+			continue
+		}
+		out.RefundedCount++
+		out.RefundedCents += p.AmountCents
+	}
+	if failed > 0 {
+		return RevokePermit409JSONResponse{Message: fmt.Sprintf(
+			"The permit is revoked, but %d of %d refunds failed. Retry the refund from the invoice.", failed, len(payments))}, nil
+	}
+	return RevokePermit200JSONResponse(out), nil
 }
 
 // RunExpirationSweep manually runs the permit expiration sweep for the current tenant (the

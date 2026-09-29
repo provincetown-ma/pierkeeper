@@ -491,9 +491,10 @@ describe("ApplicationDetail — the permit and its payments on the one record pa
         assigned.push(((await request.json()) as { permitNumber: string }).permitNumber);
         return new HttpResponse(null, { status: 204 });
       }),
-      http.post("*/api/v1/admin/permits/:id/revoke", ({ params }) => {
-        revoked.push(params.id as string);
-        return new HttpResponse(null, { status: 204 });
+      http.post("*/api/v1/admin/permits/:id/revoke", async ({ params, request }) => {
+        const body = (await request.json()) as { refund?: boolean };
+        revoked.push(`${params.id as string}:${body.refund}`);
+        return HttpResponse.json({ refundedCount: 1, refundedCents: 5000 });
       }),
     );
     const { user } = mountDetail({ ...detail, status: "granted" }, { ...grantedRecord, permitNumber: "" });
@@ -501,13 +502,9 @@ describe("ApplicationDetail — the permit and its payments on the one record pa
     await user.click(screen.getByRole("button", { name: "Assign #" }));
     await waitFor(() => expect(assigned).toEqual(["K-9"]));
 
-    const confirm = window.confirm;
-    window.confirm = () => true;
-    try {
-      await user.click(screen.getByRole("button", { name: "Revoke permit" }));
-      await waitFor(() => expect(revoked).toEqual(["p1"]));
-    } finally {
-      window.confirm = confirm;
-    }
+    // The permit was paid, so the menu offers "Revoke and refund".
+    await user.click(screen.getByRole("button", { name: "Revoke permit" }));
+    await user.click(screen.getByRole("button", { name: /^Revoke and refund/ }));
+    await waitFor(() => expect(revoked).toEqual(["p1:true"]));
   });
 });
