@@ -133,8 +133,7 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 	out := make([]ActivityEntry, 0, len(events)+2*len(payments)+len(refunds)+len(emails))
 	for _, ev := range events {
 		kind := "status"
-		switch ev.ToStatus {
-		case eventPermitRevoked, eventPermitRenewed, eventPermitNumberAssigned:
+		if isAuditEvent(ev.ToStatus) {
 			kind = "audit"
 		}
 		out = append(out, ActivityEntry{
@@ -263,12 +262,24 @@ func eventActorName(ev ApplicationEventDTO) string {
 	return ev.ActorName
 }
 
-// eventDetail returns the event's note as the second line, or "". A harbormaster's note is
-// internal today (only the admin workspace shows it), so a holder sees it only when the
-// system wrote it (a renewal term, for example). A note that only repeats the summary is
-// dropped: the revoke path writes "permit revoked", which the summary already says.
+// isAuditEvent reports whether an event is a permit-level audit action rather than a status
+// transition. The three actions write their notes in code (the new term, the assigned number).
+func isAuditEvent(toStatus string) bool {
+	switch toStatus {
+	case eventPermitRevoked, eventPermitRenewed, eventPermitNumberAssigned:
+		return true
+	}
+	return false
+}
+
+// eventDetail returns the event's note as the second line, or "". A harbormaster's free-text
+// note on a status transition is internal today (only the admin workspace shows it), so a
+// holder does not see it. The audit actions write their own notes in code, so those are safe
+// for the holder: a renewal shows its new term, an assigned number shows the number. A note
+// that only repeats the summary is dropped: the revoke path writes "permit revoked", which
+// the summary already says.
 func eventDetail(ev ApplicationEventDTO, forAdmin bool) string {
-	if !forAdmin && ev.ActorKind != "system" {
+	if !forAdmin && ev.ActorKind == "admin" && !isAuditEvent(ev.ToStatus) {
 		return ""
 	}
 	note := strings.TrimSpace(ev.Note)

@@ -75,8 +75,8 @@ func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
 	}
 }
 
-// A harbormaster's note is internal: the admin sees it, the holder does not. A system note
-// is safe for both. A note that only repeats the summary is dropped. The placeholder
+// A harbormaster's free-text note on a status transition is internal: the admin sees it, the
+// holder does not. The audit actions' code-written notes are safe for both. A note that only repeats the summary is dropped. The placeholder
 // "system" actor name is blanked; a real name stays.
 func TestEventDetailAndActor(t *testing.T) {
 	cases := []struct {
@@ -88,7 +88,11 @@ func TestEventDetailAndActor(t *testing.T) {
 	}{
 		{"admin note shown to admin", ApplicationEventDTO{ToStatus: "rejected", ActorKind: "admin", ActorName: "Boss", Note: "No insurance on file"}, true, "No insurance on file", "Boss"},
 		{"admin note hidden from holder", ApplicationEventDTO{ToStatus: "rejected", ActorKind: "admin", ActorName: "Boss", Note: "No insurance on file"}, false, "", "Boss"},
-		{"system note shown to holder", ApplicationEventDTO{ToStatus: eventPermitRenewed, ActorKind: "system", ActorName: "system", Note: "term 2027-01-01 to 2027-12-31"}, false, "term 2027-01-01 to 2027-12-31", ""},
+		// The real rows: a renewal is stamped with the applicant actor, an assigned number with
+		// the admin actor. Both notes are written in code, so the holder sees them.
+		{"renewal term shown to holder", ApplicationEventDTO{ToStatus: eventPermitRenewed, ActorKind: "applicant", ActorName: "Jane", Note: "permit renewed; new term ends 2027-01-01"}, false, "permit renewed; new term ends 2027-01-01", "Jane"},
+		{"assigned number shown to holder", ApplicationEventDTO{ToStatus: eventPermitNumberAssigned, ActorKind: "admin", ActorName: "Boss", Note: "permit number assigned: 123"}, false, "permit number assigned: 123", "Boss"},
+		{"system placeholder name is blanked", ApplicationEventDTO{ToStatus: "offered", ActorKind: "system", ActorName: "system", Note: "auto-advanced"}, false, "auto-advanced", ""},
 		{"note equal to the summary is suppressed for admin", ApplicationEventDTO{ToStatus: eventPermitRevoked, ActorKind: "admin", ActorName: "Boss", Note: "PERMIT REVOKED"}, true, "", "Boss"},
 	}
 	for _, c := range cases {
