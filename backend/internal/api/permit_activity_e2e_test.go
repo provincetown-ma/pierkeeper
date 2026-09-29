@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestPermitActivityE2E walks a priced permit from apply → grant → offline payment → offline
@@ -48,12 +49,12 @@ func TestPermitActivityE2E(t *testing.T) {
 	}
 
 	type entry struct {
-		Kind      string `json:"kind"`
-		At        string `json:"at"`
-		ActorKind string `json:"actorKind"`
-		ActorName string `json:"actorName"`
-		Summary   string `json:"summary"`
-		Detail    string `json:"detail"`
+		Kind      string    `json:"kind"`
+		At        time.Time `json:"at"` // decoding proves the wire format is RFC3339, and time compares correctly
+		ActorKind string    `json:"actorKind"`
+		ActorName string    `json:"actorName"`
+		Summary   string    `json:"summary"`
+		Detail    string    `json:"detail"`
 	}
 	type view struct {
 		Activity []entry `json:"activity"`
@@ -80,7 +81,7 @@ func TestPermitActivityE2E(t *testing.T) {
 	}
 	newestFirst := func(v view) bool {
 		for i := 1; i < len(v.Activity); i++ {
-			if v.Activity[i].At > v.Activity[i-1].At {
+			if v.Activity[i].At.After(v.Activity[i-1].At) {
 				return false
 			}
 		}
