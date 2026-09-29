@@ -120,6 +120,18 @@ func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
 }
 
+// tenantHost is the host for a link when no request host is known: the tenant's primary
+// domain. Emails that can originate from a webhook use it (a refund issued from the Stripe
+// dashboard), because a webhook carries no tenant host. Empty when the tenant has no domain
+// on file. The caller then omits the button rather than link to nowhere.
+func (s *Service) tenantHost(ctx context.Context, tenantID uuid.UUID) string {
+	h, err := s.store.Queries().GetTenantPrimaryHost(ctx, tenantID)
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
 // SendInvoiceEmail loads an invoice + its lines and emails the holder the invoice
 // document (kind "invoice", tracked — it's billing evidence). Called post-commit by
 // every auto-generating lifecycle flow AND by the admin resend endpoint. The copy names

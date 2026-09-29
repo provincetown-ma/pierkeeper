@@ -114,6 +114,9 @@ func main() {
 		st, err := financesvc.Status(ctx, tenantID)
 		return err == nil && st.Configured && st.CanAcceptPayments
 	})
+	// A payment that comes back in full emails the holder. Fires after the commit, never
+	// inside it. A refund from the Stripe dashboard takes this path too (via the webhook).
+	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
 
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)

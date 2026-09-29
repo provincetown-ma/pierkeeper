@@ -623,6 +623,9 @@ func TestCheckoutE2E(t *testing.T) {
 		Scan(&refundA, &refundStatus); err != nil || refundA == "" || refundStatus != "pending" {
 		t.Fatalf("retried provider result should attach without settling: refund=%q status=%q err=%v", refundA, refundStatus, err)
 	}
+	if n := refundEmails(t, e); n != 0 {
+		t.Fatalf("a pending refund must not email the holder, got %d", n)
+	}
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
 	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
 		t.Fatalf("pending refund must leave paid ledger intact: %+v", settled)
@@ -640,6 +643,9 @@ func TestCheckoutE2E(t *testing.T) {
 	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
 		t.Fatalf("succeeded refund should settle ledger: %+v", settled)
 	}
+	if n := refundEmails(t, e); n != 1 {
+		t.Fatalf("full authoritative coverage must email the holder exactly once, got %d", n)
+	}
 	refundFailedA := fmt.Appendf(nil,
 		`{"id":"evt_refund_failed_a","object":"event","type":"refund.failed","account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_fake_1","amount":35000,"currency":"usd","status":"failed","metadata":{"paymentId":%q,"refundAttemptId":%q}}}}`,
 		acctID, refundA, cardPaymentID, attemptA)
@@ -649,6 +655,9 @@ func TestCheckoutE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
 	if settled.Status != "paid" || settled.Payments[0].Status != "succeeded" {
 		t.Fatalf("failed refund must restore paid ledger: %+v", settled)
+	}
+	if n := refundEmails(t, e); n != 1 {
+		t.Fatalf("a restored ledger sends nothing, got %d", n)
 	}
 	e.fakeStripe.RejectNextRefund(errors.New("definitive invalid refund request"))
 	if r := admin.post("/api/v1/admin/payments/"+cardPaymentID+"/refund", nil); r.StatusCode != 409 {
@@ -672,6 +681,9 @@ func TestCheckoutE2E(t *testing.T) {
 		Scan(&attemptB, &refundB); err != nil || attemptB == attemptA || refundB == refundA {
 		t.Fatalf("failed attempt should produce a distinct retry: A=%s/%s B=%s/%s err=%v", attemptA, refundA, attemptB, refundB, err)
 	}
+	if n := refundEmails(t, e); n != 2 {
+		t.Fatalf("a second full refund is a second email, got %d", n)
+	}
 	// A delayed replay for failed attempt A is correlated by refund id and cannot undo B.
 	if c := postWebhook(t, e, refundFailedA); c != http.StatusOK {
 		t.Fatalf("stale refund.failed A replay: want 200, got %d", c)
@@ -679,6 +691,9 @@ func TestCheckoutE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/invoices/"+inv1.ID), &settled)
 	if settled.Status != "refunded" || settled.Payments[0].Status != "refunded" {
 		t.Fatalf("stale failure A must not undo successful retry B: %+v", settled)
+	}
+	if n := refundEmails(t, e); n != 2 {
+		t.Fatalf("a stale replay must not email again, got %d", n)
 	}
 	if got := e.fakeStripe.RefundedIntents(); len(got) != 2 {
 		t.Fatalf("one failed attempt plus one retry should create exactly two refunds: %+v", got)
@@ -719,6 +734,8 @@ func TestCheckoutE2E(t *testing.T) {
 			`{"id":%q,"object":"event","type":%q,"account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_dashboard_refund","amount":%d,"currency":"usd","status":%q,"metadata":{}}}}`,
 			eventID, eventType, acctID, refundID, amount, status)
 	}
+	// The refund email follows the whole-payment flip, so partial coverage never sends.
+	base := refundEmails(t, e)
 	if c := postWebhook(t, e, dashboardRefund("evt_part_1", "refund.created", "re_part_1", "succeeded", 10000)); c != http.StatusOK {
 		t.Fatalf("first dashboard partial: want 200, got %d", c)
 	}
@@ -726,6 +743,9 @@ func TestCheckoutE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
 	if dashboardAfter.Status != "paid" || dashboardAfter.Payments[0].Status != "succeeded" {
 		t.Fatalf("one partial refund must leave whole-payment ledger paid: %+v", dashboardAfter)
+	}
+	if n := refundEmails(t, e); n != base {
+		t.Fatalf("evt_part_1: a partial refund must not email the holder, got %d want %d", n, base)
 	}
 	if r := admin.post("/api/v1/admin/payments/"+dashboardAfter.Payments[0].ID+"/refund", nil); r.StatusCode != 409 {
 		t.Fatalf("app whole refund must reject existing partial coverage: want 409, got %d", r.StatusCode)
@@ -737,6 +757,9 @@ func TestCheckoutE2E(t *testing.T) {
 	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
 		t.Fatalf("cumulative full coverage should refund ledger: %+v", dashboardAfter)
 	}
+	if n := refundEmails(t, e); n != base+1 {
+		t.Fatalf("evt_part_2: full coverage must email the holder once, got %d want %d", n, base+1)
+	}
 	if c := postWebhook(t, e, dashboardRefund("evt_part_1_failed", "refund.failed", "re_part_1", "failed", 10000)); c != http.StatusOK {
 		t.Fatalf("failed dashboard component: want 200, got %d", c)
 	}
@@ -744,12 +767,18 @@ func TestCheckoutE2E(t *testing.T) {
 	if dashboardAfter.Status != "paid" || dashboardAfter.Payments[0].Status != "succeeded" {
 		t.Fatalf("failed component should restore paid ledger below full coverage: %+v", dashboardAfter)
 	}
+	if n := refundEmails(t, e); n != base+1 {
+		t.Fatalf("evt_part_1_failed: a restored ledger sends nothing, got %d want %d", n, base+1)
+	}
 	if c := postWebhook(t, e, dashboardRefund("evt_part_3", "refund.created", "re_part_3", "succeeded", 10000)); c != http.StatusOK {
 		t.Fatalf("replacement dashboard component: want 200, got %d", c)
 	}
 	decode(t, admin.get("/api/v1/invoices/"+dashboardInvoice.ID), &dashboardAfter)
 	if dashboardAfter.Status != "refunded" || dashboardAfter.Payments[0].Status != "refunded" {
 		t.Fatalf("replacement component should restore full refund coverage: %+v", dashboardAfter)
+	}
+	if n := refundEmails(t, e); n != base+2 {
+		t.Fatalf("evt_part_3: a second full coverage is a second email, got %d want %d", n, base+2)
 	}
 	var dashboardAttempts, dashboardCoverage int
 	if err := e.superPool.QueryRow(ctx,
@@ -850,4 +879,17 @@ func postWebhook(t *testing.T, e *mapEnv, payload []byte) int {
 	}
 	defer resp.Body.Close()
 	return resp.StatusCode
+}
+
+// refundEmails counts the refund emails recorded for the tenant. This is the signal that
+// the holder was told their money is back. Read from the tracked email_messages row rather
+// than the mailer, so the count also proves the send was recorded for the activity record.
+func refundEmails(t *testing.T, e *mapEnv) int {
+	t.Helper()
+	var n int
+	if err := e.superPool.QueryRow(context.Background(),
+		`SELECT count(*) FROM email_messages WHERE kind='refund' AND tenant_id=$1`, e.tenantID).Scan(&n); err != nil {
+		t.Fatalf("count refund emails: %v", err)
+	}
+	return n
 }
