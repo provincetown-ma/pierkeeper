@@ -206,6 +206,14 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 					return e
 				}
 			}
+			// A member applying again is told their application arrived, like everyone else.
+			// This arm once left toEmail empty, so only anonymous and newly joined applicants
+			// got the "application received" email.
+			i, e := q.GetIdentityByID(ctx, identityID)
+			if e != nil {
+				return e
+			}
+			toEmail = i.Email
 		case in.AuthedIdentityID != nil:
 			identityID = *in.AuthedIdentityID
 			i, e := q.GetIdentityByID(ctx, identityID)
@@ -638,6 +646,13 @@ type QueueApplication struct {
 	VesselName     string   `json:"vesselName"`
 	VesselType     string   `json:"vesselType"`
 	VesselLoaFt    *float64 `json:"vesselLoaFt"`
+	// The granted permit, when there is one: its number ("" = pending a number) and status.
+	PermitNumber *string
+	PermitStatus *string
+	// PaymentState describes the record's charges with the ledger's own precedence
+	// (billing.StatusForLines): unbilled when there are none. BalanceCents is the owed total.
+	PaymentState string
+	BalanceCents int
 }
 
 // ---------- applicant ----------
@@ -723,10 +738,20 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 		for _, r := range rows {
 			app := Application{ID: r.ID, Kind: derefStr(r.Kind), Status: r.Status, Reference: applicationReference(r.CreatedAt.Time, r.ApplicationNumber), Note: r.Note, PointJSON: r.PointJson, MooringID: pgUUIDToStr(r.MooringID), PermitTypeName: r.PermitTypeName, FieldValues: decodeFieldValues(r.FieldValues)}
 			app.WaitlistPosition, app.WaitlistSize = waitlistInfo(ctx, q, r.ID, r.Status)
+			var permitNumber, permitStatus *string
+			if r.PermitStatus != "" { // "" = no permit yet
+				permitNumber, permitStatus = &r.PermitNumber, &r.PermitStatus
+			}
+			state := "unbilled"
+			if len(r.ChargeStatuses) > 0 {
+				state = billing.StatusForLines(r.ChargeStatuses)
+			}
 			out = append(out, QueueApplication{
 				Application:    app,
 				ApplicantEmail: r.ApplicantEmail, ApplicantName: r.ApplicantName,
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
+				PermitNumber: permitNumber, PermitStatus: permitStatus,
+				PaymentState: state, BalanceCents: int(r.BalanceCents),
 			})
 		}
 		return nil
