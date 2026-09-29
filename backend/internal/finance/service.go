@@ -46,9 +46,10 @@ var (
 type Service struct {
 	store    *db.Store
 	provider PaymentProvider // nil ⇒ online payments not configured
-	// onRefunded is called AFTER the transaction that flipped a payment to refunded has
-	// committed, once per flip. Injected (the applications package owns applicant email),
-	// mirroring applications.SetCardPaymentsAvailable in the other direction. Nil ⇒ no-op.
+	// The service calls onRefunded after the transaction that flipped a payment to
+	// refunded commits. It calls it once per flip. The applications package injects it,
+	// because that package owns applicant email (the mirror of SetCardPaymentsAvailable).
+	// Nil means no-op. If the notifier fails, nothing re-sends it: the ledger is the record.
 	onRefunded func(ctx context.Context, tenantID, paymentID uuid.UUID)
 }
 

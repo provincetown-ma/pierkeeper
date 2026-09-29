@@ -362,9 +362,10 @@ func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adm
 	return nil
 }
 
-// applyRefundTx flips the payment and its lines to refunded. It reports whether the flip
-// happened HERE: MarkPaymentRefunded is guarded to status='succeeded', so a re-delivered
-// event updates 0 rows and reports false — that is what stops a second refund email.
+// applyRefundTx flips the payment and its lines to refunded. It returns true only when
+// this call changed the row. MarkPaymentRefunded updates only a succeeded payment, so a
+// re-delivered event updates 0 rows and returns false. That is what stops a second
+// refund email.
 func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, adminID *uuid.UUID) (bool, error) {
 	n, err := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{ID: paymentID, RefundedBy: pgUUIDp(adminID)})
 	if err != nil {
