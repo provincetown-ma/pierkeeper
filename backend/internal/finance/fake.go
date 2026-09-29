@@ -23,14 +23,14 @@ type FakeProvider struct {
 	refundByKey           map[string]fakeRefund
 	Refunds               []string // payment intents CreateRefund was called with
 	cards                 map[string]PaymentCard
-	ExpireErr             error    // optional injected failure for cancellation-race tests
-	GetAccountErr         error    // optional injected failure for account-refresh retry tests
-	nextCheckoutResultErr error    // simulates a lost response after provider-side creation
-	nextCheckoutRejectErr error    // simulates a definitive rejection before Session creation
-	nextRefundResultErr   error    // simulates a lost response after provider-side refund
-	nextRefundRejectErr   error    // simulates a definitive rejection before refund creation
-	nextRefundStatus      string   // optional initial status; defaults to succeeded
-	nextAccountResultErr  error    // simulates a lost response after provider-side creation
+	ExpireErr             error  // optional injected failure for cancellation-race tests
+	GetAccountErr         error  // optional injected failure for account-refresh retry tests
+	nextCheckoutResultErr error  // simulates a lost response after provider-side creation
+	nextCheckoutRejectErr error  // simulates a definitive rejection before Session creation
+	nextRefundResultErr   error  // simulates a lost response after provider-side refund
+	nextRefundRejectErr   error  // simulates a definitive rejection before refund creation
+	nextRefundStatus      string // optional initial status; defaults to succeeded
+	nextAccountResultErr  error  // simulates a lost response after provider-side creation
 }
 
 func NewFakeProvider() *FakeProvider {

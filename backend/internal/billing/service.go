@@ -49,9 +49,9 @@ type Charge struct {
 	// HM refunds (a payment has no direct invoice link while it is still pending).
 	PaymentID *uuid.UUID `json:"paymentId"`
 	// The card that paid this line (brand + last four), when a card paid it.
-	CardBrand *string    `json:"cardBrand"`
-	CardLast4 *string    `json:"cardLast4"`
-	CreatedAt time.Time  `json:"createdAt"`
+	CardBrand *string   `json:"cardBrand"`
+	CardLast4 *string   `json:"cardLast4"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // List returns every charge for the tenant, optionally filtered by status (nil = all).
