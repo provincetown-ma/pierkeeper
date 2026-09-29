@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { InvoicesView } from "./AdminInvoices";
+import { InvoicesView, refundConfirmText } from "./AdminInvoices";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -222,5 +222,30 @@ describe("AdminInvoices (InvoicesView)", () => {
     } finally {
       window.confirm = confirmSpy;
     }
+  });
+});
+
+describe("refundConfirmText", () => {
+  const charges = [
+    { invoiceReference: "2026-0002", description: "Dock Box permit", amountCents: 5000 },
+    { invoiceReference: "2026-0002", description: "Card processing fee", amountCents: 181 },
+  ];
+
+  it("tells the harbormaster that Stripe returns a card payment by itself", () => {
+    const text = refundConfirmText({ amountCents: 5181, method: "card", charges });
+    expect(text).toContain("Refund the $51.81 card payment?");
+    expect(text).toContain("• 2026-0002: Card processing fee ($1.81)");
+    expect(text).toContain("Stripe returns $51.81 to the card that paid.");
+    expect(text).toContain("The permit stays active.");
+    // The offline wording must never appear on a card refund.
+    expect(text).not.toMatch(/office must return/);
+  });
+
+  it("tells the harbormaster that an offline refund moves no money by itself", () => {
+    const text = refundConfirmText({ amountCents: 5000, method: "check", charges: charges.slice(0, 1) });
+    expect(text).toContain("Refund the $50.00 check payment?");
+    expect(text).toContain("No money moves by itself: the office must return $50.00 to the payer.");
+    expect(text).not.toMatch(/Stripe/);
+    expect(refundConfirmText({ amountCents: 100, method: "other", charges: [] })).toContain("Refund the $1.00 payment?");
   });
 });

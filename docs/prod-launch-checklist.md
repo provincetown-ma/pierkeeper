@@ -271,6 +271,15 @@ Built 2026-09-29. Test mode on the sandbox account; card `4242 4242 4242 4242`.
       Postmark's webhook has reported them, and the note shows.
 - [ ] **A refund shows once.** After a card refund the record has ONE "Refunded" line, not a
       pair from `payments` + `payment_refunds`.
+- [ ] **A member's application is confirmed.** Signed in as a boater who already belongs to
+      the municipality, apply for a permit → an "… application received" email arrives.
+- [ ] **The queue reads at a glance.** On `/admin/permits`: a submitted application sits under
+      "Needs your action" with "Next: Decide…"; a granted, unpaid permit sits under "Waiting on
+      others" with "$X due"; a paid one under "Done" with "Paid"; a refunded one under "Done"
+      with "Refunded", never "Paid". The Queue badge counts only the first column. Clicking
+      anywhere on a card opens the application; Approve/Waitlist/Reject act without opening it.
+- [ ] **The refund confirmation fits the method.** Refunding a card payment says Stripe returns
+      the money to the card. Refunding a check payment says the office must return the money.
 
 ## F. Post-launch (first real money)
 

@@ -233,18 +233,7 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
     });
   }
   async function refund(payment: InvoicePayment) {
-    const coverage = payment.charges
-      .map((charge) => `${charge.invoiceReference}: ${charge.description} (${money(charge.amountCents)})`)
-      .join("\n");
-    if (
-      !window.confirm(
-        `Refund the ${money(payment.amountCents)} ${payment.method} payment?\n\n` +
-          `This reverses every charge it covered:\n${coverage}\n\n` +
-          `A card payment goes back to the payer automatically; an offline payment is recorded only ` +
-          `(you return the money yourself). This does NOT revoke any permit.`,
-      )
-    )
-      return;
+    if (!window.confirm(refundConfirmText(payment))) return;
     await apiCall(() => api.POST("/admin/payments/{id}/refund", { params: { path: { id: payment.id } } }), {
       flash,
       success: "Refund request accepted. Stripe status will update here.",
@@ -332,4 +321,30 @@ function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: () => P
       </div>
     </li>
   );
+}
+
+// refundConfirmText is the confirmation a harbormaster reads before refunding. It says what
+// actually happens for THIS payment's method. A card refund moves money by itself; an offline
+// refund only records that the office returned it, so the text must not promise otherwise.
+export function refundConfirmText(payment: {
+  amountCents: number;
+  method: string;
+  charges: { invoiceReference: string; description: string; amountCents: number }[];
+}): string {
+  const amount = money(payment.amountCents);
+  const coverage = payment.charges
+    .map((c) => `• ${c.invoiceReference}: ${c.description} (${money(c.amountCents)})`)
+    .join("\n");
+  const noun = payment.method === "card" ? "card payment" : payment.method === "other" ? "payment" : `${payment.method} payment`;
+  const what =
+    payment.method === "card"
+      ? `Stripe returns ${amount} to the card that paid. The payer's bank can take 5 to 10 business days to show it.`
+      : `This records the refund only. No money moves by itself: the office must return ${amount} to the payer.`;
+  return [
+    `Refund the ${amount} ${noun}?`,
+    `These charges become refunded:\n${coverage}`,
+    what,
+    "The payer gets an email when the refund is complete.",
+    "The permit stays active. To cancel it, revoke it on the Permits tab.",
+  ].join("\n\n");
 }

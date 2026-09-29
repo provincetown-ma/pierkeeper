@@ -1242,8 +1242,23 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `notifyAdmins` email link + bookmarks; `ApplicationWorkspace` back/after-action nav points at the
   console too). The queue tab + the registry/waitlists/payments are the same code as before, just
   composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
-  removed — it's the Permits tab now). Test: `AdminConsole.test.tsx` (queue actions + tab switch to
-  the registry).
+  removed — it's the Permits tab now). **The Queue tab is three columns by who acts next**
+  (`web/src/lib/queueLane.ts`, pure + unit-tested): **Needs your action** (submitted/
+  under_review/approved → "Decide…", and a granted ACTIVE permit with no number → "Assign a
+  permit number"), **Waiting on others** (awaiting_applicant, proposed, offered, waitlisted, and
+  a granted permit with a balance due), and **Done** (issued and paid/unbilled/refunded,
+  revoked, expired, rejected, withdrawn). The Queue badge counts only the first column. Each
+  card shows the lifecycle at a glance: the application status, the permit number once
+  granted, a **payment badge** (Not billed / $X due / Paid / Refunded / Cancelled) and a
+  **"Next:"** line in the brand color when the harbormaster must act. `QueueApplication`
+  carries `permitNumber`/`permitStatus` (null before a grant) plus `paymentState` + `balanceCents`,
+  computed by `ListApplicationsForQueue` (LATERAL joins to the latest permit and the record's
+  charges, matched by application id OR permit id) through `billing.StatusForLines` — the same
+  precedence as the permit page, so a refunded permit is never "Paid". **The whole card is one
+  link** (a stretched `absolute inset-0` `<Link>` with an `aria-label` naming the type, reference
+  and applicant); the action buttons and the permit-number input sit above it (`relative z-10`),
+  so they act without navigating. Test: `AdminConsole.test.tsx` (queue actions, the card link,
+  the three columns with payment badges and the badge count, tab switch to the registry).
 - **HM Permits registry (`PermitsRegistry`, exported from `web/src/pages/AdminPermits.tsx`, the
   console's "Permits" tab,
   `RequireAdmin`):** a dedicated searchable view of ALL the tenant's granted permits — one fetch
@@ -1361,6 +1376,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `permitTypeName` + `fieldValues` (the `ListMyApplications`/`ListApplicationsForQueue`/
   `GetApplicationForAdmin` queries JOIN `permit_types` for the name; `field_values` jsonb →
   JSON object), so the unified UI can render any permit type's submitted answers.
+- **Submit confirmation goes to every applicant:** anonymous, auto-joined, and a logged-in
+  member alike get the "application received" email (asserted in `permit_activity_e2e_test.go`).
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.
@@ -2642,7 +2659,13 @@ Slice 3b (cart, instant-purchase types,
   with no tenant host. No domain ⇒ no button. Kind `refund`, tracked. Copy lives in
   `refund_email.go` (`refundEmailLines`, pure); the e2e counts `email_messages` rows through
   the whole card lifecycle and the offline path (`checkout_e2e_test.go`,
-  `permit_activity_e2e_test.go`).
+  `permit_activity_e2e_test.go`). **The refund confirmation** in the console is
+  `refundConfirmText` (`AdminInvoices.tsx`, pure + tested) and says what happens for THAT
+  payment's method: a card refund → "Stripe returns $X to the card that paid" (5 to 10
+  business days); an offline refund → "This records the refund only. No money moves by
+  itself: the office must return $X to the payer." It never shows both, because the old
+  combined sentence left a harbormaster refunding a card unsure whether they had to pay it
+  back themselves.
 - **Endpoints:** boater `POST /invoices/{id}/checkout` (→ `{clientSecret, publishableKey, accountId, sessionId}`; 409 when
   nothing owed / the town can't take cards), `GET /checkout/status?session=` (holder-scoped
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
@@ -3040,9 +3063,9 @@ slice adds its checklist entries there in the same change (convention #12 applie
     (the refund email + the permit activity record) is **built** — see "Online invoice
     payment" and "Permit show page". Slices 1–3 (the `channel` column, per-method fees with
     a municipal contribution cap, pay at apply via SetupIntent) are next.
-    **Known gap found on the way (not fixed):** `Submit` emails "application received" only to
-    an anonymous or auto-joined applicant; a logged-in applicant who is ALREADY a member gets
-    no confirmation (arm (a) of the applicant switch never sets `toEmail`).
+    (A gap found on the way is fixed: `Submit` now emails "application received" to a
+    logged-in applicant who is already a member too. Arm (a) of the applicant switch once
+    left `toEmail` empty, so only anonymous and auto-joined applicants got it.)
   - ~~**Invoices + line items + payment status** behind a `PaymentProvider` interface;
     the product's GL code + name + price are **snapshotted onto each invoice line item**
     at purchase (stable history). GL code = accounting category (single account), not a
