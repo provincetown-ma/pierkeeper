@@ -71,7 +71,11 @@ func (s *Service) accountID(ctx context.Context, tid uuid.UUID) (string, error) 
 // The local attempt + frozen request are committed BEFORE calling Stripe. Its payment UUID
 // is the provider idempotency key, so a lost response or failed attach commit is resumed on
 // the next request and returns the same external Session rather than creating an orphan.
-func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin string) (CheckoutStart, error) {
+//
+// amountCents 0 pays the whole balance. A smaller amount pays part of it: the session carries
+// one "Part payment" line plus the fee priced on that amount, and the payment records the
+// amount as applied_cents so settlement allocates exactly that (billing.AllocatePaymentTx).
+func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, holderID uuid.UUID, email, origin string, amountCents int) (CheckoutStart, error) {
 	if s.provider == nil {
 		return CheckoutStart{}, ErrNotConfigured
 	}
@@ -116,7 +120,18 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 				return owedErr
 			}
 			lines, total := checkoutLines(owed)
-			if len(lines) == 0 || total != int(pending.AmountCents) {
+			if pending.AppliedCents != nil {
+				// A part-payment: rebuild the SAME request (same lines, same key) it froze.
+				fee, feeErr := q.OwedFeeForPayment(ctx, pgUUIDv(pending.ID))
+				if feeErr != nil {
+					return feeErr
+				}
+				applied := int(*pending.AppliedCents)
+				if applied+int(fee) != int(pending.AmountCents) || total-int(fee) < applied {
+					return ErrCheckoutMismatch
+				}
+				lines = partialCheckoutLines(applied, int(fee))
+			} else if len(lines) == 0 || total != int(pending.AmountCents) {
 				return ErrCheckoutMismatch
 			}
 			attemptID = pending.ID
@@ -158,8 +173,22 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 			return ErrNothingOwed
 		}
 		lines, subtotal := checkoutLines(owed)
+		applied := 0
+		if amountCents > 0 && amountCents != subtotal {
+			// A part-payment. Check it the same way settlement will allocate it.
+			plan := make([]billing.OwedLine, 0, len(owed))
+			for _, l := range owed {
+				plan = append(plan, billing.OwedLine{ID: l.ID, AmountCents: int(l.AmountCents)})
+			}
+			if _, e := billing.PlanAllocation(plan, amountCents); e != nil {
+				return e
+			}
+			applied = amountCents
+			subtotal = amountCents
+			lines = partialCheckoutLines(applied, 0)
+		}
 
-		// Pass-through fee (absorb mode adds nothing).
+		// Pass-through fee (absorb mode adds nothing), priced on what this payment pays.
 		fee, feeGL, feeCode := 0, uuid.Nil, ""
 		if fs, e := q.GetFinanceSettings(ctx, tid); e == nil {
 			if fs.ConvenienceFeeMode == FeeModePassThrough && fs.ConvenienceFeeGlCodeID.Valid {
@@ -188,6 +217,11 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		})
 		if e != nil {
 			return e
+		}
+		if applied > 0 {
+			if e := q.SetPaymentAppliedCents(ctx, gen.SetPaymentAppliedCentsParams{ID: payID, AppliedCents: int32Ptr(applied)}); e != nil {
+				return e
+			}
 		}
 		// The fee charge is created AFTER the payment so it carries payment_id — the key
 		// that makes abandonment teardown precise.
@@ -260,6 +294,21 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 	out.ClientSecret = sess.ClientSecret
 	return out, err
 }
+
+// partialCheckoutLines is the session for a part-payment: one line for the part paid, and
+// the fee line when there is one. Deterministic, so a resumed attempt sends the same request.
+func partialCheckoutLines(applied, fee int) []CheckoutLine {
+	lines := []CheckoutLine{{Description: partialDescription, AmountCents: applied}}
+	if fee > 0 {
+		lines = append(lines, CheckoutLine{Description: feeDescription, AmountCents: fee})
+	}
+	return lines
+}
+
+// partialDescription labels a part-payment on the Stripe page and the payment form.
+const partialDescription = "Part payment toward your balance"
+
+func int32Ptr(v int) *int32 { x := int32(v); return &x }
 
 func checkoutLines(rows []gen.ListOwedChargesForInvoiceRow) ([]CheckoutLine, int) {
 	lines := make([]CheckoutLine, 0, len(rows))
@@ -383,6 +432,9 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		for _, line := range owed {
 			currentTotal += int(line.AmountCents)
 		}
+		if p.AppliedCents != nil {
+			return s.settlePartialTx(ctx, q, p.ID, invoiceID, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID)
+		}
 		if len(owed) == 0 || currentTotal != int(p.AmountCents) {
 			return ErrCheckoutMismatch
 		}
@@ -406,6 +458,43 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		}
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
+}
+
+// settlePartialTx settles a part-payment: the payment is marked succeeded FIRST (the
+// pending-checkout guard then allows the line changes), exactly applied cents are allocated
+// to the owed lines (splitting one if needed), and the fee this payment raised is marked
+// paid. Every amount is verified before anything changes: Stripe's total must equal applied
+// plus fee, and the invoice must still owe at least the applied amount.
+func (s *Service) settlePartialTx(ctx context.Context, q *gen.Queries, paymentID, invoiceID uuid.UUID, applied, amount, owedTotal int, paymentIntentID string) error {
+	fee, err := q.OwedFeeForPayment(ctx, pgUUIDv(paymentID))
+	if err != nil {
+		return err
+	}
+	if applied+int(fee) != amount || owedTotal-int(fee) < applied {
+		return ErrCheckoutMismatch
+	}
+	n, err := q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
+		ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil // already settled — the idempotency gate
+	}
+	if err := billing.AllocatePaymentTx(ctx, q, invoiceID, paymentID, applied, "card", paymentIntentID, nil); err != nil {
+		return err
+	}
+	if fee > 0 {
+		paid, err := q.MarkPaymentFeePaid(ctx, gen.MarkPaymentFeePaidParams{PaymentID: pgUUIDv(paymentID), Reference: paymentIntentID})
+		if err != nil {
+			return err
+		}
+		if paid != 1 {
+			return ErrCheckoutMismatch
+		}
+	}
+	return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 }
 
 // FailCheckout marks an abandoned session's payment failed and voids ONLY the fee that

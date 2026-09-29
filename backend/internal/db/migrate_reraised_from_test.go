@@ -46,3 +46,38 @@ func TestMigration0068ReraisedFrom(t *testing.T) {
 		t.Fatal("the down migration must drop reraised_from")
 	}
 }
+
+// Migration 0069 adds payments.applied_cents: the part of an invoice a payment pays. It is
+// nullable (NULL = the whole balance, every older payment), positive when set, and the down
+// migration removes it.
+func TestMigration0069AppliedCents(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	m, sqlDB := newMigrator(t, superDSN)
+	defer sqlDB.Close()
+	if err := m.Migrate(69); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 69: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+	count := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'payments' AND column_name = 'applied_cents' AND is_nullable = 'YES'`).Scan(&n); err != nil {
+			t.Fatalf("column: %v", err)
+		}
+		return n
+	}
+	if count() != 1 {
+		t.Fatal("payments.applied_cents must exist and be nullable")
+	}
+	if err := m.Migrate(68); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("down to 68: %v", err)
+	}
+	if count() != 0 {
+		t.Fatal("the down migration must drop applied_cents")
+	}
+}

@@ -87,7 +87,9 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,
        COALESCE(pm.status, '')::text AS permit_status,
-       ch.charge_statuses::text[] AS charge_statuses, ch.balance_cents::int AS balance_cents
+       ch.charge_statuses::text[] AS charge_statuses, ch.balance_cents::int AS balance_cents,
+       ch.paid_cents::int AS paid_cents, ch.billed_cents::int AS billed_cents,
+       pt.price_cents, pt.pricing_mode, pt.minimum_charge_cents
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id
@@ -99,7 +101,9 @@ FROM permit_applications a
   ) pm ON true
   LEFT JOIN LATERAL (
     SELECT COALESCE(array_agg(c.status ORDER BY c.created_at), '{}') AS charge_statuses,
-           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'owed'), 0) AS balance_cents
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'owed'), 0) AS balance_cents,
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status = 'paid' AND c.kind <> 'convenience_fee'), 0) AS paid_cents,
+           COALESCE(sum(c.amount_cents) FILTER (WHERE c.status IN ('owed','paid') AND c.kind <> 'convenience_fee'), 0) AS billed_cents
     FROM charges c
     WHERE c.application_id = a.id OR (pm.id IS NOT NULL AND c.permit_id = pm.id)
   ) ch ON true

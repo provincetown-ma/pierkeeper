@@ -48,6 +48,7 @@ type Charge struct {
 	InvoiceID     pgtype.UUID        `json:"invoice_id"`
 	PaymentID     pgtype.UUID        `json:"payment_id"`
 	RefundedAt    pgtype.Timestamptz `json:"refunded_at"`
+	ReraisedFrom  pgtype.UUID        `json:"reraised_from"`
 }
 
 type DepthRasterTile struct {
@@ -263,6 +264,7 @@ type Payment struct {
 	CheckoutCancelUrl       *string            `json:"checkout_cancel_url"`
 	CheckoutEmail           string             `json:"checkout_email"`
 	CheckoutAccountID       *string            `json:"checkout_account_id"`
+	AppliedCents            *int32             `json:"applied_cents"`
 }
 
 type PaymentRefund struct {

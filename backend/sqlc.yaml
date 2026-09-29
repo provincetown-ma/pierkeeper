@@ -68,6 +68,8 @@ sql:
       - "migrations/0065_stripe_accounts_v2.up.sql"
       - "migrations/0066_permit_type_vessel_and_pricing.up.sql"
       - "migrations/0067_stripe_account_attempt_id.up.sql"
+      - "migrations/0068_charges_reraised_from.up.sql"
+      - "migrations/0069_payments_applied_cents.up.sql"
     queries: "queries"
     gen:
       go:

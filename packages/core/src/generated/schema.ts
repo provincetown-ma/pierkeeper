@@ -1403,6 +1403,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permits/{id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * HM refunds every payment on a permit in full; optionally cancels the permit (admin)
+         * @description Every succeeded payment that paid for the permit is checked BEFORE anything changes, then refunded in full (the card processing fee included). Without cancelPermit the permit stays active and goes back to unpaid: its fee is owed again on the same invoice, and the next payment is charged the fee for the method used. With cancelPermit the permit is revoked first, so nothing is owed afterwards.
+         */
+        post: operations["refundPermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permits/run-expiration-sweep": {
         parameters: {
             query?: never;
@@ -1497,7 +1517,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open an in-app Stripe Elements session to pay this invoice by card (holder) */
+        /**
+         * Open an in-app Stripe Elements session to pay this invoice by card (holder)
+         * @description With amountCents, pays PART of the balance (at least 100, less than the balance); the card processing fee is priced on that amount. A session already open for this invoice is returned as it is, whatever amount is asked for: cancel it to choose another amount.
+         */
         post: operations["startInvoiceCheckout"];
         delete?: never;
         options?: never;
@@ -1620,7 +1643,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record one offline payment settling every owed line (admin) */
+        /** Record one offline payment — the whole balance, or part of it (admin) */
         post: operations["recordInvoicePayment"];
         delete?: never;
         options?: never;
@@ -3369,6 +3392,12 @@ export interface components {
             paymentState?: "unbilled" | "open" | "paid" | "refunded" | "void";
             /** @description sum of the record's owed charges */
             balanceCents?: number;
+            /** @description what has been paid toward the permit fee (excludes card processing fees) */
+            paidCents?: number;
+            /** @description the permit fee: what is billed (owed + paid, card fees excluded), or, before billing, the estimate from the type's pricing and the vessel. Null when unknown. */
+            feeCents?: number | null;
+            /** @description feeCents is an estimate (nothing billed yet) */
+            feeEstimated?: boolean;
         };
         ApplicantSummary: {
             /** Format: uuid */
@@ -7670,6 +7699,71 @@ export interface operations {
             };
         };
     };
+    refundPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefundRequest"];
+            };
+        };
+        responses: {
+            /** @description refunded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeResult"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description permit not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description nothing to refund, a payment cannot be refunded, or a refund failed (the message says which) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a card payment needs refunding but online payments are not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     runExpirationSweep: {
         parameters: {
             query?: never;
@@ -7877,7 +7971,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description pay part of the balance; omit to pay it all */
+                    amountCents?: number;
+                };
+            };
+        };
         responses: {
             /** @description credentials for the in-app payment form */
             200: {
@@ -7886,6 +7987,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckoutStart"];
+                };
+            };
+            /** @description an amount above the balance or below the minimum */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description unauth */
@@ -8238,6 +8348,8 @@ export interface operations {
                     method: "cash" | "check" | "other";
                     /** @description check number etc. */
                     reference?: string;
+                    /** @description pay part of the balance (at least 100, at most the balance). Omit to pay the whole balance. A part-payment splits the oldest owed line it reaches: the paid part becomes its own line, the rest stays owed. */
+                    amountCents?: number;
                 };
             };
         };
@@ -8249,12 +8361,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description invalid method */
+            /** @description invalid method, or an amount above the balance or below the minimum */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

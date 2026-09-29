@@ -241,6 +241,7 @@ func toAPIQueueApp(a applications.QueueApplication) QueueApplication {
 		WaitlistPosition: a.WaitlistPosition, WaitlistSize: a.WaitlistSize,
 		PermitNumber: a.PermitNumber, PermitStatus: a.PermitStatus,
 		PaymentState: queuePaymentState(a.PaymentState), BalanceCents: &a.BalanceCents,
+		PaidCents: &a.PaidCents, FeeCents: a.FeeCents, FeeEstimated: &a.FeeEstimated,
 	}
 }
 
@@ -532,36 +533,81 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 		return nil, errNoTenant
 	}
 	refund := req.Body != nil && req.Body.Refund != nil && *req.Body.Refund
-	// "Revoke and refund": check every payment can be refunded BEFORE revoking, so a refusal
-	// changes nothing. Revoke FIRST, then refund: the ledger re-owes a fee only for a permit
-	// that is still active when the refund completes, so this order keeps the fee refunded.
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, true, refund)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == 404:
+		return RevokePermit404Response{}, nil
+	case status == 409:
+		return RevokePermit409JSONResponse{Message: msg}, nil
+	case status == 503:
+		return RevokePermit503JSONResponse{Message: msg}, nil
+	}
+	return RevokePermit200JSONResponse(res), nil
+}
+
+// RefundPermit refunds every payment on a permit in full, from the permit's side. Without
+// cancelPermit the permit stays active and goes back to unpaid; with it, it is revoked first.
+func (s *Server) RefundPermit(ctx context.Context, req RefundPermitRequestObject) (RefundPermitResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI {
+		return nil, errNoTenant
+	}
+	cancel := req.Body != nil && req.Body.CancelPermit != nil && *req.Body.CancelPermit
+	res, status, msg, err := s.revokeOrRefundPermit(ctx, t.ID, req.Id, id.MembershipID, cancel, true)
+	switch {
+	case err != nil:
+		return nil, err
+	case status == 404:
+		return RefundPermit404Response{}, nil
+	case status == 409:
+		return RefundPermit409JSONResponse{Message: msg}, nil
+	case status == 503:
+		return RefundPermit503JSONResponse{Message: msg}, nil
+	}
+	return RefundPermit200JSONResponse(res), nil
+}
+
+// revokeOrRefundPermit is the one sequence behind "revoke", "revoke and refund", "refund"
+// and "refund and cancel". It checks every payment can be refunded BEFORE changing anything,
+// revokes (when asked) BEFORE refunding, then refunds each payment in full. Revoking first
+// keeps the fee refunded; refunding a permit that stays active puts its fee back as owed.
+// It returns the result, or a status (404/409/503) with a message the harbormaster can act on.
+func (s *Server) revokeOrRefundPermit(ctx context.Context, tid, permitID, admin uuid.UUID, revoke, refund bool) (RevokeResult, int, string, error) {
 	var payments []finance.RefundablePayment
 	if refund {
 		var err error
-		payments, err = s.finance.PaymentsForPermitRefund(ctx, t.ID, req.Id)
+		payments, err = s.finance.PaymentsForPermitRefund(ctx, tid, permitID)
 		switch {
 		case errors.Is(err, finance.ErrNotConfigured):
-			return RevokePermit503JSONResponse{Message: "A card payment needs refunding, but online payments are not configured."}, nil
+			return RevokeResult{}, 503, "A card payment needs refunding, but online payments are not configured.", nil
 		case errors.Is(err, finance.ErrNotRefundable):
-			return RevokePermit409JSONResponse{Message: "A payment on this permit was partly refunded in Stripe. Finish that refund in Stripe, then revoke."}, nil
+			return RevokeResult{}, 409, "A payment on this permit was partly refunded in Stripe. Finish that refund in Stripe first.", nil
 		case err != nil:
-			return nil, err
+			return RevokeResult{}, 0, "", err
+		}
+		if !revoke && len(payments) == 0 {
+			return RevokeResult{}, 409, "Nothing paid on this permit is standing, so there is nothing to refund.", nil
 		}
 	}
-	err := s.apps.RevokePermit(ctx, t.ID, req.Id, id.MembershipID)
-	switch {
-	case errors.Is(err, applications.ErrNotFound):
-		return RevokePermit404Response{}, nil
-	case errors.Is(err, applications.ErrIllegalTransition):
-		return RevokePermit409JSONResponse{Message: "This permit is not active, so it cannot be revoked."}, nil
-	case err != nil:
-		return nil, err
+	if revoke {
+		err := s.apps.RevokePermit(ctx, tid, permitID, admin)
+		switch {
+		case errors.Is(err, applications.ErrNotFound):
+			return RevokeResult{}, 404, "", nil
+		case errors.Is(err, applications.ErrIllegalTransition):
+			return RevokeResult{}, 409, "This permit is not active, so it cannot be revoked.", nil
+		case err != nil:
+			return RevokeResult{}, 0, "", err
+		}
 	}
 	out := RevokeResult{}
 	failed := 0
 	for _, p := range payments {
-		if rerr := s.finance.RefundPayment(ctx, t.ID, p.ID, id.MembershipID); rerr != nil {
-			log.Printf("revoke and refund: permit %s payment %s: %v", req.Id, p.ID, rerr)
+		if rerr := s.finance.RefundPayment(ctx, tid, p.ID, admin); rerr != nil {
+			log.Printf("permit %s: refund of payment %s: %v", permitID, p.ID, rerr)
 			failed++
 			continue
 		}
@@ -569,10 +615,13 @@ func (s *Server) RevokePermit(ctx context.Context, req RevokePermitRequestObject
 		out.RefundedCents += p.AmountCents
 	}
 	if failed > 0 {
-		return RevokePermit409JSONResponse{Message: fmt.Sprintf(
-			"The permit is revoked, but %d of %d refunds failed. Retry the refund from the invoice.", failed, len(payments))}, nil
+		lead := "The refund"
+		if revoke {
+			lead = "The permit is revoked, but the refund"
+		}
+		return RevokeResult{}, 409, fmt.Sprintf("%s of %d of %d payments failed. Retry the refund from the invoice.", lead, failed, len(payments)), nil
 	}
-	return RevokePermit200JSONResponse(out), nil
+	return out, 0, "", nil
 }
 
 // RunExpirationSweep manually runs the permit expiration sweep for the current tenant (the

@@ -653,6 +653,12 @@ type QueueApplication struct {
 	// (billing.StatusForLines): unbilled when there are none. BalanceCents is the owed total.
 	PaymentState string
 	BalanceCents int
+	// PaidCents is what has been paid toward the permit fee. FeeCents is the permit fee: what
+	// is billed, or before billing the estimate (FeeEstimated) from the same pure pricing the
+	// grant uses. Nil when the type's price cannot be worked out.
+	PaidCents    int
+	FeeCents     *int
+	FeeEstimated bool
 }
 
 // ---------- applicant ----------
@@ -752,7 +758,20 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplica
 				Phone: r.ApplicantPhone, VesselName: r.VesselName, VesselType: r.VesselType, VesselLoaFt: r.VesselLoaFt,
 				PermitNumber: permitNumber, PermitStatus: permitStatus,
 				PaymentState: state, BalanceCents: int(r.BalanceCents),
+				PaidCents: int(r.PaidCents),
 			})
+			last := &out[len(out)-1]
+			if r.BilledCents > 0 {
+				fee := int(r.BilledCents)
+				last.FeeCents = &fee
+			} else if len(r.ChargeStatuses) == 0 {
+				loa := 0.0
+				if r.VesselLoaFt != nil {
+					loa = *r.VesselLoaFt
+				}
+				fee := billing.PermitFeeCents(r.PricingMode, int(r.PriceCents), loa, int(r.MinimumChargeCents))
+				last.FeeCents, last.FeeEstimated = &fee, true
+			}
 		}
 		return nil
 	})

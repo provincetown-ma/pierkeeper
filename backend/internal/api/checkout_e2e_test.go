@@ -974,6 +974,127 @@ func TestCheckoutE2E(t *testing.T) {
 	if split.Status != "refunded" {
 		t.Fatalf("all-refunded invoice should derive refunded: %+v", split)
 	}
+
+	// --- 11. part-payments by the harbormaster (offline) ---
+	// A fisherman gets the permit in January and pays in parts. Each part splits the owed
+	// line: the paid part becomes its own line, the rest stays owed.
+	holderP := mkUser("pay-parts@x.test")
+	invP := grantTo(holderP, priced, "PAY-P")
+	sumBy := func(inv apiInvoice, status string) int {
+		n := 0
+		for _, c := range inv.Charges {
+			if c.Status == status && c.Kind != "convenience_fee" {
+				n += c.AmountCents
+			}
+		}
+		return n
+	}
+	for _, bad := range []struct {
+		amount int
+		why    string
+	}{{35001, "more than owed"}, {99, "below the minimum"}} {
+		if r := admin.post("/api/v1/admin/invoices/"+invP.ID+"/record-payment", obj("method", "cash", "amountCents", bad.amount)); r.StatusCode != 400 {
+			t.Fatalf("part-payment %s: want 400, got %d", bad.why, r.StatusCode)
+		}
+	}
+	if r := admin.post("/api/v1/admin/invoices/"+invP.ID+"/record-payment", obj("method", "cash", "amountCents", 10000)); r.StatusCode != 204 {
+		t.Fatalf("first part-payment: %d", r.StatusCode)
+	}
+	var partInv apiInvoice
+	decode(t, admin.get("/api/v1/invoices/"+invP.ID), &partInv)
+	if partInv.Status != "open" || partInv.BalanceCents != 25000 || sumBy(partInv, "paid") != 10000 || sumBy(partInv, "owed") != 25000 {
+		t.Fatalf("after a $100 part-payment: %+v", partInv)
+	}
+	var appliedCents *int
+	if err := e.superPool.QueryRow(ctx, `SELECT applied_cents FROM payments WHERE holder_user_id=(SELECT id FROM users WHERE email='pay-parts@x.test')`).Scan(&appliedCents); err != nil || appliedCents == nil || *appliedCents != 10000 {
+		t.Fatalf("a part-payment records applied_cents: %v %v", appliedCents, err)
+	}
+	// The rest, as the whole remaining balance.
+	if r := admin.post("/api/v1/admin/invoices/"+invP.ID+"/record-payment", obj("method", "check", "reference", "#1")); r.StatusCode != 204 {
+		t.Fatalf("remaining balance: %d", r.StatusCode)
+	}
+	decode(t, admin.get("/api/v1/invoices/"+invP.ID), &partInv)
+	if partInv.Status != "paid" || partInv.BalanceCents != 0 || sumBy(partInv, "paid") != 35000 {
+		t.Fatalf("after paying the rest: %+v", partInv)
+	}
+
+	// --- 12. refund from the permit's side: every payment refunded, the permit back to unpaid ---
+	var permitP string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='PAY-P'`).Scan(&permitP); err != nil {
+		t.Fatalf("permit PAY-P: %v", err)
+	}
+	var refundAll struct{ RefundedCount, RefundedCents int }
+	rp := admin.post("/api/v1/admin/permits/"+permitP+"/refund", obj("cancelPermit", false))
+	if rp.StatusCode != 200 {
+		t.Fatalf("permit refund: %d", rp.StatusCode)
+	}
+	decode(t, rp, &refundAll)
+	decode(t, admin.get("/api/v1/invoices/"+invP.ID), &partInv)
+	if refundAll.RefundedCount != 2 || refundAll.RefundedCents != 35000 || partInv.Status != "open" || partInv.BalanceCents != 35000 {
+		t.Fatalf("a full refund puts the whole fee back as owed: result=%+v invoice=%+v", refundAll, partInv)
+	}
+	// Nothing paid is standing now, so a second refund is refused with a reason.
+	if r := admin.post("/api/v1/admin/permits/"+permitP+"/refund", nil); r.StatusCode != 409 {
+		t.Fatalf("refund with nothing paid: want 409, got %d", r.StatusCode)
+	}
+
+	// --- 13. a part-payment online, with the pass-through fee priced on the part ---
+	if r := putJSON(admin, "/api/v1/admin/finance-settings", obj(
+		"convenienceFeeMode", "pass_through", "convenienceFeePercentBp", 290,
+		"convenienceFeeFixedCents", 30, "convenienceFeeGlCodeId", feeGL,
+	)); r.StatusCode != 200 {
+		t.Fatalf("set pass-through: %d", r.StatusCode)
+	}
+	holderO := mkUser("pay-parts-online@x.test")
+	invO := grantTo(holderO, priced, "PAY-O")
+	if r := holderO.post("/api/v1/invoices/"+invO.ID+"/checkout", obj("amountCents", 40000)); r.StatusCode != 400 {
+		t.Fatalf("online part-payment above the balance: want 400, got %d", r.StatusCode)
+	}
+	var partStart struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderO.post("/api/v1/invoices/"+invO.ID+"/checkout", obj("amountCents", 10000)), &partStart)
+	partFee := finance.ConvenienceFeeCents(10000, 290, 30)
+	partSess := e.fakeStripe.Session(partStart.SessionId)
+	if len(partSess.Lines) != 2 || partSess.Lines[0].AmountCents != 10000 || partSess.Lines[1].AmountCents != partFee {
+		t.Fatalf("an online part-payment is one part line plus the fee on the part: %+v", partSess.Lines)
+	}
+	// Resuming the same attempt (a double click) returns the same session, not a new one.
+	var again struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, holderO.post("/api/v1/invoices/"+invO.ID+"/checkout", obj("amountCents", 10000)), &again)
+	if again.SessionId != partStart.SessionId {
+		t.Fatalf("a repeat start must resume the same session: %s vs %s", again.SessionId, partStart.SessionId)
+	}
+	if c := postWebhook(t, e, completed(partStart.SessionId, "pi_part_online", invO.ID, 10000+partFee, "paid")); c != http.StatusOK {
+		t.Fatalf("part-payment settlement: %d", c)
+	}
+	var onlineInv apiInvoice
+	decode(t, holderO.get("/api/v1/invoices/"+invO.ID), &onlineInv)
+	feePaid := 0
+	for _, c := range onlineInv.Charges {
+		if c.Kind == "convenience_fee" && c.Status == "paid" {
+			feePaid += c.AmountCents
+		}
+	}
+	if onlineInv.Status != "open" || onlineInv.BalanceCents != 25000 || sumBy(onlineInv, "paid") != 10000 || feePaid != partFee {
+		t.Fatalf("after an online part-payment: fee paid=%d invoice=%+v", feePaid, onlineInv)
+	}
+	// Re-delivery settles nothing twice.
+	if c := postWebhook(t, e, completed(partStart.SessionId, "pi_part_online", invO.ID, 10000+partFee, "paid")); c != http.StatusOK {
+		t.Fatalf("re-delivered part settlement: %d", c)
+	}
+	decode(t, holderO.get("/api/v1/invoices/"+invO.ID), &onlineInv)
+	if onlineInv.BalanceCents != 25000 || sumBy(onlineInv, "paid") != 10000 {
+		t.Fatalf("re-delivery must not allocate again: %+v", onlineInv)
+	}
+	if r := putJSON(admin, "/api/v1/admin/finance-settings", obj(
+		"convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290,
+		"convenienceFeeFixedCents", 30, "convenienceFeeGlCodeId", feeGL,
+	)); r.StatusCode != 200 {
+		t.Fatalf("restore absorb: %d", r.StatusCode)
+	}
 }
 
 // postWebhook delivers a signed Stripe event to the test server's webhook endpoint,

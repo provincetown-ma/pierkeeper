@@ -176,6 +176,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/permits", si.ListPermits)
 			r.Get("/admin/permits/pending-count", si.GetPendingPermitNumberCount)
 			r.Post("/admin/permits/{id}/revoke", si.RevokePermit)
+			r.Post("/admin/permits/{id}/refund", si.RefundPermit)
 			r.Post("/admin/permits/run-expiration-sweep", si.RunExpirationSweep)
 			r.Post("/admin/permits/{id}/assign-number", si.AssignPermitNumber)
 			// Charges ledger (HM): list, record an offline payment, void.

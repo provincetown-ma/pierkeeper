@@ -116,6 +116,9 @@ func TestPermitActivityE2E(t *testing.T) {
 		PermitStatus *string `json:"permitStatus"`
 		PaymentState string  `json:"paymentState"`
 		BalanceCents int     `json:"balanceCents"`
+		PaidCents    int     `json:"paidCents"`
+		FeeCents     *int    `json:"feeCents"`
+		FeeEstimated bool    `json:"feeEstimated"`
 	}
 	queueCard := func() card {
 		t.Helper()
@@ -131,6 +134,10 @@ func TestPermitActivityE2E(t *testing.T) {
 	}
 	if c := queueCard(); c.PermitNumber != nil || c.PermitStatus != nil || c.PaymentState != "unbilled" || c.BalanceCents != 0 {
 		t.Fatalf("a submitted application has no permit and is unbilled: %+v", c)
+	}
+	// Before billing, the card still shows what the permit will cost: an estimate.
+	if c := queueCard(); c.FeeCents == nil || *c.FeeCents != 4000 || !c.FeeEstimated {
+		t.Fatalf("a submitted application shows its estimated fee: %+v", c)
 	}
 
 	// --- grant → "Permit granted" + the granted and invoice emails ---
@@ -149,6 +156,9 @@ func TestPermitActivityE2E(t *testing.T) {
 	if c := queueCard(); c.PermitNumber == nil || *c.PermitNumber != "ACT-1" || c.PermitStatus == nil || *c.PermitStatus != "active" || c.PaymentState != "open" || c.BalanceCents != 4000 {
 		t.Fatalf("a granted, unpaid permit shows its number and the amount due: %+v", c)
 	}
+	if c := queueCard(); c.FeeCents == nil || *c.FeeCents != 4000 || c.FeeEstimated || c.PaidCents != 0 {
+		t.Fatalf("a billed permit shows its billed fee, not an estimate: %+v", c)
+	}
 
 	// --- offline payment → a payment entry attributed to the harbormaster ---
 	if r := admin.post("/api/v1/admin/invoices/"+invoiceID+"/record-payment", obj("method", "check", "reference", "#777")); r.StatusCode != 204 {
@@ -159,7 +169,7 @@ func TestPermitActivityE2E(t *testing.T) {
 		t.Fatalf("payment entry: %+v", v.Activity[0])
 	}
 
-	if c := queueCard(); c.PaymentState != "paid" || c.BalanceCents != 0 {
+	if c := queueCard(); c.PaymentState != "paid" || c.BalanceCents != 0 || c.PaidCents != 4000 {
 		t.Fatalf("after payment the card reads paid: %+v", c)
 	}
 

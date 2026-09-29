@@ -1161,6 +1161,24 @@ paths:
         "404": { description: permit not found }
         "409": { description: "permit not active, a payment cannot be refunded, or the permit was revoked but a refund failed (the message says which)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "503": { description: "a card payment needs refunding but online payments are not configured", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/permits/{id}/refund:
+    post:
+      operationId: refundPermit
+      summary: HM refunds every payment on a permit in full; optionally cancels the permit (admin)
+      description: "Every succeeded payment that paid for the permit is checked BEFORE anything changes, then refunded in full (the card processing fee included). Without cancelPermit the permit stays active and goes back to unpaid: its fee is owed again on the same invoice, and the next payment is charged the fee for the method used. With cancelPermit the permit is revoked first, so nothing is owed afterwards."
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefundRequest" }
+      responses:
+        "200": { description: refunded, content: { application/json: { schema: { $ref: "#/components/schemas/RevokeResult" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: permit not found }
+        "409": { description: "nothing to refund, a payment cannot be refunded, or a refund failed (the message says which)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: "a card payment needs refunding but online payments are not configured", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/permits/run-expiration-sweep:
     post:
       operationId: runExpirationSweep
@@ -1227,10 +1245,20 @@ paths:
     post:
       operationId: startInvoiceCheckout
       summary: Open an in-app Stripe Elements session to pay this invoice by card (holder)
+      description: "With amountCents, pays PART of the balance (at least 100, less than the balance); the card processing fee is priced on that amount. A session already open for this invoice is returned as it is, whatever amount is asked for: cancel it to choose another amount."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amountCents: { type: integer, description: "pay part of the balance; omit to pay it all" }
       responses:
         "200": { description: credentials for the in-app payment form, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
+        "400": { description: "an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "404": { description: unknown, or not yours }
         "409": { description: nothing owed, or this municipality can't accept cards yet }
@@ -1326,7 +1354,7 @@ paths:
   /admin/invoices/{id}/record-payment:
     post:
       operationId: recordInvoicePayment
-      summary: Record one offline payment settling every owed line (admin)
+      summary: Record one offline payment — the whole balance, or part of it (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -1339,9 +1367,10 @@ paths:
               properties:
                 method: { type: string, enum: [cash, check, other] }
                 reference: { type: string, description: "check number etc." }
+                amountCents: { type: integer, description: "pay part of the balance (at least 100, at most the balance). Omit to pay the whole balance. A part-payment splits the oldest owed line it reaches: the paid part becomes its own line, the rest stays owed." }
       responses:
         "204": { description: recorded }
-        "400": { description: invalid method }
+        "400": { description: "invalid method, or an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown invoice }
@@ -2644,6 +2673,9 @@ components:
           enum: [unbilled, open, paid, refunded, void]
           description: "what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance."
         balanceCents: { type: integer, description: "sum of the record's owed charges" }
+        paidCents: { type: integer, description: "what has been paid toward the permit fee (excludes card processing fees)" }
+        feeCents: { type: integer, nullable: true, description: "the permit fee: what is billed (owed + paid, card fees excluded), or, before billing, the estimate from the type's pricing and the vessel. Null when unknown." }
+        feeEstimated: { type: boolean, description: "feeCents is an estimate (nothing billed yet)" }
     ApplicantSummary:
       type: object
       required: [userId, email, accountStatus, emailVerified]

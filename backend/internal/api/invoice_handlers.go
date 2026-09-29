@@ -189,10 +189,18 @@ func (s *Server) RecordInvoicePayment(ctx context.Context, req RecordInvoicePaym
 	if !ok || !okI || req.Body == nil {
 		return nil, errNoTenant
 	}
-	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.MembershipID)
+	amount := 0
+	if req.Body.AmountCents != nil {
+		amount = *req.Body.AmountCents
+	}
+	err := s.billing.RecordInvoicePayment(ctx, tid, req.Id, string(req.Body.Method), strOrEmpty(req.Body.Reference), id.MembershipID, amount)
 	switch {
 	case errors.Is(err, billing.ErrInvalidMethod):
-		return RecordInvoicePayment400Response{}, nil
+		return RecordInvoicePayment400JSONResponse{Message: "Choose cash, check or other.", Field: fieldPtr("method")}, nil
+	case errors.Is(err, billing.ErrPaymentTooLarge):
+		return RecordInvoicePayment400JSONResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}, nil
+	case errors.Is(err, billing.ErrPaymentTooSmall):
+		return RecordInvoicePayment400JSONResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return RecordInvoicePayment404Response{}, nil
 	case errors.Is(err, billing.ErrNoOwedLines), errors.Is(err, billing.ErrCheckoutPending):

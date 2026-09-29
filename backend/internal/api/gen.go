@@ -2853,12 +2853,21 @@ type QueueApplication struct {
 	// BalanceCents sum of the record's owed charges
 	BalanceCents *int `json:"balanceCents,omitempty"`
 
+	// FeeCents the permit fee: what is billed (owed + paid, card fees excluded), or, before billing, the estimate from the type's pricing and the vessel. Null when unknown.
+	FeeCents *int `json:"feeCents,omitempty"`
+
+	// FeeEstimated feeCents is an estimate (nothing billed yet)
+	FeeEstimated *bool `json:"feeEstimated,omitempty"`
+
 	// FieldValues the type's custom field values
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
 	Id          openapi_types.UUID      `json:"id"`
 	Kind        string                  `json:"kind"`
 	MooringId   *openapi_types.UUID     `json:"mooringId,omitempty"`
 	Note        *string                 `json:"note,omitempty"`
+
+	// PaidCents what has been paid toward the permit fee (excludes card processing fees)
+	PaidCents *int `json:"paidCents,omitempty"`
 
 	// PaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
 	PaymentState *QueueApplicationPaymentState `json:"paymentState,omitempty"`
@@ -3211,7 +3220,9 @@ type ListInvoicesParamsStatus string
 
 // RecordInvoicePaymentJSONBody defines parameters for RecordInvoicePayment.
 type RecordInvoicePaymentJSONBody struct {
-	Method RecordInvoicePaymentJSONBodyMethod `json:"method"`
+	// AmountCents pay part of the balance (at least 100, at most the balance). Omit to pay the whole balance. A part-payment splits the oldest owed line it reaches: the paid part becomes its own line, the rest stays owed.
+	AmountCents *int                               `json:"amountCents,omitempty"`
+	Method      RecordInvoicePaymentJSONBodyMethod `json:"method"`
 
 	// Reference check number etc.
 	Reference *string `json:"reference,omitempty"`
@@ -3267,6 +3278,12 @@ type CancelCheckoutJSONBody struct {
 // GetCheckoutStatusParams defines parameters for GetCheckoutStatus.
 type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
+}
+
+// StartInvoiceCheckoutJSONBody defines parameters for StartInvoiceCheckout.
+type StartInvoiceCheckoutJSONBody struct {
+	// AmountCents pay part of the balance; omit to pay it all
+	AmountCents *int `json:"amountCents,omitempty"`
 }
 
 // GetDepthAtParams defines parameters for GetDepthAt.
@@ -3364,6 +3381,9 @@ type UpdatePermitTypeJSONRequestBody = PermitTypeInput
 // AssignPermitNumberJSONRequestBody defines body for AssignPermitNumber for application/json ContentType.
 type AssignPermitNumberJSONRequestBody AssignPermitNumberJSONBody
 
+// RefundPermitJSONRequestBody defines body for RefundPermit for application/json ContentType.
+type RefundPermitJSONRequestBody = RefundRequest
+
 // RevokePermitJSONRequestBody defines body for RevokePermit for application/json ContentType.
 type RevokePermitJSONRequestBody = RevokeRequest
 
@@ -3444,6 +3464,9 @@ type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
 // UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
 type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
+
+// StartInvoiceCheckoutJSONRequestBody defines body for StartInvoiceCheckout for application/json ContentType.
+type StartInvoiceCheckoutJSONRequestBody StartInvoiceCheckoutJSONBody
 
 // SaveMyProfileJSONRequestBody defines body for SaveMyProfile for application/json ContentType.
 type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
@@ -3561,7 +3584,7 @@ type ServerInterface interface {
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(w http.ResponseWriter, r *http.Request)
-	// Record one offline payment settling every owed line (admin)
+	// Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Re-send the invoice email to the holder (admin)
@@ -3627,6 +3650,9 @@ type ServerInterface interface {
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it
 	// (POST /admin/permits/{id}/assign-number)
 	AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// HM refunds every payment on a permit in full; optionally cancels the permit (admin)
+	// (POST /admin/permits/{id}/refund)
+	RefundPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -4108,7 +4134,7 @@ func (_ Unimplemented) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Record one offline payment settling every owed line (admin)
+// Record one offline payment — the whole balance, or part of it (admin)
 // (POST /admin/invoices/{id}/record-payment)
 func (_ Unimplemented) RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -4227,6 +4253,12 @@ func (_ Unimplemented) RunExpirationSweep(w http.ResponseWriter, r *http.Request
 // HM assigns a permit number to a numberless (pending) permit, finalizing it
 // (POST /admin/permits/{id}/assign-number)
 func (_ Unimplemented) AssignPermitNumber(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// HM refunds every payment on a permit in full; optionally cancels the permit (admin)
+// (POST /admin/permits/{id}/refund)
+func (_ Unimplemented) RefundPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5928,6 +5960,32 @@ func (siw *ServerInterfaceWrapper) AssignPermitNumber(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AssignPermitNumber(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RefundPermit operation middleware
+func (siw *ServerInterfaceWrapper) RefundPermit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RefundPermit(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8179,6 +8237,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/permits/{id}/assign-number", wrapper.AssignPermitNumber)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permits/{id}/refund", wrapper.RefundPermit)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/permits/{id}/revoke", wrapper.RevokePermit)
 	})
 	r.Group(func(r chi.Router) {
@@ -9926,12 +9987,18 @@ func (response RecordInvoicePayment204Response) VisitRecordInvoicePaymentRespons
 	return nil
 }
 
-type RecordInvoicePayment400Response struct {
-}
+type RecordInvoicePayment400JSONResponse ErrorResponse
 
-func (response RecordInvoicePayment400Response) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+func (response RecordInvoicePayment400JSONResponse) VisitRecordInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RecordInvoicePayment401Response struct {
@@ -10700,6 +10767,81 @@ type AssignPermitNumber409Response struct {
 func (response AssignPermitNumber409Response) VisitAssignPermitNumberResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
+}
+
+type RefundPermitRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RefundPermitJSONRequestBody
+}
+
+type RefundPermitResponseObject interface {
+	VisitRefundPermitResponse(w http.ResponseWriter) error
+}
+
+type RefundPermit200JSONResponse RevokeResult
+
+func (response RefundPermit200JSONResponse) VisitRefundPermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefundPermit401Response struct {
+}
+
+func (response RefundPermit401Response) VisitRefundPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RefundPermit403Response struct {
+}
+
+func (response RefundPermit403Response) VisitRefundPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RefundPermit404Response struct {
+}
+
+func (response RefundPermit404Response) VisitRefundPermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RefundPermit409JSONResponse ErrorResponse
+
+func (response RefundPermit409JSONResponse) VisitRefundPermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RefundPermit503JSONResponse ErrorResponse
+
+func (response RefundPermit503JSONResponse) VisitRefundPermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type RevokePermitRequestObject struct {
@@ -13527,7 +13669,8 @@ func (response GetInvoice404Response) VisitGetInvoiceResponse(w http.ResponseWri
 }
 
 type StartInvoiceCheckoutRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *StartInvoiceCheckoutJSONRequestBody
 }
 
 type StartInvoiceCheckoutResponseObject interface {
@@ -13544,6 +13687,20 @@ func (response StartInvoiceCheckout200JSONResponse) VisitStartInvoiceCheckoutRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartInvoiceCheckout400JSONResponse ErrorResponse
+
+func (response StartInvoiceCheckout400JSONResponse) VisitStartInvoiceCheckoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14358,7 +14515,7 @@ type StrictServerInterface interface {
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(ctx context.Context, request CreateInvoiceRequestObject) (CreateInvoiceResponseObject, error)
-	// Record one offline payment settling every owed line (admin)
+	// Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(ctx context.Context, request RecordInvoicePaymentRequestObject) (RecordInvoicePaymentResponseObject, error)
 	// Re-send the invoice email to the holder (admin)
@@ -14424,6 +14581,9 @@ type StrictServerInterface interface {
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it
 	// (POST /admin/permits/{id}/assign-number)
 	AssignPermitNumber(ctx context.Context, request AssignPermitNumberRequestObject) (AssignPermitNumberResponseObject, error)
+	// HM refunds every payment on a permit in full; optionally cancels the permit (admin)
+	// (POST /admin/permits/{id}/refund)
+	RefundPermit(ctx context.Context, request RefundPermitRequestObject) (RefundPermitResponseObject, error)
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
@@ -16338,6 +16498,42 @@ func (sh *strictHandler) AssignPermitNumber(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AssignPermitNumberResponseObject); ok {
 		if err := validResponse.VisitAssignPermitNumberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RefundPermit operation middleware
+func (sh *strictHandler) RefundPermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RefundPermitRequestObject
+
+	request.Id = id
+
+	var body RefundPermitJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RefundPermit(ctx, request.(RefundPermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefundPermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RefundPermitResponseObject); ok {
+		if err := validResponse.VisitRefundPermitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -18346,6 +18542,16 @@ func (sh *strictHandler) StartInvoiceCheckout(w http.ResponseWriter, r *http.Req
 	var request StartInvoiceCheckoutRequestObject
 
 	request.Id = id
+
+	var body StartInvoiceCheckoutJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.StartInvoiceCheckout(ctx, request.(StartInvoiceCheckoutRequestObject))

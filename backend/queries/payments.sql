@@ -42,7 +42,7 @@ FOR UPDATE;
 -- name: GetPaymentForCheckoutEvent :one
 -- Normal events resolve by Session id. If Stripe's create response was lost before the
 -- local attach, our signed metadata payment UUID recovers that exact durable attempt.
-SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+SELECT id, holder_user_id, amount_cents, applied_cents, status, stripe_payment_intent_id,
        stripe_checkout_session_id, checkout_invoice_id, checkout_account_id
 FROM payments
 WHERE stripe_checkout_session_id = $1
@@ -52,7 +52,7 @@ LIMIT 1
 FOR UPDATE;
 
 -- name: GetPendingCheckoutForInvoice :one
-SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents,
+SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents, p.applied_cents,
        p.checkout_success_url, p.checkout_cancel_url, p.checkout_email,
        p.checkout_account_id
 FROM payments p
@@ -371,3 +371,47 @@ SELECT DISTINCT p.id, p.amount_cents, p.method
 FROM payments p
 JOIN charges c ON c.payment_id = p.id
 WHERE c.permit_id = $1 AND p.status = 'succeeded';
+
+-- name: SetPaymentAppliedCents :exec
+-- Records that a payment pays PART of its invoice (see migration 0069).
+UPDATE payments SET applied_cents = sqlc.arg(applied_cents) WHERE id = sqlc.arg(id);
+
+-- name: ListOwedLinesForAllocation :many
+-- The owed lines a payment pays, oldest first, locked. The card processing fee is left out:
+-- it belongs to the payment that raised it and is settled separately.
+SELECT id, amount_cents FROM charges
+WHERE invoice_id = $1 AND status = 'owed' AND kind <> 'convenience_fee'
+ORDER BY created_at, id
+FOR UPDATE;
+
+-- name: MarkChargePaidByPayment :execrows
+UPDATE charges SET status = 'paid', method = sqlc.arg(method), reference = sqlc.arg(reference),
+  paid_at = now(), recorded_by = sqlc.narg(recorded_by), payment_id = sqlc.arg(payment_id)
+WHERE id = sqlc.arg(id) AND status = 'owed';
+
+-- name: ShrinkOwedCharge :execrows
+-- A partial payment pays part of an owed line: the owed line keeps the rest. Guarded so the
+-- owed remainder stays above zero (a payment that covers the whole line marks it paid instead).
+UPDATE charges SET amount_cents = amount_cents - sqlc.arg(paid_cents)
+WHERE id = sqlc.arg(id) AND status = 'owed' AND amount_cents > sqlc.arg(paid_cents);
+
+-- name: InsertPaidPortion :exec
+-- The paid part of a split line: a copy of the owed line for the amount paid, settled by this
+-- payment. Every line stays wholly paid or wholly owed, which the refund and re-owe logic rely on.
+INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
+                     description, amount_cents, gl_code, status, method, reference, paid_at,
+                     recorded_by, payment_id)
+SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
+       src.description, sqlc.arg(paid_cents), src.gl_code, 'paid', sqlc.arg(method), sqlc.arg(reference), now(),
+       sqlc.narg(recorded_by), sqlc.arg(payment_id)
+FROM charges src WHERE src.id = sqlc.arg(id);
+
+-- name: MarkPaymentFeePaid :execrows
+-- The card processing fee a partial payment raised is paid by that same payment.
+UPDATE charges SET status = 'paid', method = 'card', reference = sqlc.arg(reference), paid_at = now()
+WHERE payment_id = sqlc.arg(payment_id) AND kind = 'convenience_fee' AND status = 'owed';
+
+-- name: OwedFeeForPayment :one
+-- The card processing fee a pending payment raised (0 in absorb mode).
+SELECT COALESCE(sum(amount_cents), 0)::int FROM charges
+WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'owed';

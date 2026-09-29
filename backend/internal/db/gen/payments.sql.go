@@ -375,7 +375,7 @@ func (q *Queries) GetPaymentBySession(ctx context.Context, stripeCheckoutSession
 }
 
 const getPaymentForCheckoutEvent = `-- name: GetPaymentForCheckoutEvent :one
-SELECT id, holder_user_id, amount_cents, status, stripe_payment_intent_id,
+SELECT id, holder_user_id, amount_cents, applied_cents, status, stripe_payment_intent_id,
        stripe_checkout_session_id, checkout_invoice_id, checkout_account_id
 FROM payments
 WHERE stripe_checkout_session_id = $1
@@ -394,6 +394,7 @@ type GetPaymentForCheckoutEventRow struct {
 	ID                      uuid.UUID   `json:"id"`
 	HolderUserID            uuid.UUID   `json:"holder_user_id"`
 	AmountCents             int32       `json:"amount_cents"`
+	AppliedCents            *int32      `json:"applied_cents"`
 	Status                  string      `json:"status"`
 	StripePaymentIntentID   *string     `json:"stripe_payment_intent_id"`
 	StripeCheckoutSessionID *string     `json:"stripe_checkout_session_id"`
@@ -410,6 +411,7 @@ func (q *Queries) GetPaymentForCheckoutEvent(ctx context.Context, arg GetPayment
 		&i.ID,
 		&i.HolderUserID,
 		&i.AmountCents,
+		&i.AppliedCents,
 		&i.Status,
 		&i.StripePaymentIntentID,
 		&i.StripeCheckoutSessionID,
@@ -554,7 +556,7 @@ func (q *Queries) GetPaymentRefundByStripeID(ctx context.Context, stripeRefundID
 }
 
 const getPendingCheckoutForInvoice = `-- name: GetPendingCheckoutForInvoice :one
-SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents,
+SELECT p.id, p.stripe_checkout_session_id, p.checkout_url, p.amount_cents, p.applied_cents,
        p.checkout_success_url, p.checkout_cancel_url, p.checkout_email,
        p.checkout_account_id
 FROM payments p
@@ -573,6 +575,7 @@ type GetPendingCheckoutForInvoiceRow struct {
 	StripeCheckoutSessionID *string   `json:"stripe_checkout_session_id"`
 	CheckoutUrl             *string   `json:"checkout_url"`
 	AmountCents             int32     `json:"amount_cents"`
+	AppliedCents            *int32    `json:"applied_cents"`
 	CheckoutSuccessUrl      *string   `json:"checkout_success_url"`
 	CheckoutCancelUrl       *string   `json:"checkout_cancel_url"`
 	CheckoutEmail           string    `json:"checkout_email"`
@@ -587,6 +590,7 @@ func (q *Queries) GetPendingCheckoutForInvoice(ctx context.Context, arg GetPendi
 		&i.StripeCheckoutSessionID,
 		&i.CheckoutUrl,
 		&i.AmountCents,
+		&i.AppliedCents,
 		&i.CheckoutSuccessUrl,
 		&i.CheckoutCancelUrl,
 		&i.CheckoutEmail,
@@ -635,6 +639,39 @@ func (q *Queries) HasSucceededPaymentRefund(ctx context.Context, paymentID uuid.
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const insertPaidPortion = `-- name: InsertPaidPortion :exec
+INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
+                     description, amount_cents, gl_code, status, method, reference, paid_at,
+                     recorded_by, payment_id)
+SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
+       src.description, $1, src.gl_code, 'paid', $2, $3, now(),
+       $4, $5
+FROM charges src WHERE src.id = $6
+`
+
+type InsertPaidPortionParams struct {
+	PaidCents  int32       `json:"paid_cents"`
+	Method     string      `json:"method"`
+	Reference  string      `json:"reference"`
+	RecordedBy pgtype.UUID `json:"recorded_by"`
+	PaymentID  pgtype.UUID `json:"payment_id"`
+	ID         uuid.UUID   `json:"id"`
+}
+
+// The paid part of a split line: a copy of the owed line for the amount paid, settled by this
+// payment. Every line stays wholly paid or wholly owed, which the refund and re-owe logic rely on.
+func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionParams) error {
+	_, err := q.db.Exec(ctx, insertPaidPortion,
+		arg.PaidCents,
+		arg.Method,
+		arg.Reference,
+		arg.RecordedBy,
+		arg.PaymentID,
+		arg.ID,
+	)
+	return err
 }
 
 const listChargesForPayment = `-- name: ListChargesForPayment :many
@@ -710,6 +747,40 @@ func (q *Queries) ListOwedChargesForInvoice(ctx context.Context, invoiceID pgtyp
 	for rows.Next() {
 		var i ListOwedChargesForInvoiceRow
 		if err := rows.Scan(&i.ID, &i.Description, &i.AmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwedLinesForAllocation = `-- name: ListOwedLinesForAllocation :many
+SELECT id, amount_cents FROM charges
+WHERE invoice_id = $1 AND status = 'owed' AND kind <> 'convenience_fee'
+ORDER BY created_at, id
+FOR UPDATE
+`
+
+type ListOwedLinesForAllocationRow struct {
+	ID          uuid.UUID `json:"id"`
+	AmountCents int32     `json:"amount_cents"`
+}
+
+// The owed lines a payment pays, oldest first, locked. The card processing fee is left out:
+// it belongs to the payment that raised it and is settled separately.
+func (q *Queries) ListOwedLinesForAllocation(ctx context.Context, invoiceID pgtype.UUID) ([]ListOwedLinesForAllocationRow, error) {
+	rows, err := q.db.Query(ctx, listOwedLinesForAllocation, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwedLinesForAllocationRow
+	for rows.Next() {
+		var i ListOwedLinesForAllocationRow
+		if err := rows.Scan(&i.ID, &i.AmountCents); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1014,6 +1085,34 @@ func (q *Queries) ListRefundsForPermitRecord(ctx context.Context, arg ListRefund
 	return items, nil
 }
 
+const markChargePaidByPayment = `-- name: MarkChargePaidByPayment :execrows
+UPDATE charges SET status = 'paid', method = $1, reference = $2,
+  paid_at = now(), recorded_by = $3, payment_id = $4
+WHERE id = $5 AND status = 'owed'
+`
+
+type MarkChargePaidByPaymentParams struct {
+	Method     string      `json:"method"`
+	Reference  string      `json:"reference"`
+	RecordedBy pgtype.UUID `json:"recorded_by"`
+	PaymentID  pgtype.UUID `json:"payment_id"`
+	ID         uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) MarkChargePaidByPayment(ctx context.Context, arg MarkChargePaidByPaymentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markChargePaidByPayment,
+		arg.Method,
+		arg.Reference,
+		arg.RecordedBy,
+		arg.PaymentID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markPaymentChargesPaid = `-- name: MarkPaymentChargesPaid :execrows
 UPDATE charges SET status='paid', method='card', reference=$3, paid_at=now(), payment_id=$1
 WHERE invoice_id=$2 AND status='owed'
@@ -1079,6 +1178,25 @@ func (q *Queries) MarkPaymentFailed(ctx context.Context, arg MarkPaymentFailedPa
 	return result.RowsAffected(), nil
 }
 
+const markPaymentFeePaid = `-- name: MarkPaymentFeePaid :execrows
+UPDATE charges SET status = 'paid', method = 'card', reference = $1, paid_at = now()
+WHERE payment_id = $2 AND kind = 'convenience_fee' AND status = 'owed'
+`
+
+type MarkPaymentFeePaidParams struct {
+	Reference string      `json:"reference"`
+	PaymentID pgtype.UUID `json:"payment_id"`
+}
+
+// The card processing fee a partial payment raised is paid by that same payment.
+func (q *Queries) MarkPaymentFeePaid(ctx context.Context, arg MarkPaymentFeePaidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentFeePaid, arg.Reference, arg.PaymentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markPaymentRefunded = `-- name: MarkPaymentRefunded :execrows
 UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=$2
 WHERE id=$1 AND status='succeeded'
@@ -1131,6 +1249,19 @@ func (q *Queries) MarkUnattachedCheckoutFailed(ctx context.Context, id uuid.UUID
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const owedFeeForPayment = `-- name: OwedFeeForPayment :one
+SELECT COALESCE(sum(amount_cents), 0)::int FROM charges
+WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'owed'
+`
+
+// The card processing fee a pending payment raised (0 in absorb mode).
+func (q *Queries) OwedFeeForPayment(ctx context.Context, paymentID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, owedFeeForPayment, paymentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const reraiseRefundedPermitFees = `-- name: ReraiseRefundedPermitFees :many
@@ -1210,6 +1341,21 @@ func (q *Queries) RestorePaymentChargesAfterFailedRefund(ctx context.Context, pa
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPaymentAppliedCents = `-- name: SetPaymentAppliedCents :exec
+UPDATE payments SET applied_cents = $1 WHERE id = $2
+`
+
+type SetPaymentAppliedCentsParams struct {
+	AppliedCents *int32    `json:"applied_cents"`
+	ID           uuid.UUID `json:"id"`
+}
+
+// Records that a payment pays PART of its invoice (see migration 0069).
+func (q *Queries) SetPaymentAppliedCents(ctx context.Context, arg SetPaymentAppliedCentsParams) error {
+	_, err := q.db.Exec(ctx, setPaymentAppliedCents, arg.AppliedCents, arg.ID)
+	return err
 }
 
 const setPaymentRefundResult = `-- name: SetPaymentRefundResult :one
@@ -1318,6 +1464,26 @@ func (q *Queries) SetPaymentRefundStatus(ctx context.Context, arg SetPaymentRefu
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const shrinkOwedCharge = `-- name: ShrinkOwedCharge :execrows
+UPDATE charges SET amount_cents = amount_cents - $1
+WHERE id = $2 AND status = 'owed' AND amount_cents > $1
+`
+
+type ShrinkOwedChargeParams struct {
+	PaidCents int32     `json:"paid_cents"`
+	ID        uuid.UUID `json:"id"`
+}
+
+// A partial payment pays part of an owed line: the owed line keeps the rest. Guarded so the
+// owed remainder stays above zero (a payment that covers the whole line marks it paid instead).
+func (q *Queries) ShrinkOwedCharge(ctx context.Context, arg ShrinkOwedChargeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, shrinkOwedCharge, arg.PaidCents, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const succeededPaymentRefundTotal = `-- name: SucceededPaymentRefundTotal :one

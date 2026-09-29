@@ -427,7 +427,9 @@ func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
 
 // RecordInvoicePayment records ONE offline payment settling every owed line of the
 // invoice: a payments row (succeeded), lines → paid (+payment_id), invoice → paid.
-func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, method, reference string, adminID uuid.UUID) error {
+// amountCents 0 pays the whole balance. A smaller amount pays part of it (AllocatePaymentTx):
+// the payment records that amount and applied_cents, and the balance stays open for the rest.
+func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, method, reference string, adminID uuid.UUID, amountCents int) error {
 	switch method {
 	case "cash", "check", "other":
 	default:
@@ -455,6 +457,26 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 		if owed == 0 {
 			return ErrNoOwedLines
 		}
+		if amountCents > 0 && amountCents != owed {
+			// A part-payment. Plan first, so a refused amount writes nothing.
+			if _, e := PlanAllocation(ownedLines(lines), amountCents); e != nil {
+				return e
+			}
+			payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
+				TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(amountCents),
+				Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+			})
+			if e != nil {
+				return e
+			}
+			if e := q.SetPaymentAppliedCents(ctx, gen.SetPaymentAppliedCentsParams{ID: payID, AppliedCents: int32Ptr(amountCents)}); e != nil {
+				return e
+			}
+			if e := AllocatePaymentTx(ctx, q, id, payID, amountCents, method, reference, &adminID); e != nil {
+				return e
+			}
+			return SyncInvoiceStatusTx(ctx, q, id)
+		}
 		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
 			TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(owed),
 			Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
@@ -478,4 +500,15 @@ func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, m
 		return ErrCheckoutPending
 	}
 	return err
+}
+
+// ownedLines lists an invoice's owed lines, excluding a card processing fee, for the planner.
+func ownedLines(lines []gen.ListChargesForInvoiceRow) []OwedLine {
+	out := []OwedLine{}
+	for _, l := range lines {
+		if l.Status == "owed" && l.Kind != "convenience_fee" {
+			out = append(out, OwedLine{ID: l.ID, AmountCents: int(l.AmountCents)})
+		}
+	}
+	return out
 }

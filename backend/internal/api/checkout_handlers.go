@@ -18,8 +18,16 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 	if !okT || !okI || !id.IsTenantMember() {
 		return StartInvoiceCheckout401Response{}, nil
 	}
-	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, id.MembershipID, id.Email, webOrigin(hostFrom(ctx)))
+	amount := 0
+	if req.Body != nil && req.Body.AmountCents != nil {
+		amount = *req.Body.AmountCents
+	}
+	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, id.MembershipID, id.Email, webOrigin(hostFrom(ctx)), amount)
 	switch {
+	case errors.Is(err, billing.ErrPaymentTooLarge):
+		return StartInvoiceCheckout400JSONResponse{Message: "That is more than the invoice owes.", Field: fieldPtr("amountCents")}, nil
+	case errors.Is(err, billing.ErrPaymentTooSmall):
+		return StartInvoiceCheckout400JSONResponse{Message: "A part-payment must be at least $1.00.", Field: fieldPtr("amountCents")}, nil
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return StartInvoiceCheckout404Response{}, nil
 	case errors.Is(err, finance.ErrNothingOwed),
