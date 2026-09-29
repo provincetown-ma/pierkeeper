@@ -1,0 +1,127 @@
+package applications
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func ts(h int) time.Time { return time.Date(2026, 9, 1, h, 0, 0, 0, time.UTC) }
+
+func strp(s string) *string { return &s }
+
+// The record lists everything newest first, in plain sentences, with the reader's names
+// for the actors (the events table says "admin"; a resident reads "harbormaster").
+func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
+	events := []ApplicationEventDTO{
+		{FromStatus: nil, ToStatus: "submitted", ActorKind: "applicant", ActorName: "Jane", CreatedAt: ts(1)},
+		{FromStatus: strp("submitted"), ToStatus: "granted", ActorKind: "admin", ActorName: "Boss", CreatedAt: ts(3)},
+		{FromStatus: nil, ToStatus: eventPermitRevoked, ActorKind: "admin", ActorName: "Boss", Note: "permit revoked", CreatedAt: ts(9)},
+	}
+	payments := []activityPayment{
+		{ID: uuid.New(), AmountCents: 72000, Method: "card", Status: "refunded", At: ts(5), RefundedAt: ts(7), RefundedByName: "Boss"},
+		{ID: uuid.New(), AmountCents: 1000, Method: "check", Status: "succeeded", Reference: "#555", At: ts(4), RecordedByName: "Boss"},
+	}
+	emails := []EmailRecordDTO{
+		{Kind: "status_granted", Subject: "Mooring permit application update", RecipientEmail: "jane@x", CreatedAt: ts(3).Add(time.Second)},
+	}
+	got := composeActivity(events, payments, nil, emails, false)
+
+	wantSummaries := []string{
+		"Permit revoked",                               // 09:00
+		"Refunded $720.00",                             // 07:00 (from the payment row)
+		"Paid $720.00 by card",                         // 05:00
+		"Harbormaster recorded a $10.00 check payment", // 04:00
+		"Mooring permit application update",            // 03:00:01 (email)
+		"Permit granted",                               // 03:00
+		"Application submitted",                        // 01:00
+	}
+	if len(got) != len(wantSummaries) {
+		t.Fatalf("got %d entries, want %d: %+v", len(got), len(wantSummaries), got)
+	}
+	for i, w := range wantSummaries {
+		if got[i].Summary != w {
+			t.Fatalf("entry %d: summary %q want %q", i, got[i].Summary, w)
+		}
+	}
+	if got[0].Kind != "audit" || got[0].ActorKind != "harbormaster" || got[0].ActorName != "Boss" || got[0].Detail != "" {
+		t.Fatalf("revoke entry: %+v", got[0])
+	}
+	if got[1].Kind != "refund" || got[1].Detail != "Returned to the original card" {
+		t.Fatalf("refund entry: %+v", got[1])
+	}
+	if got[2].Kind != "payment" || got[2].ActorKind != "applicant" {
+		t.Fatalf("card payment entry: %+v", got[2])
+	}
+	if got[3].ActorKind != "harbormaster" || got[3].Detail != "Reference #555" {
+		t.Fatalf("check payment entry: %+v", got[3])
+	}
+	if got[4].Kind != "email" || got[4].ActorKind != "system" || got[4].Detail != "Sent to jane@x" {
+		t.Fatalf("email entry (holder view carries no telemetry): %+v", got[4])
+	}
+	if got[5].Kind != "status" || got[6].Kind != "status" {
+		t.Fatalf("status entries: %+v %+v", got[5], got[6])
+	}
+}
+
+// Delivery telemetry is for the harbormaster only, exactly as on the workspace.
+func TestComposeActivityTelemetryIsAdminOnly(t *testing.T) {
+	d := ts(2)
+	rec := EmailRecordDTO{Kind: "invoice", Subject: "Invoice 2026-0001", RecipientEmail: "jane@x", CreatedAt: ts(1), DeliveredAt: &d, OpenCount: 2, ClickCount: 1}
+	holder := composeActivity(nil, nil, nil, []EmailRecordDTO{rec}, false)
+	admin := composeActivity(nil, nil, nil, []EmailRecordDTO{rec}, true)
+	if holder[0].Detail != "Sent to jane@x" {
+		t.Fatalf("holder detail: %q", holder[0].Detail)
+	}
+	if admin[0].Detail != "Sent to jane@x · Delivered · Opened ×2 · Link clicked" {
+		t.Fatalf("admin detail: %q", admin[0].Detail)
+	}
+	b := ts(3)
+	bounced := composeActivity(nil, nil, nil, []EmailRecordDTO{{Subject: "x", RecipientEmail: "jane@x", CreatedAt: ts(1), BouncedAt: &b}}, true)
+	if bounced[0].Detail != "Sent to jane@x · Bounced" {
+		t.Fatalf("bounced detail: %q", bounced[0].Detail)
+	}
+}
+
+// A card refund is recorded twice in the database (payment_refunds + the payment row) and
+// must show ONCE; an in-flight refund shows as in progress; a failed one is not shown; a
+// succeeded component on a payment that is not yet refunded is a partial.
+func TestComposeActivityRefundRows(t *testing.T) {
+	pid := uuid.New()
+	refundedPayment := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Status: "refunded", At: ts(1), RefundedAt: ts(4)}
+	refunds := []activityRefund{
+		{PaymentID: pid, AmountCents: 5000, Status: "succeeded", Source: "admin", At: ts(4)},
+		{PaymentID: pid, AmountCents: 5000, Status: "failed", Source: "admin", At: ts(2)},
+	}
+	got := composeActivity(nil, []activityPayment{refundedPayment}, refunds, nil, false)
+	if len(got) != 2 || got[0].Summary != "Refunded $50.00" || got[1].Summary != "Paid $50.00 by card" {
+		t.Fatalf("refunded payment must list one refund and one payment: %+v", got)
+	}
+
+	live := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Status: "succeeded", At: ts(1)}
+	inflight := composeActivity(nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 5000, Status: "pending", Source: "dashboard", At: ts(2)}}, nil, false)
+	if len(inflight) != 2 || inflight[0].Summary != "Refund of $50.00 in progress" || inflight[0].ActorKind != "system" || inflight[0].Detail != "Issued from the Stripe dashboard" {
+		t.Fatalf("in-flight refund: %+v", inflight)
+	}
+	partial := composeActivity(nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 1000, Status: "succeeded", Source: "dashboard", At: ts(2)}}, nil, false)
+	if len(partial) != 2 || partial[0].Summary != "Partial refund of $10.00" {
+		t.Fatalf("partial refund: %+v", partial)
+	}
+}
+
+// An offline refund has no payment_refunds row at all: the entry comes from the payment.
+func TestComposeActivityOfflineRefundComesFromThePayment(t *testing.T) {
+	p := activityPayment{ID: uuid.New(), AmountCents: 1000, Method: "cash", Status: "refunded", At: ts(1), RefundedAt: ts(2), RefundedByName: "Boss"}
+	got := composeActivity(nil, []activityPayment{p}, nil, nil, false)
+	if len(got) != 2 || got[0].Summary != "Refunded $10.00" || got[0].ActorKind != "harbormaster" || got[0].ActorName != "Boss" || got[0].Detail != "Recorded by the harbormaster's office" {
+		t.Fatalf("offline refund: %+v", got)
+	}
+}
+
+// An unknown status still reads as words, never as a database token.
+func TestStatusSentenceFallsBackToWords(t *testing.T) {
+	if got := statusSentence("some_new_state"); got != "Some new state" {
+		t.Fatalf("got %q", got)
+	}
+}
