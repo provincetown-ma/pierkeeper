@@ -9,56 +9,13 @@ import { money, paymentMethodLabel } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
 import { RecordThread } from "../record/RecordThread";
+import { RecordCard } from "../ui/RecordCard";
+import { myApplicationRecord, myPermitRecord, type MyRecord } from "../lib/myRecords";
+import type { components } from "@harbor/core";
 
-type Application = {
-  id: string;
-  kind: string;
-  status: string;
-  reference?: string;
-  note?: string;
-  proposedPoint?: string;
-  permitTypeName?: string;
-  waitlistPosition?: number | null;
-  waitlistSize?: number | null;
-  fieldValues?: Record<string, unknown>;
-};
-
-type Permit = {
-  id: string;
-  permitTypeId: string;
-  permitTypeName: string;
-  permitNumber?: string;
-  status: string;
-  periodStart?: string | null;
-  periodEnd?: string | null;
-  fieldValues?: Record<string, unknown>;
-  spotLabel?: string | null;
-  mooringId?: string | null;
-  conditional?: boolean;
-};
-
-type Charge = {
-  id: string;
-  kind: string;
-  description: string;
-  amountCents: number;
-  glCode: string;
-  invoiceId?: string | null;
-  status: string;
-  method?: string;
-  reference?: string;
-  paidAt?: string | null;
-  permitId?: string | null;
-  applicationId?: string | null;
-  cardBrand?: string | null;
-  cardLast4?: string | null;
-  createdAt: string;
-};
-
-const KIND_LABEL: Record<string, string> = {
-  point: "New mooring",
-  claim_existing: "Existing mooring",
-};
+type Application = components["schemas"]["Application"];
+type Permit = components["schemas"]["Permit"];
+type Charge = components["schemas"]["Charge"];
 
 function coords(geojson?: string): string {
   const p = parsePoint(geojson);
@@ -163,24 +120,9 @@ export default function MyApplications() {
                   <p className="font-semibold text-amber-900">Balance due: {money(balanceCents)}</p>
                   <p className="mt-0.5 text-sm text-amber-800">
                     {owedInvoices.length > 0
-                      ? "Pay by card from the invoice, or pay the harbormaster directly. Each fee shows under the permit or application it's for, below."
-                      : "Pay your harbormaster directly (check or cash); they'll mark it paid. Each fee shows under the permit or application it's for, below."}
+                      ? "Use the Pay button on each permit below to pay online, or pay the harbormaster directly."
+                      : "Pay your harbormaster directly (check or cash); they'll mark it paid."}
                   </p>
-                  {owedInvoices.length === 1 && (
-                    <Link
-                      to={`/invoices/${owedInvoices[0]}`}
-                      state={{ from: location.pathname + location.search }}
-                      className="mt-3 inline-block rounded-lg px-4 py-2 text-white text-sm font-medium"
-                      style={{ background: brand }}
-                    >
-                      Pay {money(balanceCents)}
-                    </Link>
-                  )}
-                  {owedInvoices.length > 1 && (
-                    <p className="mt-2 text-sm text-amber-900">
-                      You have {owedInvoices.length} unpaid invoices. Open each fee below to pay it.
-                    </p>
-                  )}
                 </div>
               );
             })()}
@@ -202,76 +144,70 @@ export default function MyApplications() {
             {/* Lifecycle, top to bottom: applications in progress → granted permits by state. */}
             {pending.length > 0 && (
               <section className="mb-8">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">In progress</h2>
-                <ul className="divide-y rounded-xl border bg-white">
-                  {pending.map((a) => (
-                    <li key={a.id} className="px-4 py-3">
-                      {a.status === "awaiting_applicant" && (
-                        <div className="mb-2 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
-                          The harbormaster requested more information — reply below.
-                        </div>
-                      )}
-                      <div className="flex justify-between items-center">
-                        <Link to={`/permits/${a.id}`} className="font-medium text-slate-800 hover:underline">
-                          {a.permitTypeName ?? "Mooring"}
-                        </Link>
-                        <StatusBadge status={a.status} />
-                      </div>
-                      <div className="mt-0.5 text-sm text-slate-500">
-                        {KIND_LABEL[a.kind] ?? a.kind}
-                        {a.reference ? ` · ${a.reference}` : ""}
-                      </div>
-                      <Link to={`/permits/${a.id}`} className="mt-1 inline-block text-sm underline" style={{ color: brand }}>
-                        View details →
-                      </Link>
-                      {a.status === "waitlisted" && (
-                        <div className="mt-2 flex items-center gap-2 text-sm">
-                          <span className="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-xs font-semibold">Waitlisted</span>
-                          <span className="text-slate-600">
-                            #{a.waitlistPosition ?? "—"} of {a.waitlistSize ?? "—"}
-                            {a.permitTypeName ? ` for ${a.permitTypeName}` : ""}
-                          </span>
-                        </div>
-                      )}
-                      {a.status === "offered" && (
-                        <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-300 p-3 text-sm">
-                          <div className="font-medium text-emerald-900">A spot is available for you{a.permitTypeName ? ` (${a.permitTypeName})` : ""}.</div>
-                          <div className="mt-0.5 text-emerald-800">Accept it now, or decline and choose whether to keep your place on the waitlist.</div>
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            <button onClick={() => void respondOffer(a, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
-                            <button onClick={() => void respondOffer(a, "stay")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
-                            <button onClick={() => void respondOffer(a, "leave")} className="rounded border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
-                          </div>
-                        </div>
-                      )}
-                      {a.status === "proposed" && (
-                        <div className="mt-2 rounded-lg bg-sky-50 border border-sky-200 p-3 text-sm">
-                          <div className="text-slate-700">The harbor master proposed a location{coords(a.proposedPoint) ? ` at ${coords(a.proposedPoint)}` : ""}.</div>
-                          <div className="mt-2 flex gap-2">
-                            <button onClick={() => void respond(a.id, "accept")} className="rounded px-3 py-1.5 text-white text-sm" style={{ background: brand }}>Accept</button>
-                            <button onClick={() => void respond(a.id, "decline")} className="rounded border px-3 py-1.5 text-sm text-slate-600">Decline</button>
-                          </div>
-                        </div>
-                      )}
-                      <ChargeLines charges={chargesForApp(a.id)} />
-                      <RecordThread
-                        applicationId={a.id}
-                        emphasize={a.status === "awaiting_applicant"}
-                        onPosted={() => void load()}
-                      />
-                    </li>
-                  ))}
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">In progress</h2>
+                <ul className="space-y-3">
+                  {pending.map((a) => {
+                    const mr = myApplicationRecord(a, chargesForApp(a.id));
+                    return (
+                      <RecordCard
+                        key={a.id}
+                        record={mr.record}
+                        brand={brand}
+                        mode="personal"
+                        needsAction={mr.needsAction}
+                        actions={
+                          <>
+                            {a.status === "offered" && (
+                              <>
+                                <button onClick={() => void respondOffer(a, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
+                                <button onClick={() => void respondOffer(a, "stay")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
+                                <button onClick={() => void respondOffer(a, "leave")} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
+                              </>
+                            )}
+                            {a.status === "proposed" && (
+                              <>
+                                <button onClick={() => void respond(a.id, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
+                                <button onClick={() => void respond(a.id, "decline")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+                              </>
+                            )}
+                            <PayButton mr={mr} brand={brand} />
+                          </>
+                        }
+                        footer={
+                          <RecordThread
+                            applicationId={a.id}
+                            emphasize={a.status === "awaiting_applicant"}
+                            onPosted={() => void load()}
+                          />
+                        }
+                      >
+                        {a.status === "proposed" && coords(a.proposedPoint) && (
+                          <p className="mt-1 text-sm text-slate-500">Proposed location: {coords(a.proposedPoint)}</p>
+                        )}
+                      </RecordCard>
+                    );
+                  })}
                 </ul>
               </section>
             )}
 
             {permitGroups(permits).map(({ status, label, items }) => (
               <section key={status} className="mb-8">
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">{label} permits</h2>
-                <ul className="divide-y rounded-xl border bg-white">
-                  {items.map((p) => (
-                    <PermitRow key={p.id} permit={p} charges={chargesForPermit(p.id)} />
-                  ))}
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">{label} permits</h2>
+                <ul className="space-y-3">
+                  {items.map((p) => {
+                    const mr = myPermitRecord(p, chargesForPermit(p.id));
+                    return (
+                      <RecordCard
+                        key={p.id}
+                        record={mr.record}
+                        brand={brand}
+                        mode="personal"
+                        needsAction={mr.needsAction}
+                        actions={mr.payInvoiceId ? <PayButton mr={mr} brand={brand} /> : undefined}
+                      />
+                    );
+                  })}
                 </ul>
               </section>
             ))}
@@ -319,36 +255,19 @@ function permitGroups(permits: Permit[]): { status: string; label: string; items
   }));
 }
 
-// PermitRow is one permit line (→ its show page) plus any fees owed/paid on it, shared across the
-// status sections. The fees sit outside the row Link so they read as their own block.
-function PermitRow({ permit: p, charges }: { permit: Permit; charges: Charge[] }) {
+// PayButton opens the record's invoice to pay what is owed. The invoice page offers a way back.
+function PayButton({ mr, brand }: { mr: MyRecord; brand: string }) {
+  const location = useLocation();
+  if (!mr.payInvoiceId || mr.record.balanceCents <= 0) return null;
   return (
-    <li>
-      <Link to={`/permits/${p.permitNumber || p.id}`} className="block px-4 py-3 hover:bg-slate-50">
-        <div className="flex justify-between items-center gap-2">
-          <span className="font-medium text-slate-800">{p.permitTypeName}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            {p.conditional && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                Conditional
-              </span>
-            )}
-            <PermitStatusBadge status={p.status} />
-            <span className="text-slate-400" aria-hidden>→</span>
-          </div>
-        </div>
-        <div className="mt-1 text-sm text-slate-500 space-x-3">
-          {p.permitNumber ? <span>Permit #{p.permitNumber}</span> : <span className="text-slate-400">Permit # pending</span>}
-          <span>{p.periodStart || p.periodEnd ? `${p.periodStart ?? "—"} – ${p.periodEnd ?? "—"}` : "—"}</span>
-          {p.spotLabel && <span>{p.spotLabel}</span>}
-        </div>
-      </Link>
-      {charges.length > 0 && (
-        <div className="px-4 pb-3">
-          <ChargeLines charges={charges} />
-        </div>
-      )}
-    </li>
+    <Link
+      to={`/invoices/${mr.payInvoiceId}`}
+      state={{ from: location.pathname + location.search }}
+      className="rounded-lg px-3 py-1.5 text-sm font-medium text-white"
+      style={{ background: brand }}
+    >
+      Pay {money(mr.record.balanceCents)}
+    </Link>
   );
 }
 

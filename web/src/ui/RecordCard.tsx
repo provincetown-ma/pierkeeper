@@ -21,46 +21,56 @@ export function PaymentBadge({ state, balanceCents }: { state?: string; balanceC
 }
 
 // RecordCard is the ONE card for a permit record at every stage: an application in review,
-// an approved permit, a rejected or revoked one. The queue and the Permits tab both render
-// it, so a record looks the same wherever the harbormaster meets it. The whole card links
-// to the record's one page (a stretched link covers it). `actions` sit above that link, so
-// buttons and inputs act without navigating. `children` adds details below the next step.
+// an approved permit, a rejected or revoked one. The admin console (queue, Permits tab) and the
+// person's own My permits page both render it, so a record looks the same everywhere.
+//   mode "admin"    — the heading is the person; the type and numbers are below it.
+//   mode "personal" — the person is the reader, so the heading is the permit type.
+// The whole card links to the record's page (a stretched link covers it). `actions` and
+// `footer` sit above that link, so buttons, inputs and a thread act without navigating;
+// `children` adds read-only details below the next step.
 export function RecordCard({
   record,
   brand,
+  mode = "admin",
   needsAction = false,
   actions,
+  footer,
   children,
 }: {
   record: HMRecord;
   brand: string;
+  mode?: "admin" | "personal";
   needsAction?: boolean;
   actions?: ReactNode;
+  footer?: ReactNode;
   children?: ReactNode;
 }) {
   const r = record;
   const pendingNumber = r.statusKind === "permit" && r.status === "active" && !r.permitNumber;
+  const personal = mode === "personal";
+  const facts = [
+    personal ? null : r.typeName,
+    r.reference,
+    r.permitNumber ? `Permit #${r.permitNumber}` : personal && pendingNumber ? "Permit # pending" : null,
+    r.period,
+    r.spotLabel,
+  ].filter(Boolean);
+  const name = personal ? r.typeName : r.who;
   return (
-    <li className="relative rounded-xl border bg-white p-4 hover:border-slate-300 hover:shadow-sm">
+    <li className="relative rounded-xl border bg-white p-4 shadow-sm hover:border-slate-300 hover:shadow">
       <Link
         to={r.href}
-        aria-label={`Open ${r.typeName} ${r.permitNumber || r.reference || ""} for ${r.who}`.replace(/\s+/g, " ")}
+        aria-label={`Open ${r.typeName} ${r.permitNumber || r.reference || ""}${personal ? "" : ` for ${r.who}`}`.replace(/\s+/g, " ").trim()}
         className="absolute inset-0 rounded-xl"
       />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-medium text-slate-800">{r.who}</div>
-          <div className="text-xs text-slate-400">
-            {r.typeName}
-            {r.reference ? ` · ${r.reference}` : ""}
-            {r.permitNumber ? ` · Permit #${r.permitNumber}` : ""}
-            {r.period ? ` · ${r.period}` : ""}
-            {r.spotLabel ? ` · ${r.spotLabel}` : ""}
-          </div>
+          <div className={personal ? "text-base font-semibold text-slate-900" : "font-medium text-slate-800"}>{name}</div>
+          {facts.length > 0 && <div className={personal ? "mt-0.5 text-sm text-slate-500" : "text-xs text-slate-400"}>{facts.join(" · ")}</div>}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {r.statusKind === "permit" ? <PermitStatusBadge status={r.status} /> : <StatusBadge status={r.status} />}
-          {pendingNumber && (
+          {pendingNumber && !personal && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Pending #</span>
           )}
           {r.conditional && (
@@ -72,15 +82,19 @@ export function RecordCard({
 
       <FeeLine record={r} />
 
-      <div
-        className={`mt-2 text-sm font-medium ${needsAction ? "" : "text-slate-600"}`}
-        style={needsAction ? { color: brand } : undefined}
-      >
-        {needsAction ? "Next: " : ""}
-        {r.next}
-      </div>
+      {r.next && (
+        <div
+          className={`mt-2 text-sm font-medium ${needsAction ? "" : "text-slate-600"}`}
+          style={needsAction ? { color: brand } : undefined}
+        >
+          {needsAction && !personal ? "Next: " : ""}
+          {r.next}
+        </div>
+      )}
 
       {children}
+
+      {footer && <div className="relative z-10">{footer}</div>}
 
       {/* The actions row wraps, so an ActionMenu (basis-full) opens on its own line, inside
           the card, and pushes the card taller rather than floating over its neighbors. */}

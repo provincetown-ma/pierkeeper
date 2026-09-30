@@ -65,7 +65,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
 
     // The amber "requested more information" highlight.
     expect(
-      await screen.findByText(/requested more information/i),
+      await screen.findByText(/asked for more information/i),
     ).toBeInTheDocument();
 
     // The HM's message renders (role label + author + body) — loaded via a
@@ -122,7 +122,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
 
     const { user } = renderWithProviders(<MyApplications />, { route: "/applications" });
 
-    await screen.findByText(/requested more information/i);
+    await screen.findByText(/asked for more information/i);
     const threadAfterLoad = threadCalls;
 
     await user.type(
@@ -154,7 +154,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
     });
 
     await screen.findByText("Mooring permit");
-    expect(screen.queryByText(/requested more information/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/asked for more information/i)).not.toBeInTheDocument();
   });
 
   it("shows the complete-your-profile prompt + a Conditional badge for a conditional permit", async () => {
@@ -274,7 +274,8 @@ describe("MyApplications — clickable records (follow-up)", () => {
       apps: [{ id: "a-sub", kind: "point", status: "submitted", reference: "2026-0010", permitTypeName: "Mooring permit" }],
       messages: { "a-sub": [] },
     });
-    const view = await screen.findByRole("link", { name: /View details/i });
+    // The whole card is the link to the record's own (personal) page.
+    const view = await screen.findByRole("link", { name: "Open Mooring permit 2026-0010" });
     expect(view).toHaveAttribute("href", "/permits/a-sub");
   });
 
@@ -300,7 +301,7 @@ describe("MyApplications — clickable records (follow-up)", () => {
     expect(screen.queryByText(/My permits \(granted\)/)).not.toBeInTheDocument();
   });
 
-  it("shows the balance-due banner and a permit's fee inline under that permit", async () => {
+  it("shows the balance-due banner and the permit's money on its own card", async () => {
     server.use(
       http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
       http.get("*/api/v1/permits/mine", () =>
@@ -319,9 +320,13 @@ describe("MyApplications — clickable records (follow-up)", () => {
     );
     renderWithProviders(<MyApplications />, { route: "/applications" });
     expect(await screen.findByText(/Balance due: \$50\.00/)).toBeInTheDocument();
-    // the fee renders inline (in the Active permits section, under the permit) — no separate
-    // "Other charges" group since it's attached to a shown permit.
-    expect(screen.getByText("Mooring permit fee")).toBeInTheDocument();
+    // The card states the money as one summary (not a list of lines) — no separate "Other
+    // charges" group since the fee belongs to a shown permit.
+    const card = screen.getByRole("link", { name: "Open Mooring permit M-1" }).closest("li") as HTMLElement;
+    expect(within(card).getByText("$50.00 due")).toBeInTheDocument();
+    expect(within(card).getByText("Fee $50.00")).toBeInTheDocument();
+    expect(within(card).getByText("Pay $50.00 to settle this permit.")).toBeInTheDocument();
+    expect(screen.queryByText("Mooring permit fee")).not.toBeInTheDocument();
     expect(screen.queryByText("Other charges")).not.toBeInTheDocument();
   });
 
@@ -402,13 +407,10 @@ describe("MyApplications — clickable records (follow-up)", () => {
     );
     renderWithProviders(<MyApplications />, { route: "/applications" });
 
-    // A primary action on the banner, because one invoice covers the whole balance.
+    // The permit's own card carries the Pay button to its invoice.
     const pay = await screen.findByRole("link", { name: /pay \$50\.00/i });
     expect(pay).toHaveAttribute("href", "/invoices/inv-1");
-
-    // And the fee listed under the permit reaches the same invoice.
-    const feeLinks = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/invoices/inv-1");
-    expect(feeLinks.length).toBeGreaterThan(1);
+    expect(pay.closest("li")).toHaveTextContent("Dock Box");
 
     // The copy no longer claims cash or cheque is the only route.
     expect(screen.queryByText(/pay your harbormaster directly \(check or cash\); they'll mark it paid\. Each fee/i)).toBeNull();

@@ -1,5 +1,6 @@
 import type { components } from "@harbor/core";
 import { queueLane, type QueueLane } from "./queueLane";
+import { formatPeriod } from "./format";
 
 type QueueApp = components["schemas"]["QueueApplication"];
 type Permit = components["schemas"]["Permit"];
@@ -117,7 +118,7 @@ function permitYear(p: Permit): string | null {
 
 function periodLabel(p: Permit): string | undefined {
   if (!p.periodStart && !p.periodEnd) return undefined;
-  return `${p.periodStart ?? "—"} → ${p.periodEnd ?? "No expiry"}`;
+  return formatPeriod(p.periodStart, p.periodEnd);
 }
 
 // The Permits tab's status filter. Each facet names the records it matches.

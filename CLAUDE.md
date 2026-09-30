@@ -1704,10 +1704,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   **permits grouped by status into per-state sections** (`permitGroups` → "Active/Expired/Revoked
   permits", each a whole-row `Link` to `/permits/{number||id}`), then an **"Other charges"**
   catch-all (fees not tied to a shown item, linkified), else a single empty state →
-  `/apply`. **Fees are shown inline** under the permit/application they belong to (`ChargeLines`,
-  matched by `permitId`/`applicationId`) so paying is part of the lifecycle, not a separate ledger.
-  Each in-progress application still shows its `permitTypeName` (any permit type) alongside
-  kind/status, a "View details →" link, and the counter-proposal accept/decline UI. **Waitlist UI (Slice 2, C1 — built):**
+  `/apply`. **Every application and permit is its own `RecordCard`** (the admin console's card,
+  `mode="personal"`: the heading is the permit type, not the person; spaced cards, not one
+  bordered list), built by `web/src/lib/myRecords.ts` (`myApplicationRecord`/`myPermitRecord`,
+  pure + unit-tested) from the record's own charges: one **payment badge** + a **fee line**
+  (part-payments summed; the card processing fee and refunded/void lines excluded;
+  `paymentStateForCharges` mirrors the server's `billing.StatusForLines`), a **"next" line in the
+  holder's words** (brand-colored when they must act), and a **Pay $X** button to the invoice
+  when something is owed. Offer/proposal Accept/Decline sit in the card's `actions`, the thread in
+  its `footer` (both above the whole-card link). The per-line fee list is gone from these cards —
+  the record page and the invoice hold the detail; `ChargeLines` now renders only "Other charges"
+  (fees not tied to a shown item).
+  Each in-progress application card shows its `permitTypeName` (any permit type), status, and the
+  counter-proposal accept/decline UI; the whole card links to `/permits/{id}`. **Waitlist UI (Slice 2, C1 — built):**
   a `waitlisted` app shows a violet "Waitlisted — #{waitlistPosition} of {waitlistSize}"
   line; an `offered` app renders a highlighted emerald offer card with three actions —
   **Accept** (`POST /applications/{id}/accept-offer`; message branches on `kind`: mooring →
