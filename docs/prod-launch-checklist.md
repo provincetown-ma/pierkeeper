@@ -385,6 +385,14 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       without bank payments, "Pay by bank" is disabled with its reason and card is selected.
       Choose bank, then **Change payment method** → card: the Stripe form shows the card fee line.
 
+- [ ] **The result shows on the invoice.** From a permit page, click "Open the invoice to pay
+      online"; the invoice has "← Back to your permit". Pay part of it by bank. The page stays
+      on the invoice, the form closes, and a box reads "Bank payment received. $X." and "It
+      clears in up to 4 business days." The invoice shows the payment and the new balance at
+      once. × removes the box. Nowhere does the page say "You do not need to pay again."
+      Pay by card: the box reads "Payment received. $X." **Cancel payment** closes the form on
+      the invoice.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

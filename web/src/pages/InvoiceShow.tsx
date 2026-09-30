@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -12,6 +12,9 @@ import { InvoicePayment } from "../ui/InvoicePayment";
 import { PaymentMethodChooser, type PaymentMethod } from "../ui/PaymentMethodChooser";
 import { serverMessage } from "../lib/apiCall";
 import { ChargeStatusBadge } from "./MyApplications";
+import { CheckoutResult } from "../ui/CheckoutResult";
+import { useCheckoutStatus } from "../lib/useCheckoutStatus";
+import { backLabel, fromState } from "../lib/checkoutReturn";
 
 type Invoice = components["schemas"]["Invoice"];
 
@@ -52,6 +55,12 @@ export default function InvoiceShow() {
   // choosing holds the amount being priced (undefined = the whole balance).
   const [choosing, setChoosing] = useState<{ amountCents?: number } | null>(null);
   const [method, setMethod] = useState<PaymentMethod | undefined>(undefined);
+  // The page the payer came from (the permit page, My permits), passed as link state.
+  const location = useLocation();
+  const from = fromState(location.state);
+  // A payment made in the page: the result shows here until the payer dismisses it.
+  const [resultSession, setResultSession] = useState<string | null>(null);
+  const result = useCheckoutStatus(resultSession);
 
   useEffect(() => {
     if (!id) return;
@@ -59,6 +68,7 @@ export default function InvoiceShow() {
     setCheckout(null);
     setChoosing(null);
     setMethod(undefined);
+    setResultSession(null);
     setLoaded(false);
     setNotFound(false);
     void api.GET("/invoices/{id}", { params: { path: { id } } }).then(({ data, response }) => {
@@ -72,6 +82,41 @@ export default function InvoiceShow() {
     });
     return () => { active = false; };
   }, [id]);
+
+  // A quiet reload: keeps the page on screen and shows the new payment and balance.
+  const refresh = useCallback(async () => {
+    if (!id) return;
+    const { data, response } = await api.GET("/invoices/{id}", { params: { path: { id } } });
+    if (activeInvoiceId.current === id && response.ok && data) setInvoice(data);
+  }, [id]);
+
+  // Reload the invoice once the payment result is known.
+  const outcome = result.outcome;
+  useEffect(() => {
+    if (outcome === "idle" || outcome === "checking") return;
+    void refresh();
+  }, [outcome, refresh]);
+
+  async function cancelPayment() {
+    if (!id) return;
+    const { error, response } = await api.POST("/checkout/cancel", { body: { invoiceId: id } });
+    if (activeInvoiceId.current !== id) return;
+    if (!response.ok) {
+      flash.error(serverMessage(error) ?? "We couldn't confirm that cancellation. Refresh the invoice before you try again.");
+      return;
+    }
+    setCheckout(null);
+    setChoosing(null);
+    flash.info("Payment canceled. Nothing was charged.");
+  }
+
+  function paymentDone(sessionId: string) {
+    setCheckout(null);
+    setChoosing(null);
+    setPartOpen(false);
+    setPartDollars("");
+    setResultSession(sessionId);
+  }
 
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
 
@@ -103,7 +148,7 @@ export default function InvoiceShow() {
   return (
     <PageShell
       title={invoice ? `Invoice ${invoice.reference}` : "Invoice"}
-      backLink={{ to: "/applications", label: "Back to my permits & applications" }}
+      backLink={from ? { to: from, label: backLabel(from) } : { to: "/applications", label: "Back to my permits & applications" }}
       maxWidth="max-w-2xl"
     >
       {!loaded ? (
@@ -127,6 +172,21 @@ export default function InvoiceShow() {
             </div>
           </div>
           <div className="p-6 space-y-4">
+            {resultSession && result.outcome !== "idle" && (
+              <div role="status" aria-label="Payment result" className="flex items-start justify-between gap-3 rounded-lg border bg-slate-50 p-4 text-sm">
+                <div className="space-y-1">
+                  <CheckoutResult outcome={result.outcome} amountCents={result.amountCents} />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  className="shrink-0 rounded px-2 text-lg leading-none text-slate-500 hover:text-slate-800"
+                  onClick={() => setResultSession(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
             {invoice.memo && <p className="text-sm text-slate-600">{invoice.memo}</p>}
             <ul className="divide-y">
               {lines.map((c) => (
@@ -148,14 +208,14 @@ export default function InvoiceShow() {
               <span className="font-semibold text-slate-800">Total</span>
               <span className="font-semibold tabular-nums">{money(invoice.totalCents)}</span>
             </div>
-            {/* A bank payment counts as paid now but takes days to clear. Say so, so the
-                holder does not pay twice. */}
+            {/* A bank payment takes days to clear. Say so, so the holder knows the
+                payment is on its way. */}
             {(invoice.payments ?? [])
               .filter((p) => p.status === "processing")
               .map((p) => (
                 <p key={p.id} role="status" className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
                   Bank payment clearing — started {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : "recently"}. Usually up
-                  to 4 business days. You do not need to pay again.
+                  to 4 business days.
                 </p>
               ))}
             {invoice.status === "void" ? (
@@ -168,7 +228,13 @@ export default function InvoiceShow() {
                     <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setCheckout(null)}>
                       Change payment method
                     </button>
-                    <InvoicePayment key={checkout.sessionId} session={checkout} invoiceId={id} />
+                    <InvoicePayment
+                      key={checkout.sessionId}
+                      session={checkout}
+                      returnTo={from ?? `/invoices/${id}`}
+                      onDone={paymentDone}
+                      onCancel={cancelPayment}
+                    />
                   </div>
                 ) : invoice.payable && id && (
                   <div className="space-y-2">

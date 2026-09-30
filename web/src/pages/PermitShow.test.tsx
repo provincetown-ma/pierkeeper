@@ -4,6 +4,13 @@ import userEvent from "@testing-library/user-event";
 import PermitShow from "./PermitShow";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
+import { useLocation } from "react-router-dom";
+
+// Shows the router state an invoice link passed, so a test can read it.
+function InvoiceStateProbe() {
+  const location = useLocation();
+  return <p>Invoice from {(location.state as { from?: string } | null)?.from ?? "nowhere"}</p>;
+}
 
 const PERMIT_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -96,6 +103,26 @@ describe("PermitShow", () => {
     expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
     expect(screen.getByText("#KAYAK-1")).toBeInTheDocument();
+  });
+
+  it("links an owed fee to its invoice, and tells the invoice to come back to this permit", async () => {
+    const view = { ...grantedView, charges: [{ ...grantedView.charges[0], invoiceId: "inv-5" }] };
+    server.use(
+      http.get("*/api/v1/permits/view/KAYAK-1", () => HttpResponse.json(view)),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json([])),
+    );
+    const { user } = renderWithProviders(<></>, {
+      route: "/permits/KAYAK-1",
+      routes: [
+        { path: "/permits/:key", element: <PermitShow /> },
+        { path: "/invoices/:id", element: <InvoiceStateProbe /> },
+      ],
+    });
+    const link = await screen.findByRole("link", { name: "Open the invoice to pay online" });
+    expect(link).toHaveAttribute("href", "/invoices/inv-5");
+    await user.click(link);
+    expect(await screen.findByText("Invoice from /permits/KAYAK-1")).toBeInTheDocument();
   });
 
   it("renders a granted permit: number, status, period, vessel, owner, approver and charges", async () => {

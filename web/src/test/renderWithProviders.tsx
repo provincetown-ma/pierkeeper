@@ -12,6 +12,8 @@ export { screen, waitFor, within } from "@testing-library/react";
 type Options = {
   /** Initial router location (default "/"). */
   route?: string;
+  /** Router location state for the initial entry (e.g. { from: "/permits/P-1" }). */
+  state?: unknown;
   /** If set, mount `ui` at this route path (so `useParams`/route matching work). */
   path?: string;
   /** Apex/platform context: GET /tenant resolves to no tenant (404). */
@@ -58,11 +60,15 @@ export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
     routed = ui;
   }
 
+  const route = opts.route ?? "/";
+  const [pathname, query] = route.split("?");
+  const entry = opts.state === undefined ? route : { pathname, search: query ? `?${query}` : "", state: opts.state };
+
   const node = (
     <FlashProvider>
       <TenantThemeProvider>
         <AuthProvider>
-          <MemoryRouter initialEntries={[opts.route ?? "/"]}>
+          <MemoryRouter initialEntries={[entry]}>
             {routed}
           </MemoryRouter>
         </AuthProvider>

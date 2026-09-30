@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
@@ -68,6 +68,7 @@ function coords(geojson?: string): string {
 export default function MyApplications() {
   usePageTitle("My permits & applications");
   const brand = useBrand();
+  const location = useLocation();
   const flash = useFlash();
   const [apps, setApps] = useState<Application[]>([]);
   const [permits, setPermits] = useState<Permit[]>([]);
@@ -168,6 +169,7 @@ export default function MyApplications() {
                   {owedInvoices.length === 1 && (
                     <Link
                       to={`/invoices/${owedInvoices[0]}`}
+                      state={{ from: location.pathname + location.search }}
                       className="mt-3 inline-block rounded-lg px-4 py-2 text-white text-sm font-medium"
                       style={{ background: brand }}
                     >
@@ -354,6 +356,8 @@ function PermitRow({ permit: p, charges }: { permit: Permit; charges: Charge[] }
 // each permit/application card and for the catch-all "Other charges" group (linkify=true makes
 // each line clickable through to the record it's for).
 function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?: boolean }) {
+  // The invoice page offers a way back here.
+  const location = useLocation();
   if (charges.length === 0) return null;
   return (
     <ul className="mt-2 rounded-lg border bg-slate-50 divide-y">
@@ -395,7 +399,13 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
         return (
           <li key={c.id}>
             {target ? (
-              <Link to={target} className="block px-3 py-2 hover:bg-slate-100">{body}</Link>
+              <Link
+                to={target}
+                state={target.startsWith("/invoices/") ? { from: location.pathname + location.search } : undefined}
+                className="block px-3 py-2 hover:bg-slate-100"
+              >
+                {body}
+              </Link>
             ) : (
               <div className="px-3 py-2">{body}</div>
             )}

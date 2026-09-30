@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import InvoiceShow from "./InvoiceShow";
-import CheckoutReturn from "./CheckoutReturn";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 const stripeMocks = vi.hoisted(() => ({
@@ -112,7 +111,7 @@ describe("InvoiceShow", () => {
     expect((await screen.findAllByText("Paid by Visa •••• 4242")).length).toBe(2);
   });
 
-  it("tells the holder a bank payment is clearing and they need not pay again", async () => {
+  it("tells the holder a bank payment is clearing, without saying nothing more is due", async () => {
     server.use(http.get("*/api/v1/invoices/inv-2", () => HttpResponse.json({
       ...paidInvoice,
       charges: paidInvoice.charges.map((c) => ({ ...c, method: "us_bank_account", cardBrand: "us_bank_account", cardLast4: "6789" })),
@@ -125,8 +124,9 @@ describe("InvoiceShow", () => {
     renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-2", path: "/invoices/:id" });
     const started = new Date("2026-09-20T12:00:00Z").toLocaleDateString();
     expect(await screen.findByText(/^Bank payment clearing/)).toHaveTextContent(
-      `Bank payment clearing — started ${started}. Usually up to 4 business days. You do not need to pay again.`,
+      `Bank payment clearing — started ${started}. Usually up to 4 business days.`,
     );
+    expect(screen.queryByText(/need to pay again/i)).toBeNull();
     expect(screen.getAllByText("Paid by Bank •••• 6789")).toHaveLength(2);
   });
 
@@ -141,15 +141,23 @@ describe("InvoiceShow", () => {
     expect(screen.getByRole("link", { name: "My permits & applications" })).toBeInTheDocument();
   });
 
-  it("embeds payment on the invoice, shows the final fee-inclusive total, and confirms without a hosted redirect", async () => {
+  it("embeds payment on the invoice, and shows the card result on the invoice after confirm", async () => {
+    let gets = 0;
     server.use(
-      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      http.get("*/api/v1/invoices/inv-1", () => {
+        gets += 1;
+        return HttpResponse.json(gets === 1 ? openInvoice : { ...paidInvoice, id: "inv-1", reference: "2026-0042" });
+      }),
       optionsHandler(),
       http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
+      http.get("*/api/v1/checkout/status", ({ request }) => {
+        expect(new URL(request.url).searchParams.get("session")).toBe("cs_1");
+        return HttpResponse.json({ status: "succeeded", amountCents: 41200, invoiceId: "inv-1" });
+      }),
     );
     const { user } = renderWithProviders(<InvoiceShow />, {
       route: "/invoices/inv-1",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Confirming receipt</p> }],
+      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
     });
     await payByCard(user);
     expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
@@ -158,7 +166,78 @@ describe("InvoiceShow", () => {
     expect(screen.getByText("Card convenience fee")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Pay $412.00" }));
     expect(stripeMocks.confirm).toHaveBeenCalledWith({ redirect: "if_required" });
-    expect(await screen.findByText("Confirming receipt")).toBeInTheDocument();
+    expect(await screen.findByText("Payment received. $412.00.")).toBeInTheDocument();
+    expect(screen.queryByText("Left the invoice")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Pay invoice" })).toBeNull();
+    // The invoice reloads and shows it settled.
+    expect(await screen.findByText(/settled/i)).toBeInTheDocument();
+  });
+
+  it("shows a part-payment by bank on the invoice with the new balance, and the payer can dismiss it", async () => {
+    let gets = 0;
+    let savedAtConfirm: string | null = "unset";
+    stripeMocks.confirm.mockImplementationOnce(async () => {
+      savedAtConfirm = sessionStorage.getItem("harbor.checkoutReturnTo");
+      return { type: "success" };
+    });
+    const afterPart = {
+      ...openInvoice,
+      balanceCents: 36572,
+      charges: [
+        { ...openInvoice.charges[0], amountCents: 31572 },
+        { id: "c1p", kind: "permit_fee", description: "Dock slip permit", amountCents: 3428, glCode: "7300-DOCK", status: "paid", method: "us_bank_account", cardBrand: "us_bank_account", cardLast4: "6789", createdAt: "2026-09-18T12:00:00Z" },
+        openInvoice.charges[1],
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => {
+        gets += 1;
+        return HttpResponse.json(gets === 1 ? openInvoice : afterPart);
+      }),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ ...session, sessionId: "cs_bank" })),
+      http.get("*/api/v1/checkout/status", () => HttpResponse.json({ status: "processing", amountCents: 3428, invoiceId: "inv-1" })),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, {
+      route: "/invoices/inv-1",
+      path: "/invoices/:id",
+      state: { from: "/permits/P-7" },
+    });
+    await user.click(await screen.findByRole("button", { name: /pay part of the balance instead/i }));
+    await user.type(screen.getByRole("textbox", { name: "Amount to pay now" }), "34.28");
+    await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
+    await user.click(await screen.findByRole("radio", { name: /pay by bank/i }));
+    await user.click(screen.getByRole("button", { name: "Continue to payment" }));
+    await user.click(await screen.findByRole("button", { name: "Pay $412.00" }));
+
+    const notice = await screen.findByRole("status", { name: "Payment result" });
+    await waitFor(() => expect(notice).toHaveTextContent("Bank payment received. $34.28."));
+    expect(notice).toHaveTextContent("It clears in up to 4 business days.");
+    expect(screen.queryByText(/need to pay again/i)).toBeNull();
+    // Stripe could have left the page, so the return path was saved before confirm.
+    expect(savedAtConfirm).toBe("/permits/P-7");
+    // The payment finished in the page, so the saved path is gone.
+    expect(sessionStorage.getItem("harbor.checkoutReturnTo")).toBeNull();
+    // The invoice reloads with the payment and the remaining balance.
+    expect(await screen.findByText("Balance due: $365.72")).toBeInTheDocument();
+    expect(screen.getByText("Paid by Bank •••• 6789")).toBeInTheDocument();
+    expect(gets).toBe(2);
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status", { name: "Payment result" })).toBeNull();
+    expect(screen.getByText("Balance due: $365.72")).toBeInTheDocument();
+  });
+
+  it("links back to the page the payer came from", async () => {
+    server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
+    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id", state: { from: "/permits/P-7" } });
+    expect(await screen.findByRole("link", { name: /back to your permit/i })).toHaveAttribute("href", "/permits/P-7");
+  });
+
+  it("links back to My permits when the payer came from nowhere known", async () => {
+    server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
+    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    expect(await screen.findByRole("link", { name: /back to my permits & applications/i })).toHaveAttribute("href", "/applications");
   });
 
   it("lets the boater pay part of the balance online, and shows the server's reason for a bad amount", async () => {
@@ -266,7 +345,7 @@ describe("InvoiceShow", () => {
     expect(screen.getByRole("button", { name: "Pay $412.00" })).toBeEnabled();
   });
 
-  it("cancels the invoice payment through Harbor Master", async () => {
+  it("cancels the invoice payment in place", async () => {
     let canceledInvoice: unknown;
     server.use(
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
@@ -276,12 +355,29 @@ describe("InvoiceShow", () => {
     );
     const { user } = renderWithProviders(<InvoiceShow />, {
       route: "/invoices/inv-1",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <CheckoutReturn /> }],
+      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
     });
     await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
-    expect(await screen.findByText("Payment canceled.")).toBeInTheDocument();
+    expect(await screen.findByText("Payment canceled. Nothing was charged.")).toBeInTheDocument();
     expect(canceledInvoice).toEqual({ invoiceId: "inv-1" });
+    expect(screen.queryByRole("region", { name: "Pay invoice" })).toBeNull();
+    expect(screen.queryByText("Left the invoice")).toBeNull();
+    expect(screen.getByRole("button", { name: /pay \$400\.00 online/i })).toBeInTheDocument();
+  });
+
+  it("keeps the payment form open and shows the server's reason when a cancel fails", async () => {
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      optionsHandler(),
+      http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
+      http.post("*/api/v1/checkout/cancel", () => HttpResponse.json({ message: "Stripe did not confirm the cancellation." }, { status: 409 })),
+    );
+    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    await payByCard(user);
+    await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
+    expect(await screen.findByText("Stripe did not confirm the cancellation.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
   });
 
   it("hides Pay online when the harbor can't accept cards", async () => {

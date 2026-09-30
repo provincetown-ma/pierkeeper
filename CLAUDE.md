@@ -2822,15 +2822,16 @@ Slice 3b (cart, instant-purchase types,
     (brand `us_bank_account`, the account's last four); `FakeProvider.SetBankPayment` fakes it.
     The details are recorded after the processing settlement too, and the startup fill is
     `ListOnlinePaymentsMissingDetails` (processing, succeeded or refunded online payments).
-  - `CheckoutStatus.status` gained `processing`; `/checkout/return` then says "Bank payment
-    received … It counts as paid now and clears in up to 4 business days." and stops polling.
+  - `CheckoutStatus.status` gained `processing`; the payment result then says "Bank payment
+    received. $X." + "It clears in up to 4 business days." and polling stops. **Never write
+    "You do not need to pay again."**: after a part-payment, money is still due.
   - **Shown honestly everywhere (Task 6):** an owed line whose `payment_id` names a payment
     with `ach_failed_at` is the queue's "Payment failed: follow up or cancel" signal (see the
     console). `Invoice.payments[]` (`ListPaymentCoverage`) lists `processing` and failed bank
     payments too, with `createdAt` + `achFailedAt` (`InvoicePayment.status` enum gained
     `processing`/`failed`; a failed one's `charges` are the lines still linked to it, or none
     once a later payment took them). `InvoiceShow` shows "Bank payment clearing — started
-    <date>. Usually up to 4 business days. You do not need to pay again."; the HM payments
+    <date>. Usually up to 4 business days."; the HM payments
     list (`InvoiceRow`, `paymentStateSuffix`) reads "$X by Bank •••• 6789 · clearing" /
     "· failed <date>". The refund action is offered only on `succeeded` payments, and the
     refund 409 shows the server's message. The charge lists read the paying card/bank only
@@ -2980,11 +2981,30 @@ Slice 3b (cart, instant-purchase types,
   and the server restarts the attempt. Test: `InvoiceShow.test.tsx`.
   `CheckoutElementsProvider` initializes Stripe.js on the connected account with `ui_mode=elements`;
   the form displays authoritative line items and the fee-inclusive total and calls
-  `checkout.confirm({redirect: "if_required"})`. Card-only payments stay in the app.
+  `checkout.confirm({redirect: "if_required"})`. **A payment that finishes in the page stays
+  on the invoice:** `InvoicePayment` calls `onDone(sessionId)` (and `onCancel`, which posts
+  `POST /checkout/cancel` from the invoice and closes the form; a failure flashes the server
+  message). `InvoiceShow` then shows a persistent, dismissible `role="status"` result notice
+  (× Dismiss; convention #14) and quietly reloads the invoice, so the payment and the
+  remaining balance show at once. The result comes from the shared
+  **`web/src/lib/useCheckoutStatus.ts`** (polls `GET /checkout/status`, 1.5 s, up to 20 times)
+  and the shared words from **`web/src/ui/CheckoutResult.tsx`**: "Bank payment received. $X."
+  + "It clears in up to 4 business days." / "Payment received. $X." / "Payment submitted.
+  Your invoice updates when it clears." (poll window ran out) / "That payment didn't
+  complete. Nothing was charged." $X is `amountCents` (what was charged, fee included).
+  **Where the payer came from:** links into `/invoices/:id` from the permit page (an owed
+  fee's "Open the invoice to pay online") and My permits (`ChargeLines`, the balance banner)
+  pass `state={{ from }}`; `InvoiceShow` turns it into the back link ("Back to your permit").
+  Before `confirm` (Stripe may leave the page for bank sign-in or 3D Secure), `InvoicePayment`
+  saves `from` (else the invoice path) in `sessionStorage` `harbor.checkoutReturnTo`
+  (`web/src/lib/checkoutReturn.ts`, try/catch, `safeNext`-checked), and clears it when the
+  payment finishes in the page.
   Client secrets stay in React memory, never URLs, logs, browser storage, or the database.
   Authenticated credential responses use `Cache-Control: no-store`. The pay-by-mail copy
   stays visible; **`/checkout/return`** (`CheckoutReturn.tsx`, "Payment",
-  `RequireAuth`) is the success/cancel landing — polls status every 1.5s up to ~30s, and on
+  `RequireAuth`) is the landing only for a payment that LEFT the app — it shows the same
+  `CheckoutResult` words and a **Done** button that goes to the saved return path (else the
+  invoice, else `/applications`) and clears it; it polls status every 1.5s up to ~30s, and on
   `?cancel=1&invoice=` posts the teardown and only claims cancellation after a successful
   response; the console Payments tab renders one **Refund** action per succeeded payment,
   with the true payment amount and every covered line in the confirmation.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -57,6 +57,7 @@ export default function PermitShow() {
   const brand = useBrand();
   const flash = useFlash();
   const { me } = useAuth();
+  const location = useLocation();
 
   const [view, setView] = useState<PermitView | null>(null);
   const [fieldLabels, setFieldLabels] = useState<Map<string, string>>(new Map());
@@ -393,7 +394,22 @@ export default function PermitShow() {
                   </div>
                   {c.status === "owed" && (
                     <div className="mt-1 text-xs text-slate-500">
-                      Pay your harbormaster directly (check or cash); they'll mark it paid.
+                      {c.invoiceId ? (
+                        <>
+                          {/* The invoice offers a way back to this permit. */}
+                          <Link
+                            to={`/invoices/${c.invoiceId}`}
+                            state={{ from: location.pathname + location.search }}
+                            className="font-medium underline"
+                            style={{ color: brand }}
+                          >
+                            Open the invoice to pay online
+                          </Link>
+                          , or pay your harbormaster directly.
+                        </>
+                      ) : (
+                        "Pay your harbormaster directly (check or cash); they'll mark it paid."
+                      )}
                     </div>
                   )}
                   {c.status === "paid" && (c.method || c.paidAt) && (
