@@ -1161,6 +1161,32 @@ paths:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/permits/issue:
+    post:
+      operationId: issuePermit
+      summary: Issue a permit for a customer in person — find or create the customer, grant the permit, and settle the fee, in one step
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/IssueRequest" } } }
+      responses:
+        "200": { description: issued, content: { application/json: { schema: { $ref: "#/components/schemas/IssueResult" } } } }
+        "400": { description: missing or invalid input (the message says which), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: "the type is full, the spot or mooring is taken, or the permit number is used", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/permits/issue/quote:
+    get:
+      operationId: quoteIssuePermit
+      summary: The fee for a permit type (and boat length) and a suggested next permit number, for the issue form
+      parameters:
+        - { name: permitTypeId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: loaFt, in: query, required: false, schema: { type: number }, description: "boat length, for a per-foot type" }
+      responses:
+        "200": { description: quote, content: { application/json: { schema: { $ref: "#/components/schemas/IssueQuote" } } } }
+        "400": { description: unknown permit type }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/permits/{id}/revoke:
     post:
       operationId: revokePermit
@@ -2637,6 +2663,48 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/ActionItem" }, description: "newest first, at most 50" }
         count: { type: integer, description: "the full number of items (may exceed the list)" }
+    IssueRequest:
+      type: object
+      required: [permitTypeId, permitNumber, payment]
+      description: "An in-person issue. The customer is customerUserId (an existing member) OR email (+ name, phone) for a new one."
+      properties:
+        customerUserId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        phone: { type: string }
+        permitTypeId: { type: string, format: uuid }
+        fieldValues: { type: object, additionalProperties: true, description: "the applicant's answers, keyed by field id" }
+        hmFieldValues: { type: object, additionalProperties: true, description: "the harbormaster-assigned fields, keyed by field id" }
+        permitSpotId: { type: string, format: uuid }
+        mooringId: { type: string, format: uuid, description: "a mooring type: an existing available mooring" }
+        vesselId: { type: string, format: uuid, description: "one of the customer's saved vessels" }
+        vesselName: { type: string }
+        vesselType: { type: string }
+        vesselLoaFt: { type: number }
+        permitNumber: { type: string }
+        payment: { type: string, enum: [paid, invoice, waive], description: "paid = recorded now (method + reference); invoice = emailed to pay later; waive = no charge" }
+        method: { type: string, enum: [cash, check, other] }
+        reference: { type: string }
+    IssueResult:
+      type: object
+      required: [applicationId, permitId, permitNumber, customerUserId, newCustomer, conditional, feeCents, payment]
+      properties:
+        applicationId: { type: string, format: uuid }
+        permitId: { type: string, format: uuid }
+        permitNumber: { type: string }
+        customerUserId: { type: string, format: uuid }
+        newCustomer: { type: boolean }
+        conditional: { type: boolean, description: "the customer's required profile is incomplete; they finish it later" }
+        invoiceId: { type: string, format: uuid, nullable: true }
+        feeCents: { type: integer }
+        payment: { type: string, enum: [paid, invoice, waived, none, failed], description: "failed = the permit was issued but the payment was not recorded; settle it from the invoice" }
+        message: { type: string, description: "set when payment=failed" }
+    IssueQuote:
+      type: object
+      required: [feeCents, suggestedPermitNumber]
+      properties:
+        feeCents: { type: integer }
+        suggestedPermitNumber: { type: string, description: "the number after this type's newest numbered permit; empty when none can be suggested" }
     RevokeRequest:
       type: object
       properties:

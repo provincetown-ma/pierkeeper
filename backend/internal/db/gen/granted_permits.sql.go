@@ -726,6 +726,21 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 	return i, err
 }
 
+const lastPermitNumberForType = `-- name: LastPermitNumberForType :one
+SELECT permit_number FROM permits
+WHERE permit_type_id = $1 AND permit_number <> ''
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+// The newest numbered permit of a type: the issue form suggests the next number from it.
+func (q *Queries) LastPermitNumberForType(ctx context.Context, permitTypeID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lastPermitNumberForType, permitTypeID)
+	var permit_number string
+	err := row.Scan(&permit_number)
+	return permit_number, err
+}
+
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,

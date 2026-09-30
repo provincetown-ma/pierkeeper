@@ -1403,6 +1403,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/permits/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue a permit for a customer in person — find or create the customer, grant the permit, and settle the fee, in one step */
+        post: operations["issuePermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/permits/issue/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The fee for a permit type (and boat length) and a suggested next permit number, for the issue form */
+        get: operations["quoteIssuePermit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permits/{id}/revoke": {
         parameters: {
             query?: never;
@@ -3340,6 +3374,75 @@ export interface components {
             items: components["schemas"]["ActionItem"][];
             /** @description the full number of items (may exceed the list) */
             count: number;
+        };
+        /** @description An in-person issue. The customer is customerUserId (an existing member) OR email (+ name, phone) for a new one. */
+        IssueRequest: {
+            /** Format: uuid */
+            customerUserId?: string;
+            email?: string;
+            name?: string;
+            phone?: string;
+            /** Format: uuid */
+            permitTypeId: string;
+            /** @description the applicant's answers, keyed by field id */
+            fieldValues?: {
+                [key: string]: unknown;
+            };
+            /** @description the harbormaster-assigned fields, keyed by field id */
+            hmFieldValues?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            permitSpotId?: string;
+            /**
+             * Format: uuid
+             * @description a mooring type: an existing available mooring
+             */
+            mooringId?: string;
+            /**
+             * Format: uuid
+             * @description one of the customer's saved vessels
+             */
+            vesselId?: string;
+            vesselName?: string;
+            vesselType?: string;
+            vesselLoaFt?: number;
+            permitNumber: string;
+            /**
+             * @description paid = recorded now (method + reference); invoice = emailed to pay later; waive = no charge
+             * @enum {string}
+             */
+            payment: "paid" | "invoice" | "waive";
+            /** @enum {string} */
+            method?: "cash" | "check" | "other";
+            reference?: string;
+        };
+        IssueResult: {
+            /** Format: uuid */
+            applicationId: string;
+            /** Format: uuid */
+            permitId: string;
+            permitNumber: string;
+            /** Format: uuid */
+            customerUserId: string;
+            newCustomer: boolean;
+            /** @description the customer's required profile is incomplete; they finish it later */
+            conditional: boolean;
+            /** Format: uuid */
+            invoiceId?: string | null;
+            feeCents: number;
+            /**
+             * @description failed = the permit was issued but the payment was not recorded; settle it from the invoice
+             * @enum {string}
+             */
+            payment: "paid" | "invoice" | "waived" | "none" | "failed";
+            /** @description set when payment=failed */
+            message?: string;
+        };
+        IssueQuote: {
+            feeCents: number;
+            /** @description the number after this type's newest numbered permit; empty when none can be suggested */
+            suggestedPermitNumber: string;
         };
         RevokeRequest: {
             /** @description also refund, in full, every payment that paid for the permit (default false: payments stand) */
@@ -7877,6 +7980,116 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Permit"][];
                 };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    issuePermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueRequest"];
+            };
+        };
+        responses: {
+            /** @description issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueResult"];
+                };
+            };
+            /** @description missing or invalid input (the message says which) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the type is full, the spot or mooring is taken, or the permit number is used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description invalid placement */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    quoteIssuePermit: {
+        parameters: {
+            query: {
+                permitTypeId: string;
+                /** @description boat length, for a per-foot type */
+                loaFt?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description quote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueQuote"];
+                };
+            };
+            /** @description unknown permit type */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description unauth */
             401: {

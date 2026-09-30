@@ -144,6 +144,12 @@ type SubmitInput struct {
 	AuthedIdentityID *uuid.UUID     // global identity-id when authenticated (owns vessels/insurance)
 	Profile          map[string]any // applicant-profile field values captured at apply (keyed by field_key)
 	Host             string         // for the email link
+	// IssuedBy is the admin issuing this permit for a customer in person (IssueForCustomer).
+	// It changes four things: the required-profile gate does not refuse (the grant is then
+	// conditional, and the customer finishes their profile later); the waitlist is skipped (a
+	// full type is still refused); the "application received" and admin-review emails are not
+	// sent; and the first event records the admin as the actor.
+	IssuedBy *uuid.UUID
 }
 
 // tenantAllowanceM returns the harbor's configured swing allowance (meters), defaulting
@@ -294,14 +300,18 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return e
 			}
 		}
-		if missing := missingRequiredProfile(schema, mergedProfile); len(missing) > 0 {
+		missing := missingRequiredProfile(schema, mergedProfile)
+		if len(missing) > 0 && in.IssuedBy == nil {
 			return fmt.Errorf("%w: missing required profile fields: %s", ErrBadRequest, strings.Join(missing, ", "))
 		}
-		// Past the required gate ⇒ the required profile is complete for THIS tenant; clear any
-		// conditional permit the applicant holds here. Tenant-scoped (each municipality has its
-		// own required fields). No-op when they hold none.
-		if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
-			return e
+		// With the required profile complete for THIS tenant, clear any conditional permit the
+		// applicant holds here. Tenant-scoped (each municipality has its own required fields).
+		// No-op when they hold none. (An admin issuing for a customer with an incomplete
+		// profile gets past the gate; that grant is then conditional.)
+		if len(missing) == 0 {
+			if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
+				return e
+			}
 		}
 
 		// 2. resolve the permit type. An explicit permitTypeId selects any active type for
@@ -347,14 +357,22 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		var waitlistApp bool
-		switch waitlistMode {
-		case waitlistAlways:
-			waitlistApp = true
-		case waitlistWhenFull:
-			waitlistApp = full
-		default: // waitlistNone (and any unknown) → no waitlist; sold out if full
+		switch {
+		case in.IssuedBy != nil:
+			// The harbormaster is issuing it now: no waitlist, but never beyond capacity.
 			if full {
 				return ErrSoldOut
+			}
+		default:
+			switch waitlistMode {
+			case waitlistAlways:
+				waitlistApp = true
+			case waitlistWhenFull:
+				waitlistApp = full
+			default: // waitlistNone (and any unknown) → no waitlist; sold out if full
+				if full {
+					return ErrSoldOut
+				}
 			}
 		}
 
@@ -366,10 +384,12 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// (frozen-at-submit, mirroring VesselLoaFt). Resolved from the picked vessel below; 0
 		// when no vessel / no recorded draft (→ no depth check).
 		var vesselDraftFt float64
-		if in.VesselID != nil && in.AuthedIdentityID != nil {
+		// An admin issuing for a customer picks among THAT customer's vessels (identityID is the
+		// customer's). An anonymous submitter never names a vessel by id.
+		if in.VesselID != nil && (in.AuthedIdentityID != nil || in.IssuedBy != nil) {
 			// Vessels are global (identity-owned): the chosen vessel must belong to the acting
 			// identity, not just a same-tenant membership.
-			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: *in.AuthedIdentityID}); e == nil {
+			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: identityID}); e == nil {
 				if in.VesselLoaFt == nil {
 					loa := v.LengthFt
 					in.VesselLoaFt = &loa
@@ -568,13 +588,21 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return e
 			}
 		}
+		actor, actorKind, note := userID, "applicant", ""
+		if in.IssuedBy != nil {
+			actor, actorKind, note = *in.IssuedBy, "admin", "Issued in person by the harbormaster"
+		}
 		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: nil, ToStatus: initialStatus,
-			ActorUserID: pgUUID(&userID), ActorKind: "applicant", Note: "",
+			ActorUserID: pgUUID(&actor), ActorKind: actorKind, Note: note,
 		})
 	})
 	if err != nil {
 		return uuid.Nil, false, err
+	}
+	// Issued in person: the grant that follows sends what the customer needs; nothing here.
+	if in.IssuedBy != nil {
+		return appID, created, nil
 	}
 
 	// best-effort emails (after commit). A waitlisted application gets the waitlist
@@ -899,6 +927,9 @@ type AssignOpts struct {
 	// (keyed by field id). Validated against the type's hm_assigned subset and merged onto the
 	// application's stored field_values, landing on the granted permit's field_values.
 	FieldValues map[string]any
+	// SkipInvoiceEmail: the fee is settled at the counter (paid now, or waived), so the
+	// "invoice due" email would be wrong. The granted email still goes.
+	SkipInvoiceEmail bool
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string, opts AssignOpts) error {
@@ -1243,7 +1274,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		return checkoutTransitionError(err)
 	}
 	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
-	if grantInvoiceID != uuid.Nil {
+	if grantInvoiceID != uuid.Nil && (opts == nil || !opts.SkipInvoiceEmail) {
 		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
 	}
 	if needsNumber {

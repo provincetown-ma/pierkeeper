@@ -268,3 +268,10 @@ LEFT JOIN identities i ON i.id = u.identity_id
 WHERE e.application_id = $1 AND e.to_status = 'granted' AND e.actor_kind = 'admin'
 ORDER BY e.created_at DESC
 LIMIT 1;
+
+-- name: LastPermitNumberForType :one
+-- The newest numbered permit of a type: the issue form suggests the next number from it.
+SELECT permit_number FROM permits
+WHERE permit_type_id = $1 AND permit_number <> ''
+ORDER BY created_at DESC
+LIMIT 1;

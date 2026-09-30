@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
+import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
@@ -609,14 +610,22 @@ export default function AdminHarbor() {
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
-                <label className="block text-xs font-medium text-slate-600">Owner
-                  <select className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.ownerUserId}
-                    onChange={(e) => setMooringEdit({ ...mooringEdit, ownerUserId: e.target.value })}>
-                    <option value="">— none —</option>
-                    {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
-                  </select>
-                  <span className="block text-[11px] text-slate-400 mt-0.5 font-normal">To remove an owner, contact support.</span>
-                </label>
+                {/* The holder comes from the permit. Assigning a mooring to someone is a permit
+                    (with its fee and record), so it is done with Issue a permit, not here. */}
+                <div className="text-xs font-medium text-slate-600">
+                  Holder
+                  <div className="mt-0.5 font-normal text-slate-800">
+                    {(() => {
+                      const u = users.find((x) => x.id === mooringEdit.ownerUserId);
+                      return u ? u.displayName || u.email : "None";
+                    })()}
+                  </div>
+                  {!mooringEdit.ownerUserId && editing?.id && (
+                    <Link to={`/admin/issue?mooring=${editing.id}`} className="mt-0.5 inline-block font-normal underline" style={{ color: brand }}>
+                      Assign it with Issue a permit →
+                    </Link>
+                  )}
+                </div>
                 <label className="block text-xs font-medium text-slate-600">Reserved radius ({depthUnit}, optional)
                   <input className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
                     onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />

@@ -32,6 +32,8 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
   {
     heading: "Work",
     links: [
+      // A walk-in sign-up is common enough to be the first thing in the admin menu.
+      { to: "/admin/issue", label: "Issue a permit" },
       {
         to: "/admin/permits?tab=queue",
         label: "Permits & applications",

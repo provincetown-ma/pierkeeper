@@ -205,9 +205,14 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         actions={
           a ? (
             a.status === "active" ? (
-              <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
-                Deactivate
-              </Button>
+              <>
+                <Link to={`/admin/issue?customer=${a.id}`} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
+                  Issue a permit
+                </Link>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
+                  Deactivate
+                </Button>
+              </>
             ) : (
               <Button type="button" size="sm" onClick={() => void setStatus("reactivate")}>
                 Reactivate

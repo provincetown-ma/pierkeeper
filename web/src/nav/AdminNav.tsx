@@ -32,6 +32,11 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           </span>
         </span>
         <div className="ml-auto flex items-center gap-2 text-sm">
+          {tenant && (
+            <Link to="/admin/issue" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+              + Issue a permit
+            </Link>
+          )}
           <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />
           {me && <span className="hidden truncate text-slate-400 lg:inline">{me.email}</span>}
           <Link to="/" className="rounded-md px-3 py-1.5 font-medium text-slate-100 hover:bg-slate-800">

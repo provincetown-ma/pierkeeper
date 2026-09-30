@@ -16,6 +16,7 @@ import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
+import IssuePermitPage from "./issue/IssuePermitPage";
 import AdminVessels from "./pages/AdminVessels";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
@@ -97,6 +98,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminConsole />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/issue"
+            element={
+              <RequireAdmin>
+                <IssuePermitPage />
               </RequireAdmin>
             }
           />

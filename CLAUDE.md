@@ -979,8 +979,9 @@ PostGIS spatial domain + interactive maps.
   geom)`, `exitEdit()`, `saveDragged()`, `applyCoordText()`, `coordText`/`setCoordText`, and the
   current edit `target`. **All four features edit through it:** harbors, restricted areas, and
   mooring fields are polygons (the full gesture set + a lat/long textarea Card); **moorings** edit
-  as a **draggable point + a sidebar form** (status / owner / reserved-radius / label, saved
-  together in one `PUT /admin/moorings/{id}`). Admins are **exempt from placement re-validation**
+  as a **draggable point + a sidebar form** (status / reserved-radius / label, saved together in
+  one `PUT /admin/moorings/{id}`; the holder is shown read-only — assigning a mooring to someone is
+  done with **Issue a permit**, see that section). Admins are **exempt from placement re-validation**
   on a move (the edit PUTs don't re-validate). **Owner-clear is out of scope** — `UpdateMooring`
   COALESCEs `owner_user_id`, so "— none —" on an owned mooring is a no-op (the form says "to
   remove an owner, contact support"; clearing needs a future backend sentinel/explicit-null). The
@@ -1798,6 +1799,57 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   permitSpotId?, applicant: { email } }`. The "Apply for a permit" link is in the map overlay
   (`Harbor.tsx`) for both anonymous and logged-in tenant users. *(Slice C1 — the catalog-driven
   generic apply flow; C2/C3 build on it.)*
+
+## Issue a permit in person (built; `internal/applications/issue.go`, `web/src/issue/`)
+
+The harbormaster signs a walk-in up at the counter — customer, permit, payment — on ONE page
+(`/admin/issue`, "Issue a permit") and ONE request. It is a **top-level admin action**: the first
+item in the admin menu, a **"+ Issue a permit"** button in the dark admin bar, an **"Issue a
+permit"** button on a customer's page (`?customer=` pre-fills them), and a link from a mooring in
+the harbor editor (`?mooring=` pre-selects it and the mooring type).
+
+- **It is the ONLY way an admin issues a permit for someone**, and it merges what was scattered:
+  it creates the customer (`POST /admin/users` creates *admins* only), charges them (the manual
+  invoice form stays, for charges that are not permits), and **replaces the harbor editor's bare
+  mooring "Owner" picker**, which set `moorings.owner_user_id` with no permit, invoice or record
+  (the editor now shows the holder read-only, with "Assign it with Issue a permit →").
+- **`POST /admin/permits/issue`** (`RequireAdmin`; `IssueRequest` → `IssueResult`) →
+  `applications.Service.IssueForCustomer`, which reuses the ONE apply + grant path, so an
+  in-person permit is the same record as any other (application, events, permit, invoice, emails):
+  1. **`Submit` with `IssuedBy`** (the admin): the customer is `customerUserId`, or found/created
+     from `email` (+ `name`, `phone` into the global profile) exactly like a seamless applicant;
+     the required-profile gate does NOT refuse (the grant is then **conditional** — the customer
+     finishes their profile later); the waitlist is skipped but a **full type is still refused**
+     (`ErrSoldOut` → 409); a mooring type takes an existing **available** mooring
+     (`claim_existing`); the vessel is one of the customer's (`vesselId`) or typed
+     (name/type/length); no "application received" / admin-review email; the first event's
+     actor is the admin ("Issued in person by the harbormaster").
+  2. **`Assign`** with the permit number, the harbormaster-assigned field values and
+     `Conditional: true` (ignored when the profile is complete) — the normal grant (fee, invoice,
+     "granted" email). **`AssignOpts.SkipInvoiceEmail`** suppresses the "invoice due" email when
+     the fee is settled at the counter.
+  3. **Settle the fee** (`payment`): `paid` → `billing.RecordInvoicePayment` (cash/check/other +
+     reference); `invoice` → left open, emailed, payable online (whole or part); `waive` →
+     `billing.VoidInvoice`. A failure here returns **200 with `payment: failed` + `message`**
+     (the permit IS issued; settle it from the invoice).
+  Refusals are `ErrorResponse` with the `field` (convention #9): permit number used (409),
+  missing number / customer / payment method / boat (400), type full, spot or mooring taken (409),
+  placement (422).
+- **`GET /admin/permits/issue/quote?permitTypeId=&loaFt=`** → `{feeCents, suggestedPermitNumber}`:
+  the fee from the ONE pricing rule (`billing.PermitFeeCents`, per-foot uses the boat length) and
+  the next number after the type's newest (`NextPermitNumber`: trailing digits + 1, width kept —
+  "K-009" → "K-010"; only a suggestion, the unique index is the guard).
+- **Web (`IssuePermitPage`)**, built for few keystrokes: the customer search is autofocused; Enter
+  picks the only match, or starts a new customer from a typed email ("+ New customer: …"); the
+  type is one click (a radio row); the fee and the next permit number fill themselves in; a
+  customer's saved boat is pre-selected; payment defaults to **Paid now · Cash**, and the button
+  says what happens ("Issue permit · collect $40.00"). The result panel links to the permit, the
+  customer and the invoice, and offers "Another permit for {them}" or "New customer".
+- **Tests:** `internal/api/issue_e2e_test.go` (walk-in paid by check → conditional permit, paid
+  invoice, granted email but no invoice email, the HM field on the permit; the next-number
+  suggestion; the same customer invoiced; waived → void; refusals; admin only),
+  `applications/issue_test.go` (`NextPermitNumber`), web `issue/IssuePermitPage.test.tsx` and the
+  nav entry points in `nav/AppLayout.test.tsx`.
 
 ## Action items — the notification bells (built; migration 0076, `internal/applications/action_items.go`)
 

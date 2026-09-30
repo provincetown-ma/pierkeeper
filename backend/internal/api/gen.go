@@ -619,6 +619,75 @@ func (e InvoicePaymentStatus) Valid() bool {
 	}
 }
 
+// Defines values for IssueRequestMethod.
+const (
+	IssueRequestMethodCash  IssueRequestMethod = "cash"
+	IssueRequestMethodCheck IssueRequestMethod = "check"
+	IssueRequestMethodOther IssueRequestMethod = "other"
+)
+
+// Valid indicates whether the value is a known member of the IssueRequestMethod enum.
+func (e IssueRequestMethod) Valid() bool {
+	switch e {
+	case IssueRequestMethodCash:
+		return true
+	case IssueRequestMethodCheck:
+		return true
+	case IssueRequestMethodOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IssueRequestPayment.
+const (
+	IssueRequestPaymentInvoice IssueRequestPayment = "invoice"
+	IssueRequestPaymentPaid    IssueRequestPayment = "paid"
+	IssueRequestPaymentWaive   IssueRequestPayment = "waive"
+)
+
+// Valid indicates whether the value is a known member of the IssueRequestPayment enum.
+func (e IssueRequestPayment) Valid() bool {
+	switch e {
+	case IssueRequestPaymentInvoice:
+		return true
+	case IssueRequestPaymentPaid:
+		return true
+	case IssueRequestPaymentWaive:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IssueResultPayment.
+const (
+	IssueResultPaymentFailed  IssueResultPayment = "failed"
+	IssueResultPaymentInvoice IssueResultPayment = "invoice"
+	IssueResultPaymentNone    IssueResultPayment = "none"
+	IssueResultPaymentPaid    IssueResultPayment = "paid"
+	IssueResultPaymentWaived  IssueResultPayment = "waived"
+)
+
+// Valid indicates whether the value is a known member of the IssueResultPayment enum.
+func (e IssueResultPayment) Valid() bool {
+	switch e {
+	case IssueResultPaymentFailed:
+		return true
+	case IssueResultPaymentInvoice:
+		return true
+	case IssueResultPaymentNone:
+		return true
+	case IssueResultPaymentPaid:
+		return true
+	case IssueResultPaymentWaived:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MapSettingsDepthUnit.
 const (
 	MapSettingsDepthUnitFt MapSettingsDepthUnit = "ft"
@@ -1425,19 +1494,19 @@ func (e VesselTypeInputInsuranceRequired) Valid() bool {
 
 // Defines values for VesselTypeInputInsuranceShow.
 const (
-	Always     VesselTypeInputInsuranceShow = "always"
-	Commercial VesselTypeInputInsuranceShow = "commercial"
-	Never      VesselTypeInputInsuranceShow = "never"
+	VesselTypeInputInsuranceShowAlways     VesselTypeInputInsuranceShow = "always"
+	VesselTypeInputInsuranceShowCommercial VesselTypeInputInsuranceShow = "commercial"
+	VesselTypeInputInsuranceShowNever      VesselTypeInputInsuranceShow = "never"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeInputInsuranceShow enum.
 func (e VesselTypeInputInsuranceShow) Valid() bool {
 	switch e {
-	case Always:
+	case VesselTypeInputInsuranceShowAlways:
 		return true
-	case Commercial:
+	case VesselTypeInputInsuranceShowCommercial:
 		return true
-	case Never:
+	case VesselTypeInputInsuranceShowNever:
 		return true
 	default:
 		return false
@@ -1446,22 +1515,22 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 
 // Defines values for ListInvoicesParamsStatus.
 const (
-	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
-	ListInvoicesParamsStatusPaid     ListInvoicesParamsStatus = "paid"
-	ListInvoicesParamsStatusRefunded ListInvoicesParamsStatus = "refunded"
-	ListInvoicesParamsStatusVoid     ListInvoicesParamsStatus = "void"
+	Open     ListInvoicesParamsStatus = "open"
+	Paid     ListInvoicesParamsStatus = "paid"
+	Refunded ListInvoicesParamsStatus = "refunded"
+	Void     ListInvoicesParamsStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
 func (e ListInvoicesParamsStatus) Valid() bool {
 	switch e {
-	case ListInvoicesParamsStatusOpen:
+	case Open:
 		return true
-	case ListInvoicesParamsStatusPaid:
+	case Paid:
 		return true
-	case ListInvoicesParamsStatusRefunded:
+	case Refunded:
 		return true
-	case ListInvoicesParamsStatusVoid:
+	case Void:
 		return true
 	default:
 		return false
@@ -1512,16 +1581,16 @@ func (e ListAdminsParamsRole) Valid() bool {
 
 // Defines values for StartInvoiceCheckoutJSONBodyMethod.
 const (
-	Card          StartInvoiceCheckoutJSONBodyMethod = "card"
-	UsBankAccount StartInvoiceCheckoutJSONBodyMethod = "us_bank_account"
+	StartInvoiceCheckoutJSONBodyMethodCard          StartInvoiceCheckoutJSONBodyMethod = "card"
+	StartInvoiceCheckoutJSONBodyMethodUsBankAccount StartInvoiceCheckoutJSONBodyMethod = "us_bank_account"
 )
 
 // Valid indicates whether the value is a known member of the StartInvoiceCheckoutJSONBodyMethod enum.
 func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 	switch e {
-	case Card:
+	case StartInvoiceCheckoutJSONBodyMethodCard:
 		return true
-	case UsBankAccount:
+	case StartInvoiceCheckoutJSONBodyMethodUsBankAccount:
 		return true
 	default:
 		return false
@@ -2406,6 +2475,74 @@ type InvoicePaymentRefundStatus string
 
 // InvoicePaymentStatus processing = a bank payment still clearing (the ledger already counts it as paid). failed = the bank returned it and its fee is owed again. Only a succeeded payment can be refunded.
 type InvoicePaymentStatus string
+
+// IssueQuote defines model for IssueQuote.
+type IssueQuote struct {
+	FeeCents int `json:"feeCents"`
+
+	// SuggestedPermitNumber the number after this type's newest numbered permit; empty when none can be suggested
+	SuggestedPermitNumber string `json:"suggestedPermitNumber"`
+}
+
+// IssueRequest An in-person issue. The customer is customerUserId (an existing member) OR email (+ name, phone) for a new one.
+type IssueRequest struct {
+	CustomerUserId *openapi_types.UUID `json:"customerUserId,omitempty"`
+	Email          *string             `json:"email,omitempty"`
+
+	// FieldValues the applicant's answers, keyed by field id
+	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
+
+	// HmFieldValues the harbormaster-assigned fields, keyed by field id
+	HmFieldValues *map[string]interface{} `json:"hmFieldValues,omitempty"`
+	Method        *IssueRequestMethod     `json:"method,omitempty"`
+
+	// MooringId a mooring type: an existing available mooring
+	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
+	Name      *string             `json:"name,omitempty"`
+
+	// Payment paid = recorded now (method + reference); invoice = emailed to pay later; waive = no charge
+	Payment      IssueRequestPayment `json:"payment"`
+	PermitNumber string              `json:"permitNumber"`
+	PermitSpotId *openapi_types.UUID `json:"permitSpotId,omitempty"`
+	PermitTypeId openapi_types.UUID  `json:"permitTypeId"`
+	Phone        *string             `json:"phone,omitempty"`
+	Reference    *string             `json:"reference,omitempty"`
+
+	// VesselId one of the customer's saved vessels
+	VesselId    *openapi_types.UUID `json:"vesselId,omitempty"`
+	VesselLoaFt *float32            `json:"vesselLoaFt,omitempty"`
+	VesselName  *string             `json:"vesselName,omitempty"`
+	VesselType  *string             `json:"vesselType,omitempty"`
+}
+
+// IssueRequestMethod defines model for IssueRequest.Method.
+type IssueRequestMethod string
+
+// IssueRequestPayment paid = recorded now (method + reference); invoice = emailed to pay later; waive = no charge
+type IssueRequestPayment string
+
+// IssueResult defines model for IssueResult.
+type IssueResult struct {
+	ApplicationId openapi_types.UUID `json:"applicationId"`
+
+	// Conditional the customer's required profile is incomplete; they finish it later
+	Conditional    bool                `json:"conditional"`
+	CustomerUserId openapi_types.UUID  `json:"customerUserId"`
+	FeeCents       int                 `json:"feeCents"`
+	InvoiceId      *openapi_types.UUID `json:"invoiceId,omitempty"`
+
+	// Message set when payment=failed
+	Message     *string `json:"message,omitempty"`
+	NewCustomer bool    `json:"newCustomer"`
+
+	// Payment failed = the permit was issued but the payment was not recorded; settle it from the invoice
+	Payment      IssueResultPayment `json:"payment"`
+	PermitId     openapi_types.UUID `json:"permitId"`
+	PermitNumber string             `json:"permitNumber"`
+}
+
+// IssueResultPayment failed = the permit was issued but the payment was not recorded; settle it from the invoice
+type IssueResultPayment string
 
 // KnownMunicipality defines model for KnownMunicipality.
 type KnownMunicipality struct {
@@ -3507,6 +3644,14 @@ type ListPermitsParams struct {
 	HolderUserId *openapi_types.UUID `form:"holderUserId,omitempty" json:"holderUserId,omitempty"`
 }
 
+// QuoteIssuePermitParams defines parameters for QuoteIssuePermit.
+type QuoteIssuePermitParams struct {
+	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
+
+	// LoaFt boat length, for a per-foot type
+	LoaFt *float32 `form:"loaFt,omitempty" json:"loaFt,omitempty"`
+}
+
 // AssignPermitNumberJSONBody defines parameters for AssignPermitNumber.
 type AssignPermitNumberJSONBody struct {
 	// PermitNumber the permit number to assign (non-empty)
@@ -3665,6 +3810,9 @@ type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
 // UpdatePermitTypeJSONRequestBody defines body for UpdatePermitType for application/json ContentType.
 type UpdatePermitTypeJSONRequestBody = PermitTypeInput
+
+// IssuePermitJSONRequestBody defines body for IssuePermit for application/json ContentType.
+type IssuePermitJSONRequestBody = IssueRequest
 
 // AssignPermitNumberJSONRequestBody defines body for AssignPermitNumber for application/json ContentType.
 type AssignPermitNumberJSONRequestBody AssignPermitNumberJSONBody
@@ -3938,6 +4086,12 @@ type ServerInterface interface {
 	// All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
 	ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams)
+	// Issue a permit for a customer in person — find or create the customer, grant the permit, and settle the fee, in one step
+	// (POST /admin/permits/issue)
+	IssuePermit(w http.ResponseWriter, r *http.Request)
+	// The fee for a permit type (and boat length) and a suggested next permit number, for the issue form
+	// (GET /admin/permits/issue/quote)
+	QuoteIssuePermit(w http.ResponseWriter, r *http.Request, params QuoteIssuePermitParams)
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request)
@@ -4559,6 +4713,18 @@ func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Reques
 // All granted permits for the tenant (admin), or one customer's
 // (GET /admin/permits)
 func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Issue a permit for a customer in person — find or create the customer, grant the permit, and settle the fee, in one step
+// (POST /admin/permits/issue)
+func (_ Unimplemented) IssuePermit(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The fee for a permit type (and boat length) and a suggested next permit number, for the issue form
+// (GET /admin/permits/issue/quote)
+func (_ Unimplemented) QuoteIssuePermit(w http.ResponseWriter, r *http.Request, params QuoteIssuePermitParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6353,6 +6519,66 @@ func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPermits(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// IssuePermit operation middleware
+func (siw *ServerInterfaceWrapper) IssuePermit(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.IssuePermit(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QuoteIssuePermit operation middleware
+func (siw *ServerInterfaceWrapper) QuoteIssuePermit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QuoteIssuePermitParams
+
+	// ------------- Required query parameter "permitTypeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "permitTypeId", r.URL.Query(), &params.PermitTypeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permitTypeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permitTypeId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "loaFt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "loaFt", r.URL.Query(), &params.LoaFt, runtime.BindQueryParameterOptions{Type: "number", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "loaFt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "loaFt", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QuoteIssuePermit(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8764,6 +8990,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permits", wrapper.ListPermits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/permits/issue", wrapper.IssuePermit)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/permits/issue/quote", wrapper.QuoteIssuePermit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/permits/pending-count", wrapper.GetPendingPermitNumberCount)
@@ -11328,6 +11560,132 @@ type ListPermits403Response struct {
 }
 
 func (response ListPermits403Response) VisitListPermitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type IssuePermitRequestObject struct {
+	Body *IssuePermitJSONRequestBody
+}
+
+type IssuePermitResponseObject interface {
+	VisitIssuePermitResponse(w http.ResponseWriter) error
+}
+
+type IssuePermit200JSONResponse IssueResult
+
+func (response IssuePermit200JSONResponse) VisitIssuePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssuePermit400JSONResponse ErrorResponse
+
+func (response IssuePermit400JSONResponse) VisitIssuePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssuePermit401Response struct {
+}
+
+func (response IssuePermit401Response) VisitIssuePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type IssuePermit403Response struct {
+}
+
+func (response IssuePermit403Response) VisitIssuePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type IssuePermit409JSONResponse ErrorResponse
+
+func (response IssuePermit409JSONResponse) VisitIssuePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IssuePermit422JSONResponse ErrorResponse
+
+func (response IssuePermit422JSONResponse) VisitIssuePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuoteIssuePermitRequestObject struct {
+	Params QuoteIssuePermitParams
+}
+
+type QuoteIssuePermitResponseObject interface {
+	VisitQuoteIssuePermitResponse(w http.ResponseWriter) error
+}
+
+type QuoteIssuePermit200JSONResponse IssueQuote
+
+func (response QuoteIssuePermit200JSONResponse) VisitQuoteIssuePermitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuoteIssuePermit400Response struct {
+}
+
+func (response QuoteIssuePermit400Response) VisitQuoteIssuePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(400)
+	return nil
+}
+
+type QuoteIssuePermit401Response struct {
+}
+
+func (response QuoteIssuePermit401Response) VisitQuoteIssuePermitResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type QuoteIssuePermit403Response struct {
+}
+
+func (response QuoteIssuePermit403Response) VisitQuoteIssuePermitResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -15420,6 +15778,12 @@ type StrictServerInterface interface {
 	// All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
+	// Issue a permit for a customer in person — find or create the customer, grant the permit, and settle the fee, in one step
+	// (POST /admin/permits/issue)
+	IssuePermit(ctx context.Context, request IssuePermitRequestObject) (IssuePermitResponseObject, error)
+	// The fee for a permit type (and boat length) and a suggested next permit number, for the issue form
+	// (GET /admin/permits/issue/quote)
+	QuoteIssuePermit(ctx context.Context, request QuoteIssuePermitRequestObject) (QuoteIssuePermitResponseObject, error)
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(ctx context.Context, request GetPendingPermitNumberCountRequestObject) (GetPendingPermitNumberCountResponseObject, error)
@@ -17352,6 +17716,63 @@ func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPermitsResponseObject); ok {
 		if err := validResponse.VisitListPermitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// IssuePermit operation middleware
+func (sh *strictHandler) IssuePermit(w http.ResponseWriter, r *http.Request) {
+	var request IssuePermitRequestObject
+
+	var body IssuePermitJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.IssuePermit(ctx, request.(IssuePermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IssuePermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(IssuePermitResponseObject); ok {
+		if err := validResponse.VisitIssuePermitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QuoteIssuePermit operation middleware
+func (sh *strictHandler) QuoteIssuePermit(w http.ResponseWriter, r *http.Request, params QuoteIssuePermitParams) {
+	var request QuoteIssuePermitRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.QuoteIssuePermit(ctx, request.(QuoteIssuePermitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QuoteIssuePermit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QuoteIssuePermitResponseObject); ok {
+		if err := validResponse.VisitQuoteIssuePermitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

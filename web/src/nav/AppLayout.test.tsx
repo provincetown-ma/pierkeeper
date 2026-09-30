@@ -91,6 +91,9 @@ describe("admin area", () => {
     expect(within(menu).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
     expect(within(menu).getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
     expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/admin/harbor");
+    // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
+    expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue");
+    expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/admin/issue");
     const console = within(menu).getByRole("link", { name: /Permits & applications/ });
     await waitFor(() => expect(within(console).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
