@@ -74,9 +74,9 @@ describe("AdminConsole — Permits tab (every record)", () => {
     expect(names()).toEqual(["Sue Submitted", "Rex Rejected", "Olive Owing", "Ned Numberless", "Rae Refunded", "Pat Legacy"]);
     expect(screen.getByText("6 records")).toBeInTheDocument();
     // Every card opens the record's own URL: its permit number once it has one, else its id.
-    expect(screen.getByRole("link", { name: "Open Kayak rack 2026-0001 for Sue Submitted" })).toHaveAttribute("href", "/permits/a1");
-    expect(screen.getByRole("link", { name: "Open Kayak rack K-3 for Olive Owing" })).toHaveAttribute("href", "/permits/K-3");
-    expect(screen.getByRole("link", { name: "Open Kayak rack OLD-9 for Pat Legacy" })).toHaveAttribute("href", "/permits/OLD-9");
+    expect(screen.getByRole("link", { name: "Open Kayak rack 2026-0001 for Sue Submitted" })).toHaveAttribute("href", "/admin/permits/a1");
+    expect(screen.getByRole("link", { name: "Open Kayak rack K-3 for Olive Owing" })).toHaveAttribute("href", "/admin/permits/K-3");
+    expect(screen.getByRole("link", { name: "Open Kayak rack OLD-9 for Pat Legacy" })).toHaveAttribute("href", "/admin/permits/OLD-9");
     // The lifecycle reads at a glance: a refund is never "Paid".
     const rae = screen.getByRole("link", { name: /for Rae Refunded/ }).closest("li") as HTMLElement;
     expect(within(rae).getByText("Refunded")).toBeInTheDocument();

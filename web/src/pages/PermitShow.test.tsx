@@ -114,8 +114,31 @@ describe("PermitShow", () => {
     expect(screen.queryByRole("button", { name: "Revoke permit" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the admin view of this record →" })).toHaveAttribute(
       "href",
-      `/admin/applications/${grantedView.applicationId}`,
+      "/admin/permits/KAYAK-1",
     );
+  });
+
+  it("gives an admin who holds the permit the admin view at the admin URL", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test" })),
+      http.get("*/api/v1/permits/view/KAYAK-1", () => HttpResponse.json({ ...grantedView, activity: [] })),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/applications/33333333-3333-3333-3333-333333333333", () =>
+        HttpResponse.json({
+          id: "33333333-3333-3333-3333-333333333333", kind: "", status: "granted", permitTypeName: "Kayak rack",
+          fieldValues: {}, events: [], messages: [],
+          applicant: { userId: "u1", email: "jane@x.test", displayName: "Jane Boater", accountStatus: "active", emailVerified: true },
+          vesselSnapshot: {},
+        }),
+      ),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
+      http.get("*/api/v1/permits/view/33333333-3333-3333-3333-333333333333", () => HttpResponse.json({ ...grantedView, activity: [] })),
+    );
+    renderWithProviders(<PermitShow asAdmin />, { route: "/admin/permits/KAYAK-1", path: "/admin/permits/:key" });
+    expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
   });
 
   it("does not offer the admin view to a holder who is not an admin", async () => {

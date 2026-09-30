@@ -213,6 +213,15 @@ export default function App() {
               </RequireAuth>
             }
           />
+          {/* The same record, from the admin side: always the admin record page. */}
+          <Route
+            path="/admin/permits/:key"
+            element={
+              <RequireAdmin>
+                <PermitShow asAdmin />
+              </RequireAdmin>
+            }
+          />
           {/* Legacy boater permit URL → the canonical show page (keeps old email CTAs working). */}
           <Route path="/account/permits/:id" element={<RedirectPermit />} />
           {/* Legacy queue URL → the console's Queue tab (keeps email/nav links + bookmarks working). */}

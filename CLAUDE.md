@@ -1287,7 +1287,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   billed / $X due / Paid / Refunded / Cancelled) and a **"Next:"** line (brand color when the
   harbormaster must act). **The whole card is one link** (a stretched `absolute inset-0`
   `<Link>` whose `aria-label` names the type, number or reference, and person) to the record's
-  own URL **`/permits/{permit number, else application id}`**; `RecordActions` (Approve with an
+  **admin** URL **`/admin/permits/{permit number, else application id}`** (always the admin record
+  page, even for the admin's own permit — see the record page below); `RecordActions` (Approve with an
   inline permit number, Waitlist, Reject, Assign #, Revoke) sit above it (`relative z-10`).
   **The Queue tab is three columns by who acts next** (`web/src/lib/queueLane.ts`, pure +
   unit-tested): **Needs your action** (submitted/under_review/approved → "Decide…", an ACTIVE
@@ -1326,7 +1327,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   who is NOT the holder, and the record has an application, it renders `ApplicationDetail` with
   that application id. The holder at the same URL gets their own permit page, **even when the
   holder is an admin** (their own record is resident business); an admin holder also sees an
-  "Open the admin view of this record →" link to `/admin/applications/{id}`. Anyone else gets 404. The page adds
+  "Open the admin view of this record →" link. **`/admin/permits/:key`** (`RequireAdmin`,
+  `<PermitShow asAdmin />`) is the SAME record from the admin side: it always renders the admin
+  record page, the admin's own record included. The admin console links there; My permits links
+  to `/permits/:key`. So where you click from decides which view you get. Anyone else gets 404. The page adds
   **`RecordPermitPanel`** ("Permit & payments"): the permit number (or an inline **Assign #**),
   status, period, **Revoke permit**, the payment badge, and every invoice as the shared
   **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before

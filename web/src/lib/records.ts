@@ -10,8 +10,8 @@ type Permit = components["schemas"]["Permit"];
 // every card from this one shape, so the queue and the Permits tab can never disagree.
 export type HMRecord = {
   key: string;
-  // The one page for this record: /permits/{permit number, else id}. An admin gets the full
-  // record page there; a permit with no source application (a pre-0025 backfill) shows its
+  // The record's admin URL: /admin/permits/{permit number, else id}, which always opens the
+  // admin record page; a permit with no source application (a pre-0025 backfill) shows its
   // read-only record.
   href: string;
   applicationId?: string;
@@ -54,9 +54,9 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
     const { lane, next } = queueLane(a);
     return {
       key: a.id,
-      // The record's own URL: its permit number once it has one, else the application id.
-      // /permits/:key opens the full record page for an admin.
-      href: `/permits/${a.permitNumber || a.id}`,
+      // The record's admin URL: its permit number once it has one, else the application id.
+      // /admin/permits/:key always opens the admin record page, even for the admin's own permit.
+      href: `/admin/permits/${a.permitNumber || a.id}`,
       applicationId: a.id,
       permitId: p?.id,
       who: a.applicantName || a.applicantEmail,
@@ -88,7 +88,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
     const pendingNumber = p.status === "active" && !p.permitNumber;
     out.push({
       key: `permit-${p.id}`,
-      href: `/permits/${p.permitNumber || p.id}`,
+      href: `/admin/permits/${p.permitNumber || p.id}`,
       permitId: p.id,
       who: p.holderName || p.holderEmail || "—",
       holderUserId: p.holderUserId,

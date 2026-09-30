@@ -87,7 +87,7 @@ describe("AdminConsole — Queue tab", () => {
   it("makes the whole card one link to the record's own URL", async () => {
     mount();
     const open = await screen.findByRole("link", { name: "Open Kayak rack 2026-0001 for Jane Boater" });
-    expect(open).toHaveAttribute("href", "/permits/a1");
+    expect(open).toHaveAttribute("href", "/admin/permits/a1");
   });
 
   it("sorts the queue into three columns by who acts next; finished records leave it", async () => {

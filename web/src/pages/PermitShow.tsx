@@ -53,7 +53,11 @@ const BALANCE_COLOR: Record<PayState, string> = {
   unbilled: "#475569",
 };
 
-export default function PermitShow() {
+// PermitShow is the one record page. At /permits/:key (the resident URL) the holder gets their
+// own view, an admin holder included; an admin reading another person's record gets the admin
+// record page. At /admin/permits/:key (`asAdmin`, the URL the admin console links to) an admin
+// always gets the admin record page, their own record included.
+export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
   const { key = "" } = useParams<{ key: string }>();
   const brand = useBrand();
   const flash = useFlash();
@@ -80,8 +84,9 @@ export default function PermitShow() {
   // "the viewer is the holder" is one exact comparison, used by every gate on this page.
   const viewerIsHolder = !!me && !!view?.holderEmail && me.email === view.holderEmail;
   // An admin reading ANOTHER person's record is doing admin work: the admin record page, in
-  // the admin area. Their own record is their own business: the holder page, even for an admin.
-  const adminRecord = !!view && isAdminHere && !viewerIsHolder && !!view.applicationId;
+  // the admin area. Their own record is their own business: the holder page, even for an
+  // admin, unless they came from the admin side (asAdmin).
+  const adminRecord = !!view && isAdminHere && (asAdmin || !viewerIsHolder) && !!view.applicationId;
   useNavArea(adminRecord ? "admin" : null);
 
   const load = useCallback(async () => {
@@ -170,9 +175,9 @@ export default function PermitShow() {
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
       {/* An admin reading their own record can still open it as the harbormaster. */}
-      {isAdminHere && view.applicationId && (
+      {isAdminHere && !asAdmin && view.applicationId && (
         <p className="mb-4 text-sm">
-          <Link to={`/admin/applications/${view.applicationId}`} className="hover:underline" style={{ color: brand }}>
+          <Link to={`/admin/permits/${view.permitNumber || view.applicationId}`} className="hover:underline" style={{ color: brand }}>
             Open the admin view of this record →
           </Link>
         </p>

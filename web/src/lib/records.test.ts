@@ -17,10 +17,10 @@ describe("buildRecords", () => {
     );
     expect(records.map((r) => r.key)).toEqual(["a1", "a2", "permit-p9"]);
     const [pending, granted, orphan] = records;
-    expect(pending).toMatchObject({ statusKind: "application", status: "submitted", href: "/permits/a1", year: "2026", lane: "action" });
+    expect(pending).toMatchObject({ statusKind: "application", status: "submitted", href: "/admin/permits/a1", year: "2026", lane: "action" });
     expect(granted).toMatchObject({ statusKind: "permit", status: "active", permitId: "p2", conditional: true, year: "2025", lane: "done" });
     // An orphan with no number still needs one, and its ledger state is unknown.
-    expect(orphan).toMatchObject({ href: "/permits/p9", lane: "action", next: "Assign a permit number" });
+    expect(orphan).toMatchObject({ href: "/admin/permits/p9", lane: "action", next: "Assign a permit number" });
     expect(orphan.paymentState).toBeUndefined();
   });
 
