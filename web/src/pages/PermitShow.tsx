@@ -76,8 +76,13 @@ export default function PermitShow() {
     : "Permit";
   usePageTitle(title);
   const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
-  // An admin reading a record here is doing admin work, so the page shows in the admin area.
-  useNavArea(view && isAdminHere && view.applicationId ? "admin" : null);
+  // The server sends holderEmail to every viewer it lets in (the holder or an admin), so
+  // "the viewer is the holder" is one exact comparison, used by every gate on this page.
+  const viewerIsHolder = !!me && !!view?.holderEmail && me.email === view.holderEmail;
+  // An admin reading ANOTHER person's record is doing admin work: the admin record page, in
+  // the admin area. Their own record is their own business: the holder page, even for an admin.
+  const adminRecord = !!view && isAdminHere && !viewerIsHolder && !!view.applicationId;
+  useNavArea(adminRecord ? "admin" : null);
 
   const load = useCallback(async () => {
     const [viewRes, typesRes] = await Promise.all([
@@ -126,10 +131,11 @@ export default function PermitShow() {
       </PageShell>
     );
   }
-  // An admin at /permits/:key gets the full record page: the same record, with every
-  // harbormaster action and the admin-only detail. A holder gets their own permit page.
-  // The server already decided who may see the record at all (anyone else gets 404).
-  if (view && isAdminHere && view.applicationId) {
+  // An admin at /permits/:key for another person's record gets the full record page: the
+  // same record, with every harbormaster action and the admin-only detail. The holder (an
+  // admin included) gets their own permit page. The server already decided who may see the
+  // record at all (anyone else gets 404).
+  if (adminRecord && view?.applicationId) {
     return <ApplicationDetail applicationId={view.applicationId} />;
   }
 
@@ -160,12 +166,17 @@ export default function PermitShow() {
   const payState: PayState = (view.paymentState as PayState | undefined) ?? "unbilled";
   const locPoint = parsePoint(view.location?.point);
   const activity = view.activity ?? [];
-  // The server sends holderEmail to every viewer it lets in (the holder or an admin), so
-  // "the viewer is the holder" is one exact comparison, used by every gate on this page.
-  const viewerIsHolder = !!me && !!view.holderEmail && me.email === view.holderEmail;
 
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
+      {/* An admin reading their own record can still open it as the harbormaster. */}
+      {isAdminHere && view.applicationId && (
+        <p className="mb-4 text-sm">
+          <Link to={`/admin/applications/${view.applicationId}`} className="hover:underline" style={{ color: brand }}>
+            Open the admin view of this record →
+          </Link>
+        </p>
+      )}
       {/* Header: permit number (granted) or application reference. */}
       <div className="rounded-xl border bg-white p-5 mb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

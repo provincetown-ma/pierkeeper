@@ -105,6 +105,25 @@ describe("PermitShow", () => {
     expect(screen.getByText("#KAYAK-1")).toBeInTheDocument();
   });
 
+  it("gives an admin who holds the permit their own view, with a link to the admin view", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test" })));
+    mountKey("KAYAK-1", grantedView);
+    expect(await screen.findByText("#KAYAK-1")).toBeInTheDocument();
+    // The holder page, not the admin record page.
+    expect(screen.queryByText("Permit & payments")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revoke permit" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the admin view of this record →" })).toHaveAttribute(
+      "href",
+      `/admin/applications/${grantedView.applicationId}`,
+    );
+  });
+
+  it("does not offer the admin view to a holder who is not an admin", async () => {
+    mountKey("KAYAK-1", grantedView);
+    expect(await screen.findByText("#KAYAK-1")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /admin view/ })).not.toBeInTheDocument();
+  });
+
   it("links an owed fee to its invoice, and tells the invoice to come back to this permit", async () => {
     const view = { ...grantedView, charges: [{ ...grantedView.charges[0], invoiceId: "inv-5" }] };
     server.use(

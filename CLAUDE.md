@@ -1323,8 +1323,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   stage, reached at `/admin/applications/:id` AND, for an admin, at **`/permits/:key`**:
   `PermitShow` resolves the key (permit number, else a UUID) through the same holder-or-admin
   scoped read, and when the viewer is an admin here (`me.role === "admin"` or a platform admin)
-  and the record has an application, it renders `ApplicationDetail` with that application id. A
-  holder at the same URL gets their own permit page; anyone else gets 404. The page adds
+  who is NOT the holder, and the record has an application, it renders `ApplicationDetail` with
+  that application id. The holder at the same URL gets their own permit page, **even when the
+  holder is an admin** (their own record is resident business); an admin holder also sees an
+  "Open the admin view of this record →" link to `/admin/applications/{id}`. Anyone else gets 404. The page adds
   **`RecordPermitPanel`** ("Permit & payments"): the permit number (or an inline **Assign #**),
   status, period, **Revoke permit**, the payment badge, and every invoice as the shared
   **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before
