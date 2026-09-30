@@ -148,7 +148,7 @@ export default function MyApplications() {
   );
 
   return (
-    <PageShell title="My permits & applications" backLink={{ to: "/", label: "Back to map" }}>
+    <PageShell title="My permits & applications">
         {!loaded ? (
           <p className="text-slate-400">Loading…</p>
         ) : (

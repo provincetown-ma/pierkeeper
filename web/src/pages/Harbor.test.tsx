@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import Harbor from "./Harbor";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server, defaultMe } from "../test/server";
+import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { server, loggedOutMeHandler } from "../test/server";
 
 // The overlay nav renders independently of the map; /map is failed so MapView
 // (a MapLibre map jsdom can't render) never mounts, and we assert on the menu.
@@ -14,26 +14,14 @@ beforeEach(() => {
   );
 });
 
-describe("Harbor admin nav", () => {
-  it("organizes admin links into intent groups with the open-count badge", async () => {
+describe("Harbor map page", () => {
+  it("keeps only the map actions in its panel (the navigation lives in the top bar)", async () => {
     renderWithProviders(<Harbor />);
-
-    // Intent headings.
-    expect(await screen.findByText("Operations")).toBeInTheDocument();
-    expect(screen.getByText("Records")).toBeInTheDocument();
-    expect(screen.getByText("Setup")).toBeInTheDocument();
-    expect(screen.getByText("My account")).toBeInTheDocument();
-
-    // A representative link per group resolves to the right route. The permit lifecycle
-    // (queue/permits/waitlists/payments) is now one console entry landing on the queue.
-    expect(screen.getByRole("link", { name: /Permits & applications/ })).toHaveAttribute("href", "/admin/permits?tab=queue");
-    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("href", "/admin/users");
-    expect(screen.getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
-    expect(screen.getByRole("link", { name: "Applicant fields" })).toHaveAttribute("href", "/admin/profile-fields");
-    expect(screen.getByRole("link", { name: "Harbor Settings" })).toHaveAttribute("href", "/admin/harbor");
-
-    // The open-applications count badges the console entry (fetched after mount).
-    expect(await screen.findByText("3")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Get a mooring" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Apply for a permit" })).toHaveAttribute("href", "/apply");
+    // No admin or account links in the panel any more.
+    expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "My vessels" })).not.toBeInTheDocument();
   });
 
   it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {
@@ -47,14 +35,9 @@ describe("Harbor admin nav", () => {
     expect(screen.queryByText("Removed")).not.toBeInTheDocument();
   });
 
-  it("hides the admin groups from a non-admin boater but keeps My account", async () => {
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })));
+  it("asks a visitor to sign in", async () => {
+    server.use(loggedOutMeHandler);
     renderWithProviders(<Harbor />);
-
-    expect(await screen.findByText("My account")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "My vessels" })).toHaveAttribute("href", "/account/vessels");
-    // No admin grouping/links.
-    await waitFor(() => expect(screen.queryByText("Setup")).not.toBeInTheDocument());
-    expect(screen.queryByRole("link", { name: "Permit types" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });
 });

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 
 export function useBrand(): string {
@@ -10,12 +9,9 @@ export function useBrand(): string {
 export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
   const brand = useBrand();
   return (
-    <main className="min-h-screen grid place-items-center bg-slate-50 p-4">
+    <main className="grid place-items-center px-4 py-12">
       <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8">
-        <Link to="/" className="text-xs text-slate-400 hover:text-slate-600">
-          ← Harbor Master
-        </Link>
-        <h1 className="text-2xl font-bold mt-2 mb-6" style={{ color: brand }}>
+        <h1 className="text-2xl font-bold mb-6" style={{ color: brand }}>
           {title}
         </h1>
         {children}

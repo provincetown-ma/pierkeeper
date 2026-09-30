@@ -94,7 +94,6 @@ export default function MyVessels() {
     <PageShell
       title="My vessels"
       subtitle="Register the boats you keep in the harbor. The harbormaster uses these on your mooring and permit applications."
-      backLink={{ to: "/", label: "Back to map" }}
     >
       {!loaded ? (
         <p className="text-slate-400 text-sm">Loading…</p>

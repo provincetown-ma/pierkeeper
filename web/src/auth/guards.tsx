@@ -3,7 +3,7 @@ import { Navigate, useLocation, type Location } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 
 function Loading() {
-  return <div className="min-h-screen grid place-items-center text-slate-400">Loading…</div>;
+  return <div className="grid place-items-center py-24 text-slate-400">Loading…</div>;
 }
 
 // loginRedirect sends an unauthenticated visitor to /login while preserving where they were

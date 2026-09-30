@@ -12,7 +12,7 @@ export function PageShell({ title, subtitle, backLink, maxWidth = "max-w-2xl", c
 }) {
   const brand = useBrand();
   return (
-    <main className="min-h-screen bg-slate-50 p-6">
+    <main className="p-6">
       <div className={`${maxWidth} mx-auto`}>
         {backLink && (
           <Link to={backLink.to} className="text-sm text-slate-400 hover:text-slate-600">

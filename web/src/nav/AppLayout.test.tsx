@@ -1,0 +1,140 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import { useRef } from "react";
+import { http, HttpResponse } from "msw";
+import { Routes, Route } from "react-router-dom";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server, defaultMe, loggedOutMeHandler } from "../test/server";
+import { AppLayout, useNavArea } from "./AppLayout";
+import { isActive, navAreaForPath } from "./navLinks";
+
+let mounts = 0;
+// A stand-in page. `area` makes it switch the layout's area, the way the permit and
+// invoice pages do for an admin reading another person's record.
+function Page({ name, area }: { name: string; area?: "admin" | "none" }) {
+  const counted = useRef(false);
+  if (!counted.current) {
+    counted.current = true;
+    mounts++;
+  }
+  useNavArea(area ?? null);
+  return <h1>{name}</h1>;
+}
+
+function app(route: string) {
+  return renderWithProviders(
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<Page name="Map page" />} />
+        <Route path="/applications" element={<Page name="My permits page" />} />
+        <Route path="/account/vessels" element={<Page name="Vessels page" />} />
+        <Route path="/admin/permits" element={<Page name="Console page" />} />
+        <Route path="/admin/users" element={<Page name="Users page" />} />
+        <Route path="/permits/:key" element={<Page name="Record page" area="admin" />} />
+        <Route path="/welcome" element={<Page name="Marketing page" area="none" />} />
+      </Route>
+    </Routes>,
+    { route },
+  );
+}
+
+beforeEach(() => {
+  mounts = 0;
+  server.use(http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })));
+});
+
+describe("resident bar", () => {
+  it("shows the public links and the sign-in doors to a visitor", async () => {
+    server.use(loggedOutMeHandler);
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(within(bar).getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register");
+    expect(within(bar).getByRole("link", { name: "Map" })).toHaveAttribute("aria-current", "page");
+    expect(within(bar).getByRole("link", { name: "Apply" })).toHaveAttribute("href", "/apply");
+    expect(within(bar).queryByRole("link", { name: "My permits" })).not.toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
+  });
+
+  it("gives a boater their own links and account menu, and no admin door", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })));
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("link", { name: "My permits" })).toHaveAttribute("aria-current", "page");
+
+    await user.click(within(bar).getByRole("button", { name: /Pat Boater/ }));
+    expect(within(bar).getByRole("link", { name: "My vessels" })).toHaveAttribute("href", "/account/vessels");
+    expect(within(bar).getByRole("link", { name: "My insurance" })).toHaveAttribute("href", "/account/insurance");
+    expect(within(bar).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("gives an admin a Manage harbor door with the open count", async () => {
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    const door = await within(bar).findByRole("link", { name: /Manage harbor/ });
+    expect(door).toHaveAttribute("href", "/admin/permits?tab=queue");
+    await waitFor(() => expect(within(door).getByText("3")).toBeInTheDocument());
+  });
+});
+
+describe("admin area", () => {
+  it("replaces the resident bar with the admin bar and the admin menu", async () => {
+    app("/admin/users");
+    const bar = await screen.findByRole("navigation", { name: "Admin" });
+    expect(within(bar).getByText("Admin")).toBeInTheDocument();
+    expect(within(bar).getByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/");
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+
+    const menu = screen.getByRole("complementary", { name: "Admin pages" });
+    expect(within(menu).getByText("Work")).toBeInTheDocument();
+    expect(within(menu).getByText("Setup")).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
+    expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/admin/harbor");
+    const console = within(menu).getByRole("link", { name: /Permits & applications/ });
+    await waitFor(() => expect(within(console).getByText("3")).toBeInTheDocument());
+    // A tenant admin who is not a platform admin has no Platform group.
+    expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
+  });
+
+  it("Exit admin returns to the resident area", async () => {
+    const { user } = app("/admin/users");
+    await user.click(await screen.findByRole("link", { name: "← Exit admin" }));
+    expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("a page can put a shared URL in the admin area without being mounted twice", async () => {
+    app("/permits/P-1");
+    expect(await screen.findByRole("heading", { name: "Record page" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Admin" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+    expect(mounts).toBe(1);
+  });
+
+  it("a page with its own header gets no bar", async () => {
+    app("/welcome");
+    expect(await screen.findByRole("heading", { name: "Marketing page" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+  });
+});
+
+describe("navLinks", () => {
+  it("puts /admin paths in the admin area and everything else in the resident area", () => {
+    expect(navAreaForPath("/admin/users")).toBe("admin");
+    expect(navAreaForPath("/admin")).toBe("admin");
+    expect(navAreaForPath("/administrator")).toBe("resident");
+    expect(navAreaForPath("/permits/P-1")).toBe("resident");
+  });
+
+  it("matches whole path segments and ignores the query", () => {
+    const permits = { to: "/admin/permits?tab=queue", label: "P", activeFor: ["/admin/applications/"] };
+    expect(isActive(permits, "/admin/permits")).toBe(true);
+    expect(isActive(permits, "/admin/permit-types")).toBe(false);
+    expect(isActive(permits, "/admin/applications/abc")).toBe(true);
+    expect(isActive({ to: "/", label: "Map" }, "/apply")).toBe(false);
+  });
+});

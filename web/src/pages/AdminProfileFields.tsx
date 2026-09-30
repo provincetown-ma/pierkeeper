@@ -172,7 +172,6 @@ export default function AdminProfileFields() {
     <PageShell
       title="Applicant info"
       subtitle="Configure the contact and applicant details you collect from boaters — what's asked, and what's required — across all your permit applications."
-      backLink={{ to: "/", label: "Back to map" }}
       maxWidth="max-w-3xl"
     >
       {!loaded ? (

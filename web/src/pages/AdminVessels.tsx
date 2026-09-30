@@ -29,7 +29,7 @@ export default function AdminVessels() {
   }, []);
 
   return (
-    <PageShell title="All vessels" backLink={{ to: "/", label: "Harbor" }} maxWidth="max-w-4xl">
+    <PageShell title="All vessels" maxWidth="max-w-4xl">
       {vessels === null ? (
         <p className="text-sm text-slate-400">Loading…</p>
       ) : vessels.length === 0 ? (

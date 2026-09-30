@@ -266,7 +266,7 @@ export default function AdminUserDetail() {
   // Terminal not-found / loading body. Renders off local state, not flash.
   if (!user) {
     return (
-      <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">
+      <main className="grid place-items-center py-24 text-slate-400">
         {notFound ? "User not found." : "Loading…"}
       </main>
     );

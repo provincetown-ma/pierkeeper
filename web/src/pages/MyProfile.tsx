@@ -97,7 +97,6 @@ export default function MyProfile() {
     <PageShell
       title="My profile"
       subtitle="Manage the contact details your harbormaster keeps on file. These prefill your permit and mooring applications."
-      backLink={{ to: "/", label: "Back to map" }}
     >
       {!loaded ? (
         <p className="text-slate-400 text-sm">Loading…</p>

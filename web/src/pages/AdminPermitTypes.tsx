@@ -402,7 +402,6 @@ export default function AdminPermitTypes() {
     <PageShell
       title="Permit types"
       subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional spot on the map."
-      backLink={{ to: "/", label: "Back to map" }}
       maxWidth="max-w-3xl"
     >
         {!draft && (

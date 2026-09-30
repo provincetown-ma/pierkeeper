@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { usePageTitle } from "../usePageTitle";
+import { useNavArea } from "../nav/AppLayout";
 import "./Landing.css";
 
 const DEMO_MAILTO =
@@ -45,6 +46,8 @@ function DemoLink({ light = false }: { light?: boolean }) {
 
 export default function Landing() {
   usePageTitle("Municipal harbor & mooring management");
+  // The marketing page has its own header.
+  useNavArea("none");
   return (
     <div className="landing">
       <a className="landing-skip" href="#main">

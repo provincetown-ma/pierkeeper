@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useLocation } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
@@ -14,79 +14,16 @@ import type { components } from "@harbor/core";
 // Pick is a map pick decorated with the server's validity preview + the swing radius.
 type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number; minDepthM?: number };
 
-// The admin overlay nav, organized by intent so it scales as features grow:
-//   Operations — act on live work (review queue, money)
-//   Records    — browse who/what the municipality has (directory + ledgers)
-//   Setup      — configure the catalogs that drive everything else
-// `badge` opts a link into an admin count badge: "open" = open applications awaiting review.
-type BadgeKind = "open";
-type NavLink = { to: string; label: string; badge?: BadgeKind };
-const ADMIN_NAV_GROUPS: { heading: string; links: NavLink[] }[] = [
-  {
-    heading: "Operations",
-    // The permit lifecycle (queue → permits → waitlists → payments) is one console (AdminConsole),
-    // landing on the review queue; the badge counts applications awaiting review.
-    links: [
-      { to: "/admin/permits?tab=queue", label: "Permits & applications", badge: "open" },
-    ],
-  },
-  {
-    heading: "Records",
-    links: [
-      { to: "/admin/users", label: "Users" },
-      { to: "/admin/vessels", label: "Vessels" },
-    ],
-  },
-  {
-    heading: "Setup",
-    links: [
-      { to: "/admin/harbor", label: "Harbor Settings" },
-      { to: "/admin/finances", label: "Finances" },
-      { to: "/admin/permit-types", label: "Permit types" },
-      { to: "/admin/vessel-types", label: "Vessel types" },
-      { to: "/admin/profile-fields", label: "Applicant fields" },
-    ],
-  },
-];
-
-// Personal links — shown to every signed-in user (admins own vessels/permits too).
-const ACCOUNT_LINKS: NavLink[] = [
-  { to: "/applications", label: "My applications" },
-  { to: "/account/profile", label: "My profile" },
-  { to: "/account/vessels", label: "My vessels" },
-  { to: "/account/insurance", label: "My insurance" },
-];
-
-// NavGroup renders an intent label (e.g. "Setup") over its links.
-function NavGroup({ heading, children }: { heading: string; children: ReactNode }) {
-  return (
-    <div className="pt-1">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-1">{heading}</div>
-      <div className="space-y-1">{children}</div>
-    </div>
-  );
-}
-
-// NavItem is a single brand-colored overlay link; children may include a badge.
-function NavItem({ to, brand, children }: { to: string; brand: string; children: ReactNode }) {
-  return (
-    <Link to={to} className="flex items-center gap-2 hover:underline" style={{ color: brand }}>
-      {children}
-    </Link>
-  );
-}
-
-// The tenant root: a full-bleed harbor map with an overlaid action menu. The map is
-// public (visitors land here); the overlay adapts to auth state.
+// The tenant root: the harbor map under the top bar (nav/AppLayout), with a small panel
+// for the map's own actions. The map is public (visitors land here). All navigation
+// lives in the top bar.
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
-  const { me, loading, logout } = useAuth();
+  const { me, loading } = useAuth();
   const { data } = useMapData();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
-  // A tenant admin here, or a platform super-admin (any host) — mirrors the backend's IsAdminHere.
-  const isAdmin = me?.role === "admin" || !!me?.isPlatformAdmin;
 
   const location = useLocation();
   // The Apply page hands the built-in Mooring type off here via navigation state.
@@ -96,17 +33,8 @@ export default function Harbor() {
   // server computes radiusM) and its LOA gives an instant local circle before the response.
   const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
   const [selectedVesselLoaFt, setSelectedVesselLoaFt] = useState<number | null>(null);
-  const [openCount, setOpenCount] = useState(0);
   // The action overlay can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    void api.GET("/admin/applications/open-count").then(({ data }) => setOpenCount((data as { count: number })?.count ?? 0));
-  }, [isAdmin]);
-
-  // Resolve a nav link's badge count (0 = no badge rendered).
-  const badgeCount = (kind: BadgeKind | undefined): number => (kind === "open" ? openCount : 0);
 
   // validatePoint previews a candidate placement against the server (placeable iff inside a
   // mooring field, clear of restricted areas + other moorings). It validates WITH the picked
@@ -228,42 +156,6 @@ export default function Harbor() {
 
         {!collapsed && (loading ? (
           <p className="text-slate-400 text-sm mt-3">Loading…</p>
-        ) : me ? (
-          <div className="mt-3 max-h-[70vh] overflow-y-auto space-y-3 text-sm">
-            <p className="text-slate-600">
-              Signed in as <span className="font-medium">{me.email}</span>
-            </p>
-            <button onClick={() => setApplyMode(true)} className="w-full rounded-lg px-3 py-2 text-white font-medium" style={{ background: brand }}>
-              Get a mooring
-            </button>
-            <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
-
-            {isAdmin && ADMIN_NAV_GROUPS.map((group) => (
-              <NavGroup key={group.heading} heading={group.heading}>
-                {group.links.map((link) => {
-                  const count = badgeCount(link.badge);
-                  return (
-                    <NavItem key={link.to} to={link.to} brand={brand}>
-                      {link.label}
-                      {count > 0 && (
-                        <span className="inline-flex items-center justify-center rounded-full bg-red-600 text-white text-xs font-bold min-w-[1.25rem] h-5 px-1.5">{count}</span>
-                      )}
-                    </NavItem>
-                  );
-                })}
-              </NavGroup>
-            ))}
-
-            <NavGroup heading="My account">
-              {ACCOUNT_LINKS.map((link) => (
-                <NavItem key={link.to} to={link.to} brand={brand}>{link.label}</NavItem>
-              ))}
-            </NavGroup>
-
-            <button onClick={() => void logout()} className="text-slate-500 hover:underline pt-1">
-              Sign out
-            </button>
-          </div>
         ) : (
           <div className="mt-3 space-y-3 text-sm">
             <p className="text-slate-500">Find and reserve a mooring in {title}.</p>
@@ -275,10 +167,11 @@ export default function Harbor() {
               Get a mooring
             </button>
             <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
-            <div className="flex gap-3">
-              <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link>
-              <Link to="/register" className="hover:underline" style={{ color: brand }}>Create account</Link>
-            </div>
+            {!me && (
+              <p className="text-slate-500">
+                <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link> to see your permits and boats.
+              </p>
+            )}
           </div>
         ))}
       </div>

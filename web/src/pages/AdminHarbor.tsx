@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "../map/basemap";
 import { renderHarborLayers } from "../map/MapView";
@@ -579,7 +578,6 @@ export default function AdminHarbor() {
       <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
 
       <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
-        <Link to="/" className="text-xs text-slate-400 hover:text-slate-600">← Back to map</Link>
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
         {hint && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
 

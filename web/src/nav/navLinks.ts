@@ -1,0 +1,75 @@
+// The navigation, defined once. Two areas, kept apart on purpose:
+//   resident — what a person does for themselves (the map, applying, their permits and boats);
+//   admin    — what a harbormaster does for the municipality.
+// An admin is also a resident, so they see the resident bar with a "Manage harbor" button,
+// and the admin area has its own look plus an "Exit admin" link back.
+
+export type NavArea = "resident" | "admin" | "none";
+
+// NavItem is one link. `badge` opts the link into the open-applications count.
+// `activeFor` lists extra path prefixes that mark the link as the current page.
+export type NavItem = { to: string; label: string; badge?: "open"; activeFor?: string[] };
+
+export const RESIDENT_LINKS: NavItem[] = [
+  { to: "/", label: "Map" },
+  { to: "/apply", label: "Apply" },
+];
+
+// Shown only to a signed-in person.
+export const RESIDENT_SIGNED_IN_LINKS: NavItem[] = [
+  { to: "/applications", label: "My permits", activeFor: ["/permits/", "/invoices/"] },
+];
+
+// The account menu (a signed-in person on a municipality host).
+export const ACCOUNT_LINKS: NavItem[] = [
+  { to: "/account/profile", label: "My profile" },
+  { to: "/account/vessels", label: "My vessels" },
+  { to: "/account/insurance", label: "My insurance" },
+];
+
+export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
+  {
+    heading: "Work",
+    links: [
+      {
+        to: "/admin/permits?tab=queue",
+        label: "Permits & applications",
+        badge: "open",
+        activeFor: ["/admin/applications/", "/permits/", "/invoices/"],
+      },
+      { to: "/admin/users", label: "Users" },
+      { to: "/admin/vessels", label: "Vessels" },
+    ],
+  },
+  {
+    heading: "Setup",
+    links: [
+      { to: "/admin/harbor", label: "Harbor settings" },
+      { to: "/admin/finances", label: "Finances" },
+      { to: "/admin/permit-types", label: "Permit types" },
+      { to: "/admin/vessel-types", label: "Vessel types" },
+      { to: "/admin/profile-fields", label: "Applicant fields" },
+    ],
+  },
+];
+
+export const PLATFORM_GROUP: { heading: string; links: NavItem[] } = {
+  heading: "Platform",
+  links: [{ to: "/admin/municipalities", label: "Municipalities" }],
+};
+
+// navAreaForPath gives the default area for a path. A page can override it (useNavArea):
+// an admin's view of another person's permit or invoice is admin work on a shared URL.
+export function navAreaForPath(pathname: string): NavArea {
+  return pathname === "/admin" || pathname.startsWith("/admin/") ? "admin" : "resident";
+}
+
+// isActive tells if a link names the current page. It compares paths only (a link's
+// ?query is ignored) and matches whole segments, so /admin/permits is not active on
+// /admin/permit-types.
+export function isActive(item: NavItem, pathname: string): boolean {
+  const path = item.to.split("?")[0];
+  if (path === "/") return pathname === "/";
+  if (pathname === path || pathname.startsWith(path + "/")) return true;
+  return (item.activeFor ?? []).some((p) => pathname.startsWith(p));
+}

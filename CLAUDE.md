@@ -61,6 +61,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
 packages/core/         shared TS: generated OpenAPI types + typed api client
 web/                   React + Vite + TS + React Router + Tailwind
   src/ui               shared UI primitives (PageShell, TextField, Button, Card)
+  src/nav              the app navigation: AppLayout + the resident and admin bars (convention #20)
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 ```
@@ -251,6 +252,31 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `PolicyForm` both do. Because jsdom can't catch the nesting by behavior, assert the
     structure directly — `expect(document.querySelectorAll("form form")).toHaveLength(0)` —
     which is the ONLY form of this check that fails on the bug.
+20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
+    the layout route that frames EVERY page (`App.tsx`). The **resident area** has a white
+    top bar (`ResidentBar`): the municipality name (→ the map), **Map · Apply · My permits**,
+    and an account menu (**My profile · My vessels · My insurance · Sign out**). A visitor
+    sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
+    with the open-applications count; it is the only door into the admin area. The **admin
+    area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
+    **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
+    a phone) grouped **Work** (Permits & applications, Users, Vessels) and **Setup** (Harbor
+    settings, Finances, Permit types, Vessel types, Applicant fields), plus **Platform**
+    (Municipalities) for a platform super-admin. The two areas look different on purpose,
+    so an admin always knows whether they act for themselves or for the municipality. The
+    links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
+    `ADMIN_GROUPS`, `PLATFORM_GROUP`); add a page's link there, never in a page.
+    `navAreaForPath` picks the area from the path; a page overrides it with
+    **`useNavArea("admin" | "none" | null)`**. `PermitShow` and `InvoiceShow` use "admin"
+    when an admin reads ANOTHER person's record on the shared `/permits/:key` or
+    `/invoices/:id` URL; `Landing` uses "none" (it has its own header). The layout keeps
+    the page at one position in the tree, so switching the area never remounts the page
+    (a test asserts this). Pages do not render "Back to map" or "Home" links any more;
+    `PageShell.backLink` is only for a real parent (a detail page back to its list). The
+    map page (`Harbor.tsx`) fills the space under the bar (`absolute inset-0` inside the
+    layout's `relative flex-1` content box); its floating panel keeps only the map actions.
+    Older sections below that say "the Harbor admin overlay" or "the boater overlay" now
+    mean the admin side menu and the resident bar. Test: `nav/AppLayout.test.tsx`.
 
 ## Error reporting + observability (the foundation — build ON this, don't start fresh)
 
@@ -1244,7 +1270,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   decision — the QueueRow list + Approve/Waitlist/Reject) · **Permits** (the registry, see below) ·
   **Waitlists** (per-type offer-to-next) · **Payments** (the charges ledger). Tab badges: Queue =
   apps awaiting review, Permits = permits pending a number (`/admin/permits/pending-count`). The
-  **Harbor admin overlay has ONE nav entry** "Permits & applications" → `/admin/permits?tab=queue`
+  **admin side menu has ONE nav entry** "Permits & applications" → `/admin/permits?tab=queue`
   (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
   **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
   `notifyAdmins` email link + bookmarks; `ApplicationWorkspace` back/after-action nav points at the

@@ -15,6 +15,8 @@ import { ChargeStatusBadge } from "./MyApplications";
 import { CheckoutResult } from "../ui/CheckoutResult";
 import { useCheckoutStatus } from "../lib/useCheckoutStatus";
 import { backLabel, fromState } from "../lib/checkoutReturn";
+import { useAuth } from "../auth/AuthProvider";
+import { useNavArea } from "../nav/AppLayout";
 
 type Invoice = components["schemas"]["Invoice"];
 
@@ -61,6 +63,11 @@ export default function InvoiceShow() {
   // A payment made in the page: the result shows here until the payer dismisses it.
   const [resultSession, setResultSession] = useState<string | null>(null);
   const result = useCheckoutStatus(resultSession);
+  // An admin reading another person's invoice is doing admin work: the admin area. Their
+  // own invoice stays in the resident area.
+  const { me } = useAuth();
+  const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
+  useNavArea(invoice && isAdminHere && invoice.holderEmail && invoice.holderEmail !== me?.email ? "admin" : null);
 
   useEffect(() => {
     if (!id) return;

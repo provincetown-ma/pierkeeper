@@ -2,6 +2,7 @@ import { Routes, Route, Navigate, useParams } from "react-router-dom";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
+import { AppLayout } from "./nav/AppLayout";
 import { RequireAdmin, RequireAuth, RequireSuperAdmin } from "./auth/guards";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
@@ -58,6 +59,8 @@ export default function App() {
       <TenantThemeProvider>
         <AuthProvider>
           <Routes>
+          {/* Every page is framed by the navigation of its area (nav/AppLayout). */}
+          <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
           <Route path="/apply" element={<Apply />} />
           <Route path="/apply/:slug" element={<Apply />} />
@@ -238,6 +241,7 @@ export default function App() {
               </RequireSuperAdmin>
             }
           />
+          </Route>
           </Routes>
         </AuthProvider>
       </TenantThemeProvider>

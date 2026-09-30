@@ -364,11 +364,11 @@ export default function ApplicationDetail({ applicationId }: { applicationId?: s
 
   if (notFound) {
     return (
-      <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">Application not found.</main>
+      <main className="grid place-items-center py-24 text-slate-400">Application not found.</main>
     );
   }
   if (!detail) {
-    return <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">Loading…</main>;
+    return <main className="grid place-items-center py-24 text-slate-400">Loading…</main>;
   }
 
   const a = detail.applicant;

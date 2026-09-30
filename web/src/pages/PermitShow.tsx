@@ -15,6 +15,7 @@ import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 import { useAuth } from "../auth/AuthProvider";
 import { ActivityList } from "../ui/ActivityList";
 import ApplicationDetail from "./ApplicationWorkspace";
+import { useNavArea } from "../nav/AppLayout";
 import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
 
 type PermitView = components["schemas"]["PermitView"];
@@ -74,6 +75,9 @@ export default function PermitShow() {
       : `Application ${view.reference ?? ""}`.trim()
     : "Permit";
   usePageTitle(title);
+  const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
+  // An admin reading a record here is doing admin work, so the page shows in the admin area.
+  useNavArea(view && isAdminHere && view.applicationId ? "admin" : null);
 
   const load = useCallback(async () => {
     const [viewRes, typesRes] = await Promise.all([
@@ -125,7 +129,6 @@ export default function PermitShow() {
   // An admin at /permits/:key gets the full record page: the same record, with every
   // harbormaster action and the admin-only detail. A holder gets their own permit page.
   // The server already decided who may see the record at all (anyone else gets 404).
-  const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
   if (view && isAdminHere && view.applicationId) {
     return <ApplicationDetail applicationId={view.applicationId} />;
   }

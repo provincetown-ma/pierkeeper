@@ -113,7 +113,7 @@ export default function AdminUsers() {
   }
 
   return (
-    <PageShell title="Users" backLink={{ to: "/", label: "Home" }}>
+    <PageShell title="Users">
       {isPlatform && (
         <div className="mb-4 flex gap-2 items-end">
           <div className="flex-1">

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
-import { useAuth } from "../auth/AuthProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
@@ -19,7 +18,6 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export default function Municipalities() {
   usePageTitle("Municipalities");
-  const { me, logout } = useAuth();
   const flash = useFlash();
   const fe = useFormErrors();
   const [rows, setRows] = useState<Municipality[]>([]);
@@ -102,11 +100,6 @@ export default function Municipalities() {
       subtitle="Create and manage the municipalities on the platform."
       maxWidth="max-w-3xl"
     >
-      <div className="flex items-center justify-between text-sm text-slate-500 mb-6">
-        <span>{me ? <>Signed in as <span className="font-medium">{me.email}</span></> : null}</span>
-        <button onClick={() => void logout()} className="hover:underline">Sign out</button>
-      </div>
-
       <form onSubmit={create} className="mb-8 rounded-xl border bg-white p-5 grid grid-cols-2 gap-4">
         <h2 className="col-span-2 font-semibold text-slate-700">New municipality</h2>
         <TextField

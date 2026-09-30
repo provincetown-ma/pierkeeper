@@ -161,7 +161,7 @@ export default function Municipality() {
   // renders off the local `notFound` state, not flash.
   if (!m) {
     return (
-      <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-400">
+      <main className="grid place-items-center py-24 text-slate-400">
         {notFound ? "Municipality not found." : "Loading…"}
       </main>
     );

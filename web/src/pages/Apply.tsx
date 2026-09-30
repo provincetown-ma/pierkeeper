@@ -81,7 +81,7 @@ export default function Apply() {
     <PageShell
       title="Apply for a permit"
       subtitle="Choose what you'd like to apply for. The harbormaster reviews every application and will email you as it progresses."
-      backLink={{ to: slug ? "/apply" : "/", label: slug ? "All permit types" : "Back to map" }}
+      backLink={slug ? { to: "/apply", label: "All permit types" } : undefined}
     >
       {loading ? (
         <p className="text-slate-400 text-sm">Loading…</p>

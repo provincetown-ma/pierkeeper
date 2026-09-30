@@ -429,7 +429,6 @@ export default function AdminFinances() {
     <PageShell
       title="Finances"
       subtitle="Online payments, the GL-code registry your revenue reports group by, and the processing fees for card and bank."
-      backLink={{ to: "/", label: "Back to map" }}
       maxWidth="max-w-3xl"
     >
       {!loaded ? (

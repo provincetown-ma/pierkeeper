@@ -331,7 +331,6 @@ export default function AdminVesselTypes() {
     <PageShell
       title="Vessel types"
       subtitle="Configure the kinds of vessels boaters register — which details you collect, what's required, and the insurance rules — per type."
-      backLink={{ to: "/", label: "Back to map" }}
       maxWidth="max-w-3xl"
     >
       {!draft && (
