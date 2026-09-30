@@ -5,6 +5,7 @@ import { ADMIN_GROUPS, PLATFORM_GROUP, isActive, type NavItem } from "./navLinks
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
 import { MenuIcon } from "./ResidentBar";
+import { NotificationBell } from "./NotificationBell";
 
 // AdminBar is the dark top bar of the admin area. The dark color is the signal: a
 // harbormaster always knows they are acting for the municipality, not for themselves.
@@ -31,6 +32,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           </span>
         </span>
         <div className="ml-auto flex items-center gap-2 text-sm">
+          <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />
           {me && <span className="hidden truncate text-slate-400 lg:inline">{me.email}</span>}
           <Link to="/" className="rounded-md px-3 py-1.5 font-medium text-slate-100 hover:bg-slate-800">
             ← Exit admin

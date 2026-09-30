@@ -120,6 +120,12 @@ func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
 }
 
+// adminRecordLink points at the admin view of one permit record (the record page resolves the
+// application id). Mail to a harbormaster links to admin URLs (convention #20).
+func (s *Service) adminRecordLink(host string, applicationID uuid.UUID) string {
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/permits/" + applicationID.String()
+}
+
 // adminInvoiceLink points at the admin view of one invoice. Mail to a harbormaster links to
 // admin URLs, so the reader lands in the admin area, never in their personal pages.
 func (s *Service) adminInvoiceLink(host string, invoiceID uuid.UUID) string {

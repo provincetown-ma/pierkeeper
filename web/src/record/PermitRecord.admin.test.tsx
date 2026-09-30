@@ -213,6 +213,19 @@ describe("PermitRecord — admin view", () => {
     expect(screen.getAllByText(/Opened/).length).toBeGreaterThan(0);
   });
 
+  it("marks the thread read for this admin when the record opens", async () => {
+    let marked = "";
+    server.use(
+      http.post("*/api/v1/admin/applications/:id/read", ({ params }) => {
+        marked = params.id as string;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    mountDetail();
+    await screen.findByText("Welcome aboard.");
+    await waitFor(() => expect(marked).toBe("a1"));
+  });
+
   it("filters the History by kind", async () => {
     const { user } = mountDetail();
     const history = await screen.findByRole("list", { name: "History" });

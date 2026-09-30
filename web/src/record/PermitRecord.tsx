@@ -24,6 +24,7 @@ import {
   type FieldDef,
 } from "./RecordDetails";
 import { parsePoint } from "../lib/geojson";
+import { actionItemsChanged } from "../nav/useActionItems";
 
 type PermitView = components["schemas"]["PermitView"];
 type Detail = components["schemas"]["AdminApplicationDetail"];
@@ -123,6 +124,19 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opening the record reads its messages: mark the thread read for the viewer, in the
+  // viewer's context, so the bell's unread-message item clears (and tell the bell at once).
+  // Only the holder marks their own; an admin marks their own admin read.
+  const readAppId = view?.applicationId;
+  const canMarkRead = !!readAppId && (asAdmin || viewerIsHolder);
+  useEffect(() => {
+    if (!canMarkRead || !readAppId) return;
+    const req = asAdmin
+      ? api.POST("/admin/applications/{id}/read", { params: { path: { id: readAppId } } })
+      : api.POST("/applications/{id}/read", { params: { path: { id: readAppId } } });
+    void req.then(() => actionItemsChanged()).catch(() => {});
+  }, [canMarkRead, readAppId, asAdmin, view?.activity?.length]);
 
   const back = asAdmin
     ? { to: "/admin/permits?tab=queue", label: "Permits & applications" }

@@ -6,6 +6,7 @@ import { useBrand } from "../auth/ui";
 import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
+import { NotificationBell } from "./NotificationBell";
 
 // ResidentBar is the white top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
@@ -48,42 +49,45 @@ export function ResidentBar() {
           ))}
         </div>
 
-        <div className="ml-auto hidden md:flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           {admin && (
             <Link
               to={admin.to}
-              className="inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
+              className="hidden md:inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
             >
               {admin.label}
               <CountBadge count={openCount} label="applications awaiting review" />
             </Link>
           )}
-          {!loading && (me ? (
-            <AccountMenu
-              name={me.displayName || me.email}
-              email={me.email}
-              links={tenant ? ACCOUNT_LINKS : []}
-              onSignOut={() => void logout()}
-            />
-          ) : (
-            <>
-              <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Sign in</Link>
-              <Link to="/register" className="rounded-md px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
-                Create account
-              </Link>
-            </>
-          ))}
+          {/* One bell for every width: the person's own action items. */}
+          <NotificationBell area="personal" enabled={!!me && !!tenant} />
+          <div className="hidden md:flex items-center gap-2">
+            {!loading && (me ? (
+              <AccountMenu
+                name={me.displayName || me.email}
+                email={me.email}
+                links={tenant ? ACCOUNT_LINKS : []}
+                onSignOut={() => void logout()}
+              />
+            ) : (
+              <>
+                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Sign in</Link>
+                <Link to="/register" className="rounded-md px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
+                  Create account
+                </Link>
+              </>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((o) => !o)}
+            aria-expanded={mobileOpen}
+            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden"
+          >
+            <MenuIcon open={mobileOpen} />
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setMobileOpen((o) => !o)}
-          aria-expanded={mobileOpen}
-          aria-label={mobileOpen ? "Close menu" : "Open menu"}
-          className="ml-auto rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden"
-        >
-          <MenuIcon open={mobileOpen} />
-        </button>
       </nav>
 
       {mobileOpen && (

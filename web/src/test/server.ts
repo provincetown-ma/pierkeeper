@@ -58,6 +58,13 @@ export const handlers = [
   // after an action would otherwise leave that read unhandled. Tests that need a record
   // register their own handler, which takes precedence.
   http.get(`${API}/permits/view/:key`, () => new HttpResponse(null, { status: 404 })),
+  // The notification bells read on every page the layout frames, and the record page marks its
+  // thread read when it opens. Empty/benign defaults, for the same reason as above; the bell's
+  // own tests override them.
+  http.get(`${API}/me/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
+  http.get(`${API}/admin/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
+  http.post(`${API}/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
+  http.post(`${API}/admin/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

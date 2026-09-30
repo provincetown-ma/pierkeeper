@@ -19,6 +19,13 @@ type ApplicationMessage struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type ApplicationMessageRead struct {
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	ApplicationID uuid.UUID          `json:"application_id"`
+	ReadAt        pgtype.Timestamptz `json:"read_at"`
+}
+
 type AuthHandoffToken struct {
 	ID         uuid.UUID          `json:"id"`
 	TokenHash  string             `json:"token_hash"`

@@ -76,6 +76,7 @@ sql:
       - "migrations/0073_finance_settings_bank_fees.up.sql"
       - "migrations/0074_stripe_accounts_bank_payments.up.sql"
       - "migrations/0075_stripe_accounts_bank_method.up.sql"
+      - "migrations/0076_application_message_reads.up.sql"
     queries: "queries"
     gen:
       go:

@@ -218,9 +218,9 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 	// "replied" copy (the app bounced back to under_review); a proactive message uses the generic
 	// "new message" copy. Either way the HM gets an email.
 	if bounced {
-		s.notifyAdminsReplied(ctx, tenantID, applicantName, typeName)
+		s.notifyAdminsReplied(ctx, tenantID, appID, applicantName, typeName)
 	} else {
-		s.notifyAdminsApplicantMessage(ctx, tenantID, applicantName, typeName)
+		s.notifyAdminsApplicantMessage(ctx, tenantID, appID, applicantName, typeName)
 	}
 	return out, nil
 }
@@ -314,7 +314,7 @@ func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to,
 
 // notifyAdminsReplied emails the municipality's active admins that an applicant replied to a
 // request for information (the application is back under review). Best-effort, after commit.
-func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, applicantName, typeName string) {
+func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName string) {
 	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
@@ -326,6 +326,7 @@ func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, a
 		Preheader: "An applicant replied to your request for information.",
 		Heading:   subject,
 		Body:      []string{who + " replied to your request for information on a " + name + " application. It's back under review in the harbor console."},
+		Button:    s.adminRecordButton(ctx, tenantID, appID),
 	})
 }
 
@@ -333,7 +334,7 @@ func (s *Service) notifyAdminsReplied(ctx context.Context, tenantID uuid.UUID, a
 // message about their application — a PROACTIVE message (NOT a reply to a request-for-info, which
 // uses notifyAdminsReplied + bounces the app to under_review). Best-effort, after commit. Without
 // this, a boater messaging the HM out of the blue left the HM with no notification.
-func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID uuid.UUID, applicantName, typeName string) {
+func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID, appID uuid.UUID, applicantName, typeName string) {
 	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
@@ -345,5 +346,18 @@ func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID uui
 		Preheader: "An applicant sent you a message.",
 		Heading:   subject,
 		Body:      []string{who + " sent you a message about their " + name + " application. View and reply in the harbor console."},
+		Button:    s.adminRecordButton(ctx, tenantID, appID),
 	})
+}
+
+// adminRecordButton is the "View and reply" button of a harbormaster's message email. Mail to a
+// harbormaster links to the ADMIN view of the record (convention #20). The host is the
+// municipality's primary domain, because an applicant's message does not carry the admin's
+// host. No domain → no button.
+func (s *Service) adminRecordButton(ctx context.Context, tenantID, appID uuid.UUID) *email.Button {
+	host := s.tenantHost(ctx, tenantID)
+	if host == "" {
+		return nil
+	}
+	return &email.Button{Text: "View and reply", URL: s.adminRecordLink(host, appID)}
 }

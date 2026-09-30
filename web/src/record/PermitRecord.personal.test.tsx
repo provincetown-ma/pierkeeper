@@ -406,6 +406,19 @@ describe("PermitRecord — personal view", () => {
     await waitFor(() => expect(posted).toEqual({ body: "Here it is." }));
   });
 
+  it("marks the thread read when the holder opens their record", async () => {
+    let marked = "";
+    server.use(
+      http.post("*/api/v1/applications/:id/read", ({ params }) => {
+        marked = params.id as string;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    mountKey("KAYAK-1", grantedView);
+    await screen.findByText("#KAYAK-1");
+    await waitFor(() => expect(marked).toBe(grantedView.applicationId));
+  });
+
   it("lists the record's history oldest first, as one conversation", async () => {
     const activity = [
       { kind: "status", at: "2026-09-01T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },

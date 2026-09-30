@@ -19,6 +19,7 @@ import { CheckoutResult } from "../ui/CheckoutResult";
 import { useCheckoutStatus } from "../lib/useCheckoutStatus";
 import { backLabel, fromState } from "../lib/checkoutReturn";
 import { useAuth } from "../auth/AuthProvider";
+import { actionItemsChanged } from "../nav/useActionItems";
 
 type Invoice = components["schemas"]["Invoice"];
 
@@ -86,7 +87,10 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
   const refresh = useCallback(async () => {
     if (!id) return;
     const { data, response } = await api.GET("/invoices/{id}", { params: { path: { id } } });
-    if (activeInvoiceId.current === id && response.ok && data) setInvoice(data);
+    if (activeInvoiceId.current === id && response.ok && data) {
+      setInvoice(data);
+      actionItemsChanged(); // a payment may have cleared "Pay $X" from the bell
+    }
   }, [id]);
 
   // Reload the invoice once the payment result is known.

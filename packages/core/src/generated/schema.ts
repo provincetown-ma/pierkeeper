@@ -1759,6 +1759,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/action-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in person must act on at this municipality (the personal notification bell) */
+        get: operations["listMyActionItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/applications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The applicant has read this record's messages up to now (clears the unread-message item) */
+        post: operations["markApplicationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -1970,6 +2004,40 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["rejectApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/action-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the municipality's harbormaster must act on (the admin notification bell) */
+        get: operations["listAdminActionItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/applications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** This admin has read the record's messages up to now (clears their unread-message item) */
+        post: operations["markApplicationReadAdmin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3250,6 +3318,28 @@ export interface components {
             body?: string;
             /** @description admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own) */
             email?: components["schemas"]["EmailRecord"] | null;
+        };
+        /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
+        ActionItem: {
+            /** @enum {string} */
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed";
+            /** @description one plain sentence: what to do */
+            title: string;
+            /** @description which record */
+            detail: string;
+            /** @description where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin) */
+            href: string;
+            /**
+             * Format: date-time
+             * @description when it became due; the list is newest first
+             */
+            at: string;
+        };
+        ActionItems: {
+            /** @description newest first, at most 50 */
+            items: components["schemas"]["ActionItem"][];
+            /** @description the full number of items (may exceed the list) */
+            count: number;
         };
         RevokeRequest: {
             /** @description also refund, in full, every payment that paid for the permit (default false: payments stand) */
@@ -8788,6 +8878,74 @@ export interface operations {
             };
         };
     };
+    listMyActionItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionItems"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    markApplicationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the applicant's record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     withdrawApplication: {
         parameters: {
             query?: never;
@@ -9305,6 +9463,81 @@ export interface operations {
             };
             /** @description illegal transition */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminActionItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionItems"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    markApplicationReadAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unknown application */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -19,6 +19,48 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ActionItemKind.
+const (
+	ActionItemKindAssignNumber  ActionItemKind = "assign_number"
+	ActionItemKindInfoRequested ActionItemKind = "info_requested"
+	ActionItemKindMessage       ActionItemKind = "message"
+	ActionItemKindOffer         ActionItemKind = "offer"
+	ActionItemKindPaymentDue    ActionItemKind = "payment_due"
+	ActionItemKindPaymentFailed ActionItemKind = "payment_failed"
+	ActionItemKindProfile       ActionItemKind = "profile"
+	ActionItemKindProposal      ActionItemKind = "proposal"
+	ActionItemKindRenewal       ActionItemKind = "renewal"
+	ActionItemKindReview        ActionItemKind = "review"
+)
+
+// Valid indicates whether the value is a known member of the ActionItemKind enum.
+func (e ActionItemKind) Valid() bool {
+	switch e {
+	case ActionItemKindAssignNumber:
+		return true
+	case ActionItemKindInfoRequested:
+		return true
+	case ActionItemKindMessage:
+		return true
+	case ActionItemKindOffer:
+		return true
+	case ActionItemKindPaymentDue:
+		return true
+	case ActionItemKindPaymentFailed:
+		return true
+	case ActionItemKindProfile:
+		return true
+	case ActionItemKindProposal:
+		return true
+	case ActionItemKindRenewal:
+		return true
+	case ActionItemKindReview:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivityEntryActorKind.
 const (
 	Applicant    ActivityEntryActorKind = "applicant"
@@ -42,28 +84,28 @@ func (e ActivityEntryActorKind) Valid() bool {
 
 // Defines values for ActivityEntryKind.
 const (
-	Audit   ActivityEntryKind = "audit"
-	Email   ActivityEntryKind = "email"
-	Message ActivityEntryKind = "message"
-	Payment ActivityEntryKind = "payment"
-	Refund  ActivityEntryKind = "refund"
-	Status  ActivityEntryKind = "status"
+	ActivityEntryKindAudit   ActivityEntryKind = "audit"
+	ActivityEntryKindEmail   ActivityEntryKind = "email"
+	ActivityEntryKindMessage ActivityEntryKind = "message"
+	ActivityEntryKindPayment ActivityEntryKind = "payment"
+	ActivityEntryKindRefund  ActivityEntryKind = "refund"
+	ActivityEntryKindStatus  ActivityEntryKind = "status"
 )
 
 // Valid indicates whether the value is a known member of the ActivityEntryKind enum.
 func (e ActivityEntryKind) Valid() bool {
 	switch e {
-	case Audit:
+	case ActivityEntryKindAudit:
 		return true
-	case Email:
+	case ActivityEntryKindEmail:
 		return true
-	case Message:
+	case ActivityEntryKindMessage:
 		return true
-	case Payment:
+	case ActivityEntryKindPayment:
 		return true
-	case Refund:
+	case ActivityEntryKindRefund:
 		return true
-	case Status:
+	case ActivityEntryKindStatus:
 		return true
 	default:
 		return false
@@ -1484,6 +1526,34 @@ func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// ActionItem One thing to act on. Derived from the data that records it, so it clears when the person acts.
+type ActionItem struct {
+	// At when it became due; the list is newest first
+	At time.Time `json:"at"`
+
+	// Detail which record
+	Detail string `json:"detail"`
+
+	// Href where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)
+	Href string         `json:"href"`
+	Kind ActionItemKind `json:"kind"`
+
+	// Title one plain sentence: what to do
+	Title string `json:"title"`
+}
+
+// ActionItemKind defines model for ActionItem.Kind.
+type ActionItemKind string
+
+// ActionItems defines model for ActionItems.
+type ActionItems struct {
+	// Count the full number of items (may exceed the list)
+	Count int `json:"count"`
+
+	// Items newest first, at most 50
+	Items []ActionItem `json:"items"`
 }
 
 // ActivityEntry One entry of a permit record's history.
@@ -3676,6 +3746,9 @@ type UpdateVesselJSONRequestBody = VesselInput
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// What the municipality's harbormaster must act on (the admin notification bell)
+	// (GET /admin/action-items)
+	ListAdminActionItems(w http.ResponseWriter, r *http.Request)
 	// Admin review queue
 	// (GET /admin/applications)
 	ListApplicationQueue(w http.ResponseWriter, r *http.Request)
@@ -3700,6 +3773,9 @@ type ServerInterface interface {
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// This admin has read the record's messages up to now (clears their unread-message item)
+	// (POST /admin/applications/{id}/read)
+	MarkApplicationReadAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/applications/{id}/reject)
 	RejectApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -3991,6 +4067,9 @@ type ServerInterface interface {
 	// Applicant posts a reply (a reply to a request-for-info bounces it back to under_review)
 	// (POST /applications/{id}/messages)
 	PostApplicantMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The applicant has read this record's messages up to now (clears the unread-message item)
+	// (POST /applications/{id}/read)
+	MarkApplicationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -4084,6 +4163,9 @@ type ServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
+	// What the signed-in person must act on at this municipality (the personal notification bell)
+	// (GET /me/action-items)
+	ListMyActionItems(w http.ResponseWriter, r *http.Request)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(w http.ResponseWriter, r *http.Request)
@@ -4135,6 +4217,12 @@ type ServerInterface interface {
 
 type Unimplemented struct{}
 
+// What the municipality's harbormaster must act on (the admin notification bell)
+// (GET /admin/action-items)
+func (_ Unimplemented) ListAdminActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Admin review queue
 // (GET /admin/applications)
 func (_ Unimplemented) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
@@ -4179,6 +4267,12 @@ func (_ Unimplemented) OfferApplication(w http.ResponseWriter, r *http.Request, 
 // Propose a different location for the applicant to accept (→ proposed)
 // (POST /admin/applications/{id}/propose)
 func (_ Unimplemented) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// This admin has read the record's messages up to now (clears their unread-message item)
+// (POST /admin/applications/{id}/read)
+func (_ Unimplemented) MarkApplicationReadAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4742,6 +4836,12 @@ func (_ Unimplemented) PostApplicantMessage(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The applicant has read this record's messages up to now (clears the unread-message item)
+// (POST /applications/{id}/read)
+func (_ Unimplemented) MarkApplicationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (POST /applications/{id}/withdraw)
 func (_ Unimplemented) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -4924,6 +5024,12 @@ func (_ Unimplemented) GetSonarTile(w http.ResponseWriter, r *http.Request, z in
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// What the signed-in person must act on at this municipality (the personal notification bell)
+// (GET /me/action-items)
+func (_ Unimplemented) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The authenticated user's profile (schema + values)
 // (GET /me/profile)
 func (_ Unimplemented) GetMyProfile(w http.ResponseWriter, r *http.Request) {
@@ -5022,6 +5128,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAdminActionItems operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminActionItems(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminActionItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListApplicationQueue operation middleware
 func (siw *ServerInterfaceWrapper) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
@@ -5198,6 +5318,32 @@ func (siw *ServerInterfaceWrapper) ProposeApplication(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ProposeApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkApplicationReadAdmin operation middleware
+func (siw *ServerInterfaceWrapper) MarkApplicationReadAdmin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkApplicationReadAdmin(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7296,6 +7442,32 @@ func (siw *ServerInterfaceWrapper) PostApplicantMessage(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// MarkApplicationRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkApplicationRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkApplicationRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // WithdrawApplication operation middleware
 func (siw *ServerInterfaceWrapper) WithdrawApplication(w http.ResponseWriter, r *http.Request) {
 
@@ -7941,6 +8113,20 @@ func (siw *ServerInterfaceWrapper) GetSonarTile(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyActionItems operation middleware
+func (siw *ServerInterfaceWrapper) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyActionItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -8337,6 +8523,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/action-items", wrapper.ListAdminActionItems)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/applications", wrapper.ListApplicationQueue)
 	})
 	r.Group(func(r chi.Router) {
@@ -8359,6 +8548,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/propose", wrapper.ProposeApplication)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/applications/{id}/read", wrapper.MarkApplicationReadAdmin)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/applications/{id}/reject", wrapper.RejectApplication)
@@ -8652,6 +8844,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/applications/{id}/messages", wrapper.PostApplicantMessage)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/applications/{id}/read", wrapper.MarkApplicationRead)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/applications/{id}/withdraw", wrapper.WithdrawApplication)
 	})
 	r.Group(func(r chi.Router) {
@@ -8745,6 +8940,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/map/sonar-tiles/{z}/{x}/{y}", wrapper.GetSonarTile)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/action-items", wrapper.ListMyActionItems)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
 	})
 	r.Group(func(r chi.Router) {
@@ -8791,6 +8989,43 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 
 	return r
+}
+
+type ListAdminActionItemsRequestObject struct {
+}
+
+type ListAdminActionItemsResponseObject interface {
+	VisitListAdminActionItemsResponse(w http.ResponseWriter) error
+}
+
+type ListAdminActionItems200JSONResponse ActionItems
+
+func (response ListAdminActionItems200JSONResponse) VisitListAdminActionItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminActionItems401Response struct {
+}
+
+func (response ListAdminActionItems401Response) VisitListAdminActionItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminActionItems403Response struct {
+}
+
+func (response ListAdminActionItems403Response) VisitListAdminActionItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
 }
 
 type ListApplicationQueueRequestObject struct {
@@ -9147,6 +9382,46 @@ func (response ProposeApplication422JSONResponse) VisitProposeApplicationRespons
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type MarkApplicationReadAdminRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkApplicationReadAdminResponseObject interface {
+	VisitMarkApplicationReadAdminResponse(w http.ResponseWriter) error
+}
+
+type MarkApplicationReadAdmin204Response struct {
+}
+
+func (response MarkApplicationReadAdmin204Response) VisitMarkApplicationReadAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkApplicationReadAdmin401Response struct {
+}
+
+func (response MarkApplicationReadAdmin401Response) VisitMarkApplicationReadAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkApplicationReadAdmin403Response struct {
+}
+
+func (response MarkApplicationReadAdmin403Response) VisitMarkApplicationReadAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type MarkApplicationReadAdmin404Response struct {
+}
+
+func (response MarkApplicationReadAdmin404Response) VisitMarkApplicationReadAdminResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
 }
 
 type RejectApplicationRequestObject struct {
@@ -13236,6 +13511,38 @@ func (response PostApplicantMessage404Response) VisitPostApplicantMessageRespons
 	return nil
 }
 
+type MarkApplicationReadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkApplicationReadResponseObject interface {
+	VisitMarkApplicationReadResponse(w http.ResponseWriter) error
+}
+
+type MarkApplicationRead204Response struct {
+}
+
+func (response MarkApplicationRead204Response) VisitMarkApplicationReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkApplicationRead401Response struct {
+}
+
+func (response MarkApplicationRead401Response) VisitMarkApplicationReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkApplicationRead404Response struct {
+}
+
+func (response MarkApplicationRead404Response) VisitMarkApplicationReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type WithdrawApplicationRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -14298,6 +14605,43 @@ func (response GetSonarTile404Response) VisitGetSonarTileResponse(w http.Respons
 	return nil
 }
 
+type ListMyActionItemsRequestObject struct {
+}
+
+type ListMyActionItemsResponseObject interface {
+	VisitListMyActionItemsResponse(w http.ResponseWriter) error
+}
+
+type ListMyActionItems200JSONResponse ActionItems
+
+func (response ListMyActionItems200JSONResponse) VisitListMyActionItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyActionItems401Response struct {
+}
+
+func (response ListMyActionItems401Response) VisitListMyActionItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMyActionItems404Response struct {
+}
+
+func (response ListMyActionItems404Response) VisitListMyActionItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyProfileRequestObject struct {
 }
 
@@ -14831,6 +15175,9 @@ func (response UpdateVessel404Response) VisitUpdateVesselResponse(w http.Respons
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// What the municipality's harbormaster must act on (the admin notification bell)
+	// (GET /admin/action-items)
+	ListAdminActionItems(ctx context.Context, request ListAdminActionItemsRequestObject) (ListAdminActionItemsResponseObject, error)
 	// Admin review queue
 	// (GET /admin/applications)
 	ListApplicationQueue(ctx context.Context, request ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error)
@@ -14855,6 +15202,9 @@ type StrictServerInterface interface {
 	// Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(ctx context.Context, request ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error)
+	// This admin has read the record's messages up to now (clears their unread-message item)
+	// (POST /admin/applications/{id}/read)
+	MarkApplicationReadAdmin(ctx context.Context, request MarkApplicationReadAdminRequestObject) (MarkApplicationReadAdminResponseObject, error)
 
 	// (POST /admin/applications/{id}/reject)
 	RejectApplication(ctx context.Context, request RejectApplicationRequestObject) (RejectApplicationResponseObject, error)
@@ -15146,6 +15496,9 @@ type StrictServerInterface interface {
 	// Applicant posts a reply (a reply to a request-for-info bounces it back to under_review)
 	// (POST /applications/{id}/messages)
 	PostApplicantMessage(ctx context.Context, request PostApplicantMessageRequestObject) (PostApplicantMessageResponseObject, error)
+	// The applicant has read this record's messages up to now (clears the unread-message item)
+	// (POST /applications/{id}/read)
+	MarkApplicationRead(ctx context.Context, request MarkApplicationReadRequestObject) (MarkApplicationReadResponseObject, error)
 
 	// (POST /applications/{id}/withdraw)
 	WithdrawApplication(ctx context.Context, request WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error)
@@ -15239,6 +15592,9 @@ type StrictServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(ctx context.Context, request GetSonarTileRequestObject) (GetSonarTileResponseObject, error)
+	// What the signed-in person must act on at this municipality (the personal notification bell)
+	// (GET /me/action-items)
+	ListMyActionItems(ctx context.Context, request ListMyActionItemsRequestObject) (ListMyActionItemsResponseObject, error)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(ctx context.Context, request GetMyProfileRequestObject) (GetMyProfileResponseObject, error)
@@ -15313,6 +15669,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListAdminActionItems operation middleware
+func (sh *strictHandler) ListAdminActionItems(w http.ResponseWriter, r *http.Request) {
+	var request ListAdminActionItemsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminActionItems(ctx, request.(ListAdminActionItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminActionItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminActionItemsResponseObject); ok {
+		if err := validResponse.VisitListAdminActionItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListApplicationQueue operation middleware
@@ -15546,6 +15926,32 @@ func (sh *strictHandler) ProposeApplication(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ProposeApplicationResponseObject); ok {
 		if err := validResponse.VisitProposeApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkApplicationReadAdmin operation middleware
+func (sh *strictHandler) MarkApplicationReadAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkApplicationReadAdminRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkApplicationReadAdmin(ctx, request.(MarkApplicationReadAdminRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkApplicationReadAdmin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkApplicationReadAdminResponseObject); ok {
+		if err := validResponse.VisitMarkApplicationReadAdminResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -18303,6 +18709,32 @@ func (sh *strictHandler) PostApplicantMessage(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// MarkApplicationRead operation middleware
+func (sh *strictHandler) MarkApplicationRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkApplicationReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkApplicationRead(ctx, request.(MarkApplicationReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkApplicationRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkApplicationReadResponseObject); ok {
+		if err := validResponse.VisitMarkApplicationReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // WithdrawApplication operation middleware
 func (sh *strictHandler) WithdrawApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request WithdrawApplicationRequestObject
@@ -19147,6 +19579,30 @@ func (sh *strictHandler) GetSonarTile(w http.ResponseWriter, r *http.Request, z 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSonarTileResponseObject); ok {
 		if err := validResponse.VisitGetSonarTileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyActionItems operation middleware
+func (sh *strictHandler) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+	var request ListMyActionItemsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyActionItems(ctx, request.(ListMyActionItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyActionItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyActionItemsResponseObject); ok {
+		if err := validResponse.VisitListMyActionItemsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

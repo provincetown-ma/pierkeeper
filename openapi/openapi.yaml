@@ -1466,6 +1466,23 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "409": { description: invoice has an active online checkout }
+  /me/action-items:
+    get:
+      operationId: listMyActionItems
+      summary: What the signed-in person must act on at this municipality (the personal notification bell)
+      responses:
+        "200": { description: items, content: { application/json: { schema: { $ref: "#/components/schemas/ActionItems" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (apex) }
+  /applications/{id}/read:
+    post:
+      operationId: markApplicationRead
+      summary: The applicant has read this record's messages up to now (clears the unread-message item)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: not authenticated }
+        "404": { description: not the applicant's record }
   /applications/{id}/withdraw:
     post:
       operationId: withdrawApplication
@@ -1574,6 +1591,24 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TransitionRequest" } } } }
       responses: { "204": { description: ok }, "409": { description: illegal transition }, "403": { description: forbidden } }
+  /admin/action-items:
+    get:
+      operationId: listAdminActionItems
+      summary: What the municipality's harbormaster must act on (the admin notification bell)
+      responses:
+        "200": { description: items, content: { application/json: { schema: { $ref: "#/components/schemas/ActionItems" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/applications/{id}/read:
+    post:
+      operationId: markApplicationReadAdmin
+      summary: This admin has read the record's messages up to now (clears their unread-message item)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown application }
   /admin/applications/open-count:
     get:
       operationId: getOpenApplicationCount
@@ -2581,6 +2616,22 @@ components:
         detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
         body: { type: string, description: "the text of a message entry (kind=message); absent otherwise" }
         email: { allOf: [{ $ref: "#/components/schemas/EmailRecord" }], nullable: true, description: "admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own)" }
+    ActionItem:
+      type: object
+      required: [kind, title, detail, href, at]
+      description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
+      properties:
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed] }
+        title: { type: string, description: "one plain sentence: what to do" }
+        detail: { type: string, description: "which record" }
+        href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }
+        at: { type: string, format: date-time, description: "when it became due; the list is newest first" }
+    ActionItems:
+      type: object
+      required: [items, count]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ActionItem" }, description: "newest first, at most 50" }
+        count: { type: integer, description: "the full number of items (may exceed the list)" }
     RevokeRequest:
       type: object
       properties:

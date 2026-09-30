@@ -1760,6 +1760,47 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   (`Harbor.tsx`) for both anonymous and logged-in tenant users. *(Slice C1 — the catalog-driven
   generic apply flow; C2/C3 build on it.)*
 
+## Action items — the notification bells (built; migration 0076, `internal/applications/action_items.go`)
+
+A person must see what needs them, click one item, and act. Each bar has a **bell with a red
+count** (`web/src/nav/NotificationBell.tsx`): the white resident bar lists the person's OWN items
+(`GET /me/action-items`, personal URLs), the dark admin bar lists the municipality's
+(`GET /admin/action-items`, admin URLs) — convention #20, the two never mix. The list is a
+drop-down; each item is a link to where the person acts.
+
+- **Derived, not stored.** Every item is computed at read time from the data that records it,
+  so it clears on its own when the person acts; there is nothing to dismiss and nothing to go
+  stale. Resident (`ActionItemsForHolder`): `info_requested` (application `awaiting_applicant`),
+  `message` (an unread harbormaster message; skipped when the record already has an
+  info_requested item), `payment_due` (an open invoice with a balance → `/invoices/{id}`),
+  `offer` / `proposal` (→ `/applications`, where accept/decline live), `profile` (one item for
+  any conditional permit → `/account/profile`), `renewal` (a renewable active permit whose term
+  ends within 30 days and whose grace window is open, `ListRenewalsDueForHolder`). Admin
+  (`ActionItemsForAdmin`): `review` (submitted / under_review / approved), `payment_failed`
+  (checked before the number), `assign_number` (incl. numberless permits with no application,
+  `ListNumberlessOrphanPermits`), and `message` (an unread applicant message) — the same rules
+  as the console's "Needs your action" lane (`web/src/lib/queueLane.ts`). Newest first, at most
+  50 in the list; `count` is the full number.
+- **The one stored fact is "read" for a thread:** `application_message_reads` (tenant-scoped,
+  RLS forced; PK `(user_id, application_id)`, `read_at`). A message from the OTHER party newer
+  than your `read_at` is unread; each admin's reads are their own. The record page marks it read
+  when it opens (`POST /applications/{id}/read` — the applicant only, else 404 — or
+  `POST /admin/applications/{id}/read`), then dispatches `harbor:action-items-changed` so the
+  bell updates at once (`nav/useActionItems.ts`; the bell also re-reads on navigation and on
+  window focus; `InvoicePage` dispatches it after a payment). 0076 backfills every existing
+  thread as read for its applicant and every admin, so launch day does not open with the whole
+  history in the bell. A platform super-admin with no membership has no read record (the admin
+  bell skips unread messages for them).
+- **The harbormasters' message emails carry a "View and reply" button** to the admin record
+  (`adminRecordButton` → `/admin/permits/{applicationId}` on the tenant's primary domain):
+  "New message — {type} application" (`notifyAdminsApplicantMessage`) and "Applicant replied —
+  …" (`notifyAdminsReplied`).
+- **Tests:** `internal/db/migrate_message_reads_test.go` (RLS + round-trip);
+  `internal/api/action_items_e2e_test.go` (review → request-info → reply → read → message →
+  grant → pay, each bell at each step; another person cannot mark read; the admin bell is
+  admin-only; both admin emails link to the admin record); web `nav/NotificationBell.test.tsx`
+  and the mark-read cases in the two `record/PermitRecord.*.test.tsx`.
+
 ## Platform console (built)
 
 Super-admin (apex) management of municipalities — replaces the SQL bootstrap for tenant

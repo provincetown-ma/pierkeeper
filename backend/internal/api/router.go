@@ -141,6 +141,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
 			r.Get("/checkout/status", si.GetCheckoutStatus)
 			r.Post("/checkout/cancel", si.CancelCheckout)
+			r.Get("/me/action-items", si.ListMyActionItems)
+			r.Post("/applications/{id}/read", si.MarkApplicationRead)
 			r.Post("/applications/{id}/withdraw", si.WithdrawApplication)
 			r.Post("/applications/{id}/accept", si.AcceptProposal)
 			r.Post("/applications/{id}/decline", si.DeclineProposal)
@@ -172,6 +174,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// HM document review via the usage-link (hand-mounted: binary stream, not strict-gen).
 			r.Get("/admin/documents/{id}", server.handleAdminDocumentDownload)
 			r.Get("/admin/applications", si.ListApplicationQueue)
+			r.Get("/admin/action-items", si.ListAdminActionItems)
+			r.Post("/admin/applications/{id}/read", si.MarkApplicationReadAdmin)
 			r.Get("/admin/applications/open-count", si.GetOpenApplicationCount)
 			r.Get("/admin/applications/{id}", si.GetApplicationDetail)
 			r.Get("/admin/permits", si.ListPermits)
