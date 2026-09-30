@@ -1749,6 +1749,15 @@ func TestCheckoutE2E(t *testing.T) {
 		!strings.Contains(last.TextBody, "/invoices/"+invF.ID) {
 		t.Fatalf("holder email body:\n%s", last.TextBody)
 	}
+	// The harbormasters' copy links to the ADMIN view of the invoice, never the holder's page.
+	for _, m := range e.mail.to(e.adminEmail) {
+		if m.Subject != "A bank payment failed" {
+			continue
+		}
+		if !strings.Contains(m.TextBody, "/admin/invoices/"+invF.ID) {
+			t.Fatalf("admin email must link to the admin invoice view:\n%s", m.TextBody)
+		}
+	}
 	// Nothing is charged again automatically: no new attempt exists for the invoice.
 	var liveAttempts int
 	if err := e.superPool.QueryRow(ctx,

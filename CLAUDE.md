@@ -266,12 +266,20 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     so an admin always knows whether they act for themselves or for the municipality. The
     links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
     `ADMIN_GROUPS`, `PLATFORM_GROUP`); add a page's link there, never in a page.
-    `navAreaForPath` picks the area from the path; a page overrides it with
-    **`useNavArea("admin" | "none" | null)`**. `PermitShow` and `InvoiceShow` use "admin"
-    when an admin reads ANOTHER person's record on the shared `/permits/:key` or
-    `/invoices/:id` URL; `Landing` uses "none" (it has its own header). The layout keeps
-    the page at one position in the tree, so switching the area never remounts the page
-    (a test asserts this). Pages do not render "Back to map" or "Home" links any more;
+    **The URL decides the context, never who the viewer is.** If you are in the admin area
+    you get admin data; if you are in your personal area you get your own data; a click
+    never moves you between them by surprise. `navAreaForPath` picks the area from the path
+    (`/admin/*` = admin), and the only override is **`useNavArea("none")`** (`Landing`, which
+    has its own header; the layout keeps the page at one position in the tree, so hiding the
+    bar never remounts it — a test asserts this). A record reachable from both sides has TWO
+    URLs: `/permits/:key` + `/invoices/:id` (personal) and **`/admin/permits/:key`** +
+    **`/admin/invoices/:id`** (admin; `PermitShow asAdmin` / `InvoiceShow asAdmin`). Admin
+    pages link to admin URLs, personal pages to personal URLs. At a personal URL, an admin who
+    is not the holder gets a notice ("This record belongs to …") and an explicit **"Open it in
+    the admin view →"** link, never the admin data. The admin invoice view is read-only with no
+    payment controls (money is recorded from the Payments tab). **Mail follows the same rule:**
+    a harbormaster's email links to an admin URL (e.g. the failed-bank-payment notice →
+    `/admin/invoices/{id}` via `adminInvoiceLink`), the holder's to the personal one. Pages do not render "Back to map" or "Home" links any more;
     `PageShell.backLink` is only for a real parent (a detail page back to its list). The
     map page (`Harbor.tsx`) fills the space under the bar (`absolute inset-0` inside the
     layout's `relative flex-1` content box); its floating panel keeps only the map actions.
@@ -1321,16 +1329,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   period, else the reference year) and **Type**. Test: `AdminPermits.test.tsx` (every status,
   the card links, each facet, search, year, revoke, assign #).
 - **The harbormaster's record page (`ApplicationWorkspace.tsx`).** One page for a record at every
-  stage, reached at `/admin/applications/:id` AND, for an admin, at **`/permits/:key`**:
+  stage, reached at `/admin/applications/:id` AND at **`/admin/permits/:key`**, where
   `PermitShow` resolves the key (permit number, else a UUID) through the same holder-or-admin
-  scoped read, and when the viewer is an admin here (`me.role === "admin"` or a platform admin)
-  who is NOT the holder, and the record has an application, it renders `ApplicationDetail` with
-  that application id. The holder at the same URL gets their own permit page, **even when the
-  holder is an admin** (their own record is resident business); an admin holder also sees an
-  "Open the admin view of this record →" link. **`/admin/permits/:key`** (`RequireAdmin`,
-  `<PermitShow asAdmin />`) is the SAME record from the admin side: it always renders the admin
-  record page, the admin's own record included. The admin console links there; My permits links
-  to `/permits/:key`. So where you click from decides which view you get. Anyone else gets 404. The page adds
+  scoped read (`RequireAdmin`, `<PermitShow asAdmin />`): it always
+  renders `ApplicationDetail` for the record's application, the admin's own record included.
+  `/permits/:key` is the personal URL: the holder's own page (an admin holder included, who also
+  gets an "Open the admin view of this record →" link); an admin who is not the holder gets a
+  notice with a link to the admin URL, never the admin data (convention #20). The admin console
+  links to the admin URL; My permits to the personal one. Anyone else gets 404. The page adds
   **`RecordPermitPanel`** ("Permit & payments"): the permit number (or an inline **Assign #**),
   status, period, **Revoke permit**, the payment badge, and every invoice as the shared
   **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before

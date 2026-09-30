@@ -1,8 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import InvoiceShow from "./InvoiceShow";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { server, defaultMe } from "../test/server";
 
 const stripeMocks = vi.hoisted(() => ({
   load: vi.fn(() => Promise.resolve(null)),
@@ -75,6 +75,36 @@ const paidInvoice = {
 };
 
 describe("InvoiceShow", () => {
+  // These cases read the invoice as its HOLDER (the personal view shows only your own).
+  beforeEach(() => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "boater@x.test", role: "user" })));
+  });
+
+  it("the personal view does not show an admin another person's invoice; it links to the admin view", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+    );
+    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    expect(await screen.findByText(/This invoice belongs to Bo Boater/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/admin/invoices/inv-1");
+    expect(screen.queryByText("Dock slip permit")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
+  });
+
+  it("the admin view shows the invoice read-only, with no payment controls, even on the admin's own invoice", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "boater@x.test" })),
+      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+    );
+    renderWithProviders(<InvoiceShow asAdmin />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
+    expect(await screen.findByText("Dock slip permit")).toBeInTheDocument();
+    expect(screen.getByText("Billed to Bo Boater")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/from the Payments tab/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Payments/ })).toHaveAttribute("href", "/admin/permits?tab=payments");
+  });
+
   it("renders an open invoice: reference, lines, balance due, pay-by-mail instructions", async () => {
     server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
     renderWithProviders(<InvoiceShow />, {

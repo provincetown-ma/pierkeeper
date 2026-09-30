@@ -115,6 +115,7 @@ var routeTable = []route{
 	{[]string{"admin", "profile-fields"}, "Applicant info", "Harbor administration — {M}."},
 	{[]string{"admin", "finances"}, "Finances", "Harbor administration — {M}."},
 	{[]string{"invoices", ":id"}, "Invoice", "Permits, moorings & payments — {M}."},
+	{[]string{"admin", "invoices", ":id"}, "Invoice", "Harbor administration — {M}."},
 	{[]string{"checkout", "return"}, "Payment", "Permits, moorings & payments — {M}."},
 	{[]string{"admin", "applications"}, "Permits & applications", "Harbor administration — {M}."}, // → redirects to the console
 	{[]string{"admin", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},

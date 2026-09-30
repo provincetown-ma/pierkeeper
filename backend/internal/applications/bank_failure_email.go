@@ -77,9 +77,12 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 		}
 	}
 
-	var btn *email.Button
+	// The holder's button opens their own invoice; the harbormasters' opens the admin view
+	// of it. Each reader lands in their own context.
+	var btn, adminBtn *email.Button
 	if host := s.tenantHost(ctx, tenantID); host != "" && invoiceID != nil {
 		btn = &email.Button{Text: "View invoice", URL: s.invoiceLink(host, *invoiceID)}
+		adminBtn = &email.Button{Text: "View invoice", URL: s.adminInvoiceLink(host, *invoiceID)}
 	}
 
 	if p.HolderEmail != "" {
@@ -101,7 +104,7 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 		Preheader: "A bank payment failed.",
 		Heading:   bankFailedAdminSubject,
 		Body:      []string{bankFailedAdminLine(holder, int(p.AmountCents), dueAgain, invoiceRef, forPermit)},
-		Button:    btn,
+		Button:    adminBtn,
 	})
 }
 

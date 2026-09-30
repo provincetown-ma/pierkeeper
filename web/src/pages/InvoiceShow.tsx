@@ -16,7 +16,6 @@ import { CheckoutResult } from "../ui/CheckoutResult";
 import { useCheckoutStatus } from "../lib/useCheckoutStatus";
 import { backLabel, fromState } from "../lib/checkoutReturn";
 import { useAuth } from "../auth/AuthProvider";
-import { useNavArea } from "../nav/AppLayout";
 
 type Invoice = components["schemas"]["Invoice"];
 
@@ -38,7 +37,7 @@ export function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
 }
 
 // The boater's invoice, with in-app card payment and offline payment instructions.
-export default function InvoiceShow() {
+export default function InvoiceShow({ asAdmin = false }: { asAdmin?: boolean }) {
   usePageTitle("Invoice");
   const { id } = useParams<{ id: string }>();
   const activeInvoiceId = useRef(id);
@@ -63,11 +62,14 @@ export default function InvoiceShow() {
   // A payment made in the page: the result shows here until the payer dismisses it.
   const [resultSession, setResultSession] = useState<string | null>(null);
   const result = useCheckoutStatus(resultSession);
-  // An admin reading another person's invoice is doing admin work: the admin area. Their
-  // own invoice stays in the resident area.
+  // The URL decides the context. /invoices/:id is the personal view: it shows the viewer's own
+  // invoice only, and an admin who is not the holder gets a notice with a link to the admin
+  // view. /admin/invoices/:id (asAdmin) is the admin view: the invoice, read-only, with no
+  // payment controls, even on the admin's own invoice.
   const { me } = useAuth();
   const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
-  useNavArea(invoice && isAdminHere && invoice.holderEmail && invoice.holderEmail !== me?.email ? "admin" : null);
+  const othersInvoice =
+    !asAdmin && !!invoice && isAdminHere && !!invoice.holderEmail && invoice.holderEmail !== me?.email;
 
   useEffect(() => {
     if (!id) return;
@@ -155,17 +157,39 @@ export default function InvoiceShow() {
   return (
     <PageShell
       title={invoice ? `Invoice ${invoice.reference}` : "Invoice"}
-      backLink={from ? { to: from, label: backLabel(from) } : { to: "/applications", label: "Back to my permits & applications" }}
+      backLink={
+        asAdmin
+          ? { to: "/admin/permits?tab=payments", label: "Payments" }
+          : from
+            ? { to: from, label: backLabel(from) }
+            : { to: "/applications", label: "Back to my permits & applications" }
+      }
       maxWidth="max-w-2xl"
     >
       {!loaded ? (
         <p className="text-slate-400 text-sm">Loading…</p>
+      ) : othersInvoice && invoice ? (
+        <div className="rounded-xl border bg-white p-6 text-sm text-slate-600 space-y-2">
+          <p>
+            This invoice belongs to {invoice.holderName || invoice.holderEmail}. Your personal pages show only your
+            own invoices.
+          </p>
+          <Link className="inline-block font-medium hover:underline" style={{ color: brand }} to={`/admin/invoices/${invoice.id}`}>
+            Open it in the admin view →
+          </Link>
+        </div>
       ) : notFound || !invoice ? (
         <div className="rounded-xl border bg-white p-6 text-sm text-slate-600 space-y-2">
           <p>We couldn't find that invoice — it may belong to another account.</p>
-          <Link className="underline" style={{ color: brand }} to="/applications">
-            My permits &amp; applications
-          </Link>
+          {asAdmin ? (
+            <Link className="underline" style={{ color: brand }} to="/admin/permits?tab=payments">
+              Payments
+            </Link>
+          ) : (
+            <Link className="underline" style={{ color: brand }} to="/applications">
+              My permits &amp; applications
+            </Link>
+          )}
         </div>
       ) : (
         <div className="rounded-xl border bg-white overflow-hidden">
@@ -174,6 +198,9 @@ export default function InvoiceShow() {
               <div>
                 <div className="text-lg font-semibold">Invoice {invoice.reference}</div>
                 <div className="text-sm opacity-90">Issued {new Date(invoice.issuedAt).toLocaleDateString()}</div>
+                {asAdmin && (
+                  <div className="text-sm opacity-90">Billed to {invoice.holderName || invoice.holderEmail}</div>
+                )}
               </div>
               <InvoiceStatusBadge status={invoice.status} />
             </div>
@@ -243,7 +270,7 @@ export default function InvoiceShow() {
                       onCancel={cancelPayment}
                     />
                   </div>
-                ) : invoice.payable && id && (
+                ) : invoice.payable && id && !asAdmin && (
                   <div className="space-y-2">
                     <Button type="button" className="w-full" onClick={() => setChoosing({})} disabled={paying}>
                       {`Pay ${money(invoice.balanceCents)} online`}
@@ -296,7 +323,9 @@ export default function InvoiceShow() {
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
                   <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
                   <p>
-                    {invoice.payable
+                    {asAdmin
+                      ? "Record an offline payment or void this invoice from the Payments tab."
+                      : invoice.payable
                       ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office and they'll mark this invoice paid."
                       : "Pay by check or cash directly to the harbormaster's office; they'll mark this invoice paid."}
                   </p>

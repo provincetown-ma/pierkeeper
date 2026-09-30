@@ -8,9 +8,8 @@ import { AppLayout, useNavArea } from "./AppLayout";
 import { isActive, navAreaForPath } from "./navLinks";
 
 let mounts = 0;
-// A stand-in page. `area` makes it switch the layout's area, the way the permit and
-// invoice pages do for an admin reading another person's record.
-function Page({ name, area }: { name: string; area?: "admin" | "none" }) {
+// A stand-in page. `area="none"` hides the bar, the way the marketing page does.
+function Page({ name, area }: { name: string; area?: "none" }) {
   const counted = useRef(false);
   if (!counted.current) {
     counted.current = true;
@@ -29,7 +28,7 @@ function app(route: string) {
         <Route path="/account/vessels" element={<Page name="Vessels page" />} />
         <Route path="/admin/permits" element={<Page name="Console page" />} />
         <Route path="/admin/users" element={<Page name="Users page" />} />
-        <Route path="/permits/:key" element={<Page name="Record page" area="admin" />} />
+        <Route path="/permits/:key" element={<Page name="Record page" />} />
         <Route path="/welcome" element={<Page name="Marketing page" area="none" />} />
       </Route>
     </Routes>,
@@ -106,12 +105,11 @@ describe("admin area", () => {
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
   });
 
-  it("a page can put a shared URL in the admin area without being mounted twice", async () => {
+  it("the URL alone decides the area: a shared record URL stays in the resident area for an admin", async () => {
     app("/permits/P-1");
     expect(await screen.findByRole("heading", { name: "Record page" })).toBeInTheDocument();
-    expect(await screen.findByRole("navigation", { name: "Admin" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
-    expect(mounts).toBe(1);
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
   });
 
   it("a page with its own header gets no bar", async () => {
@@ -119,6 +117,8 @@ describe("admin area", () => {
     expect(await screen.findByRole("heading", { name: "Marketing page" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument());
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
+    // Hiding the bar did not mount the page a second time.
+    expect(mounts).toBe(1);
   });
 });
 

@@ -83,26 +83,14 @@ describe("PermitShow", () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test", role: "user" })));
   });
 
-  it("gives an admin the full record page at the permit's own URL", async () => {
-    server.use(
-      http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
-      http.get("*/api/v1/admin/applications/33333333-3333-3333-3333-333333333333", () =>
-        HttpResponse.json({
-          id: "33333333-3333-3333-3333-333333333333", kind: "", status: "granted", permitTypeName: "Kayak rack",
-          fieldValues: {}, events: [], messages: [],
-          applicant: { userId: "u1", email: "jane@x.test", displayName: "Jane Boater", accountStatus: "active", emailVerified: true },
-          vesselSnapshot: {},
-        }),
-      ),
-      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
-      http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
-      http.get("*/api/v1/permits/view/33333333-3333-3333-3333-333333333333", () => HttpResponse.json({ ...grantedView, activity: [] })),
-    );
+  it("the personal view does not show an admin another person's record; it links to the admin view", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)));
     mountKey("KAYAK-1", { ...grantedView, activity: [] });
-    // The admin record page: the permit & payments panel and the admin-only Revoke.
-    expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
-    expect(screen.getByText("#KAYAK-1")).toBeInTheDocument();
+    expect(await screen.findByText(/This record belongs to Jane Boater/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/admin/permits/KAYAK-1");
+    // No record data and no admin page.
+    expect(screen.queryByText("#KAYAK-1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Permit & payments")).not.toBeInTheDocument();
   });
 
   it("gives an admin who holds the permit their own view, with a link to the admin view", async () => {

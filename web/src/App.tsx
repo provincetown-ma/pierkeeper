@@ -222,6 +222,15 @@ export default function App() {
               </RequireAdmin>
             }
           />
+          {/* The same invoice, from the admin side: read-only, no payment controls. */}
+          <Route
+            path="/admin/invoices/:id"
+            element={
+              <RequireAdmin>
+                <InvoiceShow asAdmin />
+              </RequireAdmin>
+            }
+          />
           {/* Legacy boater permit URL → the canonical show page (keeps old email CTAs working). */}
           <Route path="/account/permits/:id" element={<RedirectPermit />} />
           {/* Legacy queue URL → the console's Queue tab (keeps email/nav links + bookmarks working). */}

@@ -15,7 +15,6 @@ import { PermitStatusBadge, ChargeStatusBadge } from "./MyApplications";
 import { useAuth } from "../auth/AuthProvider";
 import { ActivityList } from "../ui/ActivityList";
 import ApplicationDetail from "./ApplicationWorkspace";
-import { useNavArea } from "../nav/AppLayout";
 import { DynamicField, type FieldKind, type DynField } from "../ui/DynamicField";
 
 type PermitView = components["schemas"]["PermitView"];
@@ -53,10 +52,11 @@ const BALANCE_COLOR: Record<PayState, string> = {
   unbilled: "#475569",
 };
 
-// PermitShow is the one record page. At /permits/:key (the resident URL) the holder gets their
-// own view, an admin holder included; an admin reading another person's record gets the admin
-// record page. At /admin/permits/:key (`asAdmin`, the URL the admin console links to) an admin
-// always gets the admin record page, their own record included.
+// PermitShow is the one record page, in two contexts. The URL decides the context, never who
+// the viewer is, so a click never moves a person between their own work and admin work:
+//   /permits/:key        (resident) — the holder's own view. An admin who is not the holder
+//                         gets a notice with a link to the admin URL, not the admin data.
+//   /admin/permits/:key  (`asAdmin`) — the admin record page, the admin's own record included.
 export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
   const { key = "" } = useParams<{ key: string }>();
   const brand = useBrand();
@@ -81,13 +81,9 @@ export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
   usePageTitle(title);
   const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
   // The server sends holderEmail to every viewer it lets in (the holder or an admin), so
-  // "the viewer is the holder" is one exact comparison, used by every gate on this page.
-  const viewerIsHolder = !!me && !!view?.holderEmail && me.email === view.holderEmail;
-  // An admin reading ANOTHER person's record is doing admin work: the admin record page, in
-  // the admin area. Their own record is their own business: the holder page, even for an
-  // admin, unless they came from the admin side (asAdmin).
-  const adminRecord = !!view && isAdminHere && (asAdmin || !viewerIsHolder) && !!view.applicationId;
-  useNavArea(adminRecord ? "admin" : null);
+  // "the viewer is the holder" is one exact comparison. In the admin view nobody is the
+  // holder: the page shows admin data only, even on the admin's own record.
+  const viewerIsHolder = !asAdmin && !!me && !!view?.holderEmail && me.email === view.holderEmail;
 
   const load = useCallback(async () => {
     const [viewRes, typesRes] = await Promise.all([
@@ -127,7 +123,9 @@ export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
     setRenewing(false);
   }
 
-  const back = { to: "/applications", label: "My permits & applications" };
+  const back = asAdmin
+    ? { to: "/admin/permits?tab=permits", label: "Permits & applications" }
+    : { to: "/applications", label: "My permits & applications" };
 
   if (!loaded) {
     return (
@@ -136,12 +134,30 @@ export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
       </PageShell>
     );
   }
-  // An admin at /permits/:key for another person's record gets the full record page: the
-  // same record, with every harbormaster action and the admin-only detail. The holder (an
-  // admin included) gets their own permit page. The server already decided who may see the
-  // record at all (anyone else gets 404).
-  if (adminRecord && view?.applicationId) {
+  // The admin record page: the same record, with every harbormaster action and the
+  // admin-only detail. A backfilled permit with no application falls through to the
+  // read-only page below, with no holder controls.
+  if (asAdmin && view?.applicationId) {
     return <ApplicationDetail applicationId={view.applicationId} />;
+  }
+
+  // The personal view of someone else's record: say so, and offer the admin view as a
+  // deliberate, labeled step instead of switching context on the click.
+  if (!asAdmin && view && isAdminHere && !viewerIsHolder) {
+    const adminKey = view.permitNumber || view.applicationId || view.permitId;
+    return (
+      <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
+        <div className="rounded-xl border bg-white p-6 text-sm text-slate-600 space-y-2">
+          <p>
+            This record belongs to {view.holderName || view.holderEmail}. Your personal pages show only your own
+            permits.
+          </p>
+          <Link to={`/admin/permits/${adminKey}`} className="inline-block font-medium hover:underline" style={{ color: brand }}>
+            Open it in the admin view →
+          </Link>
+        </div>
+      </PageShell>
+    );
   }
 
   if (notFound || !view) {
@@ -175,7 +191,7 @@ export default function PermitShow({ asAdmin = false }: { asAdmin?: boolean }) {
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back}>
       {/* An admin reading their own record can still open it as the harbormaster. */}
-      {isAdminHere && !asAdmin && view.applicationId && (
+      {isAdminHere && !asAdmin && viewerIsHolder && view.applicationId && (
         <p className="mb-4 text-sm">
           <Link to={`/admin/permits/${view.permitNumber || view.applicationId}`} className="hover:underline" style={{ color: brand }}>
             Open the admin view of this record →

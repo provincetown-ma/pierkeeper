@@ -35,7 +35,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
         to: "/admin/permits?tab=queue",
         label: "Permits & applications",
         badge: "open",
-        activeFor: ["/admin/applications/", "/permits/", "/invoices/"],
+        activeFor: ["/admin/applications/", "/admin/invoices/"],
       },
       { to: "/admin/users", label: "Users" },
       { to: "/admin/vessels", label: "Vessels" },
@@ -58,8 +58,9 @@ export const PLATFORM_GROUP: { heading: string; links: NavItem[] } = {
   links: [{ to: "/admin/municipalities", label: "Municipalities" }],
 };
 
-// navAreaForPath gives the default area for a path. A page can override it (useNavArea):
-// an admin's view of another person's permit or invoice is admin work on a shared URL.
+// navAreaForPath gives the area for a path. The URL decides the context, never who the
+// viewer is: /admin/* is admin work, everything else is the person's own. A page with its
+// own header (the marketing page) opts out with useNavArea("none").
 export function navAreaForPath(pathname: string): NavArea {
   return pathname === "/admin" || pathname.startsWith("/admin/") ? "admin" : "resident";
 }

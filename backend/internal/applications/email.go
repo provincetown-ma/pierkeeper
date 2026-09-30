@@ -120,6 +120,12 @@ func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
 	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
 }
 
+// adminInvoiceLink points at the admin view of one invoice. Mail to a harbormaster links to
+// admin URLs, so the reader lands in the admin area, never in their personal pages.
+func (s *Service) adminInvoiceLink(host string, invoiceID uuid.UUID) string {
+	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/invoices/" + invoiceID.String()
+}
+
 // tenantHost is the host for a link when no request host is known: the tenant's primary
 // domain. Emails that can originate from a webhook use it (a refund issued from the Stripe
 // dashboard), because a webhook carries no tenant host. Empty when the tenant has no domain
