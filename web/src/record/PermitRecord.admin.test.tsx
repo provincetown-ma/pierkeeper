@@ -128,9 +128,19 @@ const applicationRecord = {
   balanceCents: 0,
   paymentState: "unbilled",
   estimatedFeeCents: 5000,
+  // The server's one conversation, oldest first: a message and the email that delivered it are
+  // one entry (the email's record rides on the message, for an admin).
   activity: [
-    { kind: "status", at: "2026-05-02T09:00:00Z", actorKind: "harbormaster", actorName: "Test Admin", summary: "Application under review", detail: "" },
     { kind: "status", at: "2026-05-01T12:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+    { kind: "status", at: "2026-05-02T09:00:00Z", actorKind: "harbormaster", actorName: "Test Admin", summary: "Application under review", detail: "" },
+    {
+      kind: "message", at: "2026-05-02T10:00:00Z", actorKind: "harbormaster", actorName: "Test Admin",
+      summary: "The harbormaster wrote", detail: "", body: "Welcome aboard.", email: detail.emailActivity[0],
+    },
+    {
+      kind: "email", at: "2026-05-03T09:00:00Z", actorKind: "system", actorName: "",
+      summary: "A Kayak rack is available for you", detail: "Sent to jane@example.com · Delivered", email: detail.emailActivity[1],
+    },
   ],
 };
 
@@ -173,37 +183,51 @@ describe("PermitRecord — admin view", () => {
     // The raw field id must never be shown as a label.
     expect(screen.queryByText("f1")).not.toBeInTheDocument();
 
-    // Message thread + history. The HM message must be badged "HM" (authorRole "hm").
-    expect(screen.getByText("Welcome aboard.")).toBeInTheDocument();
-    expect(screen.getByText("HM")).toBeInTheDocument();
-    // The History card is now the shared activity timeline, the same one the boater reads.
-    const activity = await screen.findByRole("list", { name: "Activity" });
-    expect(within(activity).getByText("Application under review")).toBeInTheDocument();
-    expect(within(activity).getByText(/Harbormaster · Test Admin/)).toBeInTheDocument();
+    // One History: the messages and the events as one conversation, oldest first.
+    const history = await screen.findByRole("list", { name: "History" });
+    const items = within(history).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Application submitted");
+    expect(items[1]).toHaveTextContent("Application under review");
+    expect(items[2]).toHaveTextContent("Welcome aboard.");
+    expect(items[2]).toHaveTextContent("Harbormaster · Test Admin");
+    expect(items[3]).toHaveTextContent("A Kayak rack is available for you");
+    // The old separate sections are gone.
+    expect(screen.queryByText("Email activity")).not.toBeInTheDocument();
+    expect(screen.queryByText("Correspondence")).not.toBeInTheDocument();
     // Before approval the record is not a permit yet, and says what approving will raise.
     expect(screen.getByText(/Not a permit yet\. Approving it issues the permit and raises its fee \(\$50\.00\)/)).toBeInTheDocument();
   });
 
-  it("shows email tracking as a collapsed status that expands to the full timeline", async () => {
+  it("shows each email's delivery as a collapsed status that expands to the full timeline", async () => {
     const { user } = mountDetail();
     await screen.findByText("Welcome aboard.");
 
-    // The Email activity audit section lists both the message email and the automated offer notice.
-    expect(screen.getByText("Email activity")).toBeInTheDocument();
-    expect(screen.getByText("Message to applicant")).toBeInTheDocument();
-    expect(screen.getByText("Waitlist offer")).toBeInTheDocument();
-
-    // Collapsed by default: each email shows only its FURTHEST stage as a summary — the message
-    // email reached Clicked, the offer notice only Delivered. The intermediate stages (Sent/Opened)
-    // are hidden until expanded.
-    expect(screen.getAllByText("Clicked").length).toBeGreaterThan(0);
+    // Collapsed by default: each email shows only its FURTHEST stage — the message's email
+    // reached Clicked, the offer notice only Delivered. Sent/Opened stay hidden until expanded.
+    expect(screen.getAllByText("Clicked").length).toBe(1);
     expect(screen.getByText("Delivered")).toBeInTheDocument();
     expect(screen.queryByText("Sent")).not.toBeInTheDocument();
 
-    // Expanding a status (click its caret/summary) reveals the full Sent → … → Clicked timeline.
-    await user.click(screen.getAllByRole("button", { name: /Clicked/i })[0]);
+    await user.click(screen.getByRole("button", { name: /Clicked/i }));
     expect(screen.getAllByText("Sent").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Opened/).length).toBeGreaterThan(0);
+  });
+
+  it("filters the History by kind", async () => {
+    const { user } = mountDetail();
+    const history = await screen.findByRole("list", { name: "History" });
+    expect(within(history).getAllByRole("listitem")).toHaveLength(4);
+
+    const filters = screen.getByRole("group", { name: "Filter the history" });
+    // Emails: the notice, and the message its email delivered.
+    await user.click(within(filters).getByRole("button", { name: "Emails" }));
+    expect(within(screen.getByRole("list", { name: "History" })).getAllByRole("listitem")).toHaveLength(2);
+    // Status: the two status changes.
+    await user.click(within(filters).getByRole("button", { name: "Status" }));
+    expect(within(screen.getByRole("list", { name: "History" })).getAllByRole("listitem")).toHaveLength(2);
+    // Payments: nothing yet.
+    await user.click(within(filters).getByRole("button", { name: "Payments" }));
+    expect(screen.getByText("Nothing of this kind yet.")).toBeInTheDocument();
   });
 
   it("shows a single terminal Approve (+ permit number) for a non-mooring app, no Start review", async () => {

@@ -11,9 +11,10 @@ func ts(h int) time.Time { return time.Date(2026, 9, 1, h, 0, 0, 0, time.UTC) }
 
 func strp(s string) *string { return &s }
 
-// The record lists everything newest first, in plain sentences, with the reader's names
-// for the actors (the events table says "admin"; a resident reads "harbormaster").
-func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
+// The record lists everything oldest first, as one conversation, in plain sentences, with
+// the reader's names for the actors (the events table says "admin"; a resident reads
+// "harbormaster").
+func TestComposeActivityOrdersOldestFirstWithSentences(t *testing.T) {
 	events := []ApplicationEventDTO{
 		{FromStatus: nil, ToStatus: "submitted", ActorKind: "applicant", ActorName: "Jane", CreatedAt: ts(1)},
 		{FromStatus: strp("submitted"), ToStatus: "granted", ActorKind: "admin", ActorName: "Boss", CreatedAt: ts(3)},
@@ -26,16 +27,16 @@ func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
 	emails := []EmailRecordDTO{
 		{Kind: "status_granted", Subject: "Mooring permit application update", RecipientEmail: "jane@x", CreatedAt: ts(3).Add(time.Second)},
 	}
-	got := composeActivity(events, payments, nil, emails, false)
+	got := composeActivity(nil, events, payments, nil, emails, false)
 
 	wantSummaries := []string{
-		"Permit revoked",                               // 09:00
-		"Refunded $720.00",                             // 07:00 (from the payment row)
-		"Paid $720.00 by card",                         // 05:00
-		"Harbormaster recorded a $10.00 check payment", // 04:00
-		"Mooring permit application update",            // 03:00:01 (email)
-		"Permit granted",                               // 03:00
 		"Application submitted",                        // 01:00
+		"Permit granted",                               // 03:00
+		"Mooring permit application update",            // 03:00:01 (email)
+		"Harbormaster recorded a $10.00 check payment", // 04:00
+		"Paid $720.00 by card",                         // 05:00
+		"Refunded $720.00",                             // 07:00 (from the payment row)
+		"Permit revoked",                               // 09:00
 	}
 	if len(got) != len(wantSummaries) {
 		t.Fatalf("got %d entries, want %d: %+v", len(got), len(wantSummaries), got)
@@ -45,31 +46,31 @@ func TestComposeActivityOrdersNewestFirstWithSentences(t *testing.T) {
 			t.Fatalf("entry %d: summary %q want %q", i, got[i].Summary, w)
 		}
 	}
-	if got[0].Kind != "audit" || got[0].ActorKind != "harbormaster" || got[0].ActorName != "Boss" || got[0].Detail != "" {
-		t.Fatalf("revoke entry: %+v", got[0])
+	if got[6].Kind != "audit" || got[6].ActorKind != "harbormaster" || got[6].ActorName != "Boss" || got[6].Detail != "" {
+		t.Fatalf("revoke entry: %+v", got[6])
 	}
-	if got[1].Kind != "refund" || got[1].Detail != "Returned to the original card" { // no card read yet
-		t.Fatalf("refund entry: %+v", got[1])
+	if got[5].Kind != "refund" || got[5].Detail != "Returned to the original card" { // no card read yet
+		t.Fatalf("refund entry: %+v", got[5])
 	}
-	if got[2].Kind != "payment" || got[2].ActorKind != "applicant" {
-		t.Fatalf("card payment entry: %+v", got[2])
+	if got[4].Kind != "payment" || got[4].ActorKind != "applicant" {
+		t.Fatalf("card payment entry: %+v", got[4])
 	}
 	if got[3].ActorKind != "harbormaster" || got[3].Detail != "Reference #555" {
 		t.Fatalf("check payment entry: %+v", got[3])
 	}
-	if got[4].Kind != "email" || got[4].ActorKind != "system" || got[4].Detail != "Sent to jane@x" {
-		t.Fatalf("email entry (holder view carries no telemetry): %+v", got[4])
+	if got[2].Kind != "email" || got[2].ActorKind != "system" || got[2].Detail != "Sent to jane@x" || got[2].Email != nil {
+		t.Fatalf("email entry (holder view carries no telemetry): %+v", got[2])
 	}
-	if got[5].Kind != "status" || got[6].Kind != "status" {
-		t.Fatalf("status entries: %+v %+v", got[5], got[6])
+	if got[0].Kind != "status" || got[1].Kind != "status" {
+		t.Fatalf("status entries: %+v %+v", got[0], got[1])
 	}
 
 	// "other" is not a word a reader wants in the sentence; cash and check are.
-	other := composeActivity(nil, []activityPayment{{ID: uuid.New(), AmountCents: 1000, Method: "other", Status: "succeeded", At: ts(1)}}, nil, nil, false)
+	other := composeActivity(nil, nil, []activityPayment{{ID: uuid.New(), AmountCents: 1000, Method: "other", Status: "succeeded", At: ts(1)}}, nil, nil, false)
 	if len(other) != 1 || other[0].Summary != "Harbormaster recorded a $10.00 payment" {
 		t.Fatalf("other payment wording: %+v", other)
 	}
-	cash := composeActivity(nil, []activityPayment{{ID: uuid.New(), AmountCents: 1000, Method: "cash", Status: "succeeded", At: ts(1)}}, nil, nil, false)
+	cash := composeActivity(nil, nil, []activityPayment{{ID: uuid.New(), AmountCents: 1000, Method: "cash", Status: "succeeded", At: ts(1)}}, nil, nil, false)
 	if len(cash) != 1 || cash[0].Summary != "Harbormaster recorded a $10.00 cash payment" {
 		t.Fatalf("cash payment wording: %+v", cash)
 	}
@@ -113,8 +114,8 @@ func TestEventDetailAndActor(t *testing.T) {
 func TestComposeActivityTelemetryIsAdminOnly(t *testing.T) {
 	d := ts(2)
 	rec := EmailRecordDTO{Kind: "invoice", Subject: "Invoice 2026-0001", RecipientEmail: "jane@x", CreatedAt: ts(1), DeliveredAt: &d, OpenCount: 2, ClickCount: 1}
-	holder := composeActivity(nil, nil, nil, []EmailRecordDTO{rec}, false)
-	admin := composeActivity(nil, nil, nil, []EmailRecordDTO{rec}, true)
+	holder := newestFirst(composeActivity(nil, nil, nil, nil, []EmailRecordDTO{rec}, false))
+	admin := newestFirst(composeActivity(nil, nil, nil, nil, []EmailRecordDTO{rec}, true))
 	if holder[0].Detail != "Sent to jane@x" {
 		t.Fatalf("holder detail: %q", holder[0].Detail)
 	}
@@ -122,7 +123,7 @@ func TestComposeActivityTelemetryIsAdminOnly(t *testing.T) {
 		t.Fatalf("admin detail: %q", admin[0].Detail)
 	}
 	b := ts(3)
-	bounced := composeActivity(nil, nil, nil, []EmailRecordDTO{{Subject: "x", RecipientEmail: "jane@x", CreatedAt: ts(1), BouncedAt: &b}}, true)
+	bounced := newestFirst(composeActivity(nil, nil, nil, nil, []EmailRecordDTO{{Subject: "x", RecipientEmail: "jane@x", CreatedAt: ts(1), BouncedAt: &b}}, true))
 	if bounced[0].Detail != "Sent to jane@x · Bounced" {
 		t.Fatalf("bounced detail: %q", bounced[0].Detail)
 	}
@@ -138,17 +139,17 @@ func TestComposeActivityRefundRows(t *testing.T) {
 		{PaymentID: pid, AmountCents: 5000, Status: "succeeded", Source: "admin", At: ts(4)},
 		{PaymentID: pid, AmountCents: 5000, Status: "failed", Source: "admin", At: ts(2)},
 	}
-	got := composeActivity(nil, []activityPayment{refundedPayment}, refunds, nil, false)
+	got := newestFirst(composeActivity(nil, nil, []activityPayment{refundedPayment}, refunds, nil, false))
 	if len(got) != 2 || got[0].Summary != "Refunded $50.00" || got[1].Summary != "Paid $50.00 by card" {
 		t.Fatalf("refunded payment must list one refund and one payment: %+v", got)
 	}
 
 	live := activityPayment{ID: pid, AmountCents: 5000, Method: "card", Channel: "online", Status: "succeeded", At: ts(1)}
-	inflight := composeActivity(nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 5000, Status: "pending", Source: "dashboard", At: ts(2)}}, nil, false)
+	inflight := newestFirst(composeActivity(nil, nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 5000, Status: "pending", Source: "dashboard", At: ts(2)}}, nil, false))
 	if len(inflight) != 2 || inflight[0].Summary != "Refund of $50.00 in progress" || inflight[0].ActorKind != "system" || inflight[0].Detail != "Issued from the Stripe dashboard" {
 		t.Fatalf("in-flight refund: %+v", inflight)
 	}
-	partial := composeActivity(nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 1000, Status: "succeeded", Source: "dashboard", At: ts(2)}}, nil, false)
+	partial := newestFirst(composeActivity(nil, nil, []activityPayment{live}, []activityRefund{{PaymentID: pid, AmountCents: 1000, Status: "succeeded", Source: "dashboard", At: ts(2)}}, nil, false))
 	if len(partial) != 2 || partial[0].Summary != "Partial refund of $10.00" {
 		t.Fatalf("partial refund: %+v", partial)
 	}
@@ -157,7 +158,7 @@ func TestComposeActivityRefundRows(t *testing.T) {
 // An offline refund has no payment_refunds row at all: the entry comes from the payment.
 func TestComposeActivityOfflineRefundComesFromThePayment(t *testing.T) {
 	p := activityPayment{ID: uuid.New(), AmountCents: 1000, Method: "cash", Status: "refunded", At: ts(1), RefundedAt: ts(2), RefundedByName: "Boss"}
-	got := composeActivity(nil, []activityPayment{p}, nil, nil, false)
+	got := newestFirst(composeActivity(nil, nil, []activityPayment{p}, nil, nil, false))
 	if len(got) != 2 || got[0].Summary != "Refunded $10.00" || got[0].ActorKind != "harbormaster" || got[0].ActorName != "Boss" || got[0].Detail != "Recorded by the harbormaster's office" {
 		t.Fatalf("offline refund: %+v", got)
 	}
@@ -184,7 +185,7 @@ func TestCardLabel(t *testing.T) {
 		}
 	}
 	p := activityPayment{ID: uuid.New(), AmountCents: 5000, Method: "card", Channel: "online", Status: "refunded", At: ts(1), RefundedAt: ts(2), CardBrand: "visa", CardLast4: "4242"}
-	got := composeActivity(nil, []activityPayment{p}, nil, nil, false)
+	got := newestFirst(composeActivity(nil, nil, []activityPayment{p}, nil, nil, false))
 	if got[0].Detail != "Returned to Visa •••• 4242" || got[1].Summary != "Paid $50.00 by Visa •••• 4242" {
 		t.Fatalf("card in activity: %+v", got)
 	}
@@ -198,19 +199,19 @@ func TestComposeActivityBankPayments(t *testing.T) {
 		return activityPayment{ID: uuid.New(), AmountCents: 72000, Method: "us_bank_account", Channel: "online", Status: status, At: ts(2), CardBrand: "us_bank_account", CardLast4: "6789"}
 	}
 
-	got := composeActivity(nil, []activityPayment{bank("processing")}, nil, nil, false)
+	got := newestFirst(composeActivity(nil, nil, []activityPayment{bank("processing")}, nil, nil, false))
 	if len(got) != 1 || got[0].Summary != "Paid $720.00 by Bank •••• 6789 (clearing)" || got[0].ActorKind != "applicant" {
 		t.Fatalf("processing: %+v", got)
 	}
 
-	got = composeActivity(nil, []activityPayment{bank("succeeded")}, nil, nil, false)
+	got = newestFirst(composeActivity(nil, nil, []activityPayment{bank("succeeded")}, nil, nil, false))
 	if len(got) != 1 || got[0].Summary != "Paid $720.00 by Bank •••• 6789" || got[0].ActorKind != "applicant" {
 		t.Fatalf("succeeded: %+v", got)
 	}
 
 	failed := bank("failed")
 	failed.ACHFailedAt = ts(6)
-	got = composeActivity(nil, []activityPayment{failed}, nil, nil, false)
+	got = newestFirst(composeActivity(nil, nil, []activityPayment{failed}, nil, nil, false))
 	if len(got) != 2 {
 		t.Fatalf("failed: want 2 entries, got %+v", got)
 	}
@@ -225,7 +226,7 @@ func TestComposeActivityBankPayments(t *testing.T) {
 	// Stripe has not given the account details yet.
 	unread := bank("processing")
 	unread.CardBrand, unread.CardLast4 = "", ""
-	got = composeActivity(nil, []activityPayment{unread}, nil, nil, false)
+	got = newestFirst(composeActivity(nil, nil, []activityPayment{unread}, nil, nil, false))
 	if got[0].Summary != "Paid $720.00 by bank (clearing)" {
 		t.Fatalf("unread bank: %+v", got)
 	}
@@ -233,8 +234,60 @@ func TestComposeActivityBankPayments(t *testing.T) {
 	// A refunded bank payment goes back to the account.
 	refunded := bank("refunded")
 	refunded.RefundedAt = ts(8)
-	got = composeActivity(nil, []activityPayment{refunded}, nil, nil, false)
+	got = newestFirst(composeActivity(nil, nil, []activityPayment{refunded}, nil, nil, false))
 	if got[0].Detail != "Returned to Bank •••• 6789" {
 		t.Fatalf("bank refund: %+v", got)
+	}
+}
+
+// newestFirst reverses a composed list. The wording tests below were written newest first;
+// the order itself is asserted by TestComposeActivityOrdersOldestFirstWithSentences.
+func newestFirst(in []ActivityEntry) []ActivityEntry {
+	out := make([]ActivityEntry, len(in))
+	for i, e := range in {
+		out[len(in)-1-i] = e
+	}
+	return out
+}
+
+// A message and the email that delivered it are ONE entry. The admin reads the message with
+// that email's delivery record; the holder reads the message alone. An email that carried no
+// message stays its own entry. A harbormaster known only by an email address reads
+// "Harbormaster" to the holder.
+func TestComposeActivityMergesAMessageWithItsEmail(t *testing.T) {
+	hmMsg, applicantMsg := uuid.New(), uuid.New()
+	messages := []ApplicationMessageDTO{
+		{ID: &hmMsg, AuthorRole: "hm", AuthorName: "boss@town.gov", Body: "Please send your registration.", CreatedAt: ts(2)},
+		{ID: &applicantMsg, AuthorRole: "applicant", AuthorName: "Jane", Body: "Sent it.", CreatedAt: ts(4)},
+	}
+	emails := []EmailRecordDTO{
+		{ID: uuid.New(), Kind: "info_requested", Subject: "Information requested", RecipientEmail: "jane@x", ApplicationMessageID: &hmMsg, CreatedAt: ts(2).Add(time.Second), OpenCount: 1},
+		{ID: uuid.New(), Kind: "status_granted", Subject: "Your permit was granted", RecipientEmail: "jane@x", CreatedAt: ts(5)},
+	}
+
+	admin := composeActivity(messages, nil, nil, nil, emails, true)
+	if len(admin) != 3 {
+		t.Fatalf("admin: want 3 entries (2 messages + 1 email), got %+v", admin)
+	}
+	if admin[0].Kind != "message" || admin[0].Body != "Please send your registration." || admin[0].ActorKind != "harbormaster" ||
+		admin[0].ActorName != "boss@town.gov" || admin[0].Summary != "The harbormaster wrote" {
+		t.Fatalf("admin hm message: %+v", admin[0])
+	}
+	if admin[0].Email == nil || admin[0].Email.Subject != "Information requested" {
+		t.Fatalf("the admin reads the delivering email on the message: %+v", admin[0].Email)
+	}
+	if admin[1].Kind != "message" || admin[1].ActorKind != "applicant" || admin[1].Email != nil {
+		t.Fatalf("applicant message (no email delivered it): %+v", admin[1])
+	}
+	if admin[2].Kind != "email" || admin[2].Summary != "Your permit was granted" || admin[2].Email == nil {
+		t.Fatalf("an email with no message stays its own entry, with its record for the admin: %+v", admin[2])
+	}
+
+	holder := composeActivity(messages, nil, nil, nil, emails, false)
+	if len(holder) != 3 || holder[0].Email != nil || holder[2].Email != nil {
+		t.Fatalf("the holder gets no delivery records: %+v", holder)
+	}
+	if holder[0].ActorName != "" {
+		t.Fatalf("a harbormaster known only by email reads Harbormaster to the holder: %q", holder[0].ActorName)
 	}
 }

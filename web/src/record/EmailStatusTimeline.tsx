@@ -1,63 +1,8 @@
 import { useState } from "react";
 import type { components } from "@harbor/core";
-import { Card } from "../ui/Card";
 import { fmtDateTime } from "./format";
 
 type EmailRecord = components["schemas"]["EmailRecord"];
-
-// EmailActivity is the admin's delivery audit for one record: every email sent to the
-// applicant, with its Sent → Delivered → Opened → Clicked timeline. Admin data only.
-export function EmailActivity({ records, recipient }: { records: EmailRecord[]; recipient: string }) {
-  return (
-    <Card className="mt-5 p-4 space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold text-slate-500">Email activity</h2>
-        <p className="text-xs text-slate-400">
-          Delivery, opens, and link clicks for emails sent to {recipient}. Open tracking can be blocked by some mail apps,
-          so “not opened” isn’t proof it wasn’t read.
-        </p>
-      </div>
-      {records.length === 0 ? (
-        <p className="text-sm text-slate-400">No emails sent yet.</p>
-      ) : (
-        <ul className="space-y-2">
-          {records.map((rec) => (
-            <li key={rec.id} className="rounded-lg border bg-slate-50 p-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                    <span className="font-medium text-slate-700">{emailKindLabel(rec.kind)}</span>
-                  </div>
-                  <div className="text-xs text-slate-500 break-words">{rec.subject}</div>
-                </div>
-                <div className="shrink-0 border-t border-slate-200 pt-3 sm:w-40 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
-                  <EmailStatusTimeline rec={rec} />
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-// emailKindLabel maps an email_messages.kind to a friendly HM-facing label.
-export function emailKindLabel(kind: string): string {
-  const map: Record<string, string> = {
-    application_received: "Application received",
-    waitlisted: "Waitlist confirmation",
-    hm_message: "Message to applicant",
-    info_requested: "Request for information",
-    status_approved: "Approved",
-    status_rejected: "Not approved",
-    status_granted: "Permit granted",
-    status_proposed: "Location proposed",
-    status_offered: "Waitlist offer",
-    status_waitlisted: "Waitlisted",
-  };
-  return map[kind] ?? kind.replace(/_/g, " ");
-}
 
 // Per-stage colors for the email timeline (full classnames so Tailwind keeps them). A reached
 // stage gets its color; pending stages + their leading line stay muted.

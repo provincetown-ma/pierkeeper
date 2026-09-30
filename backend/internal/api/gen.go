@@ -44,6 +44,7 @@ func (e ActivityEntryActorKind) Valid() bool {
 const (
 	Audit   ActivityEntryKind = "audit"
 	Email   ActivityEntryKind = "email"
+	Message ActivityEntryKind = "message"
 	Payment ActivityEntryKind = "payment"
 	Refund  ActivityEntryKind = "refund"
 	Status  ActivityEntryKind = "status"
@@ -55,6 +56,8 @@ func (e ActivityEntryKind) Valid() bool {
 	case Audit:
 		return true
 	case Email:
+		return true
+	case Message:
 		return true
 	case Payment:
 		return true
@@ -1483,7 +1486,7 @@ func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 	}
 }
 
-// ActivityEntry One line of a permit record's history.
+// ActivityEntry One entry of a permit record's history.
 type ActivityEntry struct {
 	// ActorKind who did it, in the reader's words (the events table says admin; the record says harbormaster)
 	ActorKind ActivityEntryActorKind `json:"actorKind"`
@@ -1494,9 +1497,15 @@ type ActivityEntry struct {
 	// At RFC3339, UTC
 	At time.Time `json:"at"`
 
+	// Body the text of a message entry (kind=message); absent otherwise
+	Body *string `json:"body,omitempty"`
+
 	// Detail a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only
-	Detail string            `json:"detail"`
-	Kind   ActivityEntryKind `json:"kind"`
+	Detail string `json:"detail"`
+
+	// Email admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own)
+	Email *EmailRecord      `json:"email,omitempty"`
+	Kind  ActivityEntryKind `json:"kind"`
 
 	// Summary one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'
 	Summary string `json:"summary"`
@@ -2862,7 +2871,7 @@ type PermitTypeInputWaitlistMode string
 
 // PermitView The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits.
 type PermitView struct {
-	// Activity Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written.
+	// Activity Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written.
 	Activity *[]ActivityEntry `json:"activity,omitempty"`
 
 	// ApplicationId the source/in-progress application id

@@ -3204,7 +3204,7 @@ export interface components {
             insurance?: components["schemas"]["PermitInsurance"] | null;
             /** @description required-to-approve applicant-profile fields the boater still needs to satisfy (application phase) */
             outstanding?: components["schemas"]["OutstandingItem"][];
-            /** @description Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written. */
+            /** @description Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written. */
             activity?: components["schemas"]["ActivityEntry"][];
         };
         OutstandingItem: {
@@ -3226,10 +3226,10 @@ export interface components {
             /** @description YYYY-MM-DD or empty */
             expiryDate: string;
         };
-        /** @description One line of a permit record's history. */
+        /** @description One entry of a permit record's history. */
         ActivityEntry: {
             /** @enum {string} */
-            kind: "status" | "audit" | "payment" | "refund" | "email";
+            kind: "message" | "status" | "audit" | "payment" | "refund" | "email";
             /**
              * Format: date-time
              * @description RFC3339, UTC
@@ -3246,6 +3246,10 @@ export interface components {
             summary: string;
             /** @description a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only */
             detail: string;
+            /** @description the text of a message entry (kind=message); absent otherwise */
+            body?: string;
+            /** @description admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own) */
+            email?: components["schemas"]["EmailRecord"] | null;
         };
         RevokeRequest: {
             /** @description also refund, in full, every payment that paid for the permit (default false: payments stand) */

@@ -255,7 +255,6 @@ export default function MyApplications() {
                       )}
                       <ChargeLines charges={chargesForApp(a.id)} />
                       <RecordThread
-                        mode="personal"
                         applicationId={a.id}
                         emphasize={a.status === "awaiting_applicant"}
                         onPosted={() => void load()}

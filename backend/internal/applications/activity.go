@@ -12,17 +12,21 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// ActivityEntry is one line of a permit record's history: a status change, an audit action
-// (revoke/renew/number), a payment, a refund, or an email. The service composes it at read
-// time from the tables that already record these. Nothing is written, and there is no new
-// source of truth.
+// ActivityEntry is one entry of a permit record's history: a message between the
+// harbormaster and the applicant, a status change, an audit action (revoke/renew/number), a
+// payment, a refund, or an email. The service composes it at read time from the tables that
+// already record these. Nothing is written, and there is no new source of truth.
 type ActivityEntry struct {
-	Kind      string    // status | audit | payment | refund | email
+	Kind      string    // message | status | audit | payment | refund | email
 	At        time.Time // UTC
 	ActorKind string    // applicant | harbormaster | system
 	ActorName string    // display name or email; "" for the system
 	Summary   string    // one plain sentence
 	Detail    string    // a second line, or ""
+	Body      string    // the text of a message; "" for every other kind
+	// Email is the email's delivery record, for an admin reader only: on an email entry, and
+	// on a message entry the email that delivered it. nil for a holder.
+	Email *EmailRecordDTO
 }
 
 // activityPayment and activityRefund are the composer's inputs. They are separate from the
@@ -56,7 +60,7 @@ type activityRefund struct {
 }
 
 // ListPermitActivity reads everything that happened to a permit record and composes it,
-// newest first. forAdmin adds what only the harbormaster should see: email delivery
+// oldest first, as one conversation. forAdmin adds what only the harbormaster should see: email delivery
 // telemetry (opens and clicks are the harbormaster's evidence, not the holder's) and the
 // harbormaster's own transition notes (internal today; only the workspace shows them). A
 // holder sees neither. permitID and applicationID match the record's charges and emails
@@ -69,6 +73,7 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 	var payments []activityPayment
 	var refunds []activityRefund
 	var emails []EmailRecordDTO
+	var messages []ApplicationMessageDTO
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		if applicationID != nil {
 			evs, e := loadEvents(ctx, q, *applicationID)
@@ -76,6 +81,11 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 				return e
 			}
 			events = evs
+			msgs, e := loadMessages(ctx, q, *applicationID)
+			if e != nil {
+				return e
+			}
+			messages = msgs
 		}
 		prs, e := q.ListPaymentsForPermitRecord(ctx, gen.ListPaymentsForPermitRecordParams{PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID)})
 		if e != nil {
@@ -110,14 +120,28 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 				At: r.CreatedAt.Time, RequestedByName: derefStr(r.RequestedByName),
 			})
 		}
-		ems, e := q.ListEmailMessagesForRecord(ctx, gen.ListEmailMessagesForRecordParams{PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID)})
+		recordParams := gen.ListEmailMessagesForRecordParams{PermitID: pgUUID(permitID), ApplicationID: pgUUID(applicationID)}
+		ems, e := q.ListEmailMessagesForRecord(ctx, recordParams)
 		if e != nil {
 			return e
 		}
+		evs, e := q.ListEmailEventsForRecord(ctx, gen.ListEmailEventsForRecordParams(recordParams))
+		if e != nil {
+			return e
+		}
+		byEmail := make(map[uuid.UUID][]EmailEventDTO, len(ems))
+		for _, ev := range evs {
+			byEmail[ev.EmailMessageID] = append(byEmail[ev.EmailMessageID], EmailEventDTO{
+				Type: ev.Type, OccurredAt: ev.OccurredAt.Time, ClickedURL: ev.ClickedUrl,
+			})
+		}
 		for _, m := range ems {
 			emails = append(emails, EmailRecordDTO{
-				Kind: m.Kind, Subject: m.Subject, RecipientEmail: m.RecipientEmail, CreatedAt: m.CreatedAt.Time,
-				DeliveredAt: tsPtr(m.DeliveredAt), OpenCount: int(m.OpenCount), ClickCount: int(m.ClickCount), BouncedAt: tsPtr(m.BouncedAt),
+				ID: m.ID, Kind: m.Kind, Subject: m.Subject, RecipientEmail: m.RecipientEmail,
+				ApplicationMessageID: pgUUIDPtr(m.ApplicationMessageID), CreatedAt: m.CreatedAt.Time,
+				DeliveredAt: tsPtr(m.DeliveredAt), FirstOpenedAt: tsPtr(m.FirstOpenedAt), LastOpenedAt: tsPtr(m.LastOpenedAt),
+				OpenCount: int(m.OpenCount), FirstClickedAt: tsPtr(m.FirstClickedAt), LastClickedAt: tsPtr(m.LastClickedAt),
+				ClickCount: int(m.ClickCount), BouncedAt: tsPtr(m.BouncedAt), Events: byEmail[m.ID],
 			})
 		}
 		return nil
@@ -125,12 +149,16 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 	if err != nil {
 		return nil, err
 	}
-	return composeActivity(events, payments, refunds, emails, forAdmin), nil
+	return composeActivity(messages, events, payments, refunds, emails, forAdmin), nil
 }
 
-// composeActivity turns the four sources into one list, newest first. It is pure. forAdmin
-// adds email delivery telemetry and the harbormaster's transition notes; a holder sees
-// neither.
+// composeActivity turns the sources into one list, oldest first: the record's history reads
+// as one conversation, with the messages and the events in the order they happened. It is
+// pure. forAdmin adds email delivery telemetry and the harbormaster's transition notes; a
+// holder sees neither.
+//
+// A message and the email that delivered it are ONE entry: the message entry, which carries
+// that email's delivery record for an admin. The email is not listed again on its own.
 //
 // A refund has two records in the database and must show once. The payment row's
 // status='refunded' is the authority for "the money went back", so the composer skips a
@@ -140,8 +168,29 @@ func (s *Service) ListPermitActivity(ctx context.Context, tenantID uuid.UUID, pe
 // at refunded_at, not the components. Failed and canceled rows are omitted: they moved no
 // money, and the harbormaster sees them in the console. An offline refund has no
 // payment_refunds row at all and comes from the payment row alone.
-func composeActivity(events []ApplicationEventDTO, payments []activityPayment, refunds []activityRefund, emails []EmailRecordDTO, forAdmin bool) []ActivityEntry {
-	out := make([]ActivityEntry, 0, len(events)+2*len(payments)+len(refunds)+len(emails))
+func composeActivity(messages []ApplicationMessageDTO, events []ApplicationEventDTO, payments []activityPayment, refunds []activityRefund, emails []EmailRecordDTO, forAdmin bool) []ActivityEntry {
+	out := make([]ActivityEntry, 0, len(messages)+len(events)+2*len(payments)+len(refunds)+len(emails))
+	// The email that delivered each message, by message id.
+	emailFor := map[uuid.UUID]*EmailRecordDTO{}
+	for i := range emails {
+		if id := emails[i].ApplicationMessageID; id != nil {
+			emailFor[*id] = &emails[i]
+		}
+	}
+	shownMessages := map[uuid.UUID]bool{}
+	for _, m := range messages {
+		entry := ActivityEntry{
+			Kind: "message", At: m.CreatedAt.UTC(), ActorKind: messageActorKind(m.AuthorRole),
+			ActorName: messageActorName(m, forAdmin), Summary: messageSentence(m.AuthorRole), Body: m.Body,
+		}
+		if m.ID != nil {
+			shownMessages[*m.ID] = true
+			if rec := emailFor[*m.ID]; rec != nil && forAdmin {
+				entry.Email = rec
+			}
+		}
+		out = append(out, entry)
+	}
 	for _, ev := range events {
 		kind := "status"
 		if isAuditEvent(ev.ToStatus) {
@@ -224,14 +273,60 @@ func composeActivity(events []ApplicationEventDTO, payments []activityPayment, r
 		}
 		out = append(out, ActivityEntry{Kind: "refund", At: r.At.UTC(), ActorKind: actorKind, ActorName: actorName, Summary: summary, Detail: detail})
 	}
-	for _, m := range emails {
-		out = append(out, ActivityEntry{
+	for i := range emails {
+		m := &emails[i]
+		if m.ApplicationMessageID != nil && shownMessages[*m.ApplicationMessageID] {
+			continue // the message entry already stands for this email
+		}
+		entry := ActivityEntry{
 			Kind: "email", At: m.CreatedAt.UTC(), ActorKind: "system",
-			Summary: m.Subject, Detail: emailDetail(m, forAdmin),
-		})
+			Summary: m.Subject, Detail: emailDetail(*m, forAdmin),
+		}
+		if forAdmin {
+			entry.Email = m
+		}
+		out = append(out, entry)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out
+}
+
+// messageActorKind maps a message's author role to the record's vocabulary.
+func messageActorKind(role string) string {
+	switch role {
+	case authorHM:
+		return "harbormaster"
+	case authorApplicant:
+		return "applicant"
+	default:
+		return "system"
+	}
+}
+
+// messageActorName names a message's author. Like eventActorName, a holder does not see a
+// harbormaster name that is only an email address (the page then reads "Harbormaster"),
+// and the placeholder names are blanked.
+func messageActorName(m ApplicationMessageDTO, forAdmin bool) string {
+	name := m.AuthorName
+	if name == "Harbormaster" || name == "System" {
+		return ""
+	}
+	if !forAdmin && m.AuthorRole == authorHM && strings.Contains(name, "@") {
+		return ""
+	}
+	return name
+}
+
+// messageSentence is the summary line of a message entry; the message text is its Body.
+func messageSentence(role string) string {
+	switch role {
+	case authorHM:
+		return "The harbormaster wrote"
+	case authorApplicant:
+		return "The applicant wrote"
+	default:
+		return "System message"
+	}
 }
 
 // statusSentences are the reader's words for each status and audit action.

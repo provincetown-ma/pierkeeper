@@ -63,9 +63,20 @@ ORDER BY e.occurred_at;
 -- Every tracked email about a permit record, matched by permit id OR application id: a
 -- status email links by application, the invoice and refund emails link by whichever the
 -- first covered line carries, and the granted email carries both.
-SELECT id, kind, subject, recipient_email, created_at,
-       delivered_at, open_count, click_count, bounced_at
+SELECT id, kind, subject, recipient_email, application_message_id, created_at,
+       delivered_at, first_opened_at, last_opened_at, open_count,
+       first_clicked_at, last_clicked_at, click_count, bounced_at
 FROM email_messages
 WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND permit_id = sqlc.narg(permit_id))
    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND application_id = sqlc.narg(application_id))
 ORDER BY created_at, id;
+
+-- name: ListEmailEventsForRecord :many
+-- The delivery events of every email ListEmailMessagesForRecord returns (same match), for
+-- the delivery timeline an admin reads on the record's history.
+SELECT e.email_message_id, e.type, e.occurred_at, e.clicked_url
+FROM email_events e
+JOIN email_messages m ON m.id = e.email_message_id
+WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND m.permit_id = sqlc.narg(permit_id))
+   OR (sqlc.narg(application_id)::uuid IS NOT NULL AND m.application_id = sqlc.narg(application_id))
+ORDER BY e.occurred_at, e.id;

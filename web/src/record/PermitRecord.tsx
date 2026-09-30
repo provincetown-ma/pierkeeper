@@ -9,11 +9,9 @@ import type { MapData } from "../map/useMapData";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
-import { ActivityList } from "../ui/ActivityList";
 import { VesselCard } from "../people/VesselCard";
 import { RecordPermitPanel } from "./RecordPermitPanel";
-import { RecordThread } from "./RecordThread";
-import { EmailActivity } from "./EmailActivity";
+import { RecordHistory } from "./RecordHistory";
 import { AdminReview, type HMField } from "./AdminReview";
 import { ApplicantCard } from "./ApplicantCard";
 import { RecordCost, RenewPanel, LocationMap } from "./RecordCost";
@@ -29,7 +27,6 @@ import { parsePoint } from "../lib/geojson";
 
 type PermitView = components["schemas"]["PermitView"];
 type Detail = components["schemas"]["AdminApplicationDetail"];
-type EmailRecord = components["schemas"]["EmailRecord"];
 type ProfileField = components["schemas"]["ProfileField"];
 type TypeWithFields = { name?: string; fields?: (HMField & { hmAssigned?: boolean })[] };
 
@@ -42,9 +39,9 @@ export type RecordMode = "personal" | "admin";
 //   admin    (/admin/permits/:key, /admin/applications/:id)
 //                                  — the same record with the harbormaster's data and actions:
 //                                    the decision, the permit and its invoices, the applicant,
-//                                    the vessel, email delivery.
-// The sections both contexts share (header, details, correspondence, activity) render once
-// here; each context adds its own. In the personal view an admin who is not the holder sees
+//                                    the vessel, and email delivery in the History.
+// The sections both contexts share (header, details, and the History — messages and events as
+// one conversation) render once here; each context adds its own. In the personal view an admin who is not the holder sees
 // a notice with a link to the admin view, never the record.
 export default function PermitRecord({ mode }: { mode: RecordMode }) {
   const params = useParams();
@@ -167,10 +164,6 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
 
   const granted = view.phase === "granted";
   const locPoint = parsePoint(view.location?.point);
-  const emailActivity = detail?.emailActivity ?? [];
-  const emailByMessage = new Map<string, EmailRecord>(
-    emailActivity.filter((e) => e.applicationMessageId).map((e) => [e.applicationMessageId as string, e]),
-  );
 
   return (
     <PageShell title={title} subtitle={view.permitTypeName} backLink={back} maxWidth={asAdmin ? "max-w-4xl" : "max-w-2xl"}>
@@ -250,39 +243,19 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
         </section>
       )}
 
-      {view.applicationId &&
-        (asAdmin ? (
-          detail && (
-            <RecordThread
-              mode="admin"
-              applicationId={view.applicationId}
-              messages={detail.messages}
-              emailByMessage={emailByMessage}
-              onPosted={() => void load()}
-            />
-          )
-        ) : (
-          <div className="mb-6">
-            <RecordThread
-              mode="personal"
-              applicationId={view.applicationId}
-              emphasize={view.status === "awaiting_applicant"}
-              onPosted={() => void load()}
-            />
-          </div>
-        ))}
-
       {!asAdmin && <RenewPanel view={view} brand={brand} onRenewed={() => void load()} />}
       {!asAdmin && <RecordCost view={view} brand={brand} />}
 
-      <ActivityList
+      {/* One conversation: messages, status changes, payments, refunds and emails. */}
+      <RecordHistory
         activity={view.activity ?? []}
+        mode={mode}
+        applicationId={view.applicationId}
         viewerIsHolder={viewerIsHolder}
         holderName={view.holderName}
-        className={asAdmin ? "mt-5 rounded-xl border bg-white p-4" : undefined}
+        awaitingApplicant={view.status === "awaiting_applicant"}
+        onPosted={() => void load()}
       />
-
-      {asAdmin && detail && <EmailActivity records={emailActivity} recipient={detail.applicant.email} />}
     </PageShell>
   );
 }

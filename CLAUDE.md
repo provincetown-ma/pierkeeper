@@ -303,14 +303,25 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     admin mode also reads `/admin/applications/{id}`, `/admin/permit-types`,
     `/admin/profile-fields` (and `/map` for a mooring). Shared sections render once
     (`RecordHeader`, `RecordDetails`, `OutstandingRequirements` — editable only for the holder,
-    `RecordThread`, `ActivityList`); each mode adds its own: personal → `ReviewYourInfo`,
+    and **`RecordHistory`**); each mode adds its own: personal → `ReviewYourInfo`,
     `LocationMap`, `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
     map), `RecordPermitPanel` (permit number, revoke/refund, invoices), `ApplicantCard`
-    (profile via the shared `people/ProfileForm`), `VesselCard`, `EmailActivity`.
-    `RecordThread` is one thread in both modes (personal: own read/reply; admin: messages +
-    email delivery + request info), also used by `MyApplications`. The old `PermitShow`,
-    `ApplicationWorkspace` and `account/ApplicationThread` were deleted in this change; older
-    text that names them means the matching mode of `PermitRecord`/`RecordThread`. Tests:
+    (profile via the shared `people/ProfileForm`), `VesselCard`.
+    **`RecordHistory` is ONE section for the correspondence, the activity and the email
+    delivery** (they were three: `RecordThread`, `ActivityList`, `EmailActivity`). It renders
+    `PermitView.activity` as one conversation, **oldest first**, with the reply box
+    (`ThreadComposer`: personal → reply; admin → Send / Request info) at the bottom. A message
+    shows in full; status/payment/refund/email entries are one line each. The server composes
+    it: `composeActivity` takes the messages too, and **a message and the email that delivered
+    it are ONE entry** (`kind=message`, `body`, and — admin only — the email's `EmailRecord` on
+    `email`, drawn with `EmailStatusTimeline`); that email is not listed again. An email with
+    no message is its own entry (admin: its `email` record + timeline). The admin view adds
+    filter chips (All · Messages · Status · Payments · Emails; Emails also shows a message an
+    email delivered). The holder reads no delivery records and no filters. `RecordThread` is
+    now only the compact thread under an application card on `MyApplications`.
+    `AdminApplicationDetail.messages`/`emailActivity` are still served but no page reads them.
+    The old `PermitShow`, `ApplicationWorkspace` and `account/ApplicationThread` were deleted;
+    older text that names them means the matching mode of `PermitRecord`. Tests:
     `record/PermitRecord.personal.test.tsx`, `record/PermitRecord.admin.test.tsx`.
     **The invoice follows the same pattern** in **`web/src/invoice/`**: ONE page,
     `InvoicePage` (`mode="personal" | "admin"`; `/invoices/:id` and `/admin/invoices/:id`) —
@@ -557,9 +568,9 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   stages that happened are colored + dated, pending stages muted. **Collapsed by default** to a
   one-line summary of the furthest stage reached + an **expand caret** (an `aria-expanded` button);
   expanding shows the full timeline. It sits **beside each thread message** (matched by
-  `applicationMessageId`) on desktop and **stacks below on mobile** (`flex-col sm:flex-row`), and
-  also drives the **"Email activity"** audit section listing every tracked email (incl. automated
-  notices). HM-view only. Note shown to the HM: open tracking can be
+  `applicationMessageId`; since the History merge, the server attaches it to the message's
+  history entry). Every tracked email of the record (incl. automated notices) is in the admin's
+  History, and its **Emails** filter is the old "Email activity" list. HM-view only. Note shown to the HM: open tracking can be
   blocked by some mail apps, so "not opened" isn't proof it wasn't read.
 - **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
   covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
@@ -1275,7 +1286,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   renders an **Activity** section: `PermitView.activity` is a read-only composition of
   `permit_application_events` (status + audit), `payments` (`succeeded`, `refunded`,
   `processing`, and failed bank payments with `ach_failed_at`), `payment_refunds` and
-  `email_messages`, newest first, one plain sentence each
+  `email_messages` **and the messages** (`application_messages`), **oldest first** — one
+  conversation, rendered by `RecordHistory` (convention #20) — one plain sentence each
   (`applications.ListPermitActivity` → the pure `composeActivity` in `activity.go`; queries
   `ListPaymentsForPermitRecord`/`ListRefundsForPermitRecord`/`ListEmailMessagesForRecord`,
   matched by permit id OR application id like the charges; a failed bank payment also matches
@@ -1375,8 +1387,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   status, period, **Revoke permit**, the payment badge, and every invoice as the shared
   **`InvoiceRow`** (`invoice/InvoiceRow.tsx`, with `InvoiceAdminActions`: record a payment, void, resend, refund). Before
   approval it says the record is not a permit yet and shows the estimated fee. The old
-  History card is the shared **`ActivityList`** (`web/src/ui/ActivityList.tsx`, also used by the
-  boater's `PermitRecord`), which carries the admin-only detail. Approve and Reject stay on the
+  History card is now **`RecordHistory`** (`web/src/record/RecordHistory.tsx`, the same section
+  the boater reads), which carries the admin-only detail. Approve and Reject stay on the
   record and reload it (they used to jump back to the queue). The record is read with the same
   `GET /permits/view/{key}` the boater's page uses.
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**

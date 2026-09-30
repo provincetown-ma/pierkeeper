@@ -478,10 +478,19 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 	}
 	entries := make([]ActivityEntry, 0, len(activity))
 	for _, a := range activity {
-		entries = append(entries, ActivityEntry{
+		entry := ActivityEntry{
 			Kind: ActivityEntryKind(a.Kind), At: a.At, ActorKind: ActivityEntryActorKind(a.ActorKind),
 			ActorName: a.ActorName, Summary: a.Summary, Detail: a.Detail,
-		})
+		}
+		if a.Body != "" {
+			body := a.Body
+			entry.Body = &body
+		}
+		if a.Email != nil {
+			rec := toAPIEmailActivity([]applications.EmailRecordDTO{*a.Email})[0]
+			entry.Email = &rec
+		}
+		entries = append(entries, entry)
 	}
 	out.Activity = &entries
 	return out

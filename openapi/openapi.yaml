@@ -2549,7 +2549,7 @@ components:
         outstanding: { type: array, items: { $ref: "#/components/schemas/OutstandingItem" }, description: "required-to-approve applicant-profile fields the boater still needs to satisfy (application phase)" }
         activity:
           type: array
-          description: "Everything that happened to this record — status changes, audit actions, payments, refunds and emails — newest first. Composed at read time from tables that already record these; nothing is written."
+          description: "Everything that happened to this record — the messages between the harbormaster and the applicant, status changes, audit actions, payments, refunds and emails — oldest first, as one conversation. Composed at read time from tables that already record these; nothing is written."
           items: { $ref: "#/components/schemas/ActivityEntry" }
     OutstandingItem:
       type: object
@@ -2571,14 +2571,16 @@ components:
     ActivityEntry:
       type: object
       required: [kind, at, actorKind, actorName, summary, detail]
-      description: "One line of a permit record's history."
+      description: "One entry of a permit record's history."
       properties:
-        kind: { type: string, enum: [status, audit, payment, refund, email] }
+        kind: { type: string, enum: [message, status, audit, payment, refund, email] }
         at: { type: string, format: date-time, description: "RFC3339, UTC" }
         actorKind: { type: string, enum: [applicant, harbormaster, system], description: "who did it, in the reader's words (the events table says admin; the record says harbormaster)" }
         actorName: { type: string, description: "display name or email; empty for the system" }
         summary: { type: string, description: "one plain sentence, e.g. 'Permit granted', 'Paid $720.00 by card', 'Refunded $720.00'" }
         detail: { type: string, description: "a second line or empty; email delivery telemetry (delivered/opened/clicked/bounced) and the harbormaster's transition notes appear here for an admin viewer only" }
+        body: { type: string, description: "the text of a message entry (kind=message); absent otherwise" }
+        email: { allOf: [{ $ref: "#/components/schemas/EmailRecord" }], nullable: true, description: "admin viewer only: the delivery record of an email entry, or of the email that delivered a message entry (that email is not listed again on its own)" }
     RevokeRequest:
       type: object
       properties:

@@ -197,6 +197,54 @@ func (q *Queries) ListEmailEventsForApplication(ctx context.Context, application
 	return items, nil
 }
 
+const listEmailEventsForRecord = `-- name: ListEmailEventsForRecord :many
+SELECT e.email_message_id, e.type, e.occurred_at, e.clicked_url
+FROM email_events e
+JOIN email_messages m ON m.id = e.email_message_id
+WHERE ($1::uuid IS NOT NULL AND m.permit_id = $1)
+   OR ($2::uuid IS NOT NULL AND m.application_id = $2)
+ORDER BY e.occurred_at, e.id
+`
+
+type ListEmailEventsForRecordParams struct {
+	PermitID      pgtype.UUID `json:"permit_id"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+}
+
+type ListEmailEventsForRecordRow struct {
+	EmailMessageID uuid.UUID          `json:"email_message_id"`
+	Type           string             `json:"type"`
+	OccurredAt     pgtype.Timestamptz `json:"occurred_at"`
+	ClickedUrl     *string            `json:"clicked_url"`
+}
+
+// The delivery events of every email ListEmailMessagesForRecord returns (same match), for
+// the delivery timeline an admin reads on the record's history.
+func (q *Queries) ListEmailEventsForRecord(ctx context.Context, arg ListEmailEventsForRecordParams) ([]ListEmailEventsForRecordRow, error) {
+	rows, err := q.db.Query(ctx, listEmailEventsForRecord, arg.PermitID, arg.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEmailEventsForRecordRow
+	for rows.Next() {
+		var i ListEmailEventsForRecordRow
+		if err := rows.Scan(
+			&i.EmailMessageID,
+			&i.Type,
+			&i.OccurredAt,
+			&i.ClickedUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEmailMessagesForApplication = `-- name: ListEmailMessagesForApplication :many
 SELECT id, provider_message_id, kind, subject, recipient_email, recipient_user_id,
        application_id, permit_id, application_message_id,
@@ -268,8 +316,9 @@ func (q *Queries) ListEmailMessagesForApplication(ctx context.Context, applicati
 }
 
 const listEmailMessagesForRecord = `-- name: ListEmailMessagesForRecord :many
-SELECT id, kind, subject, recipient_email, created_at,
-       delivered_at, open_count, click_count, bounced_at
+SELECT id, kind, subject, recipient_email, application_message_id, created_at,
+       delivered_at, first_opened_at, last_opened_at, open_count,
+       first_clicked_at, last_clicked_at, click_count, bounced_at
 FROM email_messages
 WHERE ($1::uuid IS NOT NULL AND permit_id = $1)
    OR ($2::uuid IS NOT NULL AND application_id = $2)
@@ -282,15 +331,20 @@ type ListEmailMessagesForRecordParams struct {
 }
 
 type ListEmailMessagesForRecordRow struct {
-	ID             uuid.UUID          `json:"id"`
-	Kind           string             `json:"kind"`
-	Subject        string             `json:"subject"`
-	RecipientEmail string             `json:"recipient_email"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	DeliveredAt    pgtype.Timestamptz `json:"delivered_at"`
-	OpenCount      int32              `json:"open_count"`
-	ClickCount     int32              `json:"click_count"`
-	BouncedAt      pgtype.Timestamptz `json:"bounced_at"`
+	ID                   uuid.UUID          `json:"id"`
+	Kind                 string             `json:"kind"`
+	Subject              string             `json:"subject"`
+	RecipientEmail       string             `json:"recipient_email"`
+	ApplicationMessageID pgtype.UUID        `json:"application_message_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt          pgtype.Timestamptz `json:"delivered_at"`
+	FirstOpenedAt        pgtype.Timestamptz `json:"first_opened_at"`
+	LastOpenedAt         pgtype.Timestamptz `json:"last_opened_at"`
+	OpenCount            int32              `json:"open_count"`
+	FirstClickedAt       pgtype.Timestamptz `json:"first_clicked_at"`
+	LastClickedAt        pgtype.Timestamptz `json:"last_clicked_at"`
+	ClickCount           int32              `json:"click_count"`
+	BouncedAt            pgtype.Timestamptz `json:"bounced_at"`
 }
 
 // Every tracked email about a permit record, matched by permit id OR application id: a
@@ -310,9 +364,14 @@ func (q *Queries) ListEmailMessagesForRecord(ctx context.Context, arg ListEmailM
 			&i.Kind,
 			&i.Subject,
 			&i.RecipientEmail,
+			&i.ApplicationMessageID,
 			&i.CreatedAt,
 			&i.DeliveredAt,
+			&i.FirstOpenedAt,
+			&i.LastOpenedAt,
 			&i.OpenCount,
+			&i.FirstClickedAt,
+			&i.LastClickedAt,
 			&i.ClickCount,
 			&i.BouncedAt,
 		); err != nil {

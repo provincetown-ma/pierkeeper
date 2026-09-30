@@ -8,7 +8,7 @@ import (
 )
 
 // TestPermitActivityE2E walks a priced permit from apply → grant → offline payment → offline
-// refund and reads the record's activity each step: the entries appear newest first with the
+// refund and reads the record's activity each step: the entries appear oldest first (one conversation) with the
 // reader's sentences, the holder sees no delivery telemetry while the admin does, and the
 // offline refund emails the holder exactly once (kind "refund", recorded for the record).
 func TestPermitActivityE2E(t *testing.T) {
@@ -55,6 +55,10 @@ func TestPermitActivityE2E(t *testing.T) {
 		ActorName string    `json:"actorName"`
 		Summary   string    `json:"summary"`
 		Detail    string    `json:"detail"`
+		Body      string    `json:"body"`
+		Email     *struct {
+			Subject string `json:"subject"`
+		} `json:"email"`
 	}
 	type view struct {
 		Activity []entry `json:"activity"`
@@ -79,13 +83,21 @@ func TestPermitActivityE2E(t *testing.T) {
 		}
 		return out
 	}
-	newestFirst := func(v view) bool {
+	oldestFirst := func(v view) bool {
 		for i := 1; i < len(v.Activity); i++ {
-			if v.Activity[i].At.After(v.Activity[i-1].At) {
+			if v.Activity[i].At.Before(v.Activity[i-1].At) {
 				return false
 			}
 		}
 		return true
+	}
+	// latest returns the n-th newest entry (0 = the newest), from the end of the list.
+	latest := func(v view, n int) entry {
+		t.Helper()
+		if len(v.Activity) <= n {
+			t.Fatalf("want at least %d entries: %+v", n+1, v.Activity)
+		}
+		return v.Activity[len(v.Activity)-1-n]
 	}
 
 	// --- application phase: the status entry + the "application received" email. The
@@ -93,19 +105,50 @@ func TestPermitActivityE2E(t *testing.T) {
 	// newly joined applicants. ---
 	v := read(holder, app.Id)
 	got := summaries(v)
-	if len(got) < 2 || got[len(got)-1] != "Application submitted" {
+	if len(got) < 2 || got[0] != "Application submitted" {
 		t.Fatalf("application-phase activity: %v", got)
 	}
 	if !contains(got, "Dinghy rack application received") {
 		t.Fatalf("a member's submit must send the received email: %v", got)
 	}
-	if !newestFirst(v) {
-		t.Fatalf("activity must be newest first: %+v", v.Activity)
+	if !oldestFirst(v) {
+		t.Fatalf("activity must be oldest first: %+v", v.Activity)
 	}
 	for _, a := range v.Activity {
 		if a.Kind == "email" && strings.Contains(a.Detail, "Delivered") {
 			t.Fatalf("holder must not see delivery telemetry: %+v", a)
 		}
+	}
+
+	// --- a harbormaster message is ONE entry: the message with its text. The email that
+	// delivered it is not listed again. The admin reads that email's record on the message;
+	// the holder does not. ---
+	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/messages", obj("body", "Please bring your registration.")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("post message: %d", r.StatusCode)
+	}
+	messageEntries := func(v view) (msgs []entry, hmEmails int) {
+		for _, a := range v.Activity {
+			if a.Kind == "message" {
+				msgs = append(msgs, a)
+			}
+			if a.Kind == "email" && strings.Contains(strings.ToLower(a.Summary), "message") {
+				hmEmails++
+			}
+		}
+		return msgs, hmEmails
+	}
+	hv := read(holder, app.Id)
+	msgs, hmEmails := messageEntries(hv)
+	if len(msgs) != 1 || msgs[0].Body != "Please bring your registration." || msgs[0].ActorKind != "harbormaster" || msgs[0].Email != nil {
+		t.Fatalf("holder reads the message once, with no delivery record: %+v", hv.Activity)
+	}
+	if hmEmails != 0 {
+		t.Fatalf("the message's email must not be listed again: %+v", hv.Activity)
+	}
+	av := read(admin, app.Id)
+	msgs, hmEmails = messageEntries(av)
+	if len(msgs) != 1 || msgs[0].Email == nil || hmEmails != 0 {
+		t.Fatalf("admin reads the message once, with its email's record on it: %+v", av.Activity)
 	}
 
 	// queueCard reads this application's console card, as the harbormaster sees it.
@@ -165,8 +208,8 @@ func TestPermitActivityE2E(t *testing.T) {
 		t.Fatalf("record-payment: %d", r.StatusCode)
 	}
 	v = read(holder, "ACT-1")
-	if v.Activity[0].Kind != "payment" || v.Activity[0].Summary != "Harbormaster recorded a $40.00 check payment" || v.Activity[0].ActorKind != "harbormaster" || v.Activity[0].Detail != "Reference #777" {
-		t.Fatalf("payment entry: %+v", v.Activity[0])
+	if p := latest(v, 0); p.Kind != "payment" || p.Summary != "Harbormaster recorded a $40.00 check payment" || p.ActorKind != "harbormaster" || p.Detail != "Reference #777" {
+		t.Fatalf("payment entry: %+v", p)
 	}
 
 	if c := queueCard(); c.PaymentState != "paid" || c.BalanceCents != 0 || c.PaidCents != 4000 {
@@ -188,11 +231,11 @@ func TestPermitActivityE2E(t *testing.T) {
 	}
 	// The email is sent after the refund commits, so it is the newest entry; the refund
 	// entry itself comes right after it.
-	if v.Activity[0].Kind != "email" || !strings.HasPrefix(v.Activity[0].Summary, "Refund of $40.00") {
-		t.Fatalf("newest entry should be the refund email: %+v", v.Activity[0])
+	if m := latest(v, 0); m.Kind != "email" || !strings.HasPrefix(m.Summary, "Refund of $40.00") {
+		t.Fatalf("newest entry should be the refund email: %+v", m)
 	}
-	if v.Activity[1].Kind != "refund" || v.Activity[1].Summary != "Refunded $40.00" || v.Activity[1].ActorKind != "harbormaster" || v.Activity[1].Detail != "Recorded by the harbormaster's office" {
-		t.Fatalf("refund entry: %+v", v.Activity[1])
+	if r := latest(v, 1); r.Kind != "refund" || r.Summary != "Refunded $40.00" || r.ActorKind != "harbormaster" || r.Detail != "Recorded by the harbormaster's office" {
+		t.Fatalf("refund entry: %+v", r)
 	}
 	if n := refundEmails(t, e); n != 1 {
 		t.Fatalf("offline refund must email the holder once, got %d", n)
@@ -216,7 +259,7 @@ func TestPermitActivityE2E(t *testing.T) {
 	// --- the admin's view carries the email recipient; telemetry needs a webhook, which
 	// this test does not run, so the gating itself is proven by the holder assertion above
 	// plus the pure composer test ---
-	av := read(admin, "ACT-1")
+	av = read(admin, "ACT-1")
 	sawRecipient := false
 	for _, a := range av.Activity {
 		if a.Kind == "email" && strings.HasPrefix(a.Detail, "Sent to activity@x.test") {

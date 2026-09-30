@@ -66,12 +66,10 @@ const grantedView = {
   },
 };
 
-function mountKey(key: string, view: Record<string, unknown>, messages: unknown[] = []) {
+function mountKey(key: string, view: Record<string, unknown>) {
   server.use(
     http.get(`*/api/v1/permits/view/${key}`, () => HttpResponse.json(view)),
     http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
-    // The correspondence thread fetches the record's messages.
-    http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json(messages)),
   );
   return renderWithProviders(<PermitRecord mode="personal" />, { route: `/permits/${key}`, path: "/permits/:key" });
 }
@@ -218,14 +216,13 @@ describe("PermitRecord — personal view", () => {
       fieldValues: {},
       charges: [],
       balanceCents: 0,
+      holderEmail: "jane@x.test",
       outstanding: [{ fieldKey: "insurance_doc", label: "Insurance document", type: "document" }],
     });
     expect(await screen.findByText("Outstanding requirements")).toBeInTheDocument();
     expect(screen.getByText("Insurance document")).toBeInTheDocument();
-    // The record has a linked application, so the page also loads the correspondence
-    // thread. Wait for it: otherwise that fetch lands after afterEach has reset the
-    // handlers, and MSW's "error" strategy turns it into an unhandled rejection.
-    expect(await screen.findByRole("button", { name: "Message the harbormaster" })).toBeInTheDocument();
+    // The holder can write to the harbormaster from the History.
+    expect(screen.getByRole("textbox", { name: "Message to the harbormaster" })).toBeInTheDocument();
   });
 
   it("does not claim an unbilled application is paid up", async () => {
@@ -361,59 +358,78 @@ describe("PermitRecord — personal view", () => {
     expect(screen.getByText(/Renewal window closed/)).toBeInTheDocument();
   });
 
-  it("shows the correspondence thread and a reply box (so an email 'view & reply' link lands here)", async () => {
-    mountKey(
-      "44444444-4444-4444-4444-444444444444",
-      {
-        phase: "application",
-        applicationId: "44444444-4444-4444-4444-444444444444",
-        reference: "2026-0007",
-        permitTypeName: "Kayak rack",
-        status: "awaiting_applicant",
-        fieldValues: {},
-        charges: [],
-        balanceCents: 0,
-      },
-      [{ id: "m1", authorRole: "hm", authorName: "Harbor Master", body: "Please send your registration.", createdAt: "2026-06-01T10:00:00Z" }],
-    );
+  it("shows the harbormaster's messages in the History, with a reply box (so an email 'view & reply' link lands here)", async () => {
+    mountKey("44444444-4444-4444-4444-444444444444", {
+      phase: "application",
+      applicationId: "44444444-4444-4444-4444-444444444444",
+      reference: "2026-0007",
+      permitTypeName: "Kayak rack",
+      status: "awaiting_applicant",
+      holderEmail: "jane@x.test",
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+      activity: [
+        { kind: "status", at: "2026-06-01T09:00:00Z", actorKind: "applicant", actorName: "", summary: "Application submitted", detail: "" },
+        { kind: "message", at: "2026-06-01T10:00:00Z", actorKind: "harbormaster", actorName: "", summary: "The harbormaster wrote", detail: "", body: "Please send your registration." },
+      ],
+    });
     expect(await screen.findByText("Please send your registration.")).toBeInTheDocument();
+    expect(screen.getByText(/The harbormaster asked for more information/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/reply/i)).toBeInTheDocument();
+    // The personal view has no filters and no delivery telemetry.
+    expect(screen.queryByRole("group", { name: "Filter the history" })).not.toBeInTheDocument();
   });
 
-  it("lists the record's activity newest first, one sentence per entry", async () => {
+  it("posts a reply to the harbormaster and reloads the History", async () => {
+    let posted: unknown = null;
+    server.use(
+      http.post("*/api/v1/applications/44444444-4444-4444-4444-444444444444/messages", async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json({ id: "m2", authorRole: "applicant", authorName: "Jane", body: "Here it is.", createdAt: "2026-06-02T10:00:00Z" });
+      }),
+    );
+    const { user } = mountKey("44444444-4444-4444-4444-444444444444", {
+      phase: "application",
+      applicationId: "44444444-4444-4444-4444-444444444444",
+      reference: "2026-0007",
+      permitTypeName: "Kayak rack",
+      status: "under_review",
+      holderEmail: "jane@x.test",
+      fieldValues: {},
+      charges: [],
+      balanceCents: 0,
+      activity: [],
+    });
+    await user.type(await screen.findByRole("textbox", { name: "Message to the harbormaster" }), "Here it is.");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(posted).toEqual({ body: "Here it is." }));
+  });
+
+  it("lists the record's history oldest first, as one conversation", async () => {
     const activity = [
-      { kind: "refund", at: "2026-09-07T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Refunded $720.00", detail: "Returned to the original card" },
-      { kind: "payment", at: "2026-09-05T10:00:00Z", actorKind: "applicant", actorName: "", summary: "Paid $720.00 by card", detail: "" },
-      { kind: "email", at: "2026-09-03T10:00:01Z", actorKind: "system", actorName: "", summary: "Mooring permit application update", detail: "Sent to jane@x.test" },
-      { kind: "status", at: "2026-09-03T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Permit granted", detail: "" },
       { kind: "status", at: "2026-09-01T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "Application submitted", detail: "" },
+      { kind: "message", at: "2026-09-02T10:00:00Z", actorKind: "applicant", actorName: "Jane Boater", summary: "The applicant wrote", detail: "", body: "Is there room for a second kayak?" },
+      { kind: "status", at: "2026-09-03T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Permit granted", detail: "" },
+      { kind: "email", at: "2026-09-03T10:00:01Z", actorKind: "system", actorName: "", summary: "Mooring permit application update", detail: "Sent to jane@x.test" },
+      { kind: "payment", at: "2026-09-05T10:00:00Z", actorKind: "applicant", actorName: "", summary: "Paid $720.00 by card", detail: "" },
+      { kind: "refund", at: "2026-09-07T10:00:00Z", actorKind: "harbormaster", actorName: "Boss Admin", summary: "Refunded $720.00", detail: "Returned to the original card" },
     ];
     mountKey("ACT-1", { ...grantedView, permitNumber: "ACT-1", activity });
     expect(await screen.findByText("#ACT-1")).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "Activity" });
+    const list = screen.getByRole("list", { name: "History" });
     const items = within(list).getAllByRole("listitem");
-    expect(items).toHaveLength(5);
-    expect(items[0]).toHaveTextContent("Refunded $720.00");
-    expect(items[0]).toHaveTextContent("Returned to the original card");
-    expect(items[0]).toHaveTextContent("Boss Admin");
-    expect(items[1]).toHaveTextContent("Paid $720.00 by card");
-    // The viewer is the holder, so their own action reads "You".
+    expect(items).toHaveLength(6);
+    expect(items[0]).toHaveTextContent("Application submitted");
+    // The viewer is the holder, so their own entries read "You".
+    expect(items[0]).toHaveTextContent("You");
+    expect(items[1]).toHaveTextContent("Is there room for a second kayak?");
     expect(items[1]).toHaveTextContent("You");
-    expect(items[2]).toHaveTextContent("Sent to jane@x.test");
-    expect(items[4]).toHaveTextContent("Application submitted");
-    expect(items[4]).toHaveTextContent("You");
-  });
-
-  it("says 'You' for the holder's own actions when the holder is viewing", async () => {
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "jane@x.test", role: "user" })));
-    mountKey("ACT-2", {
-      ...grantedView,
-      permitNumber: "ACT-2",
-      activity: [{ kind: "payment", at: "2026-09-05T10:00:00Z", actorKind: "applicant", actorName: "", summary: "Paid $720.00 by card", detail: "" }],
-    });
-    expect(await screen.findByText("#ACT-2")).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "Activity" });
-    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("You");
+    expect(items[3]).toHaveTextContent("Sent to jane@x.test");
+    expect(items[4]).toHaveTextContent("Paid $720.00 by card");
+    expect(items[5]).toHaveTextContent("Refunded $720.00");
+    expect(items[5]).toHaveTextContent("Returned to the original card");
+    expect(items[5]).toHaveTextContent("Boss Admin");
   });
 
   it("says so when there is no activity yet", async () => {
