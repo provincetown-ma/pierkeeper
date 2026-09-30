@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import AdminUserDetail from "./AdminUserDetail";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -105,5 +105,22 @@ describe("AdminUserDetail", () => {
     expect(screen.getByText("Expiry date")).toBeInTheDocument();
     // Two Expired badges now (collapsed summary + expanded status row).
     expect(screen.getAllByText("Expired").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("an admin edits the user's profile with the shared profile form", async () => {
+    let saved: unknown = null;
+    server.use(
+      http.put(`*/api/v1/admin/users/${USER_ID}/profile`, async ({ request }) => {
+        saved = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    mountHandlers();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+    const phone = await screen.findByLabelText("Phone");
+    await userEvent.clear(phone);
+    await userEvent.type(phone, "555-9999");
+    await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(saved).toMatchObject({ values: { phone: "555-9999", full_name: "Cap Ahab" } }));
   });
 });

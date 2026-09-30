@@ -198,6 +198,12 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     breadcrumb); a **single-form Save returns to the list** (`returnToList()`), while **multi-section
     detail pages save in place** (Municipality's branding/domains/invite). Reference: `AdminPermitTypes`
     (edit), `AdminUserDetail` (view). Map workspaces + boater views are exempt.
+    **One view per kind of data, in both contexts.** A person's data (profile, vessel,
+    insurance) renders through **`web/src/people/`** — `ProfileForm` (one form: no `userId` →
+    `PUT /me/profile`; with `userId` → an admin's `PUT /admin/users/{id}/profile`),
+    `ProfileSummary`, `VesselCard`, `InsuranceSummary`/`InsuranceCard`, and the pure
+    `display.ts` formatters — plus the shared `ui/DetailRow`. The personal pages, the user admin
+    page and the permit record all use them; do not write a second vessel or profile view.
 16. **Sensitive data is never stored in the clear.** Passwords are **argon2id**
     (`internal/auth/password.go`); set-password/reset tokens are persisted as `token_hash` via
     `HashToken` (`internal/auth/tokens.go`) — the raw token only ever lives in the emailed link,
