@@ -23,7 +23,7 @@ import AdminPermitTypes from "./pages/AdminPermitTypes";
 import AdminVesselTypes from "./pages/AdminVesselTypes";
 import AdminProfileFields from "./pages/AdminProfileFields";
 import AdminFinances from "./pages/AdminFinances";
-import InvoiceShow from "./pages/InvoiceShow";
+import InvoicePage from "./invoice/InvoicePage";
 import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
@@ -160,7 +160,7 @@ export default function App() {
             path="/invoices/:id"
             element={
               <RequireAuth>
-                <InvoiceShow />
+                <InvoicePage mode="personal" />
               </RequireAuth>
             }
           />
@@ -226,7 +226,7 @@ export default function App() {
             path="/admin/invoices/:id"
             element={
               <RequireAdmin>
-                <InvoiceShow asAdmin />
+                <InvoicePage mode="admin" />
               </RequireAdmin>
             }
           />

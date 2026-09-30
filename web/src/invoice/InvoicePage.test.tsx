@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
-import InvoiceShow from "./InvoiceShow";
+import InvoicePage from "./InvoicePage";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
@@ -33,6 +33,7 @@ const openInvoice = {
   holderUserId: "u1",
   holderEmail: "boater@x.test",
   holderName: "Bo Boater",
+  payments: [],
   charges: [
     { id: "c1", kind: "permit_fee", description: "Dock slip permit", amountCents: 35000, glCode: "7300-DOCK", status: "owed", createdAt: "2026-09-18T12:00:00Z" },
     { id: "c2", kind: "manual", description: "Cleat replacement", amountCents: 5000, glCode: "6000-MISC", status: "owed", createdAt: "2026-09-18T12:00:00Z" },
@@ -74,7 +75,7 @@ const paidInvoice = {
   charges: openInvoice.charges.map((c) => ({ ...c, status: "paid", method: "card", cardBrand: "visa", cardLast4: "4242" })),
 };
 
-describe("InvoiceShow", () => {
+describe("InvoicePage", () => {
   // These cases read the invoice as its HOLDER (the personal view shows only your own).
   beforeEach(() => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "boater@x.test", role: "user" })));
@@ -85,31 +86,34 @@ describe("InvoiceShow", () => {
       http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
     );
-    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     expect(await screen.findByText(/This invoice belongs to Bo Boater/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/admin/invoices/inv-1");
     expect(screen.queryByText("Dock slip permit")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
   });
 
-  it("the admin view shows the invoice read-only, with no payment controls, even on the admin's own invoice", async () => {
+  it("the admin view shows the harbormaster actions and no payment controls, even on the admin's own invoice", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "boater@x.test" })),
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
     );
-    renderWithProviders(<InvoiceShow asAdmin />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
+    renderWithProviders(<InvoicePage mode="admin" />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
     expect(await screen.findByText("Dock slip permit")).toBeInTheDocument();
     expect(screen.getByText("Billed to Bo Boater")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/from the Payments tab/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Payments/ })).toHaveAttribute("href", "/admin/permits?tab=payments");
+    // The same actions as the Payments list, from the one shared component.
+    expect(screen.getByRole("heading", { name: "Harbormaster actions" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resend email" })).toBeInTheDocument();
   });
 
   it("renders an open invoice: reference, lines, balance due, pay-by-mail instructions", async () => {
     server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
-    renderWithProviders(<InvoiceShow />, {
+    renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-1",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }],
     });
 
     expect(await screen.findByRole("heading", { name: /invoice 2026-0042/i })).toBeInTheDocument();
@@ -124,9 +128,9 @@ describe("InvoiceShow", () => {
 
   it("renders a paid invoice with the paid badge and no pay instructions", async () => {
     server.use(http.get("*/api/v1/invoices/inv-2", () => HttpResponse.json(paidInvoice)));
-    renderWithProviders(<InvoiceShow />, {
+    renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-2",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }],
     });
 
     expect(await screen.findByRole("heading", { name: /invoice 2026-0043/i })).toBeInTheDocument();
@@ -137,7 +141,7 @@ describe("InvoiceShow", () => {
 
   it("says which card paid each paid line", async () => {
     server.use(http.get("*/api/v1/invoices/inv-2", () => HttpResponse.json(paidInvoice)));
-    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-2", path: "/invoices/:id" });
+    renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-2", path: "/invoices/:id" });
     expect((await screen.findAllByText("Paid by Visa •••• 4242")).length).toBe(2);
   });
 
@@ -151,7 +155,7 @@ describe("InvoiceShow", () => {
         refundStatus: "none", refundedAmountCents: 0, charges: [],
       }],
     })));
-    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-2", path: "/invoices/:id" });
+    renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-2", path: "/invoices/:id" });
     const started = new Date("2026-09-20T12:00:00Z").toLocaleDateString();
     expect(await screen.findByText(/^Bank payment clearing/)).toHaveTextContent(
       `Bank payment clearing — started ${started}. Usually up to 4 business days.`,
@@ -162,9 +166,9 @@ describe("InvoiceShow", () => {
 
   it("shows a not-found state on 404", async () => {
     server.use(http.get("*/api/v1/invoices/nope", () => new HttpResponse(null, { status: 404 })));
-    renderWithProviders(<InvoiceShow />, {
+    renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/nope",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }],
     });
 
     expect(await screen.findByText(/couldn't find that invoice/i)).toBeInTheDocument();
@@ -185,9 +189,9 @@ describe("InvoiceShow", () => {
         return HttpResponse.json({ status: "succeeded", amountCents: 41200, invoiceId: "inv-1" });
       }),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, {
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-1",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
     });
     await payByCard(user);
     expect(await screen.findByRole("region", { name: "Pay invoice" })).toBeInTheDocument();
@@ -228,7 +232,7 @@ describe("InvoiceShow", () => {
       http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json({ ...session, sessionId: "cs_bank" })),
       http.get("*/api/v1/checkout/status", () => HttpResponse.json({ status: "processing", amountCents: 3428, invoiceId: "inv-1" })),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, {
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-1",
       path: "/invoices/:id",
       state: { from: "/permits/P-7" },
@@ -260,13 +264,13 @@ describe("InvoiceShow", () => {
 
   it("links back to the page the payer came from", async () => {
     server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
-    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id", state: { from: "/permits/P-7" } });
+    renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id", state: { from: "/permits/P-7" } });
     expect(await screen.findByRole("link", { name: /back to your permit/i })).toHaveAttribute("href", "/permits/P-7");
   });
 
   it("links back to My permits when the payer came from nowhere known", async () => {
     server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)));
-    renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     expect(await screen.findByRole("link", { name: /back to my permits & applications/i })).toHaveAttribute("href", "/applications");
   });
 
@@ -288,7 +292,7 @@ describe("InvoiceShow", () => {
         return HttpResponse.json({ ...session, sessionId: "cs_2" });
       }),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     await user.click(await screen.findByRole("button", { name: /pay part of the balance instead/i }));
     const amount = screen.getByRole("textbox", { name: "Amount to pay now" });
     await user.type(amount, "500");
@@ -309,7 +313,7 @@ describe("InvoiceShow", () => {
 
   it("shows each method's fee, timing and total before the payment form", async () => {
     server.use(http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)), optionsHandler());
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
     const card = await screen.findByRole("radio", { name: /pay by card — \$12\.00 fee · immediate/i });
     const bank = screen.getByRole("radio", { name: /pay by bank — \$0\.00 fee · clears in up to 4 business days/i });
@@ -333,7 +337,7 @@ describe("InvoiceShow", () => {
         return HttpResponse.json({ ...session, sessionId: `cs_${body.method}` });
       }),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
     await user.click(await screen.findByRole("radio", { name: /pay by bank/i }));
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
@@ -352,7 +356,7 @@ describe("InvoiceShow", () => {
       http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
       optionsHandler({ available: false, unavailableReason: "This harbor cannot take bank payments yet." }),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     await user.click(await screen.findByRole("button", { name: /pay \$400\.00 online/i }));
     const bank = await screen.findByRole("radio", { name: /pay by bank/i });
     expect(bank).toBeDisabled();
@@ -368,7 +372,7 @@ describe("InvoiceShow", () => {
       optionsHandler(),
       http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }] });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }] });
     await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Pay $412.00" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your card was declined.");
@@ -383,9 +387,9 @@ describe("InvoiceShow", () => {
       http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
       http.post("*/api/v1/checkout/cancel", async ({ request }) => { canceledInvoice = await request.json(); return new HttpResponse(null, { status: 204 }); }),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, {
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-1",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }, { path: "/checkout/return", element: <p>Left the invoice</p> }],
     });
     await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
@@ -403,7 +407,7 @@ describe("InvoiceShow", () => {
       http.post("*/api/v1/invoices/inv-1/checkout", () => HttpResponse.json(session)),
       http.post("*/api/v1/checkout/cancel", () => HttpResponse.json({ message: "Stripe did not confirm the cancellation." }, { status: 409 })),
     );
-    const { user } = renderWithProviders(<InvoiceShow />, { route: "/invoices/inv-1", path: "/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     await payByCard(user);
     await user.click(await screen.findByRole("button", { name: "Cancel payment" }));
     expect(await screen.findByText("Stripe did not confirm the cancellation.")).toBeInTheDocument();
@@ -412,9 +416,9 @@ describe("InvoiceShow", () => {
 
   it("hides Pay online when the harbor can't accept cards", async () => {
     server.use(http.get("*/api/v1/invoices/inv-3", () => HttpResponse.json({ ...openInvoice, id: "inv-3", payable: false })));
-    renderWithProviders(<InvoiceShow />, {
+    renderWithProviders(<InvoicePage mode="personal" />, {
       route: "/invoices/inv-3",
-      routes: [{ path: "/invoices/:id", element: <InvoiceShow /> }],
+      routes: [{ path: "/invoices/:id", element: <InvoicePage mode="personal" /> }],
     });
     await screen.findByRole("heading", { name: /invoice 2026-0042/i });
     expect(screen.queryByRole("button", { name: /pay .* online/i })).toBeNull();

@@ -6,7 +6,7 @@ import { money } from "../lib/format";
 import { useFlash } from "../flash/FlashProvider";
 import { Card } from "../ui/Card";
 import { PaymentBadge } from "../ui/RecordCard";
-import { InvoiceRow } from "../pages/AdminInvoices";
+import { InvoiceRow } from "../invoice/InvoiceRow";
 import { PermitActions } from "../ui/PermitActions";
 
 type PermitView = components["schemas"]["PermitView"];

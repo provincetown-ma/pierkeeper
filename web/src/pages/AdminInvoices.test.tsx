@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { InvoicesView, refundMenuText } from "./AdminInvoices";
+import { InvoicesView } from "./AdminInvoices";
+import { refundMenuText } from "../invoice/InvoiceAdminActions";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 

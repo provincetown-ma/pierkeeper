@@ -11,7 +11,10 @@ import { useFlash } from "../flash/FlashProvider";
 import { InvoicePayment } from "../ui/InvoicePayment";
 import { PaymentMethodChooser, type PaymentMethod } from "../ui/PaymentMethodChooser";
 import { serverMessage } from "../lib/apiCall";
-import { ChargeStatusBadge } from "./MyApplications";
+import { ChargeStatusBadge } from "../pages/MyApplications";
+import { Card } from "../ui/Card";
+import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
+import { InvoiceAdminActions } from "./InvoiceAdminActions";
 import { CheckoutResult } from "../ui/CheckoutResult";
 import { useCheckoutStatus } from "../lib/useCheckoutStatus";
 import { backLabel, fromState } from "../lib/checkoutReturn";
@@ -19,25 +22,16 @@ import { useAuth } from "../auth/AuthProvider";
 
 type Invoice = components["schemas"]["Invoice"];
 
-// InvoiceStatusBadge colors the invoice-level status (distinct from the per-line
-// ChargeStatusBadge): open=amber, paid=green, void=slate strikethrough, refunded=violet.
-export function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
-  const styles: Record<string, string> = {
-    open: "bg-amber-100 text-amber-800",
-    paid: "bg-green-100 text-green-800",
-    void: "bg-slate-100 text-slate-500 line-through",
-    refunded: "bg-violet-100 text-violet-800",
-  };
-  const labels: Record<string, string> = { open: "Open", paid: "Paid", void: "Void", refunded: "Refunded" };
-  return (
-    <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${styles[status] ?? styles.open}`}>
-      {labels[status] ?? status}
-    </span>
-  );
-}
-
-// The boater's invoice, with in-app card payment and offline payment instructions.
-export default function InvoiceShow({ asAdmin = false }: { asAdmin?: boolean }) {
+// InvoicePage is THE page for one invoice, in two contexts; the URL decides which (convention #20):
+//   personal (/invoices/:id)       — the holder's own invoice: pay online (card or bank, whole
+//                                    or part) or read how to pay in person.
+//   admin    (/admin/invoices/:id) — the same invoice with the harbormaster's actions (record a
+//                                    payment, void, resend, refund) and no payment controls,
+//                                    even on the admin's own invoice.
+// In the personal view an admin who is not the holder sees a notice with a link to the admin
+// view, never the invoice.
+export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
+  const asAdmin = mode === "admin";
   usePageTitle("Invoice");
   const { id } = useParams<{ id: string }>();
   const activeInvoiceId = useRef(id);
@@ -62,10 +56,6 @@ export default function InvoiceShow({ asAdmin = false }: { asAdmin?: boolean }) 
   // A payment made in the page: the result shows here until the payer dismisses it.
   const [resultSession, setResultSession] = useState<string | null>(null);
   const result = useCheckoutStatus(resultSession);
-  // The URL decides the context. /invoices/:id is the personal view: it shows the viewer's own
-  // invoice only, and an admin who is not the holder gets a notice with a link to the admin
-  // view. /admin/invoices/:id (asAdmin) is the admin view: the invoice, read-only, with no
-  // payment controls, even on the admin's own invoice.
   const { me } = useAuth();
   const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
   const othersInvoice =
@@ -324,7 +314,7 @@ export default function InvoiceShow({ asAdmin = false }: { asAdmin?: boolean }) 
                   <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
                   <p>
                     {asAdmin
-                      ? "Record an offline payment or void this invoice from the Payments tab."
+                      ? "Record a payment or void the invoice with the harbormaster actions below."
                       : invoice.payable
                       ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office and they'll mark this invoice paid."
                       : "Pay by check or cash directly to the harbormaster's office; they'll mark this invoice paid."}
@@ -338,6 +328,12 @@ export default function InvoiceShow({ asAdmin = false }: { asAdmin?: boolean }) 
             )}
           </div>
         </div>
+      )}
+      {asAdmin && invoice && !othersInvoice && (
+        <Card className="mt-5 p-4">
+          <h2 className="mb-2 text-sm font-semibold text-slate-500">Harbormaster actions</h2>
+          <InvoiceAdminActions invoice={invoice} onChange={refresh} />
+        </Card>
       )}
     </PageShell>
   );

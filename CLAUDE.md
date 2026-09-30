@@ -226,7 +226,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     providers and waits on an MSW round-trip, so on a quiet machine the median test already runs
     ~680ms with a p90 of ~1.4s. The suite therefore sat ON the default, and any load — a second
     suite, a database, a busy laptop — pushed a RANDOM subset over it. That produced failures
-    that moved between files run to run (AdminFinances, Municipalities, PermitRecord, InvoiceShow,
+    that moved between files run to run (AdminFinances, Municipalities, PermitRecord, InvoicePage,
     Harbor nav) and passed when run alone, which is the signature of too tight a budget, NOT of
     broken pages. `src/test/setup.ts` sets `configure({ asyncUtilTimeout: 5000 })` and
     `vitest.config.ts` sets `testTimeout`/`hookTimeout` to 15000 (a test must outlive the longest
@@ -279,11 +279,11 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     has its own header; the layout keeps the page at one position in the tree, so hiding the
     bar never remounts it — a test asserts this). A record reachable from both sides has TWO
     URLs: `/permits/:key` + `/invoices/:id` (personal) and **`/admin/permits/:key`** +
-    **`/admin/invoices/:id`** (admin; `PermitRecord asAdmin` / `InvoiceShow asAdmin`). Admin
+    **`/admin/invoices/:id`** (admin; `<PermitRecord mode="admin">` / `<InvoicePage mode="admin">`). Admin
     pages link to admin URLs, personal pages to personal URLs. At a personal URL, an admin who
     is not the holder gets a notice ("This record belongs to …") and an explicit **"Open it in
-    the admin view →"** link, never the admin data. The admin invoice view is read-only with no
-    payment controls (money is recorded from the Payments tab). **Mail follows the same rule:**
+    the admin view →"** link, never the admin data. The admin invoice view has no payment
+    controls; it shows the shared harbormaster actions (`InvoiceAdminActions`). **Mail follows the same rule:**
     a harbormaster's email links to an admin URL (e.g. the failed-bank-payment notice →
     `/admin/invoices/{id}` via `adminInvoiceLink`), the holder's to the personal one. Pages do not render "Back to map" or "Home" links any more;
     `PageShell.backLink` is only for a real parent (a detail page back to its list). The
@@ -307,6 +307,13 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `ApplicationWorkspace` and `account/ApplicationThread` were deleted in this change; older
     text that names them means the matching mode of `PermitRecord`/`RecordThread`. Tests:
     `record/PermitRecord.personal.test.tsx`, `record/PermitRecord.admin.test.tsx`.
+    **The invoice follows the same pattern** in **`web/src/invoice/`**: ONE page,
+    `InvoicePage` (`mode="personal" | "admin"`; `/invoices/:id` and `/admin/invoices/:id`) —
+    personal pays (card or bank, whole or part), admin shows `InvoiceAdminActions` (record a
+    payment, void, resend, refund) and no payment controls. `InvoiceRow` (the Payments tab and
+    the permit record's invoices) links to `/admin/invoices/:id` and renders the SAME
+    `InvoiceAdminActions`, so an invoice is managed one way everywhere. `InvoiceStatusBadge`
+    lives there too. The old `pages/InvoiceShow.tsx` was renamed to `invoice/InvoicePage.tsx`.
 
 ## Error reporting + observability (the foundation — build ON this, don't start fresh)
 
@@ -1361,7 +1368,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   links to the admin URL; My permits to the personal one. Anyone else gets 404. The page adds
   **`RecordPermitPanel`** ("Permit & payments"): the permit number (or an inline **Assign #**),
   status, period, **Revoke permit**, the payment badge, and every invoice as the shared
-  **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before
+  **`InvoiceRow`** (`invoice/InvoiceRow.tsx`, with `InvoiceAdminActions`: record a payment, void, resend, refund). Before
   approval it says the record is not a permit yet and shows the estimated fee. The old
   History card is the shared **`ActivityList`** (`web/src/ui/ActivityList.tsx`, also used by the
   boater's `PermitRecord`), which carries the admin-only detail. Approve and Reject stay on the
@@ -2890,7 +2897,7 @@ Slice 3b (cart, instant-purchase types,
     console). `Invoice.payments[]` (`ListPaymentCoverage`) lists `processing` and failed bank
     payments too, with `createdAt` + `achFailedAt` (`InvoicePayment.status` enum gained
     `processing`/`failed`; a failed one's `charges` are the lines still linked to it, or none
-    once a later payment took them). `InvoiceShow` shows "Bank payment clearing — started
+    once a later payment took them). `InvoicePage` shows "Bank payment clearing — started
     <date>. Usually up to 4 business days."; the HM payments
     list (`InvoiceRow`, `paymentStateSuffix`) reads "$X by Bank •••• 6789 · clearing" /
     "· failed <date>". The refund action is offered only on `succeeded` payments, and the
@@ -2998,7 +3005,7 @@ Slice 3b (cart, instant-purchase types,
   `refund_email.go` (`refundEmailLines`, pure); the e2e counts `email_messages` rows through
   the whole card lifecycle and the offline path (`checkout_e2e_test.go`,
   `permit_activity_e2e_test.go`). **The refund is a drop-down menu, not a confirm dialog** (`RefundMenu` in
-  `AdminInvoices.tsx`, wording in the pure `refundMenuText`). It states the amount, every line
+  `invoice/InvoiceAdminActions.tsx`, wording in the pure `refundMenuText`). It states the amount, every line
   the payment covered, and what happens to the money for THAT method (card → "Stripe returns
   $X to the card that paid"; offline → "This records the refund only. No money moves by
   itself: the office must return $X"), then asks whether the permit continues:
@@ -3036,15 +3043,15 @@ Slice 3b (cart, instant-purchase types,
   to 4 business days", "Total $400.00"). The page never calculates a fee. An unavailable method
   is a disabled radio with its `unavailableReason`; when only one is available it is
   pre-selected, but the payer still sees its fee before paying. "Continue to payment" POSTs
-  checkout with `{method, amountCents?}` and then `InvoiceShow` opens **`InvoicePayment`**.
+  checkout with `{method, amountCents?}` and then `InvoicePage` opens **`InvoicePayment`**.
   **Change payment method** closes the form and reopens the chooser; a new choice POSTs again
-  and the server restarts the attempt. Test: `InvoiceShow.test.tsx`.
+  and the server restarts the attempt. Test: `invoice/InvoicePage.test.tsx`.
   `CheckoutElementsProvider` initializes Stripe.js on the connected account with `ui_mode=elements`;
   the form displays authoritative line items and the fee-inclusive total and calls
   `checkout.confirm({redirect: "if_required"})`. **A payment that finishes in the page stays
   on the invoice:** `InvoicePayment` calls `onDone(sessionId)` (and `onCancel`, which posts
   `POST /checkout/cancel` from the invoice and closes the form; a failure flashes the server
-  message). `InvoiceShow` then shows a persistent, dismissible `role="status"` result notice
+  message). `InvoicePage` then shows a persistent, dismissible `role="status"` result notice
   (× Dismiss; convention #14) and quietly reloads the invoice, so the payment and the
   remaining balance show at once. The result comes from the shared
   **`web/src/lib/useCheckoutStatus.ts`** (polls `GET /checkout/status`, 1.5 s, up to 20 times)
@@ -3054,7 +3061,7 @@ Slice 3b (cart, instant-purchase types,
   complete. Nothing was charged." $X is `amountCents` (what was charged, fee included).
   **Where the payer came from:** links into `/invoices/:id` from the permit page (an owed
   fee's "Open the invoice to pay online") and My permits (`ChargeLines`, the balance banner)
-  pass `state={{ from }}`; `InvoiceShow` turns it into the back link ("Back to your permit").
+  pass `state={{ from }}`; `InvoicePage` turns it into the back link ("Back to your permit").
   Before `confirm` (Stripe may leave the page for bank sign-in or 3D Secure), `InvoicePayment`
   saves `from` (else the invoice path) in `sessionStorage` `harbor.checkoutReturnTo`
   (`web/src/lib/checkoutReturn.ts`, try/catch, `safeNext`-checked), and clears it when the
@@ -3077,7 +3084,7 @@ Slice 3b (cart, instant-purchase types,
   provider-failure race, settlement re-delivery, concurrent offline-settlement rollback,
   card/partial/offline/multi-payment refunds,
   real admin-list refund summaries, and 404/403 scoping; web `CheckoutReturn.test.tsx`,
-  `InvoiceShow` pay-online cases, `AdminInvoices` refund case.
+  `InvoicePage` pay-online cases, `AdminInvoices` refund case.
 
 ## Invoices (finance slice 2, built; `internal/billing` + `internal/applications`)
 
@@ -3180,7 +3187,7 @@ takes a `*billing.Service` in `NewService`.
   (`?status=`), `POST /admin/invoices` (manual, creates + emails),
   `POST /admin/invoices/{id}/{resend,void,record-payment}`. `Charge` DTO/schema gained
   nullable `invoiceId`.
-- **Web:** **`/invoices/:id`** (`InvoiceShow.tsx`, "Invoice", `RequireAuth`; webui
+- **Web:** **`/invoices/:id`** (`invoice/InvoicePage.tsx`, "Invoice", `RequireAuth`; webui
   routeTable entry) — the branded invoice document (lines + `ChargeStatusBadge`, total,
   amber balance-due + pay-by-mail card, green settled, void note; exported
   `InvoiceStatusBadge`). `MyApplications`'s `ChargeLines` links a charge to its invoice
@@ -3194,7 +3201,7 @@ takes a `*billing.Service` in `NewService`.
   (`invoices_e2e_test.go`: grant/renewal/waitlist auto-invoice + tracked email +
   `email_messages` row, 404 scoping, manual + validation, invoice payment → payments row →
   409 re-pay, void rules, resend, per-charge upgrade settling its invoice, decline-offer
-  teardown); web `InvoiceShow.test.tsx` + `AdminInvoices.test.tsx` + the MyApplications
+  teardown); web `invoice/InvoicePage.test.tsx` + `AdminInvoices.test.tsx` + the MyApplications
   invoice-link case.
 
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
