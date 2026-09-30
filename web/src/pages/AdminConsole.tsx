@@ -228,7 +228,9 @@ export default function AdminConsole() {
     <PageShell
       title="Permits & applications"
       backLink={{ to: "/", label: "Back to map" }}
-      maxWidth={tab === "queue" ? "max-w-7xl" : "max-w-4xl"}
+      // One width for every tab: the queue needs room for its three columns, and a
+      // width that changed per tab moved the title and the tab bar on every switch.
+      maxWidth="max-w-7xl"
     >
       {/* Tab bar: scrolls horizontally on narrow screens so all four fit on mobile. */}
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200">
