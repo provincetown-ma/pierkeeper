@@ -192,6 +192,12 @@ func TestStripeV2RequestBankPaymentsUpdatesTheAccount(t *testing.T) {
 	var method, path string
 	var body map[string]any
 	provider := testStripeProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/payment_method_configurations") {
+			// The method step; its wire format is covered in stripe_pmc_contract_test.go.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(pmcListJSON("on")))
+			return
+		}
 		method, path = r.Method, r.URL.Path
 		raw, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -245,8 +251,12 @@ func TestStripeV2GetAccountParsesBankPaymentsStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			provider := testStripeProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+			provider := testStripeProvider(t, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/v1/payment_method_configurations" {
+					_, _ = w.Write([]byte(pmcListJSON("on")))
+					return
+				}
 				_, _ = w.Write([]byte(account(tc.bank)))
 			})
 			got, err := provider.GetAccount(context.Background(), "acct_v2_123", AccountLookupOptions{})

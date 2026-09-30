@@ -11,7 +11,10 @@ type PaymentProvider interface {
 	// CreateAccount creates an Accounts v2 merchant account and returns its id.
 	CreateAccount(ctx context.Context, req AccountRequest) (string, error)
 	// RequestBankPayments asks Stripe to add the ach_debit_payments merchant capability
-	// to an existing Accounts v2 account. Stripe treats a repeat request as a no-op.
+	// to an existing Accounts v2 account, then turns bank (US bank account) ON in the
+	// account's own default payment method configuration. A full-Dashboard account owns
+	// that setting, and while it is off Stripe refuses every bank Checkout Session, even
+	// with the capability active. Both steps state an end state, so a repeat is safe.
 	RequestBankPayments(ctx context.Context, accountID string) error
 	// CreateAccountSession returns a short-lived secret for embedded onboarding.
 	CreateAccountSession(ctx context.Context, accountID string) (string, error)
@@ -183,7 +186,12 @@ type Account struct {
 	PayoutsStatus      string
 	// BankPaymentsStatus is the ACH Direct Debit capability (ach_debit_payments). It is
 	// an extra: it never changes readiness, which describes card payments.
-	BankPaymentsStatus    string
+	BankPaymentsStatus string
+	// BankMethodEnabled says bank (US bank account) is ON in the account's own default
+	// payment method configuration. The capability alone is not enough: a full-Dashboard
+	// account can have it active with the method off, and then Stripe refuses every bank
+	// session. false when Stripe did not say (fail closed).
+	BankMethodEnabled     bool
 	RequirementsDue       int
 	FutureRequirementsDue int
 	Closed                bool
@@ -231,13 +239,15 @@ func CanAcceptPaymentsWith(cardPaymentsStatus string, closed bool) bool {
 
 // CanAcceptBankPayments reports whether the municipality may take a bank (ACH) payment.
 func (a Account) CanAcceptBankPayments() bool {
-	return CanAcceptBankPaymentsWith(a.BankPaymentsStatus, a.Closed)
+	return CanAcceptBankPaymentsWith(a.BankPaymentsStatus, a.BankMethodEnabled, a.Closed)
 }
 
 // CanAcceptBankPaymentsWith is the ONE bank rule: the ach_debit_payments capability is
-// active and the account is open. Payouts are not required, for the same reason as for
+// active, the bank method is ON in the account's payment method settings, and the account
+// is open. The method setting is part of the rule because an active capability with the
+// method off made the chooser offer bank while Stripe refused every bank session. Payouts are not required, for the same reason as for
 // cards. Every caller uses this function, so the status read and the payment gate cannot
 // drift apart (see CanAcceptPaymentsWith).
-func CanAcceptBankPaymentsWith(bankPaymentsStatus string, closed bool) bool {
-	return !closed && bankPaymentsStatus == CapabilityActive
+func CanAcceptBankPaymentsWith(bankPaymentsStatus string, methodEnabled, closed bool) bool {
+	return !closed && methodEnabled && bankPaymentsStatus == CapabilityActive
 }

@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 
 	"github.com/google/uuid"
@@ -33,6 +34,11 @@ var (
 	// ErrFeeNotBookable: the payer would cover a fee, but the municipality has no GL code to
 	// book it to (→ 409). We refuse rather than create a fee line that no account receives.
 	ErrFeeNotBookable = errors.New("the processing fee has no GL code")
+	// ErrCheckoutRejected: Stripe definitively refused to open the session, and created
+	// none (→ 409). The usual cause is a payment method that the municipality's own Stripe
+	// settings do not allow. The attempt is already failed and its fee voided. The wrapped
+	// error carries Stripe's reason for the server log.
+	ErrCheckoutRejected = errors.New("stripe refused to open the checkout session")
 )
 
 // NormalizeMethod returns the payment method a request asks for. Empty means card, so
@@ -50,7 +56,7 @@ func NormalizeMethod(method string) (string, error) {
 // methodAvailable applies the ONE availability rule for each method to the stored account.
 func methodAvailable(account gen.GetStripeAccountForTenantRow, method string) error {
 	if method == MethodBank {
-		if !CanAcceptBankPaymentsWith(account.BankPaymentsStatus, account.Closed) {
+		if !CanAcceptBankPaymentsWith(account.BankPaymentsStatus, account.BankMethodEnabled, account.Closed) {
 			return ErrBankPaymentsUnavailable
 		}
 		return nil
@@ -482,6 +488,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 			if cleanupErr := s.failUnattachedCheckout(ctx, tid, attemptID, invoiceID); cleanupErr != nil {
 				return CheckoutStart{}, errors.Join(err, cleanupErr)
 			}
+			return CheckoutStart{}, fmt.Errorf("%w: %w", ErrCheckoutRejected, err)
 		}
 		return CheckoutStart{}, err
 	}

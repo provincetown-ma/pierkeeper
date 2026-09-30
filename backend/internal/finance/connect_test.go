@@ -129,7 +129,7 @@ func TestValidContactEmail(t *testing.T) {
 // Bank (ACH) status is an extra. It must never change readiness or card acceptance, and
 // canAcceptBankPayments follows the ONE bank rule.
 func TestConnectStatusBankPaymentsIsAnExtra(t *testing.T) {
-	base := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive}
+	base := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, BankMethodEnabled: true}
 	for _, bank := range []string{CapabilityActive, CapabilityPending, CapabilityRestricted, CapabilityUnsupported, CapabilityUnknown, ""} {
 		acct := base
 		acct.BankPaymentsStatus = bank
@@ -145,25 +145,32 @@ func TestConnectStatusBankPaymentsIsAnExtra(t *testing.T) {
 			t.Fatalf("bank %q: status=%q accept=%v", bank, st.BankPaymentsStatus, st.CanAcceptBankPayments)
 		}
 	}
-	closed := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, BankPaymentsStatus: CapabilityActive, Closed: true}
+	off := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, BankPaymentsStatus: CapabilityActive}
+	if st := connectStatus(true, off); st.CanAcceptBankPayments || st.BankMethodEnabled || st.BankPaymentsStatus != CapabilityActive {
+		t.Fatalf("an active capability with the method off must not take bank payments: %+v", st)
+	}
+	closed := Account{CardPaymentsStatus: CapabilityActive, PayoutsStatus: CapabilityActive, BankPaymentsStatus: CapabilityActive, BankMethodEnabled: true, Closed: true}
 	if connectStatus(true, closed).CanAcceptBankPayments {
 		t.Fatal("a closed account must not take bank payments")
 	}
-	if connectStatus(false, Account{BankPaymentsStatus: CapabilityActive}).CanAcceptBankPayments {
+	if connectStatus(false, Account{BankPaymentsStatus: CapabilityActive, BankMethodEnabled: true}).CanAcceptBankPayments {
 		t.Fatal("a server without Stripe keys must not offer bank payments")
 	}
 }
 
 func TestCanAcceptBankPaymentsWith(t *testing.T) {
-	if !CanAcceptBankPaymentsWith(CapabilityActive, false) {
-		t.Fatal("active and open must accept")
+	if !CanAcceptBankPaymentsWith(CapabilityActive, true, false) {
+		t.Fatal("active, method on and open must accept")
 	}
 	for _, s := range []string{CapabilityPending, CapabilityRestricted, CapabilityUnsupported, CapabilityUnknown, ""} {
-		if CanAcceptBankPaymentsWith(s, false) {
+		if CanAcceptBankPaymentsWith(s, true, false) {
 			t.Fatalf("%q must not accept", s)
 		}
 	}
-	if CanAcceptBankPaymentsWith(CapabilityActive, true) {
+	if CanAcceptBankPaymentsWith(CapabilityActive, false, false) {
+		t.Fatal("the method turned off in Stripe settings must not accept")
+	}
+	if CanAcceptBankPaymentsWith(CapabilityActive, true, true) {
 		t.Fatal("closed must not accept")
 	}
 }
@@ -181,8 +188,8 @@ func TestFakeRequestBankPayments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fake.Accounts[id].BankPaymentsStatus != CapabilityPending {
-		t.Fatalf("a new account requests bank payments: %+v", fake.Accounts[id])
+	if fake.Accounts[id].BankPaymentsStatus != CapabilityPending || fake.Accounts[id].BankMethodEnabled {
+		t.Fatalf("a new account requests bank payments, with the method still off: %+v", fake.Accounts[id])
 	}
 	fake.SetBankPaymentsStatus(id, CapabilityUnknown)
 	if err := fake.RequestBankPayments(context.Background(), id); err != nil {
@@ -190,6 +197,10 @@ func TestFakeRequestBankPayments(t *testing.T) {
 	}
 	if fake.Accounts[id].BankPaymentsStatus != CapabilityPending || fake.BankRequestCount() != 1 {
 		t.Fatalf("request must move unknown to pending: %+v", fake.Accounts[id])
+	}
+	fake.SetBankMethodEnabled(id, false)
+	if err := fake.RequestBankPayments(context.Background(), id); err != nil || !fake.Accounts[id].BankMethodEnabled {
+		t.Fatalf("request must turn the method on: %v %+v", err, fake.Accounts[id])
 	}
 	fake.SetBankPaymentsStatus(id, CapabilityActive)
 	if err := fake.RequestBankPayments(context.Background(), id); err != nil {

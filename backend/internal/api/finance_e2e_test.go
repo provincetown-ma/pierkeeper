@@ -313,6 +313,7 @@ func TestStripeConnectE2E(t *testing.T) {
 		CardPaymentsStatus    string `json:"cardPaymentsStatus"`
 		PayoutsStatus         string `json:"payoutsStatus"`
 		BankPaymentsStatus    string `json:"bankPaymentsStatus"`
+		BankMethodEnabled     bool   `json:"bankMethodEnabled"`
 		CanAcceptBankPayments bool   `json:"canAcceptBankPayments"`
 		RequirementsDue       int    `json:"requirementsDue"`
 		FutureRequirementsDue int    `json:"futureRequirementsDue"`
@@ -500,8 +501,30 @@ func TestStripeConnectE2E(t *testing.T) {
 	}
 	e.fakeStripe.SetBankPaymentsStatus(acctID, finance.CapabilityActive)
 	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
-	if st.BankPaymentsStatus != finance.CapabilityActive || !st.CanAcceptBankPayments {
+	if st.BankPaymentsStatus != finance.CapabilityActive || !st.BankMethodEnabled || !st.CanAcceptBankPayments {
 		t.Fatalf("active bank payments: %+v", st)
+	}
+
+	// The town turns bank off in its own Stripe Dashboard. The next status refresh shows
+	// it, and bank payments stop being offered although the capability stays active.
+	e.fakeStripe.SetBankMethodEnabled(acctID, false)
+	decode(t, admin.get("/api/v1/admin/finance/status"), &st)
+	if st.BankPaymentsStatus != finance.CapabilityActive || st.BankMethodEnabled || st.CanAcceptBankPayments || st.Readiness != finance.ReadinessReady {
+		t.Fatalf("method turned off in Stripe settings: %+v", st)
+	}
+	// If Stripe refuses to switch it on, the administrator is told (the handler error).
+	e.fakeStripe.SetEnableBankMethodError(errors.New("stripe: configuration update refused"))
+	if r := admin.post("/api/v1/admin/finance/bank-payments", obj()); r.StatusCode == 200 {
+		t.Fatal("a failed method update must not report success")
+	}
+	e.fakeStripe.SetEnableBankMethodError(nil)
+	r = admin.post("/api/v1/admin/finance/bank-payments", obj())
+	if r.StatusCode != 200 {
+		t.Fatalf("enable bank payments: %d", r.StatusCode)
+	}
+	decode(t, r, &st)
+	if !st.BankMethodEnabled || !st.CanAcceptBankPayments {
+		t.Fatalf("Enable bank payments must turn the method on: %+v", st)
 	}
 
 	// Non-admin -> 403.

@@ -34,6 +34,9 @@ type FakeProvider struct {
 	nextRefundStatus      string   // optional initial status; defaults to succeeded
 	nextAccountResultErr  error    // simulates a lost response after provider-side creation
 	BankRequests          []string // account ids RequestBankPayments was called with
+	// EnableBankMethodErr, when set, makes RequestBankPayments fail AFTER the capability
+	// request, as a failed payment method configuration update does at Stripe.
+	EnableBankMethodErr error
 }
 
 func NewFakeProvider() *FakeProvider {
@@ -90,15 +93,39 @@ func (f *FakeProvider) RequestBankPayments(_ context.Context, accountID string) 
 	if a.BankPaymentsStatus == "" || a.BankPaymentsStatus == CapabilityUnknown {
 		a.BankPaymentsStatus = CapabilityPending
 	}
+	if f.EnableBankMethodErr != nil {
+		return f.EnableBankMethodErr
+	}
+	a.BankMethodEnabled = true
 	return nil
 }
 
-// SetBankPaymentsStatus sets the ACH capability status that GetAccount returns.
+// SetBankPaymentsStatus sets the ACH capability status that GetAccount returns. It also
+// turns the bank method ON in the fake's payment method settings, the usual state of a
+// working account. Use SetBankMethodEnabled afterwards to model a town that has it off.
 func (f *FakeProvider) SetBankPaymentsStatus(accountID, status string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if a, ok := f.Accounts[accountID]; ok {
 		a.BankPaymentsStatus = status
+		a.BankMethodEnabled = true
+	}
+}
+
+// SetEnableBankMethodError makes RequestBankPayments fail after the capability request.
+func (f *FakeProvider) SetEnableBankMethodError(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.EnableBankMethodErr = err
+}
+
+// SetBankMethodEnabled sets whether bank is ON in the account's default payment method
+// configuration. Off models a full-Dashboard account whose own settings have bank off.
+func (f *FakeProvider) SetBankMethodEnabled(accountID string, enabled bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if a, ok := f.Accounts[accountID]; ok {
+		a.BankMethodEnabled = enabled
 	}
 }
 

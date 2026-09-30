@@ -323,7 +323,22 @@ reach the other.
 - [ ] **Request bank payments for each existing town.** As that town's admin, open
       `/admin/finances` → "Bank payments (ACH)" → **Enable bank payments**. The line changes to
       "Stripe is reviewing bank payments" (or straight to active). A town connected after this
-      deploy requests bank payments at creation and needs no button.
+      deploy requests the capability at creation, but may still need the button to turn the
+      method on (see below).
+- [ ] **Deploy migration 0075.** `tenant_stripe_accounts.bank_method_enabled` exists and reads
+      `false` until the next status refresh. Load `/admin/finances` once per town to fill it.
+- [ ] **The method is ON in the town's own Stripe settings.** A full-Dashboard account owns
+      its payment method settings. The capability can be active while "US bank account" is
+      off there, and then Stripe refuses every bank payment. If the line reads "Bank payments
+      are approved, but they are turned off in the municipality's Stripe settings", press
+      **Enable bank payments**. It turns the method on through the API. After it, the line
+      reads "Boaters can pay by bank ✓" and `bank_method_enabled` is `true`. If the press
+      fails, the page shows an error and the server log says why.
+- [ ] **A town that turns it off shows it.** In the town's own Stripe Dashboard (Settings →
+      Payment methods), turn "US bank account" off. Reload `/admin/finances`: the line shows
+      the "turned off" state, and an invoice's payment options show bank as unavailable.
+      Stripe sends no event for this change, so it shows after the next status refresh only.
+      Press Enable bank payments to turn it back on.
 - [ ] **Confirm Active.** Reload `/admin/finances` after Stripe finishes → "Boaters can pay by
       bank ✓". The v2 webhook also stores the change (check `bank_payments_status='active'`).
       If it reads "Stripe needs more information", the requirements list on the same page says what.

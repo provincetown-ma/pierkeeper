@@ -147,15 +147,21 @@ export default function AdminFinances() {
     });
   }, [flash, load]);
 
-  // Ask Stripe to add bank (ACH) payments to the municipality's account. New accounts
-  // request them at creation; an older account needs this once. A repeat is safe.
+  // Ask Stripe to add bank (ACH) payments to the municipality's account, and turn bank
+  // ON in the account's own Stripe payment settings. New accounts request the capability
+  // at creation; any account may need the setting switched on. A repeat is safe.
   const requestBankPayments = useCallback(async () => {
     setRequestingBank(true);
     try {
       await apiCall(() => api.POST("/admin/finance/bank-payments", {}), {
         flash,
-        success: "Bank payments requested. Stripe reviews the request.",
-        onSuccess: (data) => { if (data) setStatus(data); },
+        onSuccess: (data) => {
+          if (!data) return;
+          setStatus(data);
+          flash.success(data.canAcceptBankPayments
+            ? "Bank payments are on. Boaters can pay by bank."
+            : "Bank payments requested. Stripe reviews the request.");
+        },
       });
     } finally { setRequestingBank(false); }
   }, [flash]);
@@ -376,8 +382,20 @@ export default function AdminFinances() {
     const bankLine = st.readiness !== "closed" && (
       <div className="rounded-lg border border-slate-200 p-3 space-y-2">
         <p className="text-sm font-medium text-slate-800">Bank payments (ACH)</p>
-        {st.bankPaymentsStatus === "active" ? (
+        {st.bankPaymentsStatus === "active" && st.bankMethodEnabled ? (
           <p className="text-sm text-emerald-700">Boaters can pay by bank ✓</p>
+        ) : st.bankPaymentsStatus === "active" ? (
+          // Stripe approved bank payments, but the municipality's own Stripe settings have
+          // the method off, so Stripe would refuse every bank payment.
+          <>
+            <p className="text-sm text-amber-700">
+              Bank payments are approved, but they are turned off in the municipality's Stripe
+              settings. Press Enable bank payments to turn them on.
+            </p>
+            <Button type="button" onClick={() => void requestBankPayments()} disabled={requestingBank}>
+              {requestingBank ? "Requesting…" : "Enable bank payments"}
+            </Button>
+          </>
         ) : st.bankPaymentsStatus === "pending" ? (
           <p className="text-sm text-amber-700">Stripe is reviewing bank payments. Nothing is needed from you.</p>
         ) : st.bankPaymentsStatus === "restricted" ? (

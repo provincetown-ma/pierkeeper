@@ -2048,10 +2048,13 @@ type FinanceSettingsConvenienceFeeMode string
 
 // FinanceStatus defines model for FinanceStatus.
 type FinanceStatus struct {
+	// BankMethodEnabled bank (US bank account) is turned ON in the connected account's own default payment method configuration. A full-Dashboard account owns this setting, so the bank capability can be active while the method is off, and then Stripe refuses every bank payment. Enable bank payments switches it on. false when Stripe did not say (fail closed).
+	BankMethodEnabled bool `json:"bankMethodEnabled"`
+
 	// BankPaymentsStatus the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say.
 	BankPaymentsStatus FinanceStatusBankPaymentsStatus `json:"bankPaymentsStatus"`
 
-	// CanAcceptBankPayments the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what "ready" means.
+	// CanAcceptBankPayments the municipality may take a bank payment: the bank capability is active, the bank method is turned on in the account's payment method settings, and the account is open. This does not change readiness; card readiness is what "ready" means.
 	CanAcceptBankPayments bool `json:"canAcceptBankPayments"`
 
 	// CanAcceptPayments the municipality may take a card payment: card payments are active and the account is open. Payouts are NOT required — Stripe enables the two independently, and with direct charges the money lands in the municipality's own Stripe balance until payouts are enabled.

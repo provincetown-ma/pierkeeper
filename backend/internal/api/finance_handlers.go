@@ -175,6 +175,7 @@ func financeStatusToAPI(st finance.ConnectStatus) FinanceStatus {
 		CardPaymentsStatus:    FinanceStatusCardPaymentsStatus(st.CardPaymentsStatus),
 		PayoutsStatus:         FinanceStatusPayoutsStatus(st.PayoutsStatus),
 		BankPaymentsStatus:    FinanceStatusBankPaymentsStatus(st.BankPaymentsStatus),
+		BankMethodEnabled:     st.BankMethodEnabled,
 		CanAcceptBankPayments: st.CanAcceptBankPayments,
 		RequirementsDue:       st.RequirementsDue, FutureRequirementsDue: st.FutureRequirementsDue,
 		Closed:       st.Closed,
@@ -205,7 +206,7 @@ func (s *Server) RequestBankPayments(ctx context.Context, _ RequestBankPaymentsR
 	case err != nil:
 		return nil, err
 	}
-	log.Printf("finance: tenant %s requested bank payments on its stripe account (by %s)", t.ID, id.Email)
+	log.Printf("finance: tenant %s requested bank payments and turned the bank method on in its stripe account (by %s)", t.ID, id.Email)
 	return RequestBankPayments200JSONResponse(financeStatusToAPI(st)), nil
 }
 

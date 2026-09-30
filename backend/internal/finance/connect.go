@@ -38,11 +38,14 @@ type ConnectStatus struct {
 	CardPaymentsStatus string `json:"cardPaymentsStatus"`
 	PayoutsStatus      string `json:"payoutsStatus"`
 	// Bank (ACH) payments are an extra. They never change Readiness.
-	BankPaymentsStatus    string `json:"bankPaymentsStatus"`
-	CanAcceptBankPayments bool   `json:"canAcceptBankPayments"`
-	RequirementsDue       int    `json:"requirementsDue"`
-	FutureRequirementsDue int    `json:"futureRequirementsDue"`
-	Closed                bool   `json:"closed"`
+	BankPaymentsStatus string `json:"bankPaymentsStatus"`
+	// BankMethodEnabled: bank is ON in the account's own payment method settings. The
+	// capability can be active while this is off; then no bank payment can start.
+	BankMethodEnabled     bool `json:"bankMethodEnabled"`
+	CanAcceptBankPayments bool `json:"canAcceptBankPayments"`
+	RequirementsDue       int  `json:"requirementsDue"`
+	FutureRequirementsDue int  `json:"futureRequirementsDue"`
+	Closed                bool `json:"closed"`
 	// Requirements says WHAT Stripe still needs, so an administrator whose embedded form
 	// stalls can see the reason instead of a count and a button that does nothing.
 	Requirements []Requirement `json:"requirements"`
@@ -204,6 +207,7 @@ func accountFromRow(row gen.GetStripeAccountForTenantRow) Account {
 	return Account{
 		ID: row.StripeAccountID, CardPaymentsStatus: row.CardPaymentsStatus,
 		PayoutsStatus: row.PayoutsStatus, BankPaymentsStatus: row.BankPaymentsStatus,
+		BankMethodEnabled:     row.BankMethodEnabled,
 		RequirementsDue:       int(row.RequirementsDue),
 		FutureRequirementsDue: int(row.FutureRequirementsDue), Closed: row.Closed,
 	}
@@ -214,6 +218,7 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 		Configured: configured, Connected: true, CanAcceptPayments: configured && acct.CanAcceptPayments(),
 		CardPaymentsStatus: acct.CardPaymentsStatus, PayoutsStatus: acct.PayoutsStatus,
 		BankPaymentsStatus:    bankStatusOr(acct.BankPaymentsStatus),
+		BankMethodEnabled:     acct.BankMethodEnabled,
 		CanAcceptBankPayments: configured && acct.CanAcceptBankPayments(),
 		RequirementsDue:       acct.RequirementsDue, FutureRequirementsDue: acct.FutureRequirementsDue,
 		Closed: acct.Closed,
@@ -251,6 +256,7 @@ func (s *Service) persistAccount(ctx context.Context, acct Account) error {
 	return s.store.Queries().UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
 		StripeAccountID: acct.ID, CardPaymentsStatus: acct.CardPaymentsStatus,
 		PayoutsStatus: acct.PayoutsStatus, BankPaymentsStatus: bankStatusOr(acct.BankPaymentsStatus),
+		BankMethodEnabled:     acct.BankMethodEnabled,
 		RequirementsDue:       int32(acct.RequirementsDue),
 		FutureRequirementsDue: int32(acct.FutureRequirementsDue), Closed: acct.Closed,
 	})
@@ -266,9 +272,11 @@ func bankStatusOr(status string) string {
 }
 
 // RequestBankPayments asks Stripe to add bank (ACH Direct Debit) payments to the
-// municipality's connected account, then returns the refreshed status. Accounts made
-// before bank payments existed need this once; new accounts request it at creation.
-// Pressing it again is safe, because Stripe treats a repeat request as a no-op.
+// municipality's connected account and turns the bank method ON in the account's own
+// payment method settings, then returns the refreshed status. Accounts made before bank
+// payments existed need the capability once. Any account needs the method switched on,
+// because a full-Dashboard account owns that setting and it can be off. Pressing it again
+// is safe: both steps state an end state.
 func (s *Service) RequestBankPayments(ctx context.Context, tid uuid.UUID) (ConnectStatus, error) {
 	if s.provider == nil {
 		return ConnectStatus{}, ErrNotConfigured

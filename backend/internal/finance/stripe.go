@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/stripe/stripe-go/v86"
@@ -58,9 +59,23 @@ func (p *StripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 }
 
 // RequestBankPayments adds the ach_debit_payments capability to an account that was
-// created before bank payments existed. Stripe treats a repeat request as a no-op, so
-// no idempotency key is needed: the update states a wanted end state.
+// created before bank payments existed, then turns bank ON in the account's own default
+// payment method configuration. Stripe treats a repeat request as a no-op, so no
+// idempotency key is needed: each update states a wanted end state.
+//
+// The second step exists because a full-Dashboard account owns its payment method
+// settings. The platform's "payment methods for connected accounts" setting does not reach
+// it. On staging, an account had the capability active and bank "off" in its own default
+// configuration, and Stripe refused every bank session with "No valid payment method
+// types for this Checkout Session".
 func (p *StripeProvider) RequestBankPayments(ctx context.Context, accountID string) error {
+	if err := p.requestBankCapability(ctx, accountID); err != nil {
+		return err
+	}
+	return p.enableBankMethod(ctx, accountID)
+}
+
+func (p *StripeProvider) requestBankCapability(ctx context.Context, accountID string) error {
 	_, err := p.api.V2CoreAccounts.Update(ctx, accountID, &stripe.V2CoreAccountUpdateParams{
 		Configuration: &stripe.V2CoreAccountUpdateConfigurationParams{
 			Merchant: &stripe.V2CoreAccountUpdateConfigurationMerchantParams{
@@ -73,6 +88,65 @@ func (p *StripeProvider) RequestBankPayments(ctx context.Context, accountID stri
 		},
 	})
 	return err
+}
+
+// errNoDefaultPaymentMethodConfiguration: the connected account has no default payment
+// method configuration, so there is no setting to switch on.
+var errNoDefaultPaymentMethodConfiguration = errors.New("stripe: the connected account has no default payment method configuration")
+
+// defaultPaymentMethodConfiguration returns the connected account's own default payment
+// method configuration (the one Checkout uses when a session names none).
+func (p *StripeProvider) defaultPaymentMethodConfiguration(ctx context.Context, accountID string) (*stripe.PaymentMethodConfiguration, error) {
+	params := &stripe.PaymentMethodConfigurationListParams{}
+	params.SetStripeAccount(accountID)
+	for pmc, err := range p.api.V1PaymentMethodConfigurations.List(ctx, params).All(ctx) {
+		if err != nil {
+			return nil, err
+		}
+		if pmc != nil && pmc.IsDefault {
+			return pmc, nil
+		}
+	}
+	return nil, errNoDefaultPaymentMethodConfiguration
+}
+
+// bankMethodOn reports whether the configuration's effective bank setting is "on".
+func bankMethodOn(pmc *stripe.PaymentMethodConfiguration) bool {
+	return pmc != nil && pmc.USBankAccount != nil && pmc.USBankAccount.DisplayPreference != nil &&
+		pmc.USBankAccount.DisplayPreference.Value == stripe.PaymentMethodConfigurationUSBankAccountDisplayPreferenceValueOn
+}
+
+// enableBankMethod sets the bank display preference to "on" in the account's default
+// configuration. It does nothing when the method is already on.
+func (p *StripeProvider) enableBankMethod(ctx context.Context, accountID string) error {
+	pmc, err := p.defaultPaymentMethodConfiguration(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if bankMethodOn(pmc) {
+		return nil
+	}
+	params := &stripe.PaymentMethodConfigurationUpdateParams{
+		USBankAccount: &stripe.PaymentMethodConfigurationUpdateUSBankAccountParams{
+			DisplayPreference: &stripe.PaymentMethodConfigurationUpdateUSBankAccountDisplayPreferenceParams{
+				Preference: stripe.String("on"),
+			},
+		},
+	}
+	params.SetStripeAccount(accountID)
+	_, err = p.api.V1PaymentMethodConfigurations.Update(ctx, pmc.ID, params)
+	return err
+}
+
+// bankMethodEnabled reads the bank setting for a status refresh. A failed read is false
+// (fail closed) and does not fail the refresh: the card status is still worth storing.
+func (p *StripeProvider) bankMethodEnabled(ctx context.Context, accountID string) bool {
+	pmc, err := p.defaultPaymentMethodConfiguration(ctx, accountID)
+	if err != nil {
+		log.Printf("stripe: read payment method configuration for %s: %v", accountID, err)
+		return false
+	}
+	return bankMethodOn(pmc)
 }
 
 func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID string) (string, error) {
@@ -291,6 +365,7 @@ func (p *StripeProvider) GetAccount(ctx context.Context, accountID string, looku
 			result.FutureRequirementsDue++
 		}
 	}
+	result.BankMethodEnabled = p.bankMethodEnabled(ctx, accountID)
 	return result, nil
 }
 

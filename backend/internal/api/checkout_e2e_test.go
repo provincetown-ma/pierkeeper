@@ -566,8 +566,17 @@ func TestCheckoutE2E(t *testing.T) {
 	rejectedInvoice := grantTo(holderRejected, priced, "PAY-REJECTED")
 	sessionsBeforeReject := e.fakeStripe.SessionCount()
 	e.fakeStripe.RejectNextCheckout(errors.New("definitive invalid request"))
-	if r := holderRejected.post("/api/v1/invoices/"+rejectedInvoice.ID+"/checkout", nil); r.StatusCode != 500 {
-		t.Fatalf("definitive provider rejection: want 500, got %d", r.StatusCode)
+	// The payer gets an honest 409 with a message, not a bare 500.
+	if r := holderRejected.post("/api/v1/invoices/"+rejectedInvoice.ID+"/checkout", nil); r.StatusCode != 409 {
+		t.Fatalf("definitive provider rejection: want 409, got %d", r.StatusCode)
+	} else {
+		var body struct {
+			Message string `json:"message"`
+		}
+		decode(t, r, &body)
+		if !strings.Contains(body.Message, "cannot take this payment method") {
+			t.Fatalf("definitive provider rejection must explain itself: %q", body.Message)
+		}
 	}
 	if e.fakeStripe.SessionCount() != sessionsBeforeReject {
 		t.Fatal("definitive provider rejection must not create a Session")
@@ -1281,6 +1290,45 @@ func TestCheckoutE2E(t *testing.T) {
 	decode(t, admin.get("/api/v1/admin/finance/status"), &bankSt)
 	if !bankSt.CanAcceptBankPayments {
 		t.Fatal("bank payments should be enabled after the capability is active")
+	}
+
+	// 15b'. The capability is active, but the town's OWN Stripe settings have bank off (a
+	// full-Dashboard account owns its payment method configuration). Stripe would refuse
+	// every bank session, so we must not offer bank at all. Enable bank payments turns it on.
+	e.fakeStripe.SetBankMethodEnabled(acctID, false)
+	var offSt struct {
+		BankPaymentsStatus    string `json:"bankPaymentsStatus"`
+		BankMethodEnabled     bool   `json:"bankMethodEnabled"`
+		CanAcceptBankPayments bool   `json:"canAcceptBankPayments"`
+		CanAcceptPayments     bool   `json:"canAcceptPayments"`
+	}
+	decode(t, admin.get("/api/v1/admin/finance/status"), &offSt)
+	if offSt.BankPaymentsStatus != "active" || offSt.BankMethodEnabled || offSt.CanAcceptBankPayments || !offSt.CanAcceptPayments {
+		t.Fatalf("capability active, method off: bank must be unavailable, card unchanged: %+v", offSt)
+	}
+	if off := options(holderM, invM.ID, ""); off["bank"].Available || off["bank"].UnavailableReason == nil ||
+		*off["bank"].UnavailableReason == "" || !off["card"].Available {
+		t.Fatalf("method off: bank unavailable with a reason, card available: %+v", off)
+	}
+	if r := holderM.post("/api/v1/invoices/"+invM.ID+"/checkout", obj("method", "us_bank_account")); r.StatusCode != http.StatusConflict {
+		t.Fatalf("bank checkout with the method off: want 409, got %d", r.StatusCode)
+	}
+	requestsBefore := e.fakeStripe.BankRequestCount()
+	enable := admin.post("/api/v1/admin/finance/bank-payments", obj())
+	if enable.StatusCode != http.StatusOK {
+		t.Fatalf("enable bank payments: %d", enable.StatusCode)
+	}
+	decode(t, enable, &offSt)
+	if !offSt.BankMethodEnabled || !offSt.CanAcceptBankPayments || e.fakeStripe.BankRequestCount() != requestsBefore+1 {
+		t.Fatalf("Enable bank payments must turn the method on: %+v", offSt)
+	}
+	var methodOn bool
+	if err := e.superPool.QueryRow(ctx, `SELECT bank_method_enabled FROM tenant_stripe_accounts WHERE stripe_account_id=$1`, acctID).
+		Scan(&methodOn); err != nil || !methodOn {
+		t.Fatalf("the method state must be stored: %v %v", methodOn, err)
+	}
+	if on := options(holderM, invM.ID, ""); !on["bank"].Available {
+		t.Fatalf("method on: bank available: %+v", on["bank"])
 	}
 
 	// 15c. pass-through: card is grossed up; bank is the flat $5.00 cap on a large amount.

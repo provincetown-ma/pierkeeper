@@ -2447,12 +2447,37 @@ Cart/instant purchase and reports remain future work.
   (same vocabulary; default and missing field = `unknown`, fail closed; a closed account
   stores `restricted`). Every writer of the card status writes it too: the status
   refresh, the v2 webhook refresh (`UpdateStripeAccountStatus`) and `CloseStripeAccount`.
-  **ONE rule, `CanAcceptBankPaymentsWith(bankStatus, closed)`** = active and not closed
-  (payouts not required, as for cards). `FinanceStatus` carries `bankPaymentsStatus` +
-  `canAcceptBankPayments`. **Bank status never changes `readiness`**: "ready" still means
-  cards, and bank is an extra. The Finances page shows a "Bank payments (ACH)" line
-  (active → "Boaters can pay by bank"; pending → "Stripe is reviewing"; restricted →
-  "Stripe needs more information"; unknown → an **Enable bank payments** button). **Operator
+  **The capability is not enough (migration 0075, found on staging 2026-09-30).** A
+  full-Dashboard account OWNS its payment method settings; the platform's "payment methods
+  for connected accounts" setting does not reach it. An account had `ach_debit_payments`
+  active while its own default Payment Method Configuration (`is_default`, listed with
+  `Stripe-Account`) had `us_bank_account` display value `off`. A bank session excludes
+  every other method, so Stripe refused every bank Checkout with 400 "No valid payment
+  method types". So **Enable bank payments ALSO switches the method on**:
+  `StripeProvider.RequestBankPayments` requests the capability, then lists the account's
+  configurations, picks the default one, and — only if the value is not `on` — updates it
+  with `us_bank_account[display_preference][preference]=on` (both calls carry
+  `Stripe-Account`; the platform key may do this). A failed update is returned to the
+  admin (after the capability request). `GetAccount` reads the same setting on every
+  status refresh and v2 webhook refresh into
+  **`tenant_stripe_accounts.bank_method_enabled`** (bool, default false). A failed read is
+  `false` (fail closed) and does NOT fail the refresh; a closed account stores false.
+  Stripe sends no v2 event when a town changes this in its own Dashboard, so the change
+  shows after the next status refresh (loading `/admin/finances`).
+  **ONE rule, `CanAcceptBankPaymentsWith(bankStatus, methodEnabled, closed)`** = capability
+  active AND method on AND not closed (payouts not required, as for cards). The checkout
+  gate and payment-options both use it through `methodAvailable`. `FinanceStatus` carries
+  `bankPaymentsStatus` + `bankMethodEnabled` + `canAcceptBankPayments`. **Bank status never
+  changes `readiness`**: "ready" still means cards, and bank is an extra. The Finances page
+  shows a "Bank payments (ACH)" line (active + method on → "Boaters can pay by bank";
+  active + method off → "approved, but turned off in the municipality's Stripe settings"
+  with the **Enable bank payments** button; pending → "Stripe is reviewing"; restricted →
+  "Stripe needs more information"; unknown → the **Enable bank payments** button).
+  **A definitive Stripe refusal at checkout start is a 409, not a bare 500:**
+  `StartInvoiceCheckout` fails the attempt, voids its fee, and returns
+  `ErrCheckoutRejected` (wrapping Stripe's error); the handler logs `req=<id>` + Stripe's
+  reason and answers "The harbor's Stripe account cannot take this payment method yet.
+  Choose another method or contact the harbor office." **Operator
   step (not code):** the PLATFORM account must have "US bank account" turned on in its
   Stripe Dashboard (Settings → Payment methods), in each environment, or Stripe never
   activates the capability.
@@ -2692,12 +2717,16 @@ Slice 3b (cart, instant-purchase types,
   whose fee is above zero but has no existing fee GL row is unavailable, the same rule as
   the checkout's `ErrFeeNotBookable`. `available`
   comes from the stored account row through the ONE rule per method
-  (`CanAcceptPaymentsWith` / `CanAcceptBankPaymentsWith`). `amountCents` omitted = the whole
+  (`CanAcceptPaymentsWith` / `CanAcceptBankPaymentsWith`; for bank that includes
+  `bank_method_enabled`, the method being ON in the town's own Stripe settings — see the
+  Connect "Bank (ACH) payments" bullet). `amountCents` omitted = the whole
   balance; a part amount is checked by the same `billing.PlanAllocation` rules and 400
   messages as the checkout (`paymentAmountError`). **`POST /invoices/{id}/checkout {method?,
   amountCents?}`** — `method` defaults to `card`, so every older caller keeps working. A bank
   choice when the account cannot take bank payments → **409** "This harbor cannot take bank
   payments yet." Every checkout 409 now carries an `ErrorResponse` message (`checkoutRefusal`).
+  A definitive Stripe refusal to open the session (`ErrCheckoutRejected`) is a 409 too, with
+  "The harbor's Stripe account cannot take this payment method yet…", never a bare 500.
   **Every fee is priced by `finance.PayerFeeCents(method, subtotal, settings.Policy())`**, in
   the options AND the checkout, so the page never states a fee the checkout would not charge.
   This changed ONE existing behaviour on purpose: absorb with a contribution cap now charges

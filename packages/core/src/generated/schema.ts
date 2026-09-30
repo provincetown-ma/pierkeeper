@@ -2737,7 +2737,9 @@ export interface components {
              * @enum {string}
              */
             bankPaymentsStatus: "active" | "pending" | "restricted" | "unsupported" | "unknown";
-            /** @description the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what "ready" means. */
+            /** @description bank (US bank account) is turned ON in the connected account's own default payment method configuration. A full-Dashboard account owns this setting, so the bank capability can be active while the method is off, and then Stripe refuses every bank payment. Enable bank payments switches it on. false when Stripe did not say (fail closed). */
+            bankMethodEnabled: boolean;
+            /** @description the municipality may take a bank payment: the bank capability is active, the bank method is turned on in the account's payment method settings, and the account is open. This does not change readiness; card readiness is what "ready" means. */
             canAcceptBankPayments: boolean;
             /** @description What Stripe still needs from the municipality, when a live refresh supplied it. The stored snapshot keeps only counts, so this is absent when Stripe is unreachable. Without it an administrator whose embedded onboarding stalls sees only a count and a Continue button that does nothing. */
             requirements?: {

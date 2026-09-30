@@ -2214,7 +2214,7 @@ components:
         contributionCapCents: { type: integer, nullable: true, description: "absorb mode only: the most the municipality covers per payment, in cents. null = it covers the whole fee; 0 = it covers nothing. The payer covers the rest." }
     FinanceStatus:
       type: object
-      required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, bankPaymentsStatus, canAcceptBankPayments, requirementsDue, futureRequirementsDue, closed]
+      required: [configured, connected, readiness, canAcceptPayments, cardPaymentsStatus, payoutsStatus, bankPaymentsStatus, bankMethodEnabled, canAcceptBankPayments, requirementsDue, futureRequirementsDue, closed]
       properties:
         configured: { type: boolean, description: "the server has Stripe keys" }
         connected: { type: boolean, description: "a Stripe connected account exists for this municipality" }
@@ -2233,7 +2233,8 @@ components:
           type: string
           enum: [active, pending, restricted, unsupported, unknown]
           description: "the ACH Direct Debit capability (Accounts v2 ach_debit_payments). unknown = not requested yet, or Stripe did not say."
-        canAcceptBankPayments: { type: boolean, description: "the municipality may take a bank payment: the bank capability is active and the account is open. This does not change readiness; card readiness is what \"ready\" means." }
+        bankMethodEnabled: { type: boolean, description: "bank (US bank account) is turned ON in the connected account's own default payment method configuration. A full-Dashboard account owns this setting, so the bank capability can be active while the method is off, and then Stripe refuses every bank payment. Enable bank payments switches it on. false when Stripe did not say (fail closed)." }
+        canAcceptBankPayments: { type: boolean, description: "the municipality may take a bank payment: the bank capability is active, the bank method is turned on in the account's payment method settings, and the account is open. This does not change readiness; card readiness is what \"ready\" means." }
         requirements:
           type: array
           description: >

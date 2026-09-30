@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
+
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -35,6 +38,13 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 	}
 	if errors.Is(err, billing.ErrInvoiceNotFound) {
 		return StartInvoiceCheckout404Response{}, nil
+	}
+	if errors.Is(err, finance.ErrCheckoutRejected) {
+		// Stripe refused the session and created none. Keep Stripe's reason in the server
+		// log; the payer gets a plain answer and can choose another method.
+		log.Printf("api: req=%s checkout refused by stripe (tenant %s, invoice %s, method %q): %v",
+			middleware.GetReqID(ctx), t.ID, req.Id, method, err)
+		return StartInvoiceCheckout409JSONResponse{Message: "The harbor's Stripe account cannot take this payment method yet. Choose another method or contact the harbor office."}, nil
 	}
 	if msg := checkoutRefusal(err); msg != "" {
 		return StartInvoiceCheckout409JSONResponse{Message: msg}, nil
