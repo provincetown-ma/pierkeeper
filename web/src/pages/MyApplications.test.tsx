@@ -414,7 +414,7 @@ describe("MyApplications — clickable records (follow-up)", () => {
     const { user } = renderWithProviders(<MyApplications />, { route: "/applications" });
 
     // The permit's own card carries the Pay button; it opens the payment IN the card.
-    const pay = await screen.findByRole("button", { name: /pay \$50\.00/i });
+    const pay = await screen.findByRole("button", { name: "Make payment" });
     const card = pay.closest("li") as HTMLElement;
     expect(card).toHaveTextContent("Dock Box");
     await user.click(pay);

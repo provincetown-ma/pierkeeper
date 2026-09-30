@@ -1710,8 +1710,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   pure + unit-tested) from the record's own charges: one **payment badge** + a **fee line**
   (part-payments summed; the card processing fee and refunded/void lines excluded;
   `paymentStateForCharges` mirrors the server's `billing.StatusForLines`), a **"next" line in the
-  holder's words** (brand-colored when they must act), and a **Pay $X** button to the invoice
-  when something is owed. Offer/proposal Accept/Decline sit in the card's `actions`, the thread in
+  holder's words** (brand-colored when they must act), and a **Make payment** button that opens
+  the payment panel in the card when something is owed. Offer/proposal Accept/Decline sit in the card's `actions`, the thread in
   its `footer` (both above the whole-card link). The per-line fee list is gone from these cards —
   the record page and the invoice hold the detail; `ChargeLines` now renders only "Other charges"
   (fees not tied to a shown item).
@@ -3104,8 +3104,8 @@ Slice 3b (cart, instant-purchase types,
   **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.
 - **Web — ONE payment panel, paid in place:** the whole pay flow below lives in
   **`web/src/invoice/InvoicePayPanel.tsx`** (`invoiceId`, optional `invoice`, `returnTo`,
-  `onChanged`), used by the invoice page, a permit's card on **My permits** (the card's **Pay $X**
-  button opens it inside the card; "Close payment" folds it; "Open the full invoice" links out),
+  `onChanged`), used by the invoice page, a permit's card on **My permits** (the card's **Make payment**
+  button opens it inside the card; the amount due is on the card's badge; "Close payment" folds it; "Open the full invoice" links out),
   and the permit page's **Cost** section (one panel per invoice with money owed, under the
   charges). Paying part is not hidden behind a link: the panel shows **"Pay it all"** and **"Or
   pay part of it"** side by side. The panel stays open after a payment settles so the result

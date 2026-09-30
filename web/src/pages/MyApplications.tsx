@@ -242,7 +242,7 @@ function permitGroups(permits: Permit[]): { status: string; label: string; items
 }
 
 // MyCard is one of the person's records on My permits: the shared RecordCard in personal mode,
-// plus the way to pay. "Pay $X" opens the shared payment panel INSIDE the card (whole or part,
+// plus the way to pay. "Make payment" opens the shared payment panel INSIDE the card (whole or part,
 // card or bank), so paying never leaves the page. The panel stays open after a payment settles,
 // so the result stays on screen until the payer closes it.
 function MyCard({
@@ -281,7 +281,8 @@ function MyCard({
               className={paying ? "rounded-lg border px-3 py-1.5 text-sm text-slate-600" : "rounded-lg px-3 py-1.5 text-sm font-medium text-white"}
               style={paying ? undefined : { background: brand }}
             >
-              {paying ? "Close payment" : `Pay ${money(mr.record.balanceCents)}`}
+              {/* "Make payment" opens the choices (all or part, card or bank); the amount due is on the badge. */}
+              {paying ? "Close payment" : "Make payment"}
             </button>
           )}
         </>
