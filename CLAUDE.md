@@ -338,6 +338,13 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `GET /admin/invoices?holderUserId=` (`sqlc.narg`; unset = the whole municipality, so the
     console and the action items are unchanged). The admin `GET /admin/charges` also carries
     `holderUserId`/`holderEmail`/`holderName`, so the Payments tab names (and links) whose
+    charge each line is. **Tabs** (the shared `ui/Tabs`, with counts): records → **Pending**
+    (an application in progress, or a permit with money owed / no number / a conditional
+    profile / a failed payment) · **Active** · **Expired** (expired or revoked permits, rejected
+    or withdrawn applications) — a record can be in two (an active permit with money owed is
+    Active AND Pending); the page opens on Pending when anything is pending. Invoices → **Due** ·
+    **Paid** · **All**, opening on Due when something is due, plus an **issued From / To** date
+    filter that narrows every tab. The rules are pure in `lib/personFilters.ts` (tested).
     charge each line is. Tests: `people/PersonPage.{admin,personal}.test.tsx`,
     `internal/api/person_filters_e2e_test.go`.
     **The invoice follows the same pattern** in **`web/src/invoice/`**: ONE page,

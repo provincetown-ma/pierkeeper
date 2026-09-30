@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import PersonPage from "./PersonPage";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
 // The personal view is the SAME page as the admin's, without the admin-only detail: no role or
@@ -57,5 +57,56 @@ describe("PersonPage — personal view (My account)", () => {
     // No admin-only detail.
     expect(screen.queryByText("Boater")).toBeNull();
     expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
+  });
+
+  it("sorts permits into Pending, Active and Expired, and invoices into Due, Paid and All with a date filter", async () => {
+    server.use(
+      http.get("*/api/v1/permits/mine", () =>
+        HttpResponse.json([
+          { id: "p1", permitTypeId: "t", permitTypeName: "Dock Box", permitNumber: "DB-1", status: "active", periodStart: "2026-09-01", periodEnd: "2027-03-01", conditional: false },
+          { id: "p2", permitTypeId: "t", permitTypeName: "Kayak Rack", permitNumber: "K-1", status: "active", periodStart: "2026-01-01", periodEnd: null, conditional: false },
+          { id: "p3", permitTypeId: "t", permitTypeName: "Mooring", permitNumber: "M-9", status: "expired", periodStart: "2025-01-01", periodEnd: "2025-12-31", conditional: false },
+        ]),
+      ),
+      http.get("*/api/v1/invoices/mine", () =>
+        HttpResponse.json({
+          invoices: [
+            { id: "inv-1", reference: "2026-0001", status: "open", memo: "", issuedAt: "2026-09-01T12:00:00Z", totalCents: 5000, balanceCents: 5000, payments: [] },
+            { id: "inv-2", reference: "2025-0007", status: "paid", memo: "", issuedAt: "2025-03-01T12:00:00Z", totalCents: 3000, balanceCents: 0, payments: [] },
+          ],
+        }),
+      ),
+    );
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    await screen.findByText("Jane Boater");
+
+    // Something is outstanding (the Dock Box fee), so the page opens on Pending.
+    const permitTabs = screen.getByRole("tablist", { name: "Permits and applications" });
+    expect(within(permitTabs).getByRole("tab", { name: /Pending/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("link", { name: /Open Dock Box DB-1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open Kayak Rack K-1/ })).toBeNull();
+
+    await user.click(within(permitTabs).getByRole("tab", { name: /Active/ }));
+    expect(screen.getByRole("link", { name: /Open Kayak Rack K-1/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open Dock Box DB-1/ })).toBeInTheDocument(); // active AND pending
+    expect(screen.queryByRole("link", { name: /Open Mooring M-9/ })).toBeNull();
+
+    await user.click(within(permitTabs).getByRole("tab", { name: /Expired/ }));
+    expect(screen.getByRole("link", { name: /Open Mooring M-9/ })).toBeInTheDocument();
+
+    // Invoices open on Due.
+    const invoiceTabs = screen.getByRole("tablist", { name: "Invoices" });
+    expect(screen.getByRole("link", { name: /Invoice 2026-0001/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Invoice 2025-0007/ })).toBeNull();
+    await user.click(within(invoiceTabs).getByRole("tab", { name: /Paid/ }));
+    expect(screen.getByRole("link", { name: /Invoice 2025-0007/ })).toBeInTheDocument();
+
+    // The date filter narrows every tab.
+    await user.click(within(invoiceTabs).getByRole("tab", { name: /All/ }));
+    await user.type(screen.getByLabelText("Issued from"), "2026-01-01");
+    expect(screen.getByRole("link", { name: /Invoice 2026-0001/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Invoice 2025-0007/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear dates" }));
+    expect(screen.getByRole("link", { name: /Invoice 2025-0007/ })).toBeInTheDocument();
   });
 });

@@ -21,6 +21,8 @@ import { ProfileForm } from "./ProfileForm";
 import { VesselCard } from "./VesselCard";
 import { InsuranceCard } from "./InsuranceSummary";
 import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
+import { Tabs } from "../ui/Tabs";
+import { invoiceInDates, invoiceInTab, recordTabs, type InvoiceTab, type RecordTab } from "../lib/personFilters";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type MyProfile = components["schemas"]["MyProfile"];
@@ -61,6 +63,11 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const [person, setPerson] = useState<Person | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  // The tabs start where the person most likely needs to look; null = not chosen yet.
+  const [recordTab, setRecordTab] = useState<RecordTab | null>(null);
+  const [invoiceTab, setInvoiceTab] = useState<InvoiceTab | null>(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   usePageTitle(asAdmin ? "User" : "My account");
 
   const load = useCallback(async () => {
@@ -154,8 +161,23 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const balanceCents = openInvoices.reduce((n, i) => n + i.balanceCents, 0);
   const activePermits = p.records.filter((r) => r.record.statusKind === "permit" && r.record.status === "active").length;
   const inProgress = p.records.filter((r) => r.record.statusKind === "application" && !DONE_APPS.has(r.record.status)).length;
-  // Needs action first, then the rest; the page shows the person's live records, not history.
+  // Needs action first, then the rest.
   const records = [...p.records].sort((a, b) => Number(b.needsAction) - Number(a.needsAction));
+  const inRecordTab = (t: RecordTab) => records.filter((r) => recordTabs(r.record).includes(t));
+  const pendingCount = inRecordTab("pending").length;
+  // Open on Pending when something is outstanding, else on Active.
+  const rTab: RecordTab = recordTab ?? (pendingCount > 0 ? "pending" : "active");
+  const shownRecords = inRecordTab(rTab);
+  const datedInvoices = p.invoices.filter((i) => invoiceInDates(i.issuedAt, from, to));
+  const dueCount = datedInvoices.filter((i) => invoiceInTab(i, "due")).length;
+  const iTab: InvoiceTab = invoiceTab ?? (p.invoices.some((i) => invoiceInTab(i, "due")) ? "due" : "all");
+  const shownInvoices = datedInvoices.filter((i) => invoiceInTab(i, iTab));
+  const RECORD_EMPTY: Record<RecordTab, string> = {
+    pending: "Nothing is outstanding.",
+    active: "No active permits.",
+    expired: "Nothing expired or closed.",
+  };
+  const INVOICE_EMPTY: Record<InvoiceTab, string> = { due: "Nothing is due.", paid: "No paid invoices.", all: "No invoices." };
   const a = p.admin;
 
   return (
@@ -217,27 +239,77 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                 )}
               </Card>
             ) : (
-              <ul className="space-y-3">
-                {records.map(({ record, needsAction }) => (
+              <>
+              <Tabs
+                label="Permits and applications"
+                brand={brand}
+                value={rTab}
+                onChange={setRecordTab}
+                tabs={[
+                  { key: "pending", label: "Pending", count: pendingCount },
+                  { key: "active", label: "Active", count: inRecordTab("active").length },
+                  { key: "expired", label: "Expired", count: inRecordTab("expired").length },
+                ]}
+              />
+              {shownRecords.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-500">{RECORD_EMPTY[rTab]}</p>
+              ) : (
+              <ul className="mt-3 space-y-3">
+                {shownRecords.map(({ record, needsAction }) => (
                   // The reader already knows whose page this is, so every card leads with the type.
                   <RecordCard key={record.key} record={record} brand={brand} mode="personal" needsAction={needsAction} />
                 ))}
               </ul>
+              )}
+              </>
             )}
           </PersonSection>
 
           <PersonSection title="Invoices">
             {p.invoices.length === 0 ? (
               <Card className="p-4 text-sm text-slate-500">No invoices.</Card>
-            ) : asAdmin ? (
-              <ul className="space-y-2">
-                {p.invoices.map((inv) => (
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <Tabs
+                    label="Invoices"
+                    brand={brand}
+                    value={iTab}
+                    onChange={setInvoiceTab}
+                    tabs={[
+                      { key: "due", label: "Due", count: dueCount },
+                      { key: "paid", label: "Paid", count: datedInvoices.filter((i) => invoiceInTab(i, "paid")).length },
+                      { key: "all", label: "All", count: datedInvoices.length },
+                    ]}
+                  />
+                  {/* Issued between two dates, both inclusive; either may be left empty. */}
+                  <div className="flex flex-wrap items-end gap-2 text-xs text-slate-500">
+                    <label>
+                      <span className="block">Issued from</span>
+                      <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                    </label>
+                    <label>
+                      <span className="block">to</span>
+                      <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                    </label>
+                    {(from || to) && (
+                      <button type="button" className="pb-1 underline" onClick={() => { setFrom(""); setTo(""); }}>
+                        Clear dates
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {shownInvoices.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500">{from || to ? "No invoices in these dates." : INVOICE_EMPTY[iTab]}</p>
+                ) : asAdmin ? (
+              <ul className="mt-3 space-y-2">
+                {shownInvoices.map((inv) => (
                   <InvoiceRow key={inv.id} invoice={inv} onChange={load} />
                 ))}
               </ul>
-            ) : (
-              <ul className="divide-y rounded-xl border bg-white">
-                {p.invoices.map((inv) => (
+                ) : (
+              <ul className="mt-3 divide-y rounded-xl border bg-white">
+                {shownInvoices.map((inv) => (
                   <li key={inv.id}>
                     <Link to={`/invoices/${inv.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
                       <span className="min-w-0">
@@ -253,6 +325,8 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   </li>
                 ))}
               </ul>
+                )}
+              </>
             )}
           </PersonSection>
         </div>
