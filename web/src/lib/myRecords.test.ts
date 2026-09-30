@@ -42,7 +42,7 @@ describe("myPermitRecord", () => {
     expect(mr.record.balanceCents).toBe(5000);
     expect(mr.payInvoiceId).toBe("inv-1");
     expect(mr.needsAction).toBe(true);
-    expect(mr.record.next).toBe("Pay $50.00 to settle this permit.");
+    expect(mr.record.next).toBe(""); // the Pay button says it
   });
 });
 

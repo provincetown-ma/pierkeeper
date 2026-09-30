@@ -325,7 +325,8 @@ describe("MyApplications — clickable records (follow-up)", () => {
     const card = screen.getByRole("link", { name: "Open Mooring permit M-1" }).closest("li") as HTMLElement;
     expect(within(card).getByText("$50.00 due")).toBeInTheDocument();
     expect(within(card).getByText("Fee $50.00")).toBeInTheDocument();
-    expect(within(card).getByText("Pay $50.00 to settle this permit.")).toBeInTheDocument();
+    // The Pay button carries the action; no sentence repeats it.
+    expect(within(card).queryByText(/to settle this permit/)).not.toBeInTheDocument();
     expect(screen.queryByText("Mooring permit fee")).not.toBeInTheDocument();
     expect(screen.queryByText("Other charges")).not.toBeInTheDocument();
   });

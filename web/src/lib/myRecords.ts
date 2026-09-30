@@ -1,6 +1,6 @@
 import type { components } from "@harbor/core";
 import type { HMRecord } from "./records";
-import { formatDay, formatPeriod, money } from "./format";
+import { formatDay, formatPeriod } from "./format";
 
 type Application = components["schemas"]["Application"];
 type Permit = components["schemas"]["Permit"];
@@ -67,7 +67,8 @@ function applicationNext(a: Application): { next: string; needsAction: boolean }
 
 // permitNext is the next step for a permit, in the holder's words.
 function permitNext(p: Permit, balanceCents: number): { next: string; needsAction: boolean } {
-  if (p.status === "active" && balanceCents > 0) return { next: `Pay ${money(balanceCents)} to settle this permit.`, needsAction: true };
+  // Money owed: the card's Pay button says it, so there is no line to repeat it.
+  if (p.status === "active" && balanceCents > 0) return { next: "", needsAction: true };
   if (p.status === "active" && p.conditional) return { next: "Complete your profile to finalize this permit.", needsAction: true };
   if (p.status === "active" && !p.permitNumber) return { next: "The harbormaster will assign your permit number.", needsAction: false };
   if (p.status === "active") return { next: p.periodEnd ? `Valid until ${formatDay(p.periodEnd)}.` : "No expiry.", needsAction: false };
