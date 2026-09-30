@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -194,6 +195,36 @@ func (s *Service) RequestSetPassword(ctx context.Context, host, email string) er
 	}
 	s.email(ctx, host, i.Email, kindSetPassword, raw)
 	return nil
+}
+
+// ClaimLink issues a set-password token for the identity with this email and returns the link
+// WITHOUT emailing it: the caller puts it in its own message (the in-person welcome email). The
+// link also carries the email (so the set-password page can sign the person in at once) and the
+// page to open next (their invoice or permit). Empty for an unknown or deactivated identity.
+func (s *Service) ClaimLink(ctx context.Context, host, email, next string) (string, error) {
+	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	if i.Status != "active" {
+		return "", nil
+	}
+	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindSetPassword)
+	if err != nil {
+		return "", err
+	}
+	link := s.link(host, "/set-password", raw)
+	sep := "?"
+	if strings.Contains(link, "?") {
+		sep = "&"
+	}
+	link += sep + "email=" + url.QueryEscape(i.Email)
+	if next != "" {
+		link += "&next=" + url.QueryEscape(next)
+	}
+	return link, nil
 }
 
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).

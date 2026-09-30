@@ -91,18 +91,20 @@ func TestIssuePermitE2E(t *testing.T) {
 	if st := invoiceStatus(*walkIn.InvoiceId); st != "paid" {
 		t.Fatalf("paid at the counter: invoice %q", st)
 	}
-	var sawGranted, sawInvoice bool
-	for _, m := range e.mail.to("walkin@x.test") {
-		lower := strings.ToLower(m.Subject)
-		if strings.Contains(lower, "invoice") {
-			sawInvoice = true
+	// A new customer with no password gets ONE welcome email: what was done, and a set-password
+	// link that opens their permit. No separate "granted" or "invoice due" email.
+	walkMail := e.mail.to("walkin@x.test")
+	if len(walkMail) != 1 || !strings.HasPrefix(walkMail[0].Subject, "Welcome") {
+		subjects := []string{}
+		for _, m := range walkMail {
+			subjects = append(subjects, m.Subject)
 		}
-		if strings.Contains(lower, "kayak rack") {
-			sawGranted = true
-		}
+		t.Fatalf("one welcome email, got %v", subjects)
 	}
-	if !sawGranted || sawInvoice {
-		t.Fatalf("paid at the counter: the granted email, and no 'invoice due' email (granted=%v invoice=%v)", sawGranted, sawInvoice)
+	w := walkMail[0].TextBody
+	if !strings.Contains(w, "permit #IP-1") || !strings.Contains(w, "$40.00 fee is paid by check") ||
+		!strings.Contains(w, "/set-password") || !strings.Contains(w, "next=%2Fpermits%2FIP-1") {
+		t.Fatalf("welcome email body:\n%s", w)
 	}
 	// The record carries the harbormaster's field.
 	var view struct {
@@ -126,6 +128,16 @@ func TestIssuePermitE2E(t *testing.T) {
 	}
 	if st := invoiceStatus(*again.InvoiceId); st != "open" {
 		t.Fatalf("invoiced: %q", st)
+	}
+
+	// --- a new customer invoiced to pay on their phone: the welcome link opens the invoice ---
+	phone := issue(obj("email", "phonepay@x.test", "name", "Pat Phone", "permitTypeId", pt.ID, "permitNumber", "IP-5", "payment", "invoice"))
+	if phone.Payment != "invoice" || invoiceStatus(*phone.InvoiceId) != "open" {
+		t.Fatalf("invoiced new customer: %+v", phone)
+	}
+	pm := e.mail.to("phonepay@x.test")
+	if len(pm) != 1 || !strings.Contains(pm[0].TextBody, "fee is due") || !strings.Contains(pm[0].TextBody, "next=%2Finvoices%2F"+*phone.InvoiceId) {
+		t.Fatalf("the welcome email sends a new customer to pay their invoice: %+v", pm)
 	}
 
 	// --- waived ---
@@ -159,5 +171,83 @@ func TestIssuePermitE2E(t *testing.T) {
 	}
 	if r := boater.post("/api/v1/admin/permits/issue", obj("permitTypeId", pt.ID, "permitNumber", "X", "payment", "invoice")); r.StatusCode != 403 {
 		t.Fatalf("non-admin: %d", r.StatusCode)
+	}
+}
+
+// TestIssueNewMooringE2E: the harbormaster places a NEW mooring on the map while issuing the
+// permit. The point is checked like an application (inside a mooring field); the mooring is
+// created, assigned to the customer, and named by the permit number. A point outside every
+// field is refused with the reason.
+func TestIssueNewMooringE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	point := func(lng, lat float64) map[string]any {
+		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
+	}
+	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/harbors", obj("name", "Main Harbor", "geom", poly)); r.StatusCode != 200 {
+		t.Fatalf("create harbor: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/mooring-fields", obj("name", "Field A", "geom", fieldPoly)); r.StatusCode != 200 {
+		t.Fatalf("create mooring field: %d", r.StatusCode)
+	}
+	var types []struct {
+		ID          string `json:"id"`
+		SpatialMode string `json:"spatialMode"`
+	}
+	decode(t, admin.get("/api/v1/apply/permit-types"), &types)
+	var mooringType string
+	for _, ty := range types {
+		if ty.SpatialMode == "mooring" {
+			mooringType = ty.ID
+		}
+	}
+	if mooringType == "" {
+		t.Fatal("the built-in mooring type is missing")
+	}
+
+	body := func(pt map[string]any, number string) map[string]any {
+		return obj("email", "newmooring@x.test", "name", "Nia Mooring", "permitTypeId", mooringType,
+			"point", pt, "vesselName", "Sea Lark", "vesselType", "Sailboat", "vesselLoaFt", 28,
+			"permitNumber", number, "payment", "waive")
+	}
+	// Outside every mooring field: refused, with the reason.
+	r := admin.post("/api/v1/admin/permits/issue", body(point(-70.188, 42.050), "NM-0"))
+	if r.StatusCode != 422 {
+		t.Fatalf("outside the field: want 422, got %d", r.StatusCode)
+	}
+	var er struct{ Message string }
+	decode(t, r, &er)
+	if !strings.Contains(er.Message, "not allowed") {
+		t.Fatalf("the refusal says why: %q", er.Message)
+	}
+
+	// Inside the field: issued, and the new mooring is on the map under the permit number.
+	r = admin.post("/api/v1/admin/permits/issue", body(point(-70.182, 42.050), "NM-1"))
+	if r.StatusCode != 200 {
+		t.Fatalf("issue at a new point: %d", r.StatusCode)
+	}
+	var m struct {
+		Moorings struct {
+			Features []struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"moorings"`
+	}
+	decode(t, admin.get("/api/v1/map"), &m)
+	found := false
+	for _, f := range m.Moorings.Features {
+		if f.Properties["label"] == "NM-1" && f.Properties["status"] == "assigned" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the new mooring, assigned and named by its permit number, is on the map: %+v", m.Moorings.Features)
 	}
 }

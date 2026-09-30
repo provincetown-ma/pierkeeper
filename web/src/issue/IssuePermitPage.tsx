@@ -11,6 +11,9 @@ import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import { PlacePicker, type Place } from "../map/PlacePicker";
+import type { MapData } from "../map/useMapData";
+import { geo, type Point } from "../lib/geojson";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type ApplyType = components["schemas"]["ApplyPermitType"];
@@ -20,7 +23,7 @@ type IssueRequest = components["schemas"]["IssueRequest"];
 type IssueResult = components["schemas"]["IssueResult"];
 type Payment = IssueRequest["payment"];
 type Method = NonNullable<IssueRequest["method"]>;
-type MooringOption = { id: string; label: string };
+type Feature = { geometry?: { type?: string; coordinates?: number[] } | null; properties?: Record<string, unknown> };
 
 // IssuePermitPage is the harbormaster's in-person sign-up: someone walks into the office, and the
 // harbormaster goes from "who are you" to an issued, paid permit on ONE page — customer, permit,
@@ -36,7 +39,8 @@ export default function IssuePermitPage() {
   // Reference data.
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [types, setTypes] = useState<ApplyType[]>([]);
-  const [moorings, setMoorings] = useState<MooringOption[]>([]);
+  const [mapData, setMapData] = useState<MapData | null>(null);
+  const [moorings, setMoorings] = useState<Place[]>([]);
   const [vesselTypes, setVesselTypes] = useState<string[]>([]);
 
   // 1. Customer: an existing one, or a new one.
@@ -52,6 +56,10 @@ export default function IssuePermitPage() {
   const [typeId, setTypeId] = useState("");
   const [spotId, setSpotId] = useState("");
   const [mooringId, setMooringId] = useState(params.get("mooring") ?? "");
+  // A mooring permit takes an existing mooring, or a NEW one placed on the map.
+  const [mooringMode, setMooringMode] = useState<"existing" | "new">("existing");
+  const [newPoint, setNewPoint] = useState<{ lng: number; lat: number } | null>(null);
+  const [placement, setPlacement] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [vesselId, setVesselId] = useState(""); // "" = enter a boat below
   const [vesselName, setVesselName] = useState("");
   const [vesselType, setVesselType] = useState("");
@@ -81,12 +89,21 @@ export default function IssuePermitPage() {
       const list = u.data ?? [];
       setUsers(list);
       setTypes(t.data ?? []);
-      const fc = (m.data?.moorings ?? { features: [] }) as { features?: { properties?: Record<string, unknown> }[] };
+      if (m.data) setMapData(m.data as MapData);
+      const fc = (m.data?.moorings ?? { features: [] }) as { features?: Feature[] };
       setMoorings(
         (fc.features ?? [])
-          .map((f) => f.properties ?? {})
-          .filter((p) => p.status === "available" || String(p.id) === params.get("mooring"))
-          .map((p) => ({ id: String(p.id), label: String(p.label || "Mooring") })),
+          .filter((f) => f.geometry?.type === "Point" && f.geometry.coordinates?.length)
+          .map((f) => {
+            const p = f.properties ?? {};
+            return {
+              id: String(p.id),
+              label: String(p.label || "Mooring"),
+              lng: f.geometry!.coordinates![0],
+              lat: f.geometry!.coordinates![1],
+              available: p.status === "available" || String(p.id) === params.get("mooring"),
+            };
+          }),
       );
       setVesselTypes((vt.data ?? []).map((v) => v.name));
       // Opened from a person's page: that customer is already chosen.
@@ -118,6 +135,25 @@ export default function IssuePermitPage() {
   const chosenVessel = customerVessels.find((v) => v.id === vesselId);
   const loaFt = chosenVessel?.lengthFt ?? (vesselLoa ? Number(vesselLoa) : undefined);
   const applicantFields = (type?.fields ?? []).filter((f) => !f.hmAssigned);
+  const availableMoorings = moorings.filter((m) => m.available);
+  // A spots type's spots as places on the map (only the free ones are listed by the server).
+  const spotPlaces: Place[] = (type?.spots ?? []).flatMap((sp) => {
+    const g = sp.geom as { type?: string; coordinates?: number[] } | undefined;
+    return g?.type === "Point" && g.coordinates?.length && sp.id
+      ? [{ id: sp.id, label: sp.label, lng: g.coordinates[0], lat: g.coordinates[1], available: true }]
+      : [];
+  });
+  // The new mooring's swing circle: the boat's length plus the harbor's allowance (a preview;
+  // the server sizes and checks it for real).
+  const radiusM = loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null;
+
+  async function placeNew(lng: number, lat: number) {
+    setNewPoint({ lng, lat });
+    setPlacement(null);
+    const point: Point = { type: "Point", coordinates: [lng, lat] };
+    const { data } = await api.POST("/moorings/validate", { body: { point: geo(point) } });
+    if (data) setPlacement({ valid: data.valid, reasons: data.reasons ?? [] });
+  }
   const hmFields = (type?.fields ?? []).filter((f) => f.hmAssigned);
 
   // The fee (the grant's own pricing rule) and the next permit number, whenever they can change.
@@ -192,7 +228,10 @@ export default function IssuePermitPage() {
       if (phone.trim()) body.phone = phone.trim();
     }
     if (type?.spatialMode === "spots" && spotId) body.permitSpotId = spotId;
-    if (type?.spatialMode === "mooring" && mooringId) body.mooringId = mooringId;
+    if (type?.spatialMode === "mooring") {
+      if (mooringMode === "existing" && mooringId) body.mooringId = mooringId;
+      if (mooringMode === "new" && newPoint) body.point = geo({ type: "Point", coordinates: [newPoint.lng, newPoint.lat] });
+    }
     if (needsVessel) {
       if (chosenVessel) body.vesselId = chosenVessel.id;
       else {
@@ -344,21 +383,51 @@ export default function IssuePermitPage() {
                   </select>
                 </label>
               )}
+              {type.spatialMode === "spots" && mapData && spotPlaces.length > 0 && (
+                <div className="sm:col-span-2">
+                  <PlacePicker mapData={mapData} brand={brand} places={spotPlaces} selectedId={spotId} onSelect={setSpotId} height={260} />
+                </div>
+              )}
               {type.spatialMode === "mooring" && (
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Mooring</span>
-                  <select className={`${input} ${errBorder("mooringId")}`} value={mooringId} onChange={(e) => setMooringId(e.target.value)} aria-label="Mooring">
-                    <option value="">Choose an available mooring</option>
-                    {moorings.map((m) => (
-                      <option key={m.id} value={m.id}>{m.label}</option>
-                    ))}
-                  </select>
-                  {moorings.length === 0 && (
-                    <span className="mt-1 block text-xs text-slate-500">
-                      No mooring is available. Add one in <Link to="/admin/harbor" className="underline">Harbor settings</Link>.
-                    </span>
+                <div className="space-y-2 sm:col-span-2">
+                  <Segmented
+                    label="Mooring"
+                    value={mooringMode}
+                    onChange={(v) => setMooringMode(v)}
+                    brand={brand}
+                    options={[
+                      { value: "existing", label: "Existing mooring" },
+                      { value: "new", label: "New location" },
+                    ]}
+                  />
+                  {mooringMode === "existing" ? (
+                    <>
+                      <select className={`${input} ${errBorder("mooringId")}`} value={mooringId} onChange={(e) => setMooringId(e.target.value)} aria-label="Existing mooring">
+                        <option value="">Choose an available mooring</option>
+                        {availableMoorings.map((m) => (
+                          <option key={m.id} value={m.id}>{m.label}</option>
+                        ))}
+                      </select>
+                      {mapData && <PlacePicker mapData={mapData} brand={brand} places={moorings} selectedId={mooringId} onSelect={setMooringId} />}
+                      {availableMoorings.length === 0 && <p className="text-xs text-slate-500">No mooring is available. Choose New location to place one.</p>}
+                    </>
+                  ) : (
+                    <>
+                      {mapData && (
+                        <PlacePicker mapData={mapData} brand={brand} places={moorings} allowNew newPoint={newPoint} onNewPoint={(lng, lat) => void placeNew(lng, lat)} radiusM={radiusM} valid={placement?.valid ?? null} />
+                      )}
+                      <p role="status" aria-label="Placement" className={`text-xs ${placement == null ? "text-slate-500" : placement.valid ? "text-green-700" : "text-red-700"}`}>
+                        {!newPoint
+                          ? "Click the map where the new mooring goes. Drag the pin to adjust it."
+                          : placement == null
+                            ? "Checking the location…"
+                            : placement.valid
+                              ? `✓ Allowed here (${newPoint.lat.toFixed(5)}, ${newPoint.lng.toFixed(5)}).`
+                              : `✗ Not allowed here: ${placement.reasons.join(", ") || "outside the mooring fields"}.`}
+                      </p>
+                    </>
                   )}
-                </label>
+                </div>
               )}
               <label className="text-sm">
                 <span className="mb-1 block text-slate-600">Permit number</span>
@@ -446,7 +515,7 @@ export default function IssuePermitPage() {
                 brand={brand}
                 options={[
                   { value: "paid", label: "Paid now" },
-                  { value: "invoice", label: "Send an invoice" },
+                  { value: "invoice", label: "Pay online now" },
                   { value: "waive", label: "No charge" },
                 ]}
               />
@@ -469,7 +538,11 @@ export default function IssuePermitPage() {
                   </label>
                 </div>
               )}
-              {payment === "invoice" && <p className="text-xs text-slate-500">The customer gets the invoice by email and can pay online, whole or in part.</p>}
+              {payment === "invoice" && (
+                <p className="text-xs text-slate-500">
+                  We email the invoice. The customer can pay it on their phone right here, or later, whole or in part. You'll see it arrive.
+                </p>
+              )}
               {payment === "waive" && <p className="text-xs text-slate-500">The fee is waived: its invoice is voided and nothing is owed.</p>}
             </div>
           )}
@@ -540,7 +613,9 @@ function IssueDone({ result, brand, onAnother }: { result: { res: IssueResult; w
   const { res, who, type } = result;
   const settled: Record<string, string> = {
     paid: `Paid ${money(res.feeCents)}.`,
-    invoice: `Invoice for ${money(res.feeCents)} emailed to the customer.`,
+    invoice: res.newCustomer
+      ? `Welcome email sent with a link to set a password and pay ${money(res.feeCents)}.`
+      : `Invoice for ${money(res.feeCents)} emailed to the customer.`,
     waived: "Fee waived. Nothing is owed.",
     none: "No fee.",
     failed: res.message ?? "The payment was not recorded. Settle it from the invoice.",
@@ -553,10 +628,11 @@ function IssueDone({ result, brand, onAnother }: { result: { res: IssueResult; w
         </p>
         <ul className="mt-2 space-y-1 text-sm text-emerald-900">
           <li className={res.payment === "failed" ? "font-medium text-red-700" : ""}>{settled[res.payment] ?? ""}</li>
-          {res.newCustomer && <li>We created their account. They set a password with "Forgot password" at sign-in, using this email.</li>}
+          {res.newCustomer && res.payment !== "invoice" && <li>We created their account and emailed them a link to set a password.</li>}
           {res.conditional && <li>Their profile is incomplete, so the permit is conditional until they finish it.</li>}
-          <li>The permit was emailed to them.</li>
+          {!res.newCustomer && <li>The permit was emailed to them.</li>}
         </ul>
+        {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer} />}
         <div className="mt-4 flex flex-wrap gap-2">
           <Link to={`/admin/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>
             Open the permit
@@ -578,5 +654,61 @@ function IssueDone({ result, brand, onAnother }: { result: { res: IssueResult; w
         </div>
       </section>
     </PageShell>
+  );
+}
+
+// InvoiceWatch follows the invoice while the customer pays on their phone at the counter: it
+// reads the invoice every few seconds and says when the money arrives. It stops once the invoice
+// is settled, or after about ten minutes.
+function InvoiceWatch({ invoiceId, canResend }: { invoiceId: string; canResend: boolean }) {
+  const flash = useFlash();
+  const [inv, setInv] = useState<components["schemas"]["Invoice"] | null>(null);
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    let tries = 0;
+    let stop = false;
+    const tick = async () => {
+      const { data } = await api.GET("/invoices/{id}", { params: { path: { id: invoiceId } } });
+      if (stop) return;
+      if (data) setInv(data);
+      const clearing = (data?.payments ?? []).some((p) => p.status === "processing");
+      if (data && (data.status !== "open" || data.balanceCents === 0 || clearing)) return;
+      if (++tries >= 200) {
+        setGaveUp(true);
+        return;
+      }
+      timer = window.setTimeout(() => void tick(), 3000);
+    };
+    let timer = window.setTimeout(() => void tick(), 0);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [invoiceId]);
+
+  const clearing = (inv?.payments ?? []).some((p) => p.status === "processing");
+  const paid = !!inv && (inv.status === "paid" || inv.balanceCents === 0);
+  async function resend() {
+    const { response } = await api.POST("/admin/invoices/{id}/resend", { params: { path: { id: invoiceId } } });
+    if (response.ok) flash.success("Invoice email sent again.");
+    else flash.error("Couldn't resend the email.");
+  }
+  return (
+    <div role="status" aria-label="Invoice payment" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+      <span className={paid ? "font-medium text-emerald-700" : "text-slate-700"}>
+        {paid
+          ? `Paid ✓ ${money(inv!.totalCents)}.`
+          : clearing
+            ? "Bank payment started. It clears in up to 4 business days; the permit stays issued."
+            : gaveUp
+              ? "No payment yet. They can pay later from the email."
+              : `Waiting for payment of ${inv ? money(inv.balanceCents) : "the invoice"}…`}
+      </span>
+      {!paid && canResend && (
+        <button type="button" className="text-sm underline text-slate-600" onClick={() => void resend()}>
+          Resend the invoice email
+        </button>
+      )}
+    </div>
   );
 }

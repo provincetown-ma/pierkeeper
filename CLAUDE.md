@@ -1835,6 +1835,32 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   Refusals are `ErrorResponse` with the `field` (convention #9): permit number used (409),
   missing number / customer / payment method / boat (400), type full, spot or mooring taken (409),
   placement (422).
+- **Where it goes — the ONE location picker, `web/src/map/PlacePicker.tsx`.** An embedded MapLibre
+  map drawn over the harbor's own layers, for anything with a specific location: `places` +
+  `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken ones gray),
+  and `allowNew` + `onNewPoint` places a NEW one (click, drag the pin; with `radiusM` it draws the
+  swing circle colored by `valid`). The issue page uses it for a mooring (**Existing mooring** —
+  list + map, in sync — or **New location**, validated live by `POST /moorings/validate`) and for a
+  spots type (list + map). `IssueRequest.point` issues a NEW mooring there: `Submit` runs the
+  `point` kind (validated like an application: inside a mooring field → else **422** with the
+  reason), and the grant creates the mooring, assigned and named by the permit number. The
+  public apply read's spots now carry their `geom` (`ApplySpot.GeomJSON`) so a map can show
+  them. Extend THIS component for any future location choice; do not write another map picker.
+- **A welcome email, for anyone with no password yet** (new here, or signed up and never
+  claimed — `customerUnclaimed`): ONE email instead of the granted and invoice emails, whose
+  links would stop at a sign-in page they cannot pass (`AssignOpts.SkipStatusEmail` +
+  `SkipInvoiceEmail`). `sendWelcome` says what was done (the permit and number), how the fee
+  stands (`welcomeLines`, pure + tested: paid by cash/check, due, or waived; conditional → finish
+  the profile), and carries **"Set your password"** (or **"Set your password and pay"**): a link
+  from **`auth.Service.ClaimLink`** (injected via `applications.Service.SetClaimLinker`) to
+  `/set-password?token=…&email=…&next=/invoices/{id}` (or the permit). NOT tracked (a single-use
+  token; click-tracking would let inbox scanners spend it). **`SetPassword`** signs the person
+  in with that email and opens `next` (`safeNext`), so a customer at the counter sets a password
+  and lands on their invoice, signed in, on their phone. A plain reset link still goes to sign-in.
+- **"Pay online now"** is the payment option that emails the invoice so the customer pays on
+  their phone right there. The result panel then **watches the invoice** (`InvoiceWatch`: reads it
+  every 3 s for ~10 min) and says "Waiting for payment…", "Bank payment started…", or **"Paid ✓"**;
+  an existing customer can be sent the invoice email again from there.
 - **`GET /admin/permits/issue/quote?permitTypeId=&loaFt=`** → `{feeCents, suggestedPermitNumber}`:
   the fee from the ONE pricing rule (`billing.PermitFeeCents`, per-foot uses the boat length) and
   the next number after the type's newest (`NextPermitNumber`: trailing digits + 1, width kept —

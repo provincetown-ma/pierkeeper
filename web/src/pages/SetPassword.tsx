@@ -6,13 +6,18 @@ import { AuthShell, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
+import { safeNext } from "../auth/safeNext";
 
 export default function SetPassword() {
   usePageTitle("Set your password");
-  const { setPassword } = useAuth();
+  const { setPassword, login } = useAuth();
   const flash = useFlash();
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
+  // A welcome link also carries the email and the page to open next (their invoice or permit),
+  // so the person is signed in and taken there at once — e.g. to pay on their phone at the counter.
+  const email = params.get("email") ?? "";
+  const next = params.get("next");
   const nav = useNavigate();
   const [password, setPw] = useState("");
   const [busy, setBusy] = useState(false);
@@ -21,9 +26,21 @@ export default function SetPassword() {
     e.preventDefault();
     setBusy(true);
     const { ok } = await setPassword(token, password);
+    if (!ok) {
+      setBusy(false);
+      flash.error("This link is invalid or has expired. Request a new one.");
+      return;
+    }
+    if (email) {
+      const signedIn = await login(email, password);
+      setBusy(false);
+      if (signedIn.ok) {
+        nav(safeNext(next), { replace: true });
+        return;
+      }
+    }
     setBusy(false);
-    if (ok) nav("/login?set=1");
-    else flash.error("This link is invalid or has expired. Request a new one.");
+    nav(next ? `/login?set=1&next=${encodeURIComponent(safeNext(next))}` : "/login?set=1");
   }
 
   if (!token) {

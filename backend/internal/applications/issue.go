@@ -10,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
 
 // IssueInput is one in-person issue: the harbormaster signs a customer up for a permit at the
@@ -27,7 +29,8 @@ type IssueInput struct {
 	FieldValues  map[string]any // the applicant's answers, keyed by field id
 	HMValues     map[string]any // the harbormaster-assigned fields, keyed by field id
 	PermitSpotID *uuid.UUID     // a spots type
-	MooringID    *uuid.UUID     // a mooring type: an existing available mooring
+	MooringID    *uuid.UUID     // a mooring type: an existing available mooring, or:
+	Point        *string        // a mooring type: a NEW mooring here (GeoJSON Point), validated like an application
 	VesselID     *uuid.UUID     // one of the customer's saved vessels, or:
 	VesselName   string
 	VesselType   string
@@ -94,8 +97,11 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		IssuedBy:     &adminID,
 		Profile:      map[string]any{},
 	}
-	if in.MooringID != nil {
+	switch {
+	case in.MooringID != nil:
 		sub.Kind = KindClaimExisting
+	case in.Point != nil:
+		sub.Kind, sub.Point = KindPoint, in.Point
 	}
 	if n := strings.TrimSpace(in.Name); n != "" {
 		sub.Profile["full_name"] = n
@@ -120,13 +126,22 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	}
 	res.ApplicationID, res.NewCustomer = appID, created
 
+	// A customer with no password yet (new here, or signed up once and never claimed) gets ONE
+	// welcome email instead of the granted and invoice emails: those emails' links would stop at a
+	// sign-in page they cannot pass. Someone with a password gets the normal emails.
+	unclaimed, err := s.customerUnclaimed(ctx, tenantID, appID)
+	if err != nil {
+		return res, err
+	}
+
 	// Grant now. Conditional is always asked for: a complete profile ignores it, an incomplete
 	// one gets a conditional permit instead of a refusal.
 	opts := AssignOpts{
 		PermitNumber:     strings.TrimSpace(in.PermitNumber),
 		Conditional:      true,
 		FieldValues:      in.HMValues,
-		SkipInvoiceEmail: in.Payment != "invoice",
+		SkipInvoiceEmail: in.Payment != "invoice" || unclaimed,
+		SkipStatusEmail:  unclaimed,
 	}
 	if err := s.Assign(ctx, tenantID, appID, adminID, host, "Issued in person", opts); err != nil {
 		// The application stays filed; the harbormaster can finish it from the record page.
@@ -134,12 +149,17 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	}
 
 	// What was issued, and the fee's invoice.
+	var typeName, customerEmail string
 	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		pm, e := q.GetPermitViewByApplicationID(ctx, pgUUID(&appID))
 		if e != nil {
 			return e
 		}
 		res.PermitID, res.PermitNumber, res.CustomerUserID, res.Conditional = pm.ID, pm.PermitNumber, pm.HolderUserID, pm.Conditional
+		typeName = pm.PermitTypeName
+		if pm.HolderEmail != nil {
+			customerEmail = *pm.HolderEmail
+		}
 		charges, e := q.ListChargesForPermitRecord(ctx, gen.ListChargesForPermitRecordParams{PermitID: pgUUID(&pm.ID), ApplicationID: pgUUID(&appID)})
 		if e != nil {
 			return e
@@ -173,7 +193,94 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	default:
 		res.Payment = "invoice"
 	}
+	if unclaimed {
+		s.sendWelcome(ctx, tenantID, host, customerEmail, typeName, res, in.Method)
+	}
 	return res, nil
+}
+
+// customerUnclaimed reports whether the application's applicant has no password yet.
+func (s *Service) customerUnclaimed(ctx context.Context, tenantID, appID uuid.UUID) (bool, error) {
+	var unclaimed bool
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		app, e := q.GetApplication(ctx, appID)
+		if e != nil {
+			return e
+		}
+		identityID, e := holderIdentityID(ctx, q, app.UserID)
+		if e != nil {
+			return e
+		}
+		i, e := q.GetIdentityByID(ctx, identityID)
+		if e != nil {
+			return e
+		}
+		unclaimed = i.PasswordHash == nil || *i.PasswordHash == ""
+		return nil
+	})
+	return unclaimed, err
+}
+
+// sendWelcome is the ONE email a customer signed up in person gets: what the harbormaster just
+// did for them (the permit, and how the fee stands), and a button to set their password. The
+// button opens their invoice when a fee is waiting, else their permit, signed in. NOT tracked:
+// the link carries a single-use token, and click-tracking would let inbox scanners spend it.
+// Best-effort, after the commits.
+func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to, typeName string, res IssueResult, method string) {
+	if to == "" {
+		return
+	}
+	brand := s.brandForTenant(ctx, tenantID)
+	lines := welcomeLines(typeName, res, method)
+	next := "/permits/" + res.PermitNumber
+	if res.PermitNumber == "" {
+		next = "/permits/" + res.PermitID.String()
+	}
+	if res.Payment == "invoice" && res.InvoiceID != nil {
+		next = "/invoices/" + res.InvoiceID.String()
+	}
+	var btn *email.Button
+	if s.claimLink != nil {
+		if link, err := s.claimLink(ctx, host, to, next); err == nil && link != "" {
+			label := "Set your password"
+			if res.Payment == "invoice" {
+				label = "Set your password and pay"
+			}
+			btn = &email.Button{Text: label, URL: link}
+		}
+	}
+	subject := "Welcome — your " + typeNameOr(typeName) + " permit"
+	htmlBody, textBody := email.Render(email.Message{
+		Brand: brand, Preheader: lines[0], Heading: "Welcome to " + brand.Name, Body: lines, Button: btn,
+	})
+	_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+}
+
+// welcomeLines is the welcome email's text: what was done, how the fee stands, what to do next.
+// Pure, so the promises it makes are checkable.
+func welcomeLines(typeName string, res IssueResult, method string) []string {
+	name := typeNameOr(typeName)
+	lines := []string{"The harbormaster set up your account and issued your " + name + " permit #" + res.PermitNumber + "."}
+	switch res.Payment {
+	case "paid":
+		how := ""
+		switch method {
+		case "cash":
+			how = " in cash"
+		case "check":
+			how = " by check"
+		}
+		lines = append(lines, "Your "+money(res.FeeCents)+" fee is paid"+how+". Thank you.")
+	case "invoice":
+		lines = append(lines, "Your "+money(res.FeeCents)+" fee is due. Set your password to pay it online, from your phone if you like.")
+	case "waived":
+		lines = append(lines, "There is no fee for this permit.")
+	}
+	if res.Conditional {
+		lines = append(lines, "To finalize the permit, complete your profile after you sign in.")
+	}
+	lines = append(lines, "Set your password to see your permit, pay online, and keep your details up to date. The link works once.")
+	return lines
 }
 
 // IssueQuote is what the issue form shows before the harbormaster confirms: the fee for this

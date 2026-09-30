@@ -2452,6 +2452,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               label: { type: string }
+              geom: { type: object, additionalProperties: true, nullable: true, description: "where the spot is (GeoJSON Point), for a map" }
     PermitTypeInput:
       type: object
       required: [name, priceCents, glCodeId, billingPeriod, spatialMode]
@@ -2677,6 +2678,7 @@ components:
         hmFieldValues: { type: object, additionalProperties: true, description: "the harbormaster-assigned fields, keyed by field id" }
         permitSpotId: { type: string, format: uuid }
         mooringId: { type: string, format: uuid, description: "a mooring type: an existing available mooring" }
+        point: { type: object, additionalProperties: true, nullable: true, description: "a mooring type: a NEW mooring at this GeoJSON Point (placed on the map), validated like an application" }
         vesselId: { type: string, format: uuid, description: "one of the customer's saved vessels" }
         vesselName: { type: string }
         vesselType: { type: string }

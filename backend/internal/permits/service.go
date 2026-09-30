@@ -231,6 +231,8 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 type ApplySpot struct {
 	ID    uuid.UUID `json:"id"`
 	Label string    `json:"label"`
+	// GeomJSON is the spot's GeoJSON Point, so a map can show where it is.
+	GeomJSON string `json:"-"`
 }
 
 // SpatialModeMooring is the built-in reserved mode: a mooring is placed on the harbor
@@ -353,7 +355,7 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 		}
 		bySpot := map[uuid.UUID][]ApplySpot{}
 		for _, sp := range spots {
-			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label})
+			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
 		}
 		for _, r := range rows {
 			if !r.Active {
@@ -428,7 +430,7 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 			if sp.PermitTypeID != r.ID {
 				continue
 			}
-			mySpots = append(mySpots, ApplySpot{ID: sp.ID, Label: sp.Label})
+			mySpots = append(mySpots, ApplySpot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
 		}
 		pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
 			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,

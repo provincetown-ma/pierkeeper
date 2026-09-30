@@ -124,6 +124,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	appsvc := applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
 	financesvc := finance.NewService(store, fakeStripe)
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
+	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
 	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")

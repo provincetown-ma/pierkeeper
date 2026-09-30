@@ -1,8 +1,31 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import IssuePermitPage from "./IssuePermitPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
+
+// jsdom can't run MapLibre (convention #17): the map picker is stubbed; its choices are also in
+// the lists beside it, which these tests use.
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    on() {}
+    addControl() {}
+    remove() {}
+    getSource() { return undefined; }
+    getLayer() { return undefined; }
+    addSource() {}
+    addLayer() {}
+    setPaintProperty() {}
+  }
+  class FakeMarker {
+    setLngLat() { return this; }
+    addTo() { return this; }
+    on() { return this; }
+    remove() {}
+    getLngLat() { return { lng: 0, lat: 0 }; }
+  }
+  return { default: { Map: FakeMap, NavigationControl: class {}, Marker: FakeMarker } };
+});
 
 const kayak = {
   id: "t-kayak", name: "Kayak rack", slug: "kayak", priceCents: 4000, billingPeriod: "annual", spatialMode: "none",
@@ -24,8 +47,8 @@ function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) 
       HttpResponse.json({
         settings: {},
         moorings: { type: "FeatureCollection", features: [
-          { type: "Feature", geometry: null, properties: { id: "m-7", label: "Mooring 7", status: "available" } },
-          { type: "Feature", geometry: null, properties: { id: "m-8", label: "Mooring 8", status: "assigned" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "m-7", label: "Mooring 7", status: "available" } },
+          { type: "Feature", geometry: { type: "Point", coordinates: [-70.181, 42.051] }, properties: { id: "m-8", label: "Mooring 8", status: "assigned" } },
         ] },
       }),
     ),
@@ -82,18 +105,24 @@ describe("IssuePermitPage", () => {
     expect(within(done).getByRole("link", { name: "Open the customer" })).toHaveAttribute("href", "/admin/users/u-new");
   });
 
-  it("from a customer's page: their boat and an available mooring, invoiced to pay later", async () => {
+  it("from a customer's page: their boat and an available mooring, paid online while the harbormaster watches", async () => {
     let body: Record<string, unknown> = {};
+    let invoiceStatus = "open";
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () =>
+        HttpResponse.json({ id: "inv-1", reference: "2026-0001", status: invoiceStatus, memo: "", issuedAt: "2026-09-01T00:00:00Z", totalCents: 4000, balanceCents: invoiceStatus === "open" ? 4000 : 0, payments: [] }),
+      ),
+    );
     const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Mooring" }));
     // Only the available mooring is offered; the customer's saved boat is chosen already.
-    const moorings = screen.getByLabelText("Mooring");
+    const moorings = screen.getByLabelText("Existing mooring");
     expect(within(moorings).queryByRole("option", { name: "Mooring 8" })).toBeNull();
     await user.selectOptions(moorings, "m-7");
     await waitFor(() => expect(screen.getByLabelText("Boat")).toHaveValue("v-1"));
-    await user.click(screen.getByRole("radio", { name: "Send an invoice" }));
+    await user.click(screen.getByRole("radio", { name: "Pay online now" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
     await user.click(screen.getByRole("button", { name: "Issue permit" }));
 
@@ -102,6 +131,21 @@ describe("IssuePermitPage", () => {
     );
     expect(body.method).toBeUndefined();
     expect(await screen.findByRole("status", { name: "Permit issued" })).toHaveTextContent("Invoice for $40.00 emailed to the customer.");
+    // The harbormaster sees the payment arrive while the customer pays on their phone.
+    expect(await screen.findByText("Waiting for payment of $40.00…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resend the invoice email" })).toBeInTheDocument();
+    invoiceStatus = "paid";
+    expect(await screen.findByText("Paid ✓ $40.00.", {}, { timeout: 8000 })).toBeInTheDocument();
+  }, 15000);
+
+  it("places a NEW mooring on the map instead of an existing one", async () => {
+    const { user } = mount("/admin/issue?customer=u-jane");
+    await screen.findByText("Jane Boater");
+    await user.click(screen.getByRole("radio", { name: "Mooring" }));
+    await user.click(screen.getByRole("radio", { name: "New location" }));
+    expect(screen.getByLabelText("Map: click where the new one goes")).toBeInTheDocument();
+    expect(screen.getByText(/Click the map where the new mooring goes/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Existing mooring")).toBeNull();
   });
 
   it("shows the server's reason when it refuses", async () => {

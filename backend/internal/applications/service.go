@@ -109,6 +109,14 @@ type Service struct {
 	// Injected rather than importing finance, mirroring resetLink. NIL ⇒ false, so the
 	// invoice email never offers a payment route the town cannot actually accept.
 	cardPaymentsAvailable func(ctx context.Context, tenantID uuid.UUID) bool
+	// claimLink issues a set-password link for a new customer (auth.Service.ClaimLink), for the
+	// in-person welcome email. Injected like resetLink. NIL ⇒ the welcome email has no link.
+	claimLink func(ctx context.Context, host, email, next string) (string, error)
+}
+
+// SetClaimLinker wires the set-password link the in-person welcome email carries.
+func (s *Service) SetClaimLinker(fn func(ctx context.Context, host, email, next string) (string, error)) {
+	s.claimLink = fn
 }
 
 // SetCardPaymentsAvailable wires the card-availability check used by the invoice email.
@@ -930,6 +938,9 @@ type AssignOpts struct {
 	// SkipInvoiceEmail: the fee is settled at the counter (paid now, or waived), so the
 	// "invoice due" email would be wrong. The granted email still goes.
 	SkipInvoiceEmail bool
+	// SkipStatusEmail: the caller sends its own message instead of the "granted" email (a new
+	// customer issued in person gets ONE welcome email, with the set-password link).
+	SkipStatusEmail bool
 }
 
 func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string, opts AssignOpts) error {
@@ -1273,7 +1284,9 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return checkoutTransitionError(err)
 	}
-	s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+	if opts == nil || !opts.SkipStatusEmail {
+		s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+	}
 	if grantInvoiceID != uuid.Nil && (opts == nil || !opts.SkipInvoiceEmail) {
 		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
 	}

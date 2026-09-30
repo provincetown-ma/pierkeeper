@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -51,6 +52,11 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	}
 	if b.Method != nil {
 		in.Method = string(*b.Method)
+	}
+	if b.Point != nil {
+		raw, _ := json.Marshal(*b.Point)
+		pt := string(raw)
+		in.Point = &pt
 	}
 	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, hostFrom(ctx), in)
 	var placement applications.ErrInvalidPlacement

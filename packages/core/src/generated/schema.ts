@@ -3038,6 +3038,10 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 label: string;
+                /** @description where the spot is (GeoJSON Point), for a map */
+                geom?: {
+                    [key: string]: unknown;
+                } | null;
             }[];
         };
         PermitTypeInput: {
@@ -3399,6 +3403,10 @@ export interface components {
              * @description a mooring type: an existing available mooring
              */
             mooringId?: string;
+            /** @description a mooring type: a NEW mooring at this GeoJSON Point (placed on the map), validated like an application */
+            point?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Format: uuid
              * @description one of the customer's saved vessels

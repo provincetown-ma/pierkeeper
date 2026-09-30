@@ -1863,8 +1863,10 @@ type ApplyPermitType struct {
 
 	// Spots AVAILABLE spots only (no active permit)
 	Spots []struct {
-		Id    openapi_types.UUID `json:"id"`
-		Label string             `json:"label"`
+		// Geom where the spot is (GeoJSON Point), for a map
+		Geom  *map[string]interface{} `json:"geom,omitempty"`
+		Id    openapi_types.UUID      `json:"id"`
+		Label string                  `json:"label"`
 	} `json:"spots"`
 
 	// State open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
@@ -2506,7 +2508,10 @@ type IssueRequest struct {
 	PermitSpotId *openapi_types.UUID `json:"permitSpotId,omitempty"`
 	PermitTypeId openapi_types.UUID  `json:"permitTypeId"`
 	Phone        *string             `json:"phone,omitempty"`
-	Reference    *string             `json:"reference,omitempty"`
+
+	// Point a mooring type: a NEW mooring at this GeoJSON Point (placed on the map), validated like an application
+	Point     *map[string]interface{} `json:"point,omitempty"`
+	Reference *string                 `json:"reference,omitempty"`
 
 	// VesselId one of the customer's saved vessels
 	VesselId    *openapi_types.UUID `json:"vesselId,omitempty"`

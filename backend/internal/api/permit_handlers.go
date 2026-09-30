@@ -322,10 +322,16 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 		out.Fields = append(out.Fields, permitFieldToAPI(f))
 	}
 	for _, sp := range p.Spots {
-		out.Spots = append(out.Spots, struct {
-			Id    openapi_types.UUID `json:"id"`
-			Label string             `json:"label"`
-		}{Id: sp.ID, Label: sp.Label})
+		spot := struct {
+			Geom  *map[string]interface{} `json:"geom,omitempty"`
+			Id    openapi_types.UUID      `json:"id"`
+			Label string                  `json:"label"`
+		}{Id: sp.ID, Label: sp.Label}
+		if sp.GeomJSON != "" {
+			g := geomToMap(sp.GeomJSON)
+			spot.Geom = &g
+		}
+		out.Spots = append(out.Spots, spot)
 	}
 	return out
 }

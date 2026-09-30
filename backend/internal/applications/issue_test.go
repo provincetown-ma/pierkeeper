@@ -18,3 +18,21 @@ func TestNextPermitNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestWelcomeLines(t *testing.T) {
+	paid := welcomeLines("Kayak rack", IssueResult{PermitNumber: "K-1", FeeCents: 4000, Payment: "paid"}, "check")
+	if paid[0] != "The harbormaster set up your account and issued your Kayak rack permit #K-1." || paid[1] != "Your $40.00 fee is paid by check. Thank you." {
+		t.Fatalf("paid: %q", paid)
+	}
+	due := welcomeLines("Kayak rack", IssueResult{PermitNumber: "K-2", FeeCents: 4000, Payment: "invoice", Conditional: true}, "")
+	if due[1] != "Your $40.00 fee is due. Set your password to pay it online, from your phone if you like." {
+		t.Fatalf("due: %q", due)
+	}
+	if due[2] != "To finalize the permit, complete your profile after you sign in." {
+		t.Fatalf("conditional: %q", due)
+	}
+	waived := welcomeLines("Mooring", IssueResult{PermitNumber: "M-1", Payment: "waived"}, "")
+	if waived[1] != "There is no fee for this permit." {
+		t.Fatalf("waived: %q", waived)
+	}
+}
