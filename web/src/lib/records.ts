@@ -38,6 +38,9 @@ export type HMRecord = {
   paymentFailed: boolean;
   year: string | null;
   period?: string;
+  // The permit's term as YYYY-MM-DD (for the year filter); absent before a grant.
+  periodStart?: string | null;
+  periodEnd?: string | null;
   spotLabel?: string | null;
   lane: QueueLane;
   next: string;
@@ -76,6 +79,8 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       paymentFailed: !!a.paymentFailed,
       year: (p && permitYear(p)) || (a.reference ? a.reference.slice(0, 4) : null),
       period: p ? periodLabel(p) : undefined,
+      periodStart: p?.periodStart,
+      periodEnd: p?.periodEnd,
       spotLabel: p?.spotLabel,
       lane,
       next,
@@ -103,6 +108,8 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       paymentFailed: false,
       year: permitYear(p),
       period: periodLabel(p),
+      periodStart: p.periodStart,
+      periodEnd: p.periodEnd,
       spotLabel: p.spotLabel,
       lane: pendingNumber ? "action" : "done",
       next: pendingNumber ? "Assign a permit number" : "Permit issued",

@@ -108,5 +108,25 @@ describe("PersonPage — personal view (My account)", () => {
     expect(screen.queryByRole("link", { name: /Invoice 2025-0007/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Clear dates" }));
     expect(screen.getByRole("link", { name: /Invoice 2025-0007/ })).toBeInTheDocument();
+
+    // The invoice year is a shortcut: it fills the dates with Jan 1 – Dec 31.
+    await user.type(screen.getByLabelText("Invoice year"), "2025");
+    expect(screen.getByLabelText("Issued from")).toHaveValue("2025-01-01");
+    expect(screen.getByLabelText("to")).toHaveValue("2025-12-31");
+    expect(screen.getByRole("link", { name: /Invoice 2025-0007/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Invoice 2026-0001/ })).toBeNull();
+
+    // The permit year keeps permits whose term touches that year.
+    await user.type(screen.getByLabelText("Permit year"), "2025");
+    // Expired tab is still selected: the 2025 mooring is there.
+    expect(screen.getByRole("link", { name: /Open Mooring M-9/ })).toBeInTheDocument();
+    await user.click(within(permitTabs).getByRole("tab", { name: /Active/ }));
+    // Both active permits start in 2026, so nothing active for 2025.
+    expect(screen.getByText("Nothing here for 2025.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Permit year"));
+    await user.type(screen.getByLabelText("Permit year"), "2027");
+    // The Dock Box runs Sep 2026 – Mar 2027 and the Kayak Rack has no expiry: both are in 2027.
+    expect(screen.getByRole("link", { name: /Open Dock Box DB-1/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open Kayak Rack K-1/ })).toBeInTheDocument();
   });
 });

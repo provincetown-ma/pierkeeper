@@ -50,3 +50,23 @@ export function invoiceInDates(issuedAt: string, from: string, to: string): bool
   if (to && day > to) return false;
   return true;
 }
+
+// recordInYear keeps a record that belongs to a year. A permit belongs to every year its term
+// touches: a Sep 2026 – Mar 2027 permit is in 2026 and 2027, and a permit with no expiry is in
+// every year from its start. A record with no term (an application) uses its own year (the
+// year of its reference). An empty or partly typed year keeps everything.
+export function recordInYear(r: Pick<HMRecord, "periodStart" | "periodEnd" | "year">, year: string): boolean {
+  if (!/^\d{4}$/.test(year)) return true;
+  const y = Number(year);
+  const start = r.periodStart ? Number(r.periodStart.slice(0, 4)) : null;
+  const end = r.periodEnd ? Number(r.periodEnd.slice(0, 4)) : null;
+  if (start == null && end == null) return r.year === year;
+  if (start != null && y < start) return false;
+  if (end != null && y > end) return false;
+  return true;
+}
+
+// yearRange is the invoice year shortcut: a four-digit year → its first and last day.
+export function yearRange(year: string): { from: string; to: string } | null {
+  return /^\d{4}$/.test(year) ? { from: `${year}-01-01`, to: `${year}-12-31` } : null;
+}

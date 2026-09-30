@@ -22,7 +22,7 @@ import { VesselCard } from "./VesselCard";
 import { InsuranceCard } from "./InsuranceSummary";
 import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
 import { Tabs } from "../ui/Tabs";
-import { invoiceInDates, invoiceInTab, recordTabs, type InvoiceTab, type RecordTab } from "../lib/personFilters";
+import { invoiceInDates, invoiceInTab, recordInYear, recordTabs, yearRange, type InvoiceTab, type RecordTab } from "../lib/personFilters";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type MyProfile = components["schemas"]["MyProfile"];
@@ -68,6 +68,9 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const [invoiceTab, setInvoiceTab] = useState<InvoiceTab | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Most permits are for a season: typing a year narrows each list to it.
+  const [recordYear, setRecordYear] = useState("");
+  const [invoiceYear, setInvoiceYear] = useState("");
   usePageTitle(asAdmin ? "User" : "My account");
 
   const load = useCallback(async () => {
@@ -163,7 +166,8 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
   const inProgress = p.records.filter((r) => r.record.statusKind === "application" && !DONE_APPS.has(r.record.status)).length;
   // Needs action first, then the rest.
   const records = [...p.records].sort((a, b) => Number(b.needsAction) - Number(a.needsAction));
-  const inRecordTab = (t: RecordTab) => records.filter((r) => recordTabs(r.record).includes(t));
+  const inYear = records.filter((r) => recordInYear(r.record, recordYear));
+  const inRecordTab = (t: RecordTab) => inYear.filter((r) => recordTabs(r.record).includes(t));
   const pendingCount = inRecordTab("pending").length;
   // Open on Pending when something is outstanding, else on Active.
   const rTab: RecordTab = recordTab ?? (pendingCount > 0 ? "pending" : "active");
@@ -240,6 +244,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
               </Card>
             ) : (
               <>
+              <div className="flex flex-wrap items-end justify-between gap-3">
               <Tabs
                 label="Permits and applications"
                 brand={brand}
@@ -251,8 +256,10 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   { key: "expired", label: "Expired", count: inRecordTab("expired").length },
                 ]}
               />
+              <YearField label="Permit year" value={recordYear} onChange={setRecordYear} />
+              </div>
               {shownRecords.length === 0 ? (
-                <p className="mt-3 text-sm text-slate-500">{RECORD_EMPTY[rTab]}</p>
+                <p className="mt-3 text-sm text-slate-500">{/^\d{4}$/.test(recordYear) ? `Nothing here for ${recordYear}.` : RECORD_EMPTY[rTab]}</p>
               ) : (
               <ul className="mt-3 space-y-3">
                 {shownRecords.map(({ record, needsAction }) => (
@@ -284,16 +291,32 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   />
                   {/* Issued between two dates, both inclusive; either may be left empty. */}
                   <div className="flex flex-wrap items-end gap-2 text-xs text-slate-500">
+                    <YearField
+                      label="Invoice year"
+                      value={invoiceYear}
+                      onChange={(y) => {
+                        setInvoiceYear(y);
+                        // The year is a shortcut for its dates; they stay visible and editable.
+                        const r = yearRange(y);
+                        if (r) {
+                          setFrom(r.from);
+                          setTo(r.to);
+                        } else if (!y) {
+                          setFrom("");
+                          setTo("");
+                        }
+                      }}
+                    />
                     <label>
                       <span className="block">Issued from</span>
-                      <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                      <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setInvoiceYear(""); }} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
                     </label>
                     <label>
                       <span className="block">to</span>
-                      <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                      <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setInvoiceYear(""); }} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
                     </label>
                     {(from || to) && (
-                      <button type="button" className="pb-1 underline" onClick={() => { setFrom(""); setTo(""); }}>
+                      <button type="button" className="pb-1 underline" onClick={() => { setFrom(""); setTo(""); setInvoiceYear(""); }}>
                         Clear dates
                       </button>
                     )}
@@ -416,5 +439,23 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         </div>
       </div>
     </PageShell>
+  );
+}
+
+// YearField is a small four-digit year box. Anything shorter than four digits keeps every year,
+// so the list does not jump while the person is still typing.
+function YearField({ label, value, onChange }: { label: string; value: string; onChange: (y: string) => void }) {
+  return (
+    <label className="text-xs text-slate-500">
+      <span className="block">{label}</span>
+      <input
+        inputMode="numeric"
+        maxLength={4}
+        placeholder="YYYY"
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
+        className="w-20 rounded border border-slate-300 px-2 py-1 text-sm text-slate-800"
+      />
+    </label>
   );
 }

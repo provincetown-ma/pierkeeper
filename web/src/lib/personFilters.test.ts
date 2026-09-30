@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { invoiceInDates, invoiceInTab, recordTabs } from "./personFilters";
+import { invoiceInDates, invoiceInTab, recordInYear, recordTabs, yearRange } from "./personFilters";
 import type { HMRecord } from "./records";
 
 const rec = (over: Partial<HMRecord>): HMRecord =>
@@ -39,5 +39,30 @@ describe("invoice filters", () => {
     expect(invoiceInDates(issued, "2026-09-15", "2026-09-15")).toBe(true);
     expect(invoiceInDates(issued, "2026-09-16", "")).toBe(false);
     expect(invoiceInDates(issued, "", "2026-09-14")).toBe(false);
+  });
+});
+
+describe("year filters", () => {
+  it("a permit belongs to every year its term touches", () => {
+    const winter = { periodStart: "2026-09-01", periodEnd: "2027-03-01", year: "2026" };
+    expect(recordInYear(winter, "2026")).toBe(true);
+    expect(recordInYear(winter, "2027")).toBe(true);
+    expect(recordInYear(winter, "2025")).toBe(false);
+    expect(recordInYear(winter, "2028")).toBe(false);
+    // No expiry: every year from its start.
+    expect(recordInYear({ periodStart: "2024-05-01", periodEnd: null, year: "2024" }, "2030")).toBe(true);
+    expect(recordInYear({ periodStart: "2024-05-01", periodEnd: null, year: "2024" }, "2023")).toBe(false);
+  });
+
+  it("an application with no term uses its own year; a partial year keeps everything", () => {
+    expect(recordInYear({ year: "2026" }, "2026")).toBe(true);
+    expect(recordInYear({ year: "2026" }, "2025")).toBe(false);
+    expect(recordInYear({ year: "2026" }, "20")).toBe(true);
+    expect(recordInYear({ year: "2026" }, "")).toBe(true);
+  });
+
+  it("the invoice year shortcut is Jan 1 to Dec 31", () => {
+    expect(yearRange("2026")).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+    expect(yearRange("202")).toBeNull();
   });
 });

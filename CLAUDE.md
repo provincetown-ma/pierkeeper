@@ -344,7 +344,13 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     or withdrawn applications) — a record can be in two (an active permit with money owed is
     Active AND Pending); the page opens on Pending when anything is pending. Invoices → **Due** ·
     **Paid** · **All**, opening on Due when something is due, plus an **issued From / To** date
-    filter that narrows every tab. The rules are pure in `lib/personFilters.ts` (tested).
+    filter that narrows every tab. **Year fields** (four digits; shorter keeps everything):
+    **Permit year** keeps records whose term touches that year (`recordInYear`: a Sep 2026 –
+    Mar 2027 permit is in 2026 AND 2027, no expiry = every year from its start, an application
+    with no term uses its reference year; `HMRecord` carries the raw `periodStart`/`periodEnd`
+    for it); **Invoice year** is a shortcut that fills the From/To dates with Jan 1 – Dec 31
+    (`yearRange`), which stay visible and editable. Tab counts follow the filters. The rules are
+    pure in `lib/personFilters.ts` (tested).
     charge each line is. Tests: `people/PersonPage.{admin,personal}.test.tsx`,
     `internal/api/person_filters_e2e_test.go`.
     **The invoice follows the same pattern** in **`web/src/invoice/`**: ONE page,
