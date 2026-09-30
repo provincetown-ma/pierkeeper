@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -6,6 +6,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
+import { useAuth } from "../auth/AuthProvider";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
@@ -27,6 +28,7 @@ const dollarStrToCents = (v: string) => Math.round(parseFloat(v || "0") * 100);
 // and the convenience-fee policy. (Reports join this page in a later slice.)
 export default function AdminFinances() {
   usePageTitle("Finances");
+  const { me } = useAuth();
   const flash = useFlash();
   const fe = useFormErrors();
   const [onboarding, setOnboarding] = useState<components["schemas"]["ConnectResponse"] | null>(null);
@@ -261,15 +263,6 @@ export default function AdminFinances() {
       </Button>
     );
     if (st.readiness === "not_connected") return <ConnectForm connecting={connecting} onConnect={connect} />;
-    // The town may collect, but Stripe is not yet sending the money to the bank. Say so,
-    // or a treasurer reasonably assumes the takings are arriving.
-    const payoutsWaiting = st.canAcceptPayments && st.payoutsStatus !== "active" && (
-      <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-        You can take card payments now. Stripe is not yet sending the money to the
-        municipality's bank account, so payments collect in the municipality's Stripe
-        balance. Stripe transfers the balance once it finishes enabling payouts.
-      </p>
-    );
 
     // What Stripe still needs, in words a treasurer can act on. Stripe names each item
     // with a machine code and often repeats one task across several codes (a birth date
@@ -278,19 +271,121 @@ export default function AdminFinances() {
     // Stripe's own reason, when it gave one. This is the only explanation available of a
     // form that will not move on: we cannot read inside Stripe's iframe.
     const reasons = (st.requirements ?? []).map((r) => r.error).filter(Boolean) as string[];
-    const outstanding = tasks.length > 0 && (
-      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3">
+    // The button names the task. A question from Stripe support is not "details".
+    const onlyQuestions = tasks.length > 0 && tasks.every((t) => t.key === "inquiry");
+    const needsSomething =
+      st.readiness === "action_required" || (st.readiness === "restricted" && st.requirementsDue > 0);
+
+    // One summary: a pill and one sentence. The detail is in the checklist below it.
+    const summary = (() => {
+      switch (st.readiness) {
+        case "action_required":
+          return {
+            pill: { label: "Action needed", cls: "bg-amber-100 text-amber-800" },
+            text: st.canAcceptPayments
+              ? "Payments are active, but Stripe needs additional information from the municipality."
+              : "Stripe needs more information before the municipality can accept and receive payments.",
+          };
+        case "pending":
+          return {
+            pill: { label: "Checking", cls: "bg-sky-100 text-sky-800" },
+            text: "Stripe is checking the municipality's details. This usually takes a few minutes, and can take longer. Nothing is needed from you. Payments start once Stripe finishes.",
+          };
+        case "restricted":
+          return st.canAcceptPayments
+            ? { pill: { label: "Payouts on hold", cls: "bg-amber-100 text-amber-800" }, text: "Card payments work. Stripe has not enabled payouts to the municipality's bank account yet." }
+            : st.requirementsDue === 0
+              ? { pill: { label: "Stopped", cls: "bg-red-100 text-red-700" }, text: "Stripe has stopped card payments for this municipality, and has not asked for anything further. Contact Stripe support to find out why." }
+              : { pill: { label: "Stopped", cls: "bg-red-100 text-red-700" }, text: "Stripe has stopped card payments or payouts until it gets what it asks for below." };
+        case "unsupported":
+          return { pill: { label: "Not supported", cls: "bg-red-100 text-red-700" }, text: "Stripe can't support this account's current business or country details. Contact Stripe support." };
+        case "closed":
+          return { pill: { label: "Closed", cls: "bg-red-100 text-red-700" }, text: "This Stripe account is closed and can't accept payments." };
+        case "ready":
+          return { pill: { label: "Ready", cls: "bg-emerald-100 text-emerald-800" }, text: "Ready to accept payments ✓" };
+        default:
+          return { pill: null, text: "Stripe account status is temporarily unavailable. Try again shortly." };
+      }
+    })();
+
+    // The checklist: each thing the municipality relies on, with its state. Only the task
+    // box below asks for action, so nothing here competes with it.
+    type Tone = "ok" | "wait" | "stop";
+    const TONE: Record<Tone, string> = { ok: "text-emerald-700", wait: "text-amber-700", stop: "text-red-700" };
+    const ICON: Record<Tone, string> = { ok: "✓", wait: "…", stop: "✕" };
+    const row = (label: string, tone: Tone, state: string, note?: ReactNode, action?: ReactNode) => (
+      <li key={label} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-slate-800">{label}</p>
+          {note && <p className="text-xs text-slate-500">{note}</p>}
+        </div>
+        <div className="flex items-center gap-3">
+          {action}
+          <span className={`text-sm font-medium ${TONE[tone]}`}>
+            <span aria-hidden="true">{ICON[tone]} </span>
+            {state}
+          </span>
+        </div>
+      </li>
+    );
+    const cardRow = st.canAcceptPayments
+      ? row("Card payments", "ok", "Active")
+      : st.cardPaymentsStatus === "pending"
+        ? row("Card payments", "wait", "Stripe is reviewing")
+        : row("Card payments", "stop", "Not active");
+    // The town may collect, but Stripe is not yet sending the money to the bank. Say so,
+    // or a treasurer reasonably assumes the takings are arriving.
+    const payoutRow =
+      st.payoutsStatus === "active"
+        ? row("Payouts to the municipality's bank", "ok", "Active")
+        : row(
+            "Payouts to the municipality's bank",
+            "wait",
+            "Not yet",
+            st.canAcceptPayments
+              ? "Stripe is not yet sending the money to the municipality's bank account. Payments collect in the municipality's Stripe balance until Stripe enables payouts."
+              : undefined,
+          );
+    // Bank (ACH) payments are an extra beside cards. They never change the card readiness.
+    const enableBank = (
+      <Button type="button" size="sm" variant="secondary" onClick={() => void requestBankPayments()} disabled={requestingBank}>
+        {requestingBank ? "Requesting…" : "Enable bank payments"}
+      </Button>
+    );
+    const bankRow =
+      st.bankPaymentsStatus === "active" && st.bankMethodEnabled
+        ? row("Bank payments (ACH)", "ok", "Active", "Boaters can pay by bank ✓")
+        : st.bankPaymentsStatus === "active"
+          ? // Stripe approved bank payments, but the municipality's own Stripe settings have the
+            // method off, so Stripe would refuse every bank payment.
+            row("Bank payments (ACH)", "wait", "Turned off", "Bank payments are approved, but they are turned off in the municipality's Stripe settings.", enableBank)
+          : st.bankPaymentsStatus === "pending"
+            ? row("Bank payments (ACH)", "wait", "In review", "Stripe is reviewing bank payments. Nothing is needed from you.")
+            : st.bankPaymentsStatus === "restricted"
+              ? row("Bank payments (ACH)", "wait", "Needs information", "Stripe needs more information before boaters can pay by bank.")
+              : st.bankPaymentsStatus === "unsupported"
+                ? row("Bank payments (ACH)", "stop", "Not available", "Stripe can't offer bank payments for this account.")
+                : row("Bank payments (ACH)", "wait", "Off", "Let boaters pay by bank transfer, with a lower fee than a card.", enableBank);
+
+    // The one task, with its button INSIDE it: the button is there only while Stripe needs
+    // something, and it is named after what Stripe needs.
+    const taskBox = needsSomething && (
+      <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-3">
         <p className="text-sm font-semibold text-amber-900">
-          Stripe still needs {tasks.length === 1 ? "one thing" : `${tasks.length} things`} from the municipality
+          {tasks.length === 0
+            ? "Stripe needs more information from the municipality"
+            : `Stripe still needs ${tasks.length === 1 ? "one thing" : `${tasks.length} things`} from the municipality`}
         </p>
-        <ul className="space-y-2">
-          {tasks.map((t) => (
-            <li key={t.key} className="text-sm text-amber-900">
-              <span className="font-medium">{t.label}</span>
-              {t.hint && <span className="block text-xs text-amber-800">{t.hint}</span>}
-            </li>
-          ))}
-        </ul>
+        {tasks.length > 0 && (
+          <ul className="space-y-2">
+            {tasks.map((t) => (
+              <li key={t.key} className="text-sm text-amber-900">
+                <span className="font-medium">{t.label}</span>
+                {t.hint && <span className="block text-xs text-amber-800">{t.hint}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
         {reasons.length > 0 && (
           <div className="text-xs text-amber-900">
             <p className="font-medium">Stripe says:</p>
@@ -299,128 +394,58 @@ export default function AdminFinances() {
             </ul>
           </div>
         )}
+        {onboardingButton(onlyQuestions ? "Answer Stripe's question" : "Give Stripe the missing details")}
         <p className="text-xs text-amber-800">
-          Enter these in the Stripe form on this page. If the form will not move on, one of
-          these items is the reason.
+          This opens Stripe's secure form on this page. If the form will not move on, one of these items is the reason.
         </p>
       </div>
     );
 
-    // Offered in every connected state. A municipality that cannot finish onboarding is
-    // exactly the one that needs to start again.
-    const startOver = (
-      <p className="text-xs text-slate-500 pt-2">
-        Connected with the wrong email address?{" "}
-        <button type="button" className="underline" onClick={() => void disconnect()}>
-          Disconnect and start over
-        </button>
-      </p>
-    );
-    // Every branch below is a connected state, so each one offers the repair.
-    const content = (() => {
-    if (st.readiness === "action_required")
-      return (
-        <div className="space-y-3">
-          <p className="text-sm text-amber-700">
-            {st.canAcceptPayments
-              ? "Payments are active, but Stripe needs additional information from the municipality."
-              : "Stripe needs more information before the municipality can accept and receive payments."}
-          </p>
-          {onboardingButton("Provide Stripe details")}
-        </div>
-      );
-    if (st.readiness === "pending")
-      return (
-        <p className="text-sm text-amber-700">
-          Stripe is checking the municipality's details. This usually takes a few minutes,
-          and can take longer. Nothing is needed from you. Payments start once Stripe
-          finishes.
-        </p>
-      );
-    if (st.readiness === "restricted")
-      // With nothing outstanding there is no form to fill in, so do not send the
-      // administrator looking for one.
-      return st.canAcceptPayments ? (
-        // Only payouts are held. The collecting side works, so this is not an alarm.
-        <p className="text-sm text-amber-700">
-          Stripe has not enabled payouts to the municipality's bank account yet. Card
-          payments work, and the money is held in the municipality's Stripe balance.
-        </p>
-      ) : st.requirementsDue === 0 ? (
-        <div className="space-y-3">
-          <p className="text-sm text-red-700">
-            Stripe has stopped card payments for this municipality, and has not asked for
-            anything further. Contact Stripe support to find out why.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <p className="text-sm text-red-700">Stripe has stopped card payments or payouts. Provide what Stripe asks for below.</p>
-          {onboardingButton("Continue Stripe setup")}
-        </div>
-      );
-    if (st.readiness === "unsupported")
-      return <p className="text-sm text-red-700">Stripe can't support this account's current business or country details. Contact Stripe support.</p>;
-    if (st.readiness === "closed")
-      return <p className="text-sm text-red-700">This Stripe account is closed and can't accept payments.</p>;
-    if (st.readiness === "ready")
-      return (
-        <div className="space-y-3">
-          <p className="text-sm text-emerald-700 font-medium">Ready to accept payments ✓</p>
-          {st.futureRequirementsDue > 0 && (
-            <>
-              <p className="text-sm text-amber-700">Stripe will need additional information in the future. Review it before it becomes due.</p>
-              {onboardingButton("Review future Stripe requirements")}
-            </>
-          )}
-        </div>
-      );
-    return <p className="text-sm text-slate-500">Stripe account status is temporarily unavailable. Try again shortly.</p>;
-    })();
-    // Bank (ACH) payments are an extra beside cards. They never change the card
-    // readiness above.
-    const bankLine = st.readiness !== "closed" && (
-      <div className="rounded-lg border border-slate-200 p-3 space-y-2">
-        <p className="text-sm font-medium text-slate-800">Bank payments (ACH)</p>
-        {st.bankPaymentsStatus === "active" && st.bankMethodEnabled ? (
-          <p className="text-sm text-emerald-700">Boaters can pay by bank ✓</p>
-        ) : st.bankPaymentsStatus === "active" ? (
-          // Stripe approved bank payments, but the municipality's own Stripe settings have
-          // the method off, so Stripe would refuse every bank payment.
-          <>
-            <p className="text-sm text-amber-700">
-              Bank payments are approved, but they are turned off in the municipality's Stripe
-              settings. Press Enable bank payments to turn them on.
-            </p>
-            <Button type="button" onClick={() => void requestBankPayments()} disabled={requestingBank}>
-              {requestingBank ? "Requesting…" : "Enable bank payments"}
-            </Button>
-          </>
-        ) : st.bankPaymentsStatus === "pending" ? (
-          <p className="text-sm text-amber-700">Stripe is reviewing bank payments. Nothing is needed from you.</p>
-        ) : st.bankPaymentsStatus === "restricted" ? (
-          <p className="text-sm text-amber-700">
-            Stripe needs more information before boaters can pay by bank.
-          </p>
-        ) : st.bankPaymentsStatus === "unsupported" ? (
-          <p className="text-sm text-red-700">Stripe can't offer bank payments for this account.</p>
-        ) : (
-          <Button type="button" onClick={() => void requestBankPayments()} disabled={requestingBank}>
-            {requestingBank ? "Requesting…" : "Enable bank payments"}
-          </Button>
-        )}
-        <p className="text-xs text-slate-500">
-          Bank payments also need "US bank account" turned on in the platform's Stripe Dashboard.
-        </p>
+    // Early notice, not a task: a secondary button, not the page's main action.
+    const future = st.readiness === "ready" && st.futureRequirementsDue > 0 && (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3">
+        <p className="text-sm text-slate-600">Stripe will need additional information in the future. Review it before it becomes due.</p>
+        <Button type="button" size="sm" variant="secondary" onClick={() => void connect()} disabled={connecting}>
+          {connecting ? "Starting…" : "Review future Stripe requirements"}
+        </Button>
       </div>
     );
+
     return (
-      <div className="space-y-3">
-        {content}
-        {bankLine}
-        {payoutsWaiting}
-        {outstanding}
-        {startOver}
+      <div className="space-y-4">
+        <div className="flex items-start gap-3">
+          {summary.pill && (
+            <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${summary.pill.cls}`}>{summary.pill.label}</span>
+          )}
+          <p className="text-sm text-slate-700">{summary.text}</p>
+        </div>
+
+        {st.readiness !== "closed" && (
+          <ul className="divide-y rounded-lg border border-slate-200 px-3" aria-label="Payment setup">
+            {cardRow}
+            {bankRow}
+            {payoutRow}
+          </ul>
+        )}
+
+        {taskBox}
+        {future}
+
+        {/* An operator note: only the platform can act on it. */}
+        {me?.isPlatformAdmin && st.readiness !== "closed" && (
+          <p className="text-xs text-slate-500">
+            Platform note: bank payments also need "US bank account" turned on in the platform's Stripe Dashboard.
+          </p>
+        )}
+
+        {/* Offered in every connected state. A municipality that cannot finish onboarding
+            is exactly the one that needs to start again. */}
+        <p className="text-xs text-slate-500">
+          Connected with the wrong email address?{" "}
+          <button type="button" className="underline" onClick={() => void disconnect()}>
+            Disconnect and start over
+          </button>
+        </p>
       </div>
     );
   };

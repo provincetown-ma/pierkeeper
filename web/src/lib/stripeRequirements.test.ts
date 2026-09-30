@@ -58,4 +58,10 @@ describe("friendlyRequirements", () => {
     expect(friendlyRequirement(undefined as unknown as string).label).toBe("Information Stripe has not named");
     expect(friendlyRequirements(undefined as unknown as string[])).toEqual([]);
   });
+
+  it("reads a question from Stripe support as a task, not a code", () => {
+    const r = friendlyRequirement("inquiry.other_business_inquiry");
+    expect(r.label).toBe("Answer a question from Stripe");
+    expect(r.key).toBe("inquiry");
+  });
 });

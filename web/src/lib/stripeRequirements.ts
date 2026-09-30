@@ -52,6 +52,16 @@ const KNOWN: Record<string, FriendlyRequirement> = {
 // Codes that share a prefix and describe one task.
 const GROUPS: Array<{ prefix: string; item: FriendlyRequirement }> = [
   {
+    // Stripe support opened a question about the business (Accounts v2 names these
+    // "inquiry.…", e.g. inquiry.other_business_inquiry). It is answered in Stripe's form.
+    prefix: "inquiry",
+    item: {
+      key: "inquiry",
+      label: "Answer a question from Stripe",
+      hint: "Stripe's team asked about the municipality's business. Open Stripe's form to read the question and answer it.",
+    },
+  },
+  {
     prefix: "identity.attestations.terms_of_service",
     item: { key: "tos", label: "Acceptance of Stripe's terms", hint: "Stripe records this when the representative accepts the terms in the form." },
   },

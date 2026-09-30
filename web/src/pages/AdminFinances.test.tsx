@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminFinances from "./AdminFinances";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, within, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { useAuth } from "../auth/AuthProvider";
 
@@ -212,7 +212,35 @@ describe("AdminFinances", () => {
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
     expect(await screen.findByText(/payments are active, but stripe needs additional information/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /provide stripe details/i })).toBeInTheDocument();
+    expect(screen.getByText("Action needed")).toBeInTheDocument();
+    // The one main action sits in the task box, named after the task.
+    expect(screen.getByRole("button", { name: "Give Stripe the missing details" })).toBeInTheDocument();
+  });
+
+  it("names the button after a question from Stripe, and says what the question is", async () => {
+    useHandlers({
+      status: {
+        ...statusReady,
+        readiness: "action_required",
+        requirementsDue: 1,
+        requirements: [{ description: "inquiry.other_business_inquiry" }],
+      },
+    });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    expect(await screen.findByText("Answer a question from Stripe")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer Stripe's question" })).toBeInTheDocument();
+    expect(screen.queryByText(/Inquiry other business inquiry/i)).toBeNull();
+  });
+
+  it("offers no main action once nothing is due, and states each part of the setup", async () => {
+    useHandlers({ status: statusReady });
+    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const setup = await screen.findByRole("list", { name: "Payment setup" });
+    expect(within(setup).getByText("Card payments")).toBeInTheDocument();
+    expect(within(setup).getByText("Payouts to the municipality's bank")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /missing details|stripe's question/i })).toBeNull();
+    // The platform note is an operator's concern, not the municipality's.
+    expect(screen.queryByText(/platform's stripe dashboard/i)).toBeNull();
   });
 
   it("offers a hosted flow for future requirements without disabling payments", async () => {
@@ -236,7 +264,7 @@ describe("AdminFinances", () => {
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
     expect(await screen.findByText(/stripe is checking/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /resume|provide/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /resume|provide|missing details/i })).toBeNull();
   });
 
   it("adds a GL code via the inline add row", async () => {
@@ -378,7 +406,7 @@ describe("AdminFinances", () => {
     // that our own readiness summary doesn't spell out.
     useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "action_required" } });
     const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
-    await user.click(await screen.findByRole("button", { name: /provide stripe details/i }));
+    await user.click(await screen.findByRole("button", { name: "Give Stripe the missing details" }));
     expect(await screen.findByText("Stripe notifications")).toBeInTheDocument();
   });
 
@@ -551,7 +579,6 @@ describe("AdminFinances", () => {
     const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
     expect(await screen.findByText(/bank payments \(ach\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/us bank account.*platform's stripe dashboard/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /enable bank payments/i }));
 
     await waitFor(() => expect(posted).toBe(1));

@@ -2762,6 +2762,17 @@ Cart/instant purchase and reports remain future work.
     `Stripe-Signature: t=<unix>,v1=<hex>`. An unknown account or id is fine — the handler
     200-acks it deliberately so Stripe does not retry-storm. Failures are visible as
     `api: req=… POST /api/v1/webhooks/stripe -> 401` in the deploy logs (`logRefusals`).
+- **Web — the Online payments card (`AdminFinances`, `statusLine`):** a **status pill** (Ready /
+  Action needed / Checking / Payouts on hold / Stopped / Closed) + one summary sentence, then a
+  **"Payment setup" checklist** (Card payments · Bank payments (ACH) · Payouts to the
+  municipality's bank, each with its state; "Enable bank payments" is a small inline button on
+  its row), then — ONLY while Stripe needs something (`action_required`, or `restricted` with
+  requirements due) — **one task box with the page's one main button inside it, named after the
+  task**: "Answer Stripe's question" when every item is a Stripe support inquiry
+  (`inquiry.…` → "Answer a question from Stripe" in `stripeRequirements.ts`), else "Give Stripe
+  the missing details". No main button in any other state (future requirements get a secondary
+  "Review future Stripe requirements"). The "US bank account in the platform's Stripe Dashboard"
+  note is an operator's concern and shows to a platform admin only.
 - **Web:** **`/admin/finances`** ("Finances", Setup nav group) — Stripe connection status/CTA
   (Connect → embedded `BankOnboarding`; action-required/review/restricted/closed states; "Ready to
   accept payments"), the GL registry
