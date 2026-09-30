@@ -139,6 +139,9 @@ describe("PermitRecord — personal view", () => {
       http.get("*/api/v1/permits/view/KAYAK-1", () => HttpResponse.json(view)),
       http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
       http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json([])),
+      http.get("*/api/v1/invoices/inv-5", () =>
+        HttpResponse.json({ id: "inv-5", reference: "2026-0005", status: "open", memo: "", issuedAt: "2026-01-01T00:00:00Z", totalCents: 12000, balanceCents: 12000, payable: true, payments: [] }),
+      ),
     );
     const { user } = renderWithProviders(<></>, {
       route: "/permits/KAYAK-1",
@@ -147,8 +150,12 @@ describe("PermitRecord — personal view", () => {
         { path: "/invoices/:id", element: <InvoiceStateProbe /> },
       ],
     });
-    const link = await screen.findByRole("link", { name: "Open the invoice to pay online" });
+    // The fee can be paid in place (below the charges), or from its invoice.
+    const link = await screen.findByRole("link", { name: "open the invoice" });
     expect(link).toHaveAttribute("href", "/invoices/inv-5");
+    // And it can be paid right in the Cost section: whole or part.
+    expect(await screen.findByRole("button", { name: "Pay $120.00 online" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Amount to pay now" })).toBeInTheDocument();
     await user.click(link);
     expect(await screen.findByText("Invoice from /permits/KAYAK-1")).toBeInTheDocument();
   });

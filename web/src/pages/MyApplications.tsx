@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../auth/csrf";
@@ -10,6 +10,7 @@ import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
 import { RecordThread } from "../record/RecordThread";
 import { RecordCard } from "../ui/RecordCard";
+import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
 import { myApplicationRecord, myPermitRecord, type MyRecord } from "../lib/myRecords";
 import type { components } from "@harbor/core";
 
@@ -146,47 +147,42 @@ export default function MyApplications() {
               <section className="mb-8">
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">In progress</h2>
                 <ul className="space-y-3">
-                  {pending.map((a) => {
-                    const mr = myApplicationRecord(a, chargesForApp(a.id));
-                    return (
-                      <RecordCard
-                        key={a.id}
-                        record={mr.record}
-                        brand={brand}
-                        mode="personal"
-                        needsAction={mr.needsAction}
-                        actions={
-                          <>
-                            {a.status === "offered" && (
-                              <>
-                                <button onClick={() => void respondOffer(a, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
-                                <button onClick={() => void respondOffer(a, "stay")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
-                                <button onClick={() => void respondOffer(a, "leave")} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
-                              </>
-                            )}
-                            {a.status === "proposed" && (
-                              <>
-                                <button onClick={() => void respond(a.id, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
-                                <button onClick={() => void respond(a.id, "decline")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline</button>
-                              </>
-                            )}
-                            <PayButton mr={mr} brand={brand} />
-                          </>
-                        }
-                        footer={
-                          <RecordThread
-                            applicationId={a.id}
-                            emphasize={a.status === "awaiting_applicant"}
-                            onPosted={() => void load()}
-                          />
-                        }
-                      >
-                        {a.status === "proposed" && coords(a.proposedPoint) && (
-                          <p className="mt-1 text-sm text-slate-500">Proposed location: {coords(a.proposedPoint)}</p>
-                        )}
-                      </RecordCard>
-                    );
-                  })}
+                  {pending.map((a) => (
+                    <MyCard
+                      key={a.id}
+                      mr={myApplicationRecord(a, chargesForApp(a.id))}
+                      brand={brand}
+                      onPaid={load}
+                      actions={
+                        <>
+                          {a.status === "offered" && (
+                            <>
+                              <button onClick={() => void respondOffer(a, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
+                              <button onClick={() => void respondOffer(a, "stay")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline (stay on the list)</button>
+                              <button onClick={() => void respondOffer(a, "leave")} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600">Decline (remove me)</button>
+                            </>
+                          )}
+                          {a.status === "proposed" && (
+                            <>
+                              <button onClick={() => void respond(a.id, "accept")} className="rounded-lg px-3 py-1.5 text-white text-sm font-medium" style={{ background: brand }}>Accept</button>
+                              <button onClick={() => void respond(a.id, "decline")} className="rounded-lg border px-3 py-1.5 text-sm text-slate-600">Decline</button>
+                            </>
+                          )}
+                        </>
+                      }
+                      thread={
+                        <RecordThread
+                          applicationId={a.id}
+                          emphasize={a.status === "awaiting_applicant"}
+                          onPosted={() => void load()}
+                        />
+                      }
+                    >
+                      {a.status === "proposed" && coords(a.proposedPoint) && (
+                        <p className="mt-1 text-sm text-slate-500">Proposed location: {coords(a.proposedPoint)}</p>
+                      )}
+                    </MyCard>
+                  ))}
                 </ul>
               </section>
             )}
@@ -195,19 +191,9 @@ export default function MyApplications() {
               <section key={status} className="mb-8">
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">{label} permits</h2>
                 <ul className="space-y-3">
-                  {items.map((p) => {
-                    const mr = myPermitRecord(p, chargesForPermit(p.id));
-                    return (
-                      <RecordCard
-                        key={p.id}
-                        record={mr.record}
-                        brand={brand}
-                        mode="personal"
-                        needsAction={mr.needsAction}
-                        actions={mr.payInvoiceId ? <PayButton mr={mr} brand={brand} /> : undefined}
-                      />
-                    );
-                  })}
+                  {items.map((p) => (
+                    <MyCard key={p.id} mr={myPermitRecord(p, chargesForPermit(p.id))} brand={brand} onPaid={load} />
+                  ))}
                 </ul>
               </section>
             ))}
@@ -255,19 +241,67 @@ function permitGroups(permits: Permit[]): { status: string; label: string; items
   }));
 }
 
-// PayButton opens the record's invoice to pay what is owed. The invoice page offers a way back.
-function PayButton({ mr, brand }: { mr: MyRecord; brand: string }) {
+// MyCard is one of the person's records on My permits: the shared RecordCard in personal mode,
+// plus the way to pay. "Pay $X" opens the shared payment panel INSIDE the card (whole or part,
+// card or bank), so paying never leaves the page. The panel stays open after a payment settles,
+// so the result stays on screen until the payer closes it.
+function MyCard({
+  mr,
+  brand,
+  onPaid,
+  actions,
+  thread,
+  children,
+}: {
+  mr: MyRecord;
+  brand: string;
+  onPaid: () => void | Promise<void>;
+  actions?: ReactNode;
+  thread?: ReactNode;
+  children?: ReactNode;
+}) {
   const location = useLocation();
-  if (!mr.payInvoiceId || mr.record.balanceCents <= 0) return null;
+  // The invoice being paid; kept after it is settled so the result stays visible.
+  const [paying, setPaying] = useState<string | null>(null);
+  const canPay = !!mr.payInvoiceId && mr.record.balanceCents > 0;
   return (
-    <Link
-      to={`/invoices/${mr.payInvoiceId}`}
-      state={{ from: location.pathname + location.search }}
-      className="rounded-lg px-3 py-1.5 text-sm font-medium text-white"
-      style={{ background: brand }}
+    <RecordCard
+      record={mr.record}
+      brand={brand}
+      mode="personal"
+      needsAction={mr.needsAction}
+      actions={
+        <>
+          {actions}
+          {(canPay || paying) && (
+            <button
+              type="button"
+              aria-expanded={!!paying}
+              onClick={() => setPaying((cur) => (cur ? null : (mr.payInvoiceId ?? null)))}
+              className={paying ? "rounded-lg border px-3 py-1.5 text-sm text-slate-600" : "rounded-lg px-3 py-1.5 text-sm font-medium text-white"}
+              style={paying ? undefined : { background: brand }}
+            >
+              {paying ? "Close payment" : `Pay ${money(mr.record.balanceCents)}`}
+            </button>
+          )}
+        </>
+      }
+      footer={
+        <>
+          {paying && (
+            <div className="mt-3">
+              <InvoicePayPanel invoiceId={paying} returnTo={location.pathname + location.search} onChanged={onPaid} />
+              <Link to={`/invoices/${paying}`} state={{ from: location.pathname + location.search }} className="mt-2 inline-block text-xs underline text-slate-500">
+                Open the full invoice
+              </Link>
+            </div>
+          )}
+          {thread}
+        </>
+      }
     >
-      Pay {money(mr.record.balanceCents)}
-    </Link>
+      {children}
+    </RecordCard>
   );
 }
 

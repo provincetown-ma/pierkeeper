@@ -237,8 +237,8 @@ describe("InvoicePage", () => {
       path: "/invoices/:id",
       state: { from: "/permits/P-7" },
     });
-    await user.click(await screen.findByRole("button", { name: /pay part of the balance instead/i }));
-    await user.type(screen.getByRole("textbox", { name: "Amount to pay now" }), "34.28");
+    // Paying part of it is visible from the start, beside paying it all.
+    await user.type(await screen.findByRole("textbox", { name: "Amount to pay now" }), "34.28");
     await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
     await user.click(await screen.findByRole("radio", { name: /pay by bank/i }));
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
@@ -293,8 +293,7 @@ describe("InvoicePage", () => {
       }),
     );
     const { user } = renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
-    await user.click(await screen.findByRole("button", { name: /pay part of the balance instead/i }));
-    const amount = screen.getByRole("textbox", { name: "Amount to pay now" });
+    const amount = await screen.findByRole("textbox", { name: "Amount to pay now" });
     await user.type(amount, "500");
     await user.click(screen.getByRole("button", { name: "Pay this amount online" }));
     expect(await screen.findByText("That is more than the invoice owes.")).toBeInTheDocument();

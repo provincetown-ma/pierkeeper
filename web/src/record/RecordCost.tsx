@@ -8,6 +8,7 @@ import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel, periodLabel } from "../lib/format";
 import { osmStyle } from "../map/basemap";
 import { ChargeStatusBadge } from "../pages/MyApplications";
+import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
 
 type PermitView = components["schemas"]["PermitView"];
 type Charge = components["schemas"]["Charge"];
@@ -43,8 +44,16 @@ const BALANCE_COLOR: Record<PayState, string> = {
 };
 
 // RecordCost is what the permit costs and what the holder has paid, owes, or had refunded.
-export function RecordCost({ view, brand }: { view: PermitView; brand: string }) {
+export function RecordCost({ view, brand, onPaid }: { view: PermitView; brand: string; onPaid?: () => void | Promise<void> }) {
   const location = useLocation();
+  // Every invoice with money owed on this permit. The list is kept once a panel opens, so a
+  // payment's result stays on screen after the reload clears the balance.
+  const owedNow = [...new Set((view.charges ?? []).filter((c) => c.status === "owed" && c.invoiceId).map((c) => c.invoiceId as string))];
+  const [owedInvoices, setOwedInvoices] = useState<string[]>(owedNow);
+  const owedKey = owedNow.join(",");
+  useEffect(() => {
+    setOwedInvoices((cur) => [...new Set([...cur, ...(owedKey ? owedKey.split(",") : [])])]);
+  }, [owedKey]);
   const granted = view.phase === "granted";
   const charges = view.charges ?? [];
   // Fall back to "unbilled" only when the server sent no state: a record with no charges
@@ -115,6 +124,7 @@ export function RecordCost({ view, brand }: { view: PermitView; brand: string })
                   <div className="mt-1 text-xs text-slate-500">
                     {c.invoiceId ? (
                       <>
+                        Pay it below, or{" "}
                         {/* The invoice offers a way back to this permit. */}
                         <Link
                           to={`/invoices/${c.invoiceId}`}
@@ -122,9 +132,9 @@ export function RecordCost({ view, brand }: { view: PermitView; brand: string })
                           className="font-medium underline"
                           style={{ color: brand }}
                         >
-                          Open the invoice to pay online
+                          open the invoice
                         </Link>
-                        , or pay your harbormaster directly.
+                        .
                       </>
                     ) : (
                       "Pay your harbormaster directly (check or cash); they'll mark it paid."
@@ -140,6 +150,14 @@ export function RecordCost({ view, brand }: { view: PermitView; brand: string })
               </li>
             ))}
           </ul>
+        )}
+        {/* Pay in place: one panel per invoice that still has money owed on this permit. */}
+        {owedInvoices.length > 0 && (
+          <div className="space-y-3 border-t p-4">
+            {owedInvoices.map((id) => (
+              <InvoicePayPanel key={id} invoiceId={id} returnTo={location.pathname + location.search} onChanged={onPaid} />
+            ))}
+          </div>
         )}
       </div>
     </section>

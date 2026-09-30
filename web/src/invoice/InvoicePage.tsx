@@ -4,19 +4,13 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { dollarsToCents, money, paymentMethodLabel } from "../lib/format";
+import { money, paymentMethodLabel } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
-import { Button } from "../ui/Button";
-import { useFlash } from "../flash/FlashProvider";
-import { InvoicePayment } from "../ui/InvoicePayment";
-import { PaymentMethodChooser, type PaymentMethod } from "../ui/PaymentMethodChooser";
-import { serverMessage } from "../lib/apiCall";
 import { ChargeStatusBadge } from "../pages/MyApplications";
 import { Card } from "../ui/Card";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";
 import { InvoiceAdminActions } from "./InvoiceAdminActions";
-import { CheckoutResult } from "../ui/CheckoutResult";
-import { useCheckoutStatus } from "../lib/useCheckoutStatus";
+import { InvoicePayPanel } from "./InvoicePayPanel";
 import { backLabel, fromState } from "../lib/checkoutReturn";
 import { useAuth } from "../auth/AuthProvider";
 import { actionItemsChanged } from "../nav/useActionItems";
@@ -38,25 +32,12 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
   const activeInvoiceId = useRef(id);
   activeInvoiceId.current = id;
   const brand = useBrand();
-  const flash = useFlash();
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const [checkout, setCheckout] = useState<components["schemas"]["CheckoutStart"] | null>(null);
-  // Part-payment: a fisherman may pay the permit off in parts. Blank = the whole balance.
-  const [partOpen, setPartOpen] = useState(false);
-  const [partDollars, setPartDollars] = useState("");
-  // The payer chooses card or bank, with each fee shown, before the Stripe form opens.
-  // choosing holds the amount being priced (undefined = the whole balance).
-  const [choosing, setChoosing] = useState<{ amountCents?: number } | null>(null);
-  const [method, setMethod] = useState<PaymentMethod | undefined>(undefined);
   // The page the payer came from (the permit page, My permits), passed as link state.
   const location = useLocation();
   const from = fromState(location.state);
-  // A payment made in the page: the result shows here until the payer dismisses it.
-  const [resultSession, setResultSession] = useState<string | null>(null);
-  const result = useCheckoutStatus(resultSession);
   const { me } = useAuth();
   const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
   const othersInvoice =
@@ -65,10 +46,6 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
   useEffect(() => {
     if (!id) return;
     let active = true;
-    setCheckout(null);
-    setChoosing(null);
-    setMethod(undefined);
-    setResultSession(null);
     setLoaded(false);
     setNotFound(false);
     void api.GET("/invoices/{id}", { params: { path: { id } } }).then(({ data, response }) => {
@@ -93,60 +70,7 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
     }
   }, [id]);
 
-  // Reload the invoice once the payment result is known.
-  const outcome = result.outcome;
-  useEffect(() => {
-    if (outcome === "idle" || outcome === "checking") return;
-    void refresh();
-  }, [outcome, refresh]);
-
-  async function cancelPayment() {
-    if (!id) return;
-    const { error, response } = await api.POST("/checkout/cancel", { body: { invoiceId: id } });
-    if (activeInvoiceId.current !== id) return;
-    if (!response.ok) {
-      flash.error(serverMessage(error) ?? "We couldn't confirm that cancellation. Refresh the invoice before you try again.");
-      return;
-    }
-    setCheckout(null);
-    setChoosing(null);
-    flash.info("Payment canceled. Nothing was charged.");
-  }
-
-  function paymentDone(sessionId: string) {
-    setCheckout(null);
-    setChoosing(null);
-    setPartOpen(false);
-    setPartDollars("");
-    setResultSession(sessionId);
-  }
-
   const lines = (invoice?.charges ?? []).filter((c) => c.status !== "void" || invoice?.status === "void");
-
-  async function payOnline(chosen: PaymentMethod, amountCents?: number) {
-    if (!id || paying) return;
-    setPaying(true);
-    try {
-      const { data, error, response } = await api.POST("/invoices/{id}/checkout", {
-        params: { path: { id } },
-        body: amountCents ? { method: chosen, amountCents } : { method: chosen },
-      });
-      if (activeInvoiceId.current !== id) return;
-      if (response.status === 400) {
-        flash.error(serverMessage(error) ?? "Check the amount and try again.");
-        return;
-      }
-      if (response.status === 409) {
-        flash.error(serverMessage(error) ?? "This invoice can't start a payment right now. Refresh it to check its payment status.");
-        return;
-      }
-      if (!response.ok || !data?.clientSecret || !data.publishableKey) throw new Error("unavailable");
-      setMethod(chosen);
-      setCheckout(data);
-    } catch {
-      flash.error("Couldn't start the payment. Please try again.");
-    } finally { setPaying(false); }
-  }
 
   return (
     <PageShell
@@ -200,21 +124,6 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
             </div>
           </div>
           <div className="p-6 space-y-4">
-            {resultSession && result.outcome !== "idle" && (
-              <div role="status" aria-label="Payment result" className="flex items-start justify-between gap-3 rounded-lg border bg-slate-50 p-4 text-sm">
-                <div className="space-y-1">
-                  <CheckoutResult outcome={result.outcome} amountCents={result.amountCents} />
-                </div>
-                <button
-                  type="button"
-                  aria-label="Dismiss"
-                  className="shrink-0 rounded px-2 text-lg leading-none text-slate-500 hover:text-slate-800"
-                  onClick={() => setResultSession(null)}
-                >
-                  ×
-                </button>
-              </div>
-            )}
             {invoice.memo && <p className="text-sm text-slate-600">{invoice.memo}</p>}
             <ul className="divide-y">
               {lines.map((c) => (
@@ -236,96 +145,20 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
               <span className="font-semibold text-slate-800">Total</span>
               <span className="font-semibold tabular-nums">{money(invoice.totalCents)}</span>
             </div>
-            {/* A bank payment takes days to clear. Say so, so the holder knows the
-                payment is on its way. */}
-            {(invoice.payments ?? [])
-              .filter((p) => p.status === "processing")
-              .map((p) => (
-                <p key={p.id} role="status" className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
-                  Bank payment clearing — started {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : "recently"}. Usually up
-                  to 4 business days.
-                </p>
-              ))}
             {invoice.status === "void" ? (
               <p className="text-sm text-slate-500">This invoice was voided — nothing is due.</p>
-            ) : invoice.balanceCents > 0 ? (
-              <div className="space-y-3">
-                {checkout && id ? (
-                  <div className="space-y-2">
-                    {/* The server restarts the attempt when the payer picks a different method. */}
-                    <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setCheckout(null)}>
-                      Change payment method
-                    </button>
-                    <InvoicePayment
-                      key={checkout.sessionId}
-                      session={checkout}
-                      returnTo={from ?? `/invoices/${id}`}
-                      onDone={paymentDone}
-                      onCancel={cancelPayment}
-                    />
-                  </div>
-                ) : invoice.payable && id && !asAdmin && (
-                  <div className="space-y-2">
-                    <Button type="button" className="w-full" onClick={() => setChoosing({})} disabled={paying}>
-                      {`Pay ${money(invoice.balanceCents)} online`}
-                    </Button>
-                    {!partOpen ? (
-                      <button type="button" className="text-sm underline" style={{ color: brand }} onClick={() => setPartOpen(true)}>
-                        Pay part of the balance instead
-                      </button>
-                    ) : (
-                      <form
-                        className="flex flex-wrap items-end gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const cents = dollarsToCents(partDollars || "0");
-                          if (!cents || Number.isNaN(cents)) return;
-                          setChoosing({ amountCents: cents });
-                        }}
-                      >
-                        <label className="text-sm text-slate-600">
-                          <span className="block mb-1">Amount to pay now</span>
-                          <input
-                            className="w-32 rounded border border-slate-300 px-2 py-1.5"
-                            inputMode="decimal"
-                            placeholder="$"
-                            value={partDollars}
-                            onChange={(e) => setPartDollars(e.target.value)}
-                            aria-label="Amount to pay now"
-                          />
-                        </label>
-                        <Button type="submit" disabled={paying || !partDollars.trim()}>
-                          Pay this amount online
-                        </Button>
-                        <p className="basis-full text-xs text-slate-500">
-                          At least $1.00. The rest stays due. Any processing fee is priced on this amount.
-                        </p>
-                      </form>
-                    )}
-                    {choosing && (
-                      <PaymentMethodChooser
-                        invoiceId={id}
-                        amountCents={choosing.amountCents}
-                        initialMethod={method}
-                        busy={paying}
-                        onChoose={(m) => void payOnline(m, choosing.amountCents)}
-                        onClose={() => setChoosing(null)}
-                      />
-                    )}
-                  </div>
-                )}
+            ) : asAdmin ? (
+              invoice.balanceCents > 0 && (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1">
                   <p className="font-semibold">Balance due: {money(invoice.balanceCents)}</p>
-                  <p>
-                    {asAdmin
-                      ? "Record a payment or void the invoice with the harbormaster actions below."
-                      : invoice.payable
-                      ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office and they'll mark this invoice paid."
-                      : "Pay by check or cash directly to the harbormaster's office; they'll mark this invoice paid."}
-                  </p>
+                  <p>Record a payment or void the invoice with the harbormaster actions below.</p>
                 </div>
-              </div>
+              )
             ) : (
+              // The one payment panel: whole or part, card or bank, in place.
+              <InvoicePayPanel invoiceId={invoice.id} invoice={invoice} returnTo={from ?? `/invoices/${invoice.id}`} onChanged={refresh} />
+            )}
+            {invoice.status !== "void" && invoice.balanceCents === 0 && (
               <p className="rounded-lg bg-green-50 border border-green-200 p-4 text-sm text-green-800">
                 Settled{invoice.paidAt ? ` on ${new Date(invoice.paidAt).toLocaleDateString()}` : ""} — no payment is due.
               </p>

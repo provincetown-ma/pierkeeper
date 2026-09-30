@@ -3102,6 +3102,15 @@ Slice 3b (cart, instant-purchase types,
   poll, no PII), `POST /checkout/cancel {invoiceId}`; admin `POST /admin/payments/{id}/refund`
   (404 unknown / 409 not refundable / 503 unconfigured). Note `ErrNotConfigured` maps to
   **409** on the per-invoice action but **503** on `ConnectFinance` — both intentional.
+- **Web — ONE payment panel, paid in place:** the whole pay flow below lives in
+  **`web/src/invoice/InvoicePayPanel.tsx`** (`invoiceId`, optional `invoice`, `returnTo`,
+  `onChanged`), used by the invoice page, a permit's card on **My permits** (the card's **Pay $X**
+  button opens it inside the card; "Close payment" folds it; "Open the full invoice" links out),
+  and the permit page's **Cost** section (one panel per invoice with money owed, under the
+  charges). Paying part is not hidden behind a link: the panel shows **"Pay it all"** and **"Or
+  pay part of it"** side by side. The panel stays open after a payment settles so the result
+  stays on screen; it reads the invoice again and calls `onChanged` (the caller reloads) and
+  `actionItemsChanged()` (the bell). Never write a second payment flow.
 - **Web:** **Pay online** (or "Pay this amount online" for a part amount) first opens
   **`PaymentMethodChooser`** (`web/src/ui/PaymentMethodChooser.tsx`). It fetches
   `GET /invoices/{id}/payment-options` for the amount being paid (the whole balance, or the

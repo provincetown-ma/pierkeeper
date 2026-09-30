@@ -406,12 +406,25 @@ describe("MyApplications — clickable records (follow-up)", () => {
         ],
       })),
     );
-    renderWithProviders(<MyApplications />, { route: "/applications" });
+    server.use(
+      http.get("*/api/v1/invoices/inv-1", () =>
+        HttpResponse.json({ id: "inv-1", reference: "2026-0001", status: "open", memo: "", issuedAt: "2026-09-24T12:00:00Z", totalCents: 5000, balanceCents: 5000, payable: true, payments: [] }),
+      ),
+    );
+    const { user } = renderWithProviders(<MyApplications />, { route: "/applications" });
 
-    // The permit's own card carries the Pay button to its invoice.
-    const pay = await screen.findByRole("link", { name: /pay \$50\.00/i });
-    expect(pay).toHaveAttribute("href", "/invoices/inv-1");
-    expect(pay.closest("li")).toHaveTextContent("Dock Box");
+    // The permit's own card carries the Pay button; it opens the payment IN the card.
+    const pay = await screen.findByRole("button", { name: /pay \$50\.00/i });
+    const card = pay.closest("li") as HTMLElement;
+    expect(card).toHaveTextContent("Dock Box");
+    await user.click(pay);
+    // Whole or part, both visible, without leaving the page.
+    expect(await within(card).findByRole("button", { name: "Pay $50.00 online" })).toBeInTheDocument();
+    expect(within(card).getByRole("textbox", { name: "Amount to pay now" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open the full invoice" })).toHaveAttribute("href", "/invoices/inv-1");
+    // The same button closes it.
+    await user.click(within(card).getByRole("button", { name: "Close payment" }));
+    expect(within(card).queryByRole("button", { name: "Pay $50.00 online" })).not.toBeInTheDocument();
 
     // The copy no longer claims cash or cheque is the only route.
     expect(screen.queryByText(/pay your harbormaster directly \(check or cash\); they'll mark it paid\. Each fee/i)).toBeNull();

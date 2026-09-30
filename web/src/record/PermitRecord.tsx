@@ -258,7 +258,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
       )}
 
       {!asAdmin && <RenewPanel view={view} brand={brand} onRenewed={() => void load()} />}
-      {!asAdmin && <RecordCost view={view} brand={brand} />}
+      {!asAdmin && <RecordCost view={view} brand={brand} onPaid={() => void load()} />}
 
       {/* One conversation: messages, status changes, payments, refunds and emails. */}
       <RecordHistory
