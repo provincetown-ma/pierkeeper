@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminUsers from "./AdminUsers";
-import AdminUserDetail from "./AdminUserDetail";
+import PersonPage from "../people/PersonPage";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -129,7 +129,7 @@ describe("AdminUsers", () => {
       route: "/admin/users",
       routes: [
         { path: "/admin/users", element: <AdminUsers /> },
-        { path: "/admin/users/:id", element: <AdminUserDetail /> },
+        { path: "/admin/users/:id", element: <PersonPage mode="admin" /> },
       ],
     });
 
@@ -144,7 +144,7 @@ describe("AdminUsers", () => {
     // The POST fired, a success flash shows, and the refetch flips to active —
     // the Deactivate button now appears (status === "active").
     expect(reactivateCalled).toBe(true);
-    expect(await screen.findByText("Admin reactivated.")).toBeInTheDocument();
+    expect(await screen.findByText("Account reactivated.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /deactivate/i })).toBeInTheDocument();
   });
 
@@ -197,7 +197,7 @@ describe("AdminUsers", () => {
       http.get("*/api/v1/admin/users/u3/profile", () => HttpResponse.json({ fields: [], values: {} })),
     );
 
-    renderWithProviders(<AdminUserDetail />, {
+    renderWithProviders(<PersonPage mode="admin" />, {
       route: "/admin/users/u3",
       path: "/admin/users/:id",
     });

@@ -158,3 +158,26 @@ describe("AdminConsole — Queue tab", () => {
     expect(within(screen.getByRole("list", { name: "Permit records" })).getByText("Jane Boater")).toBeInTheDocument();
   });
 });
+
+describe("AdminConsole — Payments tab", () => {
+  it("names whose charge each line is, linked to that person's page", async () => {
+    server.use(
+      http.get("*/api/v1/admin/applications", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
+      http.get("*/api/v1/admin/permits", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 0 })),
+      http.get("*/api/v1/admin/waitlist", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/invoices", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/charges", () =>
+        HttpResponse.json([
+          { id: "c1", kind: "permit_fee", description: "Dock Box permit", amountCents: 5000, glCode: "4300", status: "owed", createdAt: "2026-09-01T00:00:00Z", holderUserId: "u7", holderEmail: "jane@x.test", holderName: "Jane Boater" },
+        ]),
+      ),
+    );
+    renderWithProviders(<AdminConsole />, { route: "/admin/permits?tab=payments", path: "/admin/permits" });
+    const who = await screen.findByRole("link", { name: "Jane Boater" });
+    expect(who).toHaveAttribute("href", "/admin/users/u7");
+  });
+});

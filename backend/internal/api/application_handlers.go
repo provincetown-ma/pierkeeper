@@ -143,12 +143,12 @@ func (s *Server) WithdrawApplication(ctx context.Context, req WithdrawApplicatio
 	return WithdrawApplication204Response{}, nil
 }
 
-func (s *Server) ListApplicationQueue(ctx context.Context, _ ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error) {
+func (s *Server) ListApplicationQueue(ctx context.Context, req ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.apps.Queue(ctx, t.ID)
+	rows, err := s.apps.Queue(ctx, t.ID, req.Params.UserId)
 	if err != nil {
 		return nil, err
 	}
@@ -517,12 +517,12 @@ func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) 
 	return RenewPermit204Response{}, nil
 }
 
-func (s *Server) ListPermits(ctx context.Context, _ ListPermitsRequestObject) (ListPermitsResponseObject, error) {
+func (s *Server) ListPermits(ctx context.Context, req ListPermitsRequestObject) (ListPermitsResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	rows, err := s.apps.ListTenantPermits(ctx, t.ID)
+	rows, err := s.apps.ListTenantPermits(ctx, t.ID, req.Params.HolderUserId)
 	if err != nil {
 		return nil, err
 	}

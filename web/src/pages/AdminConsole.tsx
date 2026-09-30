@@ -51,20 +51,7 @@ type WaitlistEntry = {
   waitlistedAt?: string;
 };
 
-type Charge = {
-  id: string;
-  kind: "permit_fee" | "waitlist_fee";
-  description: string;
-  amountCents: number;
-  glCode: string;
-  status: "owed" | "paid" | "void";
-  method?: string;
-  reference?: string;
-  paidAt?: string;
-  cardBrand?: string | null;
-  cardLast4?: string | null;
-  createdAt?: string;
-};
+type Charge = components["schemas"]["Charge"];
 
 const kindLabel = (k: string) => (k === "waitlist_fee" ? "Waitlist fee" : "Permit fee");
 
@@ -539,6 +526,15 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
             {charge.description} <span className="text-slate-500">· {money(charge.amountCents)}</span>
           </div>
           <div className="text-xs text-slate-400">
+            {/* Whose charge this is, linked to that person's page. */}
+            {charge.holderUserId && (
+              <>
+                <Link to={`/admin/users/${charge.holderUserId}`} className="font-medium text-slate-600 hover:underline">
+                  {charge.holderName || charge.holderEmail}
+                </Link>
+                {" · "}
+              </>
+            )}
             {kindLabel(charge.kind)} · GL {charge.glCode}
           </div>
           {charge.status === "paid" && (

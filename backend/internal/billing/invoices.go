@@ -295,11 +295,12 @@ func (s *Service) GetInvoiceDetail(ctx context.Context, tid, id uuid.UUID) (Invo
 	return out, err
 }
 
-// ListInvoices returns every invoice for the tenant (admin), optional status filter.
-func (s *Service) ListInvoices(ctx context.Context, tid uuid.UUID, status *string) ([]Invoice, error) {
+// ListInvoices returns every invoice for the tenant (admin), with an optional status filter and
+// an optional holder filter (one customer's invoices, for the admin person page).
+func (s *Service) ListInvoices(ctx context.Context, tid uuid.UUID, status *string, holder *uuid.UUID) ([]Invoice, error) {
 	out := []Invoice{}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListInvoicesForTenant(ctx, status)
+		rows, e := q.ListInvoicesForTenant(ctx, gen.ListInvoicesForTenantParams{Status: status, HolderUserID: pgUUID(holder)})
 		if e != nil {
 			return e
 		}

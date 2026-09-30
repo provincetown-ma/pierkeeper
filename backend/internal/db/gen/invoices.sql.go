@@ -322,8 +322,15 @@ FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
 WHERE ($1::text IS NULL OR i.status = $1)
+  -- Optional: one customer's invoices (the admin person page).
+  AND ($2::uuid IS NULL OR i.holder_user_id = $2)
 ORDER BY i.created_at DESC
 `
+
+type ListInvoicesForTenantParams struct {
+	Status       *string     `json:"status"`
+	HolderUserID pgtype.UUID `json:"holder_user_id"`
+}
 
 type ListInvoicesForTenantRow struct {
 	ID            uuid.UUID          `json:"id"`
@@ -339,8 +346,8 @@ type ListInvoicesForTenantRow struct {
 	BalanceCents  int32              `json:"balance_cents"`
 }
 
-func (q *Queries) ListInvoicesForTenant(ctx context.Context, status *string) ([]ListInvoicesForTenantRow, error) {
-	rows, err := q.db.Query(ctx, listInvoicesForTenant, status)
+func (q *Queries) ListInvoicesForTenant(ctx context.Context, arg ListInvoicesForTenantParams) ([]ListInvoicesForTenantRow, error) {
+	rows, err := q.db.Query(ctx, listInvoicesForTenant, arg.Status, arg.HolderUserID)
 	if err != nil {
 		return nil, err
 	}

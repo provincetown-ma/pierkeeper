@@ -15,7 +15,7 @@ import SetPassword from "./pages/SetPassword";
 import RequestReset from "./pages/RequestReset";
 import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
-import AdminUserDetail from "./pages/AdminUserDetail";
+import PersonPage from "./people/PersonPage";
 import AdminVessels from "./pages/AdminVessels";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
@@ -80,7 +80,7 @@ export default function App() {
             path="/admin/users/:id"
             element={
               <RequireAdmin>
-                <AdminUserDetail />
+                <PersonPage mode="admin" />
               </RequireAdmin>
             }
           />
@@ -177,6 +177,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyApplications />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account"
+            element={
+              <RequireAuth>
+                <PersonPage mode="personal" />
               </RequireAuth>
             }
           />

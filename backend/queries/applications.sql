@@ -112,6 +112,8 @@ FROM permit_applications a
       LEFT JOIN payments fp ON fp.id = c.payment_id
     WHERE c.application_id = a.id OR (pm.id IS NOT NULL AND c.permit_id = pm.id)
   ) ch ON true
+-- Optional: one customer's applications (the admin person page). NULL = every application.
+WHERE (sqlc.narg(user_id)::uuid IS NULL OR a.user_id = sqlc.narg(user_id))
 ORDER BY a.created_at DESC;
 
 -- name: ListMyApplications :many

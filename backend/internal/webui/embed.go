@@ -97,6 +97,7 @@ var routeTable = []route{
 	{[]string{"reset"}, "Reset password", "Reset your {M} harbor account password."},
 	{[]string{"verify-email"}, "Verify email", "Verify your {M} harbor account email."},
 	{[]string{"applications"}, "My permits & applications", "Your moorings, permits, and applications in {M}."},
+	{[]string{"account"}, "My account", "Your permits, invoices, profile and vessels in {M}."},
 	{[]string{"account", "profile"}, "My profile", "Manage your contact details on your {M} account."},
 	{[]string{"account", "vessels"}, "My vessels", "Add and manage the vessels on your {M} account."},
 	{[]string{"account", "insurance"}, "My insurance", "Manage your insurance policies in {M}."},

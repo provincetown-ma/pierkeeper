@@ -49,6 +49,8 @@ FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
 WHERE (sqlc.narg(status)::text IS NULL OR i.status = sqlc.narg(status))
+  -- Optional: one customer's invoices (the admin person page).
+  AND (sqlc.narg(holder_user_id)::uuid IS NULL OR i.holder_user_id = sqlc.narg(holder_user_id))
 ORDER BY i.created_at DESC;
 
 -- name: ListInvoicesByHolder :many

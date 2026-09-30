@@ -118,11 +118,11 @@ func (s *Service) ListMyPermits(ctx context.Context, tenantID, userID uuid.UUID)
 }
 
 // ListTenantPermits returns all granted permits for the tenant (admin view; RLS scopes
-// to the tenant).
-func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID) ([]Permit, error) {
+// to the tenant), or one holder's when `holder` is set (the admin person page).
+func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID, holder *uuid.UUID) ([]Permit, error) {
 	var out []Permit
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		rows, e := q.ListPermitsForTenant(ctx)
+		rows, e := q.ListPermitsForTenant(ctx, pgUUID(holder))
 		for _, r := range rows {
 			email := ""
 			if r.HolderEmail != nil {

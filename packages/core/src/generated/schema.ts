@@ -1393,7 +1393,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** All granted permits for the tenant (admin) */
+        /** All granted permits for the tenant (admin), or one customer's */
         get: operations["listPermits"];
         put?: never;
         post?: never;
@@ -1629,7 +1629,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every invoice for the municipality (admin) */
+        /** Every invoice for the municipality (admin), or one customer's */
         get: operations["listInvoices"];
         put?: never;
         /** Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin) */
@@ -1952,7 +1952,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Admin review queue */
+        /** Admin review queue, or one customer's applications */
         get: operations["listApplicationQueue"];
         put?: never;
         post?: never;
@@ -3518,6 +3518,15 @@ export interface components {
             cardLast4?: string | null;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: uuid
+             * @description the admin list only: whose charge this is
+             */
+            holderUserId?: string;
+            /** @description the admin list only */
+            holderEmail?: string;
+            /** @description the admin list only */
+            holderName?: string | null;
         };
         Application: {
             /** Format: uuid */
@@ -7850,7 +7859,10 @@ export interface operations {
     };
     listPermits: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description only this customer's permits (the admin person page) */
+                holderUserId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8480,6 +8492,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "open" | "paid" | "void" | "refunded";
+                /** @description only this customer's invoices (the admin person page) */
+                holderUserId?: string;
             };
             header?: never;
             path?: never;
@@ -9324,7 +9338,10 @@ export interface operations {
     };
     listApplicationQueue: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description only this customer's applications (the admin person page) */
+                userId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

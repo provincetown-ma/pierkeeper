@@ -65,6 +65,11 @@ export const handlers = [
   http.get(`${API}/admin/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
   http.post(`${API}/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
   http.post(`${API}/admin/applications/:id/read`, () => new HttpResponse(null, { status: 204 })),
+  // The person page reads one customer's applications, permits and invoices. Empty by default;
+  // the console and person-page tests register their own lists.
+  http.get(`${API}/admin/applications`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/permits`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/invoices`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

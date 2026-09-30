@@ -197,7 +197,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     non-editable ones like users); every detail has back-to-list nav (`PageShell.backLink` or a
     breadcrumb); a **single-form Save returns to the list** (`returnToList()`), while **multi-section
     detail pages save in place** (Municipality's branding/domains/invite). Reference: `AdminPermitTypes`
-    (edit), `AdminUserDetail` (view). Map workspaces + boater views are exempt.
+    (edit), `PersonPage` (view). Map workspaces + boater views are exempt.
     **One view per kind of data, in both contexts.** A person's data (profile, vessel,
     insurance) renders through **`web/src/people/`** — `ProfileForm` (one form: no `userId` →
     `PUT /me/profile`; with `userId` → an admin's `PUT /admin/users/{id}/profile`),
@@ -323,6 +323,23 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     The old `PermitShow`, `ApplicationWorkspace` and `account/ApplicationThread` were deleted;
     older text that names them means the matching mode of `PermitRecord`. Tests:
     `record/PermitRecord.personal.test.tsx`, `record/PermitRecord.admin.test.tsx`.
+    **A person follows the same pattern:** ONE page, **`web/src/people/PersonPage.tsx`**
+    (`mode="personal" | "admin"`): **`/account`** ("My account", first in the account menu) and
+    **`/admin/users/:id`** (it replaced `AdminUserDetail`). Both render a header
+    (`PersonHeader`: name, email, and three figures — active permits, in progress, balance due),
+    **Permits & applications** (the shared `RecordCard`, type-first), **Invoices**, **Profile**,
+    **Vessels**, **Insurance**. Admin adds ONLY admin detail: role / account status /
+    verification badges, Deactivate/Reactivate, the profile edited in place (`ProfileForm`
+    with `userId`), the invoice rows WITH their actions (`InvoiceRow`), and admin links on
+    every card (`buildRecords` → `/admin/permits/…`). Personal links to the person's own pages
+    (`/permits/…`, `/invoices/…`, `/account/profile`, `/account/vessels`, `/account/insurance`;
+    paying and replying stay on My permits). The admin mode reads ONE customer through optional
+    filters: `GET /admin/applications?userId=`, `GET /admin/permits?holderUserId=`,
+    `GET /admin/invoices?holderUserId=` (`sqlc.narg`; unset = the whole municipality, so the
+    console and the action items are unchanged). The admin `GET /admin/charges` also carries
+    `holderUserId`/`holderEmail`/`holderName`, so the Payments tab names (and links) whose
+    charge each line is. Tests: `people/PersonPage.{admin,personal}.test.tsx`,
+    `internal/api/person_filters_e2e_test.go`.
     **The invoice follows the same pattern** in **`web/src/invoice/`**: ONE page,
     `InvoicePage` (`mode="personal" | "admin"`; `/invoices/:id` and `/admin/invoices/:id`) —
     personal pays (card or bank, whole or part), admin shows `InvoiceAdminActions` (record a
@@ -601,7 +618,7 @@ Once in, a super-admin creates a municipality's first **admin** (`POST /admin/us
 with `tenantSlug` — this mints/links a global identity and an admin membership); that admin then
 manages other admins in their municipality via
 the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
-(`/admin/users/:id`, `pages/AdminUserDetail.tsx`). Admin-user endpoints (all tenant-admin only —
+(`/admin/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (all tenant-admin only —
 `RoleAdmin` at the host, RLS-scoped): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
 toggle — reactivate re-enables a deactivated admin). (Tenant CRUD/branding + richer user admin =
@@ -2240,7 +2257,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
     type · name · LOA · commercial badge · registration/town-permit). `AdminUsers.tsx`
     broadened from "Manage admins" to a **users directory** (heading/title "Users";
     All/Admins/Boaters filter via `?role` + per-row vessel counts; re-pointed to the generated
-    `AdminUser` type). `AdminUserDetail.tsx` (title "User") shows the account header (**Email ·
+    `AdminUser` type). The user page (now `people/PersonPage.tsx`, admin mode; convention #20) shows the account header (**Email ·
     Role · Display name · Status · Email verified · Vessels** count), a read-only **"Profile"**
     section via `GET /admin/users/{id}/profile` (each schema field's label → value, addresses
     comma-joined, empties as "—", "No profile information." when the schema is empty), and the

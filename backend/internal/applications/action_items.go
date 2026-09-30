@@ -153,7 +153,7 @@ func (s *Service) ActionItemsForHolder(ctx context.Context, tenantID, userID uui
 func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID uuid.UUID) ([]ActionItem, int, error) {
 	var out []ActionItem
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		rows, e := q.ListApplicationsForQueue(ctx)
+		rows, e := q.ListApplicationsForQueue(ctx, pgUUID(nil))
 		if e != nil {
 			return e
 		}

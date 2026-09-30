@@ -1154,7 +1154,9 @@ paths:
   /admin/permits:
     get:
       operationId: listPermits
-      summary: All granted permits for the tenant (admin)
+      summary: All granted permits for the tenant (admin), or one customer's
+      parameters:
+        - { name: holderUserId, in: query, required: false, schema: { type: string, format: uuid }, description: "only this customer's permits (the admin person page)" }
       responses:
         "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: unauth }
@@ -1347,9 +1349,10 @@ paths:
   /admin/invoices:
     get:
       operationId: listInvoices
-      summary: Every invoice for the municipality (admin)
+      summary: Every invoice for the municipality (admin), or one customer's
       parameters:
         - { name: status, in: query, required: false, schema: { type: string, enum: [open, paid, void, refunded] } }
+        - { name: holderUserId, in: query, required: false, schema: { type: string, format: uuid }, description: "only this customer's invoices (the admin person page)" }
       responses:
         "200": { description: invoices, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invoice" } } } } }
         "401": { description: unauth }
@@ -1568,7 +1571,9 @@ paths:
   /admin/applications:
     get:
       operationId: listApplicationQueue
-      summary: Admin review queue
+      summary: Admin review queue, or one customer's applications
+      parameters:
+        - { name: userId, in: query, required: false, schema: { type: string, format: uuid }, description: "only this customer's applications (the admin person page)" }
       responses:
         "200": { description: queue, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/QueueApplication" } } } } }
         "401": { description: unauth }
@@ -2750,6 +2755,9 @@ components:
         cardBrand: { type: string, nullable: true, description: "the card that paid this line (visa, …, link); null when not paid by card or unknown" }
         cardLast4: { type: string, nullable: true, description: "its last four digits" }
         createdAt: { type: string, format: date-time }
+        holderUserId: { type: string, format: uuid, description: "the admin list only: whose charge this is" }
+        holderEmail: { type: string, description: "the admin list only" }
+        holderName: { type: string, nullable: true, description: "the admin list only" }
     Application:
       type: object
       required: [id, kind, status]

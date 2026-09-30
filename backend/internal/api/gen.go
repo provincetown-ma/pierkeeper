@@ -1909,15 +1909,24 @@ type Charge struct {
 	CardBrand *string `json:"cardBrand,omitempty"`
 
 	// CardLast4 its last four digits
-	CardLast4   *string             `json:"cardLast4,omitempty"`
-	CreatedAt   time.Time           `json:"createdAt"`
-	Description string              `json:"description"`
-	GlCode      string              `json:"glCode"`
-	Id          openapi_types.UUID  `json:"id"`
-	InvoiceId   *openapi_types.UUID `json:"invoiceId,omitempty"`
-	Kind        ChargeKind          `json:"kind"`
-	Method      *string             `json:"method,omitempty"`
-	PaidAt      *time.Time          `json:"paidAt,omitempty"`
+	CardLast4   *string   `json:"cardLast4,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Description string    `json:"description"`
+	GlCode      string    `json:"glCode"`
+
+	// HolderEmail the admin list only
+	HolderEmail *string `json:"holderEmail,omitempty"`
+
+	// HolderName the admin list only
+	HolderName *string `json:"holderName,omitempty"`
+
+	// HolderUserId the admin list only: whose charge this is
+	HolderUserId *openapi_types.UUID `json:"holderUserId,omitempty"`
+	Id           openapi_types.UUID  `json:"id"`
+	InvoiceId    *openapi_types.UUID `json:"invoiceId,omitempty"`
+	Kind         ChargeKind          `json:"kind"`
+	Method       *string             `json:"method,omitempty"`
+	PaidAt       *time.Time          `json:"paidAt,omitempty"`
 
 	// PaymentId associated payment (pending convenience fee or settled line)
 	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
@@ -3441,6 +3450,12 @@ type WaitlistEntry struct {
 	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
 }
 
+// ListApplicationQueueParams defines parameters for ListApplicationQueue.
+type ListApplicationQueueParams struct {
+	// UserId only this customer's applications (the admin person page)
+	UserId *openapi_types.UUID `form:"userId,omitempty" json:"userId,omitempty"`
+}
+
 // ListChargesParams defines parameters for ListCharges.
 type ListChargesParams struct {
 	Status *string `form:"status,omitempty" json:"status,omitempty"`
@@ -3465,6 +3480,9 @@ type UploadDepthSurveyMultipartBody struct {
 // ListInvoicesParams defines parameters for ListInvoices.
 type ListInvoicesParams struct {
 	Status *ListInvoicesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// HolderUserId only this customer's invoices (the admin person page)
+	HolderUserId *openapi_types.UUID `form:"holderUserId,omitempty" json:"holderUserId,omitempty"`
 }
 
 // ListInvoicesParamsStatus defines parameters for ListInvoices.
@@ -3482,6 +3500,12 @@ type RecordInvoicePaymentJSONBody struct {
 
 // RecordInvoicePaymentJSONBodyMethod defines parameters for RecordInvoicePayment.
 type RecordInvoicePaymentJSONBodyMethod string
+
+// ListPermitsParams defines parameters for ListPermits.
+type ListPermitsParams struct {
+	// HolderUserId only this customer's permits (the admin person page)
+	HolderUserId *openapi_types.UUID `form:"holderUserId,omitempty" json:"holderUserId,omitempty"`
+}
 
 // AssignPermitNumberJSONBody defines parameters for AssignPermitNumber.
 type AssignPermitNumberJSONBody struct {
@@ -3749,9 +3773,9 @@ type ServerInterface interface {
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(w http.ResponseWriter, r *http.Request)
-	// Admin review queue
+	// Admin review queue, or one customer's applications
 	// (GET /admin/applications)
-	ListApplicationQueue(w http.ResponseWriter, r *http.Request)
+	ListApplicationQueue(w http.ResponseWriter, r *http.Request, params ListApplicationQueueParams)
 	// Count of applications awaiting harbor-master action (admin badge)
 	// (GET /admin/applications/open-count)
 	GetOpenApplicationCount(w http.ResponseWriter, r *http.Request)
@@ -3851,7 +3875,7 @@ type ServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Every invoice for the municipality (admin)
+	// Every invoice for the municipality (admin), or one customer's
 	// (GET /admin/invoices)
 	ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams)
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
@@ -3911,9 +3935,9 @@ type ServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// All granted permits for the tenant (admin)
+	// All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
-	ListPermits(w http.ResponseWriter, r *http.Request)
+	ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams)
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request)
@@ -4223,9 +4247,9 @@ func (_ Unimplemented) ListAdminActionItems(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Admin review queue
+// Admin review queue, or one customer's applications
 // (GET /admin/applications)
-func (_ Unimplemented) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListApplicationQueue(w http.ResponseWriter, r *http.Request, params ListApplicationQueueParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4422,7 +4446,7 @@ func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Every invoice for the municipality (admin)
+// Every invoice for the municipality (admin), or one customer's
 // (GET /admin/invoices)
 func (_ Unimplemented) ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -4532,9 +4556,9 @@ func (_ Unimplemented) OfferNextWaitlisted(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// All granted permits for the tenant (admin)
+// All granted permits for the tenant (admin), or one customer's
 // (GET /admin/permits)
-func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5146,8 +5170,27 @@ func (siw *ServerInterfaceWrapper) ListAdminActionItems(w http.ResponseWriter, r
 // ListApplicationQueue operation middleware
 func (siw *ServerInterfaceWrapper) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListApplicationQueueParams
+
+	// ------------- Optional query parameter "userId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "userId", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "userId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListApplicationQueue(w, r)
+		siw.Handler.ListApplicationQueue(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5852,6 +5895,19 @@ func (siw *ServerInterfaceWrapper) ListInvoices(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "holderUserId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "holderUserId", r.URL.Query(), &params.HolderUserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "holderUserId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "holderUserId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListInvoices(w, r, params)
 	}))
@@ -6276,8 +6332,27 @@ func (siw *ServerInterfaceWrapper) OfferNextWaitlisted(w http.ResponseWriter, r 
 // ListPermits operation middleware
 func (siw *ServerInterfaceWrapper) ListPermits(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPermitsParams
+
+	// ------------- Optional query parameter "holderUserId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "holderUserId", r.URL.Query(), &params.HolderUserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "holderUserId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "holderUserId", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPermits(w, r)
+		siw.Handler.ListPermits(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9029,6 +9104,7 @@ func (response ListAdminActionItems403Response) VisitListAdminActionItemsRespons
 }
 
 type ListApplicationQueueRequestObject struct {
+	Params ListApplicationQueueParams
 }
 
 type ListApplicationQueueResponseObject interface {
@@ -11219,6 +11295,7 @@ func (response OfferNextWaitlisted403Response) VisitOfferNextWaitlistedResponse(
 }
 
 type ListPermitsRequestObject struct {
+	Params ListPermitsParams
 }
 
 type ListPermitsResponseObject interface {
@@ -15178,7 +15255,7 @@ type StrictServerInterface interface {
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(ctx context.Context, request ListAdminActionItemsRequestObject) (ListAdminActionItemsResponseObject, error)
-	// Admin review queue
+	// Admin review queue, or one customer's applications
 	// (GET /admin/applications)
 	ListApplicationQueue(ctx context.Context, request ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error)
 	// Count of applications awaiting harbor-master action (admin badge)
@@ -15280,7 +15357,7 @@ type StrictServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
-	// Every invoice for the municipality (admin)
+	// Every invoice for the municipality (admin), or one customer's
 	// (GET /admin/invoices)
 	ListInvoices(ctx context.Context, request ListInvoicesRequestObject) (ListInvoicesResponseObject, error)
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
@@ -15340,7 +15417,7 @@ type StrictServerInterface interface {
 	// HM offers the open spot to the top waitlisted application for a permit type (no-op if empty)
 	// (POST /admin/permit-types/{id}/offer-next)
 	OfferNextWaitlisted(ctx context.Context, request OfferNextWaitlistedRequestObject) (OfferNextWaitlistedResponseObject, error)
-	// All granted permits for the tenant (admin)
+	// All granted permits for the tenant (admin), or one customer's
 	// (GET /admin/permits)
 	ListPermits(ctx context.Context, request ListPermitsRequestObject) (ListPermitsResponseObject, error)
 	// Count of active permits awaiting an HM permit number (admin badge)
@@ -15696,8 +15773,10 @@ func (sh *strictHandler) ListAdminActionItems(w http.ResponseWriter, r *http.Req
 }
 
 // ListApplicationQueue operation middleware
-func (sh *strictHandler) ListApplicationQueue(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListApplicationQueue(w http.ResponseWriter, r *http.Request, params ListApplicationQueueParams) {
 	var request ListApplicationQueueRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListApplicationQueue(ctx, request.(ListApplicationQueueRequestObject))
@@ -17255,8 +17334,10 @@ func (sh *strictHandler) OfferNextWaitlisted(w http.ResponseWriter, r *http.Requ
 }
 
 // ListPermits operation middleware
-func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ListPermits(w http.ResponseWriter, r *http.Request, params ListPermitsParams) {
 	var request ListPermitsRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListPermits(ctx, request.(ListPermitsRequestObject))

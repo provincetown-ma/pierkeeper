@@ -736,10 +736,12 @@ func (s *Service) ListMine(ctx context.Context, tenantID, userID uuid.UUID) ([]A
 // (detail.go) — it returns AdminApplicationDetail (applicant + full vessel + insurance +
 // events). The queue list read is Service.Queue, below.
 
-func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID) ([]QueueApplication, error) {
+// Queue lists every application for the console, or one applicant's when `applicant` is set
+// (the admin person page).
+func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID, applicant *uuid.UUID) ([]QueueApplication, error) {
 	var out []QueueApplication
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		rows, e := q.ListApplicationsForQueue(ctx)
+		rows, e := q.ListApplicationsForQueue(ctx, pgUUID(applicant))
 		if e != nil {
 			return e
 		}

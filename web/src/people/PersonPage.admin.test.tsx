@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import AdminUserDetail from "./AdminUserDetail";
+import PersonPage from "./PersonPage";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -60,19 +60,21 @@ function mountHandlers() {
     http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([aPolicy])),
     http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
   );
-  renderWithProviders(<AdminUserDetail />, {
+  renderWithProviders(<PersonPage mode="admin" />, {
     route: `/admin/users/${USER_ID}`,
     path: "/admin/users/:id",
   });
 }
 
-describe("AdminUserDetail", () => {
-  it("shows the role + the formatted profile (mailing address)", async () => {
+describe("PersonPage — admin view", () => {
+  it("shows the admin-only account detail + the formatted profile (mailing address)", async () => {
     mountHandlers();
 
-    // Header shows the role.
-    expect(await screen.findByText("Role")).toBeInTheDocument();
-    expect(screen.getByText("user")).toBeInTheDocument();
+    // The admin sees the role, the account status and verification as badges.
+    expect(await screen.findByText("Boater")).toBeInTheDocument();
+    expect(screen.getByText("Active account")).toBeInTheDocument();
+    expect(screen.getByText("Email verified")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deactivate" })).toBeInTheDocument();
 
     // Profile section renders the formatted mailing address.
     expect(screen.getByText("Mailing address")).toBeInTheDocument();
@@ -122,5 +124,39 @@ describe("AdminUserDetail", () => {
     await userEvent.type(phone, "555-9999");
     await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() => expect(saved).toMatchObject({ values: { phone: "555-9999", full_name: "Cap Ahab" } }));
+  });
+
+  it("shows this customer's permits, applications and invoices, with admin links and actions", async () => {
+    let asked = { apps: "", permits: "", invoices: "" };
+    server.use(
+      http.get("*/api/v1/admin/applications", ({ request }) => {
+        asked = { ...asked, apps: new URL(request.url).searchParams.get("userId") ?? "" };
+        return HttpResponse.json([
+          { id: "a1", kind: "", status: "submitted", permitTypeName: "Kayak rack", reference: "2026-0004", applicantEmail: "boater@x.test", applicantName: "Cap Ahab", paymentState: "unbilled", balanceCents: 0, paidCents: 0 },
+        ]);
+      }),
+      http.get("*/api/v1/admin/permits", ({ request }) => {
+        asked = { ...asked, permits: new URL(request.url).searchParams.get("holderUserId") ?? "" };
+        return HttpResponse.json([]);
+      }),
+      http.get("*/api/v1/admin/invoices", ({ request }) => {
+        asked = { ...asked, invoices: new URL(request.url).searchParams.get("holderUserId") ?? "" };
+        return HttpResponse.json([
+          { id: "inv-9", reference: "2026-0009", status: "open", memo: "", issuedAt: "2026-09-01T00:00:00Z", totalCents: 4500, balanceCents: 4500, payments: [], holderUserId: USER_ID, holderEmail: "boater@x.test" },
+        ]);
+      }),
+    );
+    mountHandlers();
+
+    // The record card links to the ADMIN record page (convention #20).
+    const card = await screen.findByRole("link", { name: /Open Kayak rack 2026-0004/ });
+    expect(card).toHaveAttribute("href", "/admin/permits/a1");
+    // The invoice is the admin row, with its actions, linking to the admin invoice page.
+    expect(screen.getByRole("link", { name: "2026-0009" })).toHaveAttribute("href", "/admin/invoices/inv-9");
+    expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
+    // The header states the balance due.
+    expect(screen.getAllByText("$45.00").length).toBeGreaterThan(0);
+    // Each list was read for THIS customer only.
+    await waitFor(() => expect(asked).toEqual({ apps: USER_ID, permits: USER_ID, invoices: USER_ID }));
   });
 });

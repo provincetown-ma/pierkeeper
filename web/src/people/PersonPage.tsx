@@ -1,0 +1,346 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { components } from "@harbor/core";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useAuth } from "../auth/AuthProvider";
+import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
+import { money } from "../lib/format";
+import { buildRecords, type HMRecord } from "../lib/records";
+import { myApplicationRecord, myPermitRecord } from "../lib/myRecords";
+import { PageShell } from "../ui/PageShell";
+import { Card } from "../ui/Card";
+import { Button } from "../ui/Button";
+import { RecordCard } from "../ui/RecordCard";
+import { InvoiceRow } from "../invoice/InvoiceRow";
+import { InvoiceStatusBadge } from "../invoice/InvoiceStatusBadge";
+import { ProfileSummary } from "./ProfileSummary";
+import { ProfileForm } from "./ProfileForm";
+import { VesselCard } from "./VesselCard";
+import { InsuranceCard } from "./InsuranceSummary";
+import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
+
+type AdminUser = components["schemas"]["AdminUser"];
+type MyProfile = components["schemas"]["MyProfile"];
+type Vessel = components["schemas"]["Vessel"];
+type Policy = components["schemas"]["InsurancePolicy"];
+type Invoice = components["schemas"]["Invoice"];
+
+// Everything the page shows, in one shape for both modes.
+type Person = {
+  userId?: string;
+  name: string;
+  email: string;
+  admin?: AdminUser; // admin mode only: role, account status, verification
+  profile: MyProfile;
+  vessels: Vessel[];
+  policies: Policy[];
+  records: { record: HMRecord; needsAction: boolean }[];
+  invoices: Invoice[];
+};
+
+const DONE_APPS = new Set(["granted", "rejected", "withdrawn"]);
+
+// PersonPage is THE page for one person, in two contexts; the URL decides which (convention #20):
+//   personal (/account)          — the signed-in person's own account: their permits and
+//                                  applications, invoices, profile, vessels and insurance, with
+//                                  links to the pages that edit and pay them.
+//   admin    (/admin/users/:id)  — the same person as the harbormaster sees them, plus the
+//                                  admin-only detail: role, account status and verification,
+//                                  deactivate/reactivate, the profile edited in place, the
+//                                  invoice actions, and admin links on every record.
+// The sections render once here; the mode decides only what is added and where links go.
+export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
+  const asAdmin = mode === "admin";
+  const { id = "" } = useParams();
+  const brand = useBrand();
+  const flash = useFlash();
+  const { me } = useAuth();
+  const [person, setPerson] = useState<Person | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  usePageTitle(asAdmin ? "User" : "My account");
+
+  const load = useCallback(async () => {
+    if (asAdmin) {
+      const { data: user, response } = await api.GET("/admin/users/{id}", { params: { path: { id } } });
+      if (response.status !== 200 || !user) {
+        setNotFound(true);
+        return;
+      }
+      const path = { params: { path: { id } } };
+      const [profile, vessels, policies, apps, permits, invoices] = await Promise.all([
+        api.GET("/admin/users/{id}/profile", path),
+        api.GET("/admin/users/{id}/vessels", path),
+        api.GET("/admin/users/{id}/insurance", path),
+        api.GET("/admin/applications", { params: { query: { userId: id } } }),
+        api.GET("/admin/permits", { params: { query: { holderUserId: id } } }),
+        api.GET("/admin/invoices", { params: { query: { holderUserId: id } } }),
+      ]);
+      const records = buildRecords(apps.data ?? [], permits.data ?? []).map((r) => ({ record: r, needsAction: r.lane === "action" }));
+      setPerson({
+        userId: user.id,
+        name: user.displayName || user.email,
+        email: user.email,
+        admin: user,
+        profile: profile.data ?? { fields: [], values: {} },
+        vessels: vessels.data ?? [],
+        policies: policies.data ?? [],
+        records,
+        invoices: invoices.data ?? [],
+      });
+      return;
+    }
+    const [profile, vessels, policies, apps, permits, charges, invoices] = await Promise.all([
+      api.GET("/me/profile"),
+      api.GET("/vessels/mine"),
+      api.GET("/insurance-policies/mine"),
+      api.GET("/applications/mine"),
+      api.GET("/permits/mine"),
+      api.GET("/charges/mine"),
+      api.GET("/invoices/mine"),
+    ]);
+    const allCharges = charges.data?.charges ?? [];
+    const records = [
+      ...(apps.data ?? [])
+        .filter((a) => !DONE_APPS.has(a.status))
+        .map((a) => myApplicationRecord(a, allCharges.filter((c) => c.applicationId === a.id && !c.permitId))),
+      ...(permits.data ?? []).map((p) => myPermitRecord(p, allCharges.filter((c) => c.permitId === p.id))),
+    ];
+    setPerson({
+      name: me?.displayName || me?.email || "",
+      email: me?.email ?? "",
+      profile: profile.data ?? { fields: [], values: {} },
+      vessels: vessels.data ?? [],
+      policies: policies.data ?? [],
+      records,
+      invoices: invoices.data?.invoices ?? [],
+    });
+  }, [asAdmin, id, me?.displayName, me?.email]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function setStatus(action: "deactivate" | "reactivate") {
+    const path = { params: { path: { id } } };
+    await apiCall(
+      () => (action === "deactivate" ? api.POST("/admin/users/{id}/deactivate", path) : api.POST("/admin/users/{id}/reactivate", path)),
+      { flash, success: action === "deactivate" ? "Account deactivated." : "Account reactivated.", onSuccess: () => void load() },
+    );
+  }
+
+  const back = asAdmin ? { to: "/admin/users", label: "Users" } : undefined;
+  if (notFound) {
+    return (
+      <PageShell title="User not found" backLink={back}>
+        <p className="text-slate-500">We couldn't find that user.</p>
+      </PageShell>
+    );
+  }
+  if (!person) {
+    return (
+      <PageShell title={asAdmin ? "User" : "My account"} backLink={back}>
+        <p className="text-slate-400">Loading…</p>
+      </PageShell>
+    );
+  }
+
+  const p = person;
+  const values = (p.profile.values ?? {}) as Record<string, unknown>;
+  const openInvoices = p.invoices.filter((i) => i.status === "open" && i.balanceCents > 0);
+  const balanceCents = openInvoices.reduce((n, i) => n + i.balanceCents, 0);
+  const activePermits = p.records.filter((r) => r.record.statusKind === "permit" && r.record.status === "active").length;
+  const inProgress = p.records.filter((r) => r.record.statusKind === "application" && !DONE_APPS.has(r.record.status)).length;
+  // Needs action first, then the rest; the page shows the person's live records, not history.
+  const records = [...p.records].sort((a, b) => Number(b.needsAction) - Number(a.needsAction));
+  const a = p.admin;
+
+  return (
+    <PageShell title={asAdmin ? p.name : "My account"} backLink={back} maxWidth="max-w-5xl">
+      <PersonHeader
+        name={p.name}
+        email={p.email}
+        brand={brand}
+        activePermits={activePermits}
+        inProgress={inProgress}
+        balanceCents={balanceCents}
+        badges={
+          a && (
+            <>
+              <Badge tone={a.role === "admin" ? "amber" : "slate"}>{a.role === "admin" ? "Admin" : "Boater"}</Badge>
+              <Badge tone={a.status === "active" ? "green" : "red"}>{a.status === "active" ? "Active account" : "Deactivated"}</Badge>
+              <Badge tone={a.emailVerified ? "green" : "amber"}>{a.emailVerified ? "Email verified" : "Email not verified"}</Badge>
+            </>
+          )
+        }
+        actions={
+          a ? (
+            a.status === "active" ? (
+              <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
+                Deactivate
+              </Button>
+            ) : (
+              <Button type="button" size="sm" onClick={() => void setStatus("reactivate")}>
+                Reactivate
+              </Button>
+            )
+          ) : (
+            <Link to="/account/profile" className="text-sm font-medium hover:underline" style={{ color: brand }}>
+              Edit my profile
+            </Link>
+          )
+        }
+      />
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <PersonSection
+            title="Permits & applications"
+            action={
+              !asAdmin && (
+                <Link to="/applications" className="text-sm hover:underline" style={{ color: brand }}>
+                  Pay or reply in My permits →
+                </Link>
+              )
+            }
+          >
+            {records.length === 0 ? (
+              <Card className="p-4 text-sm text-slate-500">
+                {asAdmin ? "No permits or applications." : (
+                  <>
+                    No permits or applications yet.{" "}
+                    <Link to="/apply" className="underline" style={{ color: brand }}>Apply for a permit →</Link>
+                  </>
+                )}
+              </Card>
+            ) : (
+              <ul className="space-y-3">
+                {records.map(({ record, needsAction }) => (
+                  // The reader already knows whose page this is, so every card leads with the type.
+                  <RecordCard key={record.key} record={record} brand={brand} mode="personal" needsAction={needsAction} />
+                ))}
+              </ul>
+            )}
+          </PersonSection>
+
+          <PersonSection title="Invoices">
+            {p.invoices.length === 0 ? (
+              <Card className="p-4 text-sm text-slate-500">No invoices.</Card>
+            ) : asAdmin ? (
+              <ul className="space-y-2">
+                {p.invoices.map((inv) => (
+                  <InvoiceRow key={inv.id} invoice={inv} onChange={load} />
+                ))}
+              </ul>
+            ) : (
+              <ul className="divide-y rounded-xl border bg-white">
+                {p.invoices.map((inv) => (
+                  <li key={inv.id}>
+                    <Link to={`/invoices/${inv.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                      <span className="min-w-0">
+                        <span className="block font-mono text-sm font-medium text-slate-800">Invoice {inv.reference}</span>
+                        <span className="block text-xs text-slate-500">Issued {new Date(inv.issuedAt).toLocaleDateString()}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-3 text-sm">
+                        {inv.balanceCents > 0 && <span className="font-medium text-amber-700">{money(inv.balanceCents)} due</span>}
+                        <span className="tabular-nums text-slate-700">{money(inv.totalCents)}</span>
+                        <InvoiceStatusBadge status={inv.status} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </PersonSection>
+        </div>
+
+        <div className="space-y-6">
+          <PersonSection
+            title="Profile"
+            action={
+              asAdmin ? (
+                !editingProfile && p.profile.fields.length > 0 && (
+                  <button type="button" onClick={() => setEditingProfile(true)} className="text-sm hover:underline" style={{ color: brand }}>
+                    Edit profile
+                  </button>
+                )
+              ) : (
+                <Link to="/account/profile" className="text-sm hover:underline" style={{ color: brand }}>
+                  Edit
+                </Link>
+              )
+            }
+          >
+            <Card className="p-4">
+              {asAdmin && editingProfile && p.userId ? (
+                <ProfileForm
+                  fields={p.profile.fields}
+                  initial={values}
+                  userId={p.userId}
+                  submitLabel="Save profile"
+                  idPrefix="user-profile"
+                  onCancel={() => setEditingProfile(false)}
+                  onSaved={() => {
+                    setEditingProfile(false);
+                    void load();
+                  }}
+                />
+              ) : (
+                <ProfileSummary fields={p.profile.fields} values={values} />
+              )}
+            </Card>
+          </PersonSection>
+
+          <PersonSection
+            title="Vessels"
+            action={
+              !asAdmin && (
+                <Link to="/account/vessels" className="text-sm hover:underline" style={{ color: brand }}>
+                  Manage
+                </Link>
+              )
+            }
+          >
+            {p.vessels.length === 0 ? (
+              <Card className="p-4 text-sm text-slate-500">No vessels.</Card>
+            ) : (
+              <div className="space-y-3">
+                {p.vessels.map((v) => (
+                  <VesselCard
+                    key={v.id}
+                    v={v}
+                    insurance={v.insurancePolicyId ? p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined : null}
+                  />
+                ))}
+              </div>
+            )}
+          </PersonSection>
+
+          <PersonSection
+            title="Insurance policies"
+            action={
+              !asAdmin && (
+                <Link to="/account/insurance" className="text-sm hover:underline" style={{ color: brand }}>
+                  Manage
+                </Link>
+              )
+            }
+          >
+            {p.policies.length === 0 ? (
+              <Card className="p-4 text-sm text-slate-500">No insurance policies.</Card>
+            ) : (
+              <div className="space-y-3">
+                {p.policies.map((pol) => (
+                  <InsuranceCard key={pol.id} ins={pol} />
+                ))}
+              </div>
+            )}
+          </PersonSection>
+        </div>
+      </div>
+    </PageShell>
+  );
+}

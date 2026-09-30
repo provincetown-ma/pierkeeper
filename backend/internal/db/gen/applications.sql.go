@@ -743,6 +743,7 @@ FROM permit_applications a
       LEFT JOIN payments fp ON fp.id = c.payment_id
     WHERE c.application_id = a.id OR (pm.id IS NOT NULL AND c.permit_id = pm.id)
   ) ch ON true
+WHERE ($1::uuid IS NULL OR a.user_id = $1)
 ORDER BY a.created_at DESC
 `
 
@@ -779,8 +780,9 @@ type ListApplicationsForQueueRow struct {
 // number and status, NULL before a grant) and the record's charges. The charges match by
 // application id OR the permit's id, like ListChargesForPermitRecord. The caller turns
 // charge_statuses into one payment state with billing.StatusForLines.
-func (q *Queries) ListApplicationsForQueue(ctx context.Context) ([]ListApplicationsForQueueRow, error) {
-	rows, err := q.db.Query(ctx, listApplicationsForQueue)
+// Optional: one customer's applications (the admin person page). NULL = every application.
+func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UUID) ([]ListApplicationsForQueueRow, error) {
+	rows, err := q.db.Query(ctx, listApplicationsForQueue, userID)
 	if err != nil {
 		return nil, err
 	}

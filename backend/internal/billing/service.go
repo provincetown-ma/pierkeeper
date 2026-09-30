@@ -52,6 +52,10 @@ type Charge struct {
 	CardBrand *string   `json:"cardBrand"`
 	CardLast4 *string   `json:"cardLast4"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Whose charge this is: set on the admin list only, so it can say so.
+	HolderUserID *uuid.UUID `json:"holderUserId"`
+	HolderEmail  string     `json:"holderEmail"`
+	HolderName   *string    `json:"holderName"`
 }
 
 // List returns every charge for the tenant, optionally filtered by status (nil = all).
@@ -64,12 +68,14 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, status *string) ([]Ch
 		}
 		out = make([]Charge, 0, len(rows))
 		for _, r := range rows {
+			holder := r.HolderUserID
 			out = append(out, Charge{
 				ID: r.ID, Kind: r.Kind, Description: r.Description, AmountCents: int(r.AmountCents),
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
 				CreatedAt: r.CreatedAt.Time,
+				HolderUserID: &holder, HolderEmail: r.HolderEmail, HolderName: r.HolderName,
 			})
 		}
 		return nil

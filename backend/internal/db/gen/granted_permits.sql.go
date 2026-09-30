@@ -807,6 +807,7 @@ JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+WHERE ($1::uuid IS NULL OR pm.holder_user_id = $1)
 ORDER BY pm.created_at DESC
 `
 
@@ -831,8 +832,9 @@ type ListPermitsForTenantRow struct {
 	HolderName      *string            `json:"holder_name"`
 }
 
-func (q *Queries) ListPermitsForTenant(ctx context.Context) ([]ListPermitsForTenantRow, error) {
-	rows, err := q.db.Query(ctx, listPermitsForTenant)
+// Optional: one customer's permits (the admin person page). NULL = every permit.
+func (q *Queries) ListPermitsForTenant(ctx context.Context, holderUserID pgtype.UUID) ([]ListPermitsForTenantRow, error) {
+	rows, err := q.db.Query(ctx, listPermitsForTenant, holderUserID)
 	if err != nil {
 		return nil, err
 	}

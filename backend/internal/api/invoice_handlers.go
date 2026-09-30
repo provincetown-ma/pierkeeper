@@ -112,7 +112,7 @@ func (s *Server) ListInvoices(ctx context.Context, req ListInvoicesRequestObject
 		v := string(*req.Params.Status)
 		status = &v
 	}
-	rows, err := s.billing.ListInvoices(ctx, tid, status)
+	rows, err := s.billing.ListInvoices(ctx, tid, status, req.Params.HolderUserId)
 	if err != nil {
 		return nil, err
 	}

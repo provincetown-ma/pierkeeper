@@ -56,6 +56,8 @@ JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
+-- Optional: one customer's permits (the admin person page). NULL = every permit.
+WHERE (sqlc.narg(holder_user_id)::uuid IS NULL OR pm.holder_user_id = sqlc.narg(holder_user_id))
 ORDER BY pm.created_at DESC;
 
 -- name: SpotHasActivePermit :one

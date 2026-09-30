@@ -246,8 +246,11 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 
 const listChargesForTenant = `-- name: ListChargesForTenant :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
-       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4,
+       COALESCE(u.email, '')::text AS holder_email, ident.display_name AS holder_name
 FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
+LEFT JOIN users u ON u.id = c.holder_user_id
+LEFT JOIN identities ident ON ident.id = u.identity_id
 WHERE ($1::text IS NULL OR c.status = $1)
 ORDER BY c.created_at DESC
 `
@@ -269,8 +272,11 @@ type ListChargesForTenantRow struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	CardBrand     *string            `json:"card_brand"`
 	CardLast4     *string            `json:"card_last4"`
+	HolderEmail   string             `json:"holder_email"`
+	HolderName    *string            `json:"holder_name"`
 }
 
+// The holder rides along, so the admin's list says whose charge each line is.
 func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]ListChargesForTenantRow, error) {
 	rows, err := q.db.Query(ctx, listChargesForTenant, status)
 	if err != nil {
@@ -297,6 +303,8 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 			&i.CreatedAt,
 			&i.CardBrand,
 			&i.CardLast4,
+			&i.HolderEmail,
+			&i.HolderName,
 		); err != nil {
 			return nil, err
 		}
