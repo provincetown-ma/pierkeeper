@@ -204,6 +204,11 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `ProfileSummary`, `VesselCard`, `InsuranceSummary`/`InsuranceCard`, and the pure
     `display.ts` formatters — plus the shared `ui/DetailRow`. The personal pages, the user admin
     page and the permit record all use them; do not write a second vessel or profile view.
+    **A record's facts use `ui/DetailGrid` + `DetailItem`** (a label ABOVE its value, two
+    columns from `sm` up, an optional quieter `sub` line), not label-left/value-right rows,
+    which force the eye across the card for every line. Dates show as "Sep 29, 2026" via
+    `formatDay`/`formatPeriod` (`lib/format.ts`; read as a calendar day, never shifted by the
+    time zone), never as raw ISO or with seconds.
 16. **Sensitive data is never stored in the clear.** Passwords are **argon2id**
     (`internal/auth/password.go`); set-password/reset tokens are persisted as `token_hash` via
     `HashToken` (`internal/auth/tokens.go`) — the raw token only ever lives in the emailed link,

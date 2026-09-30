@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { apiCall } from "../lib/apiCall";
-import { money } from "../lib/format";
+import { formatPeriod, money } from "../lib/format";
 import { useFlash } from "../flash/FlashProvider";
 import { Card } from "../ui/Card";
 import { PaymentBadge } from "../ui/RecordCard";
@@ -84,7 +84,7 @@ export function RecordPermitPanel({
           {pendingNumber && <span className="font-medium text-amber-800">Permit number pending</span>}
           {(view.periodStart || view.periodEnd) && (
             <span className="text-slate-500">
-              {view.periodStart ?? "—"} → {view.periodEnd ?? "No expiry"}
+              {formatPeriod(view.periodStart, view.periodEnd)}
             </span>
           )}
           {pendingNumber && (

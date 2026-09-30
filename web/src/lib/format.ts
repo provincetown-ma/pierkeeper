@@ -44,3 +44,19 @@ export function paymentMethodLabel(method?: string | null, brand?: string | null
   if (method === "card" || brand) return cardLabel(brand, last4);
   return method || "";
 }
+
+// formatDay shows a YYYY-MM-DD date as "Sep 29, 2026". It reads the date as a calendar day,
+// not a UTC instant, so it never shows the day before in a time zone west of UTC.
+export function formatDay(day?: string | null): string {
+  if (!day) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return day;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+// formatPeriod shows a permit term: "Sep 29, 2026 – Dec 31, 2026", or "… – no expiry".
+export function formatPeriod(start?: string | null, end?: string | null): string {
+  if (!start && !end) return "No expiry";
+  return `${start ? formatDay(start) : "—"} – ${end ? formatDay(end) : "no expiry"}`;
+}

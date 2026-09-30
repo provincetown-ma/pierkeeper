@@ -159,7 +159,7 @@ describe("PermitRecord — personal view", () => {
     mountKey("KAYAK-1", grantedView);
     expect(await screen.findByText("#KAYAK-1")).toBeInTheDocument();
     expect(screen.getByText("active")).toBeInTheDocument();
-    expect(screen.getByText("2026-01-01 → 2026-12-31")).toBeInTheDocument();
+    expect(screen.getByText("Jan 1, 2026 – Dec 31, 2026")).toBeInTheDocument();
     expect(screen.getByText(/Sea Breeze/)).toBeInTheDocument();
     expect(screen.getByText(/28 ft/)).toBeInTheDocument();
     expect(screen.getByText("Jane Boater")).toBeInTheDocument();

@@ -4,7 +4,8 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { DetailRow } from "../ui/DetailRow";
+import { DetailGrid, DetailItem } from "../ui/DetailGrid";
+import { formatPeriod } from "../lib/format";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { PermitStatusBadge, StatusBadge } from "../pages/MyApplications";
 import { InsuranceSummary } from "../people/InsuranceSummary";
@@ -57,9 +58,9 @@ export function RecordHeader({ view, detail, brand }: { view: PermitView; detail
   );
 }
 
-// RecordDetails lists what the record is: type, dates, holder, vessel, location and the
-// custom-field answers. The same rows in both contexts; a document answer links to the
-// file through the context's own endpoint.
+// RecordDetails lists what the record is: type, term, dates, holder, vessel, location and the
+// custom-field answers. The same facts in both contexts; a document answer links to the file
+// through the context's own endpoint.
 export function RecordDetails({
   view,
   detail,
@@ -72,42 +73,52 @@ export function RecordDetails({
   asAdmin: boolean;
 }) {
   const granted = view.phase === "granted";
-  const period =
-    view.periodStart || view.periodEnd ? `${view.periodStart ?? "—"} → ${view.periodEnd ?? "No expiry"}` : "No expiry";
-  const vesselParts = [view.vesselName, view.vesselType, view.vesselLoaFt != null ? `${view.vesselLoaFt} ft` : undefined].filter(
-    Boolean,
-  );
+  const vesselSub = [view.vesselType, view.vesselLoaFt != null ? `${view.vesselLoaFt} ft` : undefined].filter(Boolean).join(" · ");
   // A granted permit's values include the harbormaster-assigned ones; the application's
   // values are the applicant's. Show both.
   const values = { ...(detail?.fieldValues ?? {}), ...(view.fieldValues ?? {}) } as Record<string, unknown>;
   const fieldEntries = Object.entries(values).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  const applied = view.appliedAt ? new Date(view.appliedAt) : null;
   return (
-    <section className="mb-6">
-      <dl className="rounded-xl border bg-white p-4 space-y-2 text-sm">
-        <DetailRow label="Permit type" value={view.permitTypeName} />
-        {detail?.kind && <DetailRow label="Kind" value={detail.kind} />}
-        {view.appliedAt && <DetailRow label="Applied" value={new Date(view.appliedAt).toLocaleString()} />}
-        <DetailRow label="Period" value={period} />
-        {view.holderName && <DetailRow label="Owner" value={view.holderName} />}
-        {view.holderEmail && <DetailRow label="Owner email" value={view.holderEmail} />}
-        {granted && view.approvedByName && <DetailRow label="Approved by" value={view.approvedByName} />}
-        {vesselParts.length > 0 && <DetailRow label="Vessel" value={vesselParts.join(" · ")} />}
-        {view.location && view.location.kind !== "none" && view.location.label && (
-          <DetailRow label={view.location.kind === "mooring" ? "Mooring" : "Spot"} value={view.location.label} />
+    <div className="mb-6">
+      <DetailGrid title="Details">
+        <DetailItem label="Permit type">{view.permitTypeName}</DetailItem>
+        <DetailItem label="Period">{formatPeriod(view.periodStart, view.periodEnd)}</DetailItem>
+        {view.holderName || view.holderEmail ? (
+          <DetailItem label="Owner" sub={view.holderName ? view.holderEmail : undefined}>
+            {view.holderName || view.holderEmail}
+          </DetailItem>
+        ) : null}
+        {view.vesselName || vesselSub ? (
+          <DetailItem label="Vessel" sub={view.vesselName ? vesselSub : undefined}>
+            {view.vesselName || vesselSub}
+          </DetailItem>
+        ) : null}
+        {applied && (
+          <DetailItem label="Applied" title={applied.toLocaleString()}>
+            {applied.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          </DetailItem>
         )}
+        {granted && view.approvedByName && <DetailItem label="Approved by">{view.approvedByName}</DetailItem>}
+        {view.location && view.location.kind !== "none" && view.location.label && (
+          <DetailItem label={view.location.kind === "mooring" ? "Mooring" : "Spot"}>{view.location.label}</DetailItem>
+        )}
+        {detail?.kind && <DetailItem label="Kind">{detail.kind}</DetailItem>}
         {fieldEntries.map(([k, v]) => {
           const def = fieldDefs.get(k);
           return (
-            <DetailRow
-              key={k}
-              label={def?.label ?? k}
-              value={def?.type === "document" ? <DocumentLinks value={v} asAdmin={asAdmin} /> : formatValue(v)}
-            />
+            <DetailItem key={k} label={def?.label ?? k}>
+              {def?.type === "document" ? <DocumentLinks value={v} asAdmin={asAdmin} /> : formatValue(v)}
+            </DetailItem>
           );
         })}
-      </dl>
-      {detail?.note && <p className="mt-2 text-sm text-slate-500">“{detail.note}”</p>}
-    </section>
+        {detail?.note && (
+          <DetailItem label="Note from the applicant" wide>
+            <span className="font-normal text-slate-700">“{detail.note}”</span>
+          </DetailItem>
+        )}
+      </DetailGrid>
+    </div>
   );
 }
 
