@@ -8,7 +8,7 @@ import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel } from "../lib/format";
 import { parsePoint } from "../lib/geojson";
 import { PageShell } from "../ui/PageShell";
-import { ApplicationThread } from "../account/ApplicationThread";
+import { RecordThread } from "../record/RecordThread";
 
 type Application = {
   id: string;
@@ -254,7 +254,8 @@ export default function MyApplications() {
                         </div>
                       )}
                       <ChargeLines charges={chargesForApp(a.id)} />
-                      <ApplicationThread
+                      <RecordThread
+                        mode="personal"
                         applicationId={a.id}
                         emphasize={a.status === "awaiting_applicant"}
                         onPosted={() => void load()}

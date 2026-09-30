@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
-import PermitShow from "./PermitShow";
+import PermitRecord from "./PermitRecord";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import { useLocation } from "react-router-dom";
@@ -73,10 +73,10 @@ function mountKey(key: string, view: Record<string, unknown>, messages: unknown[
     // The correspondence thread fetches the record's messages.
     http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json(messages)),
   );
-  return renderWithProviders(<PermitShow />, { route: `/permits/${key}`, path: "/permits/:key" });
+  return renderWithProviders(<PermitRecord mode="personal" />, { route: `/permits/${key}`, path: "/permits/:key" });
 }
 
-describe("PermitShow", () => {
+describe("PermitRecord — personal view", () => {
   // These cases read the page as the HOLDER. An admin at the same URL gets the full record
   // page instead (see the admin case below).
   beforeEach(() => {
@@ -124,7 +124,7 @@ describe("PermitShow", () => {
       http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
       http.get("*/api/v1/permits/view/33333333-3333-3333-3333-333333333333", () => HttpResponse.json({ ...grantedView, activity: [] })),
     );
-    renderWithProviders(<PermitShow asAdmin />, { route: "/admin/permits/KAYAK-1", path: "/admin/permits/:key" });
+    renderWithProviders(<PermitRecord mode="admin" />, { route: "/admin/permits/KAYAK-1", path: "/admin/permits/:key" });
     expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
   });
@@ -145,7 +145,7 @@ describe("PermitShow", () => {
     const { user } = renderWithProviders(<></>, {
       route: "/permits/KAYAK-1",
       routes: [
-        { path: "/permits/:key", element: <PermitShow /> },
+        { path: "/permits/:key", element: <PermitRecord mode="personal" /> },
         { path: "/invoices/:id", element: <InvoiceStateProbe /> },
       ],
     });
@@ -346,7 +346,7 @@ describe("PermitShow", () => {
       http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
       http.get("*/api/v1/applications/:id/messages", () => HttpResponse.json([])),
     );
-    renderWithProviders(<PermitShow />, { route: "/permits/KAYAK-1", path: "/permits/:key" });
+    renderWithProviders(<PermitRecord mode="personal" />, { route: "/permits/KAYAK-1", path: "/permits/:key" });
 
     const renew = await screen.findByRole("button", { name: "Renew" });
     expect(renew).toBeEnabled();
@@ -427,7 +427,7 @@ describe("PermitShow", () => {
       http.get("*/api/v1/permits/view/NOPE", () => new HttpResponse(null, { status: 404 })),
       http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([])),
     );
-    renderWithProviders(<PermitShow />, { route: "/permits/NOPE", path: "/permits/:key" });
+    renderWithProviders(<PermitRecord mode="personal" />, { route: "/permits/NOPE", path: "/permits/:key" });
     await waitFor(() => expect(screen.getByText(/Permit not found/)).toBeInTheDocument());
   });
 });

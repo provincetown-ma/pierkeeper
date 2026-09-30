@@ -6,8 +6,7 @@ import { money } from "../lib/format";
 import { useFlash } from "../flash/FlashProvider";
 import { Card } from "../ui/Card";
 import { PaymentBadge } from "../ui/RecordCard";
-import { PermitStatusBadge } from "./MyApplications";
-import { InvoiceRow } from "./AdminInvoices";
+import { InvoiceRow } from "../pages/AdminInvoices";
 import { PermitActions } from "../ui/PermitActions";
 
 type PermitView = components["schemas"]["PermitView"];
@@ -80,20 +79,9 @@ export function RecordPermitPanel({
 
       {granted ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          {/* The actions wrap onto this row; an open ActionMenu takes a full line below them. */}
-          <span className="text-slate-700">
-            {view.permitNumber ? (
-              <>
-                Permit <span className="font-semibold" style={{ color: brand }}>#{view.permitNumber}</span>
-              </>
-            ) : (
-              <span className="font-medium text-amber-800">Permit number pending</span>
-            )}
-          </span>
-          <PermitStatusBadge status={view.status} />
-          {view.conditional && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Conditional</span>
-          )}
+          {/* The actions wrap onto this row; an open ActionMenu takes a full line below them.
+              The number, status and conditional flag are in the record header above. */}
+          {pendingNumber && <span className="font-medium text-amber-800">Permit number pending</span>}
           {(view.periodStart || view.periodEnd) && (
             <span className="text-slate-500">
               {view.periodStart ?? "—"} → {view.periodEnd ?? "No expiry"}

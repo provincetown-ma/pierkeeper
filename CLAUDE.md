@@ -226,7 +226,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     providers and waits on an MSW round-trip, so on a quiet machine the median test already runs
     ~680ms with a p90 of ~1.4s. The suite therefore sat ON the default, and any load — a second
     suite, a database, a busy laptop — pushed a RANDOM subset over it. That produced failures
-    that moved between files run to run (AdminFinances, Municipalities, PermitShow, InvoiceShow,
+    that moved between files run to run (AdminFinances, Municipalities, PermitRecord, InvoiceShow,
     Harbor nav) and passed when run alone, which is the signature of too tight a budget, NOT of
     broken pages. `src/test/setup.ts` sets `configure({ asyncUtilTimeout: 5000 })` and
     `vitest.config.ts` sets `testTimeout`/`hookTimeout` to 15000 (a test must outlive the longest
@@ -279,7 +279,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     has its own header; the layout keeps the page at one position in the tree, so hiding the
     bar never remounts it — a test asserts this). A record reachable from both sides has TWO
     URLs: `/permits/:key` + `/invoices/:id` (personal) and **`/admin/permits/:key`** +
-    **`/admin/invoices/:id`** (admin; `PermitShow asAdmin` / `InvoiceShow asAdmin`). Admin
+    **`/admin/invoices/:id`** (admin; `PermitRecord asAdmin` / `InvoiceShow asAdmin`). Admin
     pages link to admin URLs, personal pages to personal URLs. At a personal URL, an admin who
     is not the holder gets a notice ("This record belongs to …") and an explicit **"Open it in
     the admin view →"** link, never the admin data. The admin invoice view is read-only with no
@@ -291,6 +291,22 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     layout's `relative flex-1` content box); its floating panel keeps only the map actions.
     Older sections below that say "the Harbor admin overlay" or "the boater overlay" now
     mean the admin side menu and the resident bar. Test: `nav/AppLayout.test.tsx`.
+    **One page per kind of record, with a `mode`.** The permit record is ONE page,
+    **`web/src/record/PermitRecord.tsx`** (`mode="personal" | "admin"`), not a boater page
+    plus an admin page: routes `/permits/:key` (personal), `/admin/permits/:key` and
+    `/admin/applications/:id` (admin). It reads `GET /permits/view/{key}` in both modes; the
+    admin mode also reads `/admin/applications/{id}`, `/admin/permit-types`,
+    `/admin/profile-fields` (and `/map` for a mooring). Shared sections render once
+    (`RecordHeader`, `RecordDetails`, `OutstandingRequirements` — editable only for the holder,
+    `RecordThread`, `ActivityList`); each mode adds its own: personal → `ReviewYourInfo`,
+    `LocationMap`, `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
+    map), `RecordPermitPanel` (permit number, revoke/refund, invoices), `ApplicantCard`
+    (profile via the shared `people/ProfileForm`), `VesselCard`, `EmailActivity`.
+    `RecordThread` is one thread in both modes (personal: own read/reply; admin: messages +
+    email delivery + request info), also used by `MyApplications`. The old `PermitShow`,
+    `ApplicationWorkspace` and `account/ApplicationThread` were deleted in this change; older
+    text that names them means the matching mode of `PermitRecord`/`RecordThread`. Tests:
+    `record/PermitRecord.personal.test.tsx`, `record/PermitRecord.admin.test.tsx`.
 
 ## Error reporting + observability (the foundation — build ON this, don't start fresh)
 
@@ -524,7 +540,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   well-formed authorized request (even an unknown MessageID) so Postmark doesn't retry-storm.
 - **HM read/UI:** `AdminApplicationDetail.emailActivity` (`GetDetail` → `loadEmailActivity`, the
   per-application `email_messages` + grouped `email_events`) on `GET /admin/applications/{id}`.
-  `ApplicationWorkspace.tsx` renders each sent email's lifecycle as a **vertical dots-and-line
+  `record/PermitRecord.tsx` renders each sent email's lifecycle as a **vertical dots-and-line
   timeline** (`EmailStatusTimeline`) — Sent → Delivered → Opened → Clicked (or Sent → Bounced);
   stages that happened are colored + dated, pending stages muted. **Collapsed by default** to a
   one-line summary of the furthest stage reached + an **expand caret** (an `aria-expanded` button);
@@ -546,7 +562,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
 - **Tests:** migration 0057 up/down (`migrate_email_tracking_test.go`); the record→webhook-ingest→
   read service loop (`applications/tracking_test.go`); the HTTP webhook e2e (auth 401 + SECURITY
   DEFINER resolve + rollup, `api/email_webhook_e2e_test.go`); `PostmarkMailer` MessageID-parse +
-  Track-flag (`auth/postmark_test.go`); and the web `ApplicationDetail.test.tsx` activity/inline UI.
+  Track-flag (`auth/postmark_test.go`); and the web `record/PermitRecord.admin.test.tsx` activity/inline UI.
 
 ### Bootstrapping the first super-admin (terminal SQL, no CLI)
 
@@ -997,7 +1013,7 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   existing apps (0039 `ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY created_at, id)`). The
   `reference` rides on the **`Application`/`QueueApplication`/`AdminApplicationDetail`** DTOs +
   OpenAPI schemas and is shown on the HM queue (`AdminApplications`), the application detail header
-  (`ApplicationWorkspace`, "Application 2026-0001"), and the boater "My applications"
+  (`PermitRecord`, "Application 2026-0001"), and the boater "My applications"
   (`MyApplications`). **Display-only — the UUID stays the routing key** (no lookup-by-number).
 - **Unification (in progress, migration 0025):** mooring applications are generalizing into
   a generic permit-application system. 0025 renamed the tables, added `permit_type_id`
@@ -1200,7 +1216,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   the caller's). Handler `GetMyPermit` (`internal/api/application_handlers.go`, `permitDetailToAPI`).
   Powers the boater permit page. Covered by `TestPermitApplyE2E` (holder gets the detail incl.
   permit #, period, spot, type price/period; another user → 404; unknown id → 404; unauth → 401).
-- **Permit show page (`web/src/pages/PermitShow.tsx`, `/permits/:key`, "Permit", `RequireAuth`):**
+- **Permit show page (`web/src/record/PermitRecord.tsx`, `/permits/:key`, "Permit", `RequireAuth`):**
   the **one canonical, read-only** record page for a permit, reachable from anywhere a permit or
   permit number appears — it **replaced the boater-only `MyPermit.tsx`**. Served by **`GET
   /permits/view/{key}`** (`tenancy.RequireTenant`+`auth.RequireAuth`; handler `GetPermitView` +
@@ -1242,7 +1258,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   redirects to `/permits/:id`** (a `RedirectPermit` route, keeps old email links working). The
   webui `routeTable` carries `/permits/:key` ("Permit"). The holder-scoped `GET /permits/{id}`
   (`PermitDetail`) is retained but unused by the page. The page also renders the **correspondence
-  thread** (`ApplicationThread`) whenever the record has a linked application, so a message/
+  thread** (`RecordThread`) whenever the record has a linked application, so a message/
   request-info email CTA lands somewhere the applicant can read AND reply. The page also
   renders an **Activity** section: `PermitView.activity` is a read-only composition of
   `permit_application_events` (status + audit), `payments` (`succeeded`, `refunded`,
@@ -1271,11 +1287,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   address. Gate on the ACTION, not the actor. The audit actions (revoke, renew, assign
   number) write their notes in code, and those notes belong to the holder. But a renewal is
   stamped with the applicant actor, and an assigned number with the admin actor. The web
-  (`PermitShow`) renders the sentences as an `<ol aria-labelledby>` list with a dot per kind;
+  (`PermitRecord`) renders the sentences as an `<ol aria-labelledby>` list with a dot per kind;
   `actorLabel` says "You" for the holder's own actions, and the page has ONE
   `viewerIsHolder` check (`me.email === view.holderEmail`, which the server sends to every
   viewer it lets in). Test:
-  `PermitShow.test.tsx` (MSW + RTL — granted/application phases, owner-email gating, pending
+  `record/PermitRecord.personal.test.tsx` (MSW + RTL — granted/application phases, owner-email gating, pending
   number, Renew, the correspondence thread + reply box, the activity list, 404).
 - **Admin console — one tabbed hub for the permit lifecycle (`web/src/pages/AdminConsole.tsx`,
   `/admin/permits`, "Permits & applications", `RequireAdmin`).** The former separate
@@ -1287,7 +1303,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   **admin side menu has ONE nav entry** "Permits & applications" → `/admin/permits?tab=queue`
   (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
   **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
-  `notifyAdmins` email link + bookmarks; `ApplicationWorkspace` back/after-action nav points at the
+  `notifyAdmins` email link + bookmarks; `PermitRecord` back/after-action nav points at the
   console too). The queue tab + the registry/waitlists/payments are the same code as before, just
   composed as tabs (the duplicate "Granted permits" list that used to live on the queue page was
   removed — it's the Permits tab now). **One record, one card, one page.** An application is a permit that is not
@@ -1334,11 +1350,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   Balance due / Conditional / Expired / Revoked / Rejected / Withdrawn), **Year** (the permit's
   period, else the reference year) and **Type**. Test: `AdminPermits.test.tsx` (every status,
   the card links, each facet, search, year, revoke, assign #).
-- **The harbormaster's record page (`ApplicationWorkspace.tsx`).** One page for a record at every
+- **The harbormaster's record page (`record/PermitRecord.tsx`).** One page for a record at every
   stage, reached at `/admin/applications/:id` AND at **`/admin/permits/:key`**, where
-  `PermitShow` resolves the key (permit number, else a UUID) through the same holder-or-admin
-  scoped read (`RequireAdmin`, `<PermitShow asAdmin />`): it always
-  renders `ApplicationDetail` for the record's application, the admin's own record included.
+  `PermitRecord` resolves the key (permit number, else a UUID) through the same holder-or-admin
+  scoped read (`RequireAdmin`, `<PermitRecord asAdmin />`): it always
+  renders `PermitRecord` for the record's application, the admin's own record included.
   `/permits/:key` is the personal URL: the holder's own page (an admin holder included, who also
   gets an "Open the admin view of this record →" link); an admin who is not the holder gets a
   notice with a link to the admin URL, never the admin data (convention #20). The admin console
@@ -1348,7 +1364,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   **`InvoiceRow`** (from `AdminInvoices.tsx`: record a payment, void, resend, refund). Before
   approval it says the record is not a permit yet and shows the estimated fee. The old
   History card is the shared **`ActivityList`** (`web/src/ui/ActivityList.tsx`, also used by the
-  boater's `PermitShow`), which carries the admin-only detail. Approve and Reject stay on the
+  boater's `PermitRecord`), which carries the admin-only detail. Approve and Reject stay on the
   record and reload it (they used to jump back to the queue). The record is read with the same
   `GET /permits/view/{key}` the boater's page uses.
 - **Revoke + grant auto-assign (`internal/applications/revoke.go`):**
@@ -1520,8 +1536,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `GetVesselForAdmin` — `GetVesselForUser` minus the `user_id` filter; tenant RLS is the boundary)
   **incl. its insurance policy** + the frozen `vesselSnapshot` + the **event/audit history**
   (`ListApplicationEvents`, the `permit_application_events` timeline finally surfaced) + the
-  **message thread**. The web **`/admin/applications/:id`** page (`ApplicationWorkspace.tsx`,
-  default export `ApplicationDetail`) is now **one consolidated page for ALL permit types** (the
+  **message thread**. The web **`/admin/applications/:id`** page (`record/PermitRecord.tsx`,
+  default export `PermitRecord`) is now **one consolidated page for ALL permit types** (the
   mooring map is a panel shown only for mooring kinds; non-mooring apps grant on this page — the
   queue's inline-grant was removed). Sections: header (type · `StatusBadge` · submitted date),
   status/type-aware action bar, applicant (+ a **View user →** link to `/admin/users/{userId}`),
@@ -1538,10 +1554,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `/permits/{applicationID}` (the permit show page resolves the application UUID), NOT the
   `/applications` list, so the CTA lands on the record's correspondence thread. The applicant
   reads/replies **owner-scoped** (`GET`/`POST /applications/{id}/messages` — `requireOwner` → 403)
-  via the shared **`web/src/account/ApplicationThread.tsx`** (the message thread + reply box,
+  via the shared **`web/src/record/RecordThread.tsx`** (the message thread + reply box,
   extracted from `MyApplications` and reused on the permit show page — convention #15); shown on
   `MyApplications.tsx` (with an amber "the harbormaster requested more information" highlight) **and
-  on `PermitShow`** whenever the record has a linked application; an
+  on `PermitRecord`** whenever the record has a linked application; an
   applicant reply on an `awaiting_applicant` app **auto-bounces it to `under_review`** (recorded
   with `actor_kind='system'`, like the waitlist auto-advance). **EVERY applicant message emails the
   active admins** — a reply to a request-for-info uses `notifyAdminsReplied` ("replied … back under
@@ -1632,7 +1648,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   (`GET /vessels/mine`) for logged-in boaters — selecting a vessel drives the radius and submits
   `vesselId` (the server snapshots the vessel + sizes R_c); **anonymous applicants keep the
   free-text vessel fields** (name/type/LOA, no `vesselId`) so anonymous apply is unchanged. The HM
-  **`ApplicationWorkspace`** proposed pin gains the **same swing circle** (sized from the
+  **`PermitRecord`** proposed pin gains the **same swing circle** (sized from the
   application's `vessel.loaFt` + `settings.mooringSwingAllowanceM`, recolored by validity); the
   admin **harbor-settings** panel (`AdminHarbor`) has a **"Swing allowance (m)"** input that
   round-trips `mooringSwingAllowanceM` through `PUT /admin/harbor/settings`. Circle geometry is a
@@ -1687,7 +1703,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   queue actions: `submitted`/`under_review` → **Approve / Waitlist / Reject**, `approved` →
   **Approve / Reject**. The row still links to the detail/workspace for review-then-(approve /
   propose changes / move the pin). **An application is a mooring app iff its `kind` is non-empty** —
-  mooring apps keep the map workspace (`/admin/applications/{id}` → `pages/ApplicationWorkspace.tsx`:
+  mooring apps keep the map workspace (`/admin/applications/{id}` → `record/PermitRecord.tsx`:
   map + all submitted info + a draggable "proposed" pin with live validity); the workspace action
   bar is the single terminal **Approve** (mooring → "Approve & place mooring" at the current pin;
   non-mooring → "Approve & issue permit" with an inline optional permit-number field), plus
@@ -1832,7 +1848,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     via the same pure `billing.PermitFeeCents` the grant bills from, so the applicant can
     never be shown a different number from the one they owe. It runs ONCE on the way out for
     BOTH phases — the granted and application phases load pricing from different queries,
-    and computing it in each is how they drift. `PermitShow` renders it with the rate
+    and computing it in each is how they drift. `PermitRecord` renders it with the rate
     beneath as the explanation; the Apply card says "per foot" (it cannot know the boat yet,
     so it must not present a rate as a price).
   - **A zero balance has FOUR meanings, and the page must not confuse them.** `PermitView`
@@ -1841,11 +1857,11 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     set of charges describes them with exactly the precedence the ledger uses. Never infer
     payment state from `balanceCents`: unbilled, refunded and void all leave a zero balance
     and NONE of them is paid. A refunded $720 mooring fee read "Paid up — $0.00" in green
-    above a line marked refunded, because the page read the balance. `PermitShow` maps the
+    above a line marked refunded, because the page read the balance. `PermitRecord` maps the
     state through `BALANCE_LABEL`/`BALANCE_VALUE`/`BALANCE_COLOR`.
   - **(superseded, kept for the reasoning) A zero balance has TWO meanings, and the page must not confuse them.** Charges are
     raised at GRANT, so a submitted application has none: zero there means "not billed yet",
-    not "settled". `PermitShow` therefore branches on `charges.length`, not on the balance
+    not "settled". `PermitRecord` therefore branches on `charges.length`, not on the balance
     alone — balance > 0 → "Balance due" (amber); zero WITH charges → "Paid up — $0.00"
     (green); zero with NO charges → "Nothing due yet" (slate) plus "The harbormaster raises
     this fee when your application is approved." It previously said "Paid up" in green for an
@@ -1897,7 +1913,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   values against the type's **hm_assigned subset** (`hmAssignedDefs` + `fields.ValidateFieldValues`;
   required missing/invalid → 400) and **merges** them onto the application's stored `field_values`
   (`mergeHMFieldValues`, hm-keys only), so applicant + HM values both land on `permits.field_values`.
-  The HM workspace (`ApplicationWorkspace`) renders a `DynamicField` input per hm_assigned field
+  The HM workspace (`PermitRecord`) renders a `DynamicField` input per hm_assigned field
   (keyed by field id) alongside the permit-number input; granted-permit label resolution surfaces
   the values automatically (no extra display work).
   - `permit_spots`: individual selectable spots for `spatial_mode='spots'` (e.g. each kayak-
@@ -2333,7 +2349,7 @@ below). Web (Phases 3/4) built.
     /me/profile` and asks **only the still-missing required fields** ("Using your saved profile" when
     complete); submit includes `ApplyRequest.profile`. ApplyPanel's hardcoded phone input was removed
     (phone is a profile field now). A "finish your profile later" pointer to `/account/profile`.
-  - **Review page** (`ApplicationWorkspace.tsx`): the Applicant section shows a **completeness indicator**
+  - **Review page** (`record/PermitRecord.tsx`): the Applicant section shows a **completeness indicator**
     (from `applicant.profileComplete`, cross-referencing the schema) + an **Edit** form that PUTs
     `/admin/users/{id}/profile` (the HM fills it in); the grant action offers **"Grant conditionally"**
     when incomplete and handles the **409** (`ErrProfileIncomplete`) by prompting the conditional choice
@@ -2402,7 +2418,7 @@ then it's **finalized** (locked).
   once finalized → 409). The HM builders render the shared **`DocumentConfigEditor`** (accepted types
   · expiry · multiple · instructions → the field's `config`) when a field's type is `document`. The
   apply/profile/vessel forms upload through `DocumentField`; the submit gate skips the string-presence
-  check for documents (the server validates). The HM **`ApplicationWorkspace`** renders an applicant's
+  check for documents (the server validates). The HM **`PermitRecord`** renders an applicant's
   document field values as **`DocumentLinks`** (downloads via `/api/v1/admin/documents/{id}`). Web
   fixtures + builders migrated to the 3-level requirement; full web suite + build green.
 - **Seed.** `backend/seed/{seed,prod_ptown}.sql` map the seeded vessel/profile field requirements to

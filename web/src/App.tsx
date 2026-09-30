@@ -28,10 +28,9 @@ import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import MyApplications from "./pages/MyApplications";
-import PermitShow from "./pages/PermitShow";
+import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
 import MyInsurance from "./pages/MyInsurance";
-import ApplicationWorkspace from "./pages/ApplicationWorkspace";
 
 // The root path depends on host context:
 //   - a municipality host always shows its harbor map;
@@ -209,7 +208,7 @@ export default function App() {
             path="/permits/:key"
             element={
               <RequireAuth>
-                <PermitShow />
+                <PermitRecord mode="personal" />
               </RequireAuth>
             }
           />
@@ -218,7 +217,7 @@ export default function App() {
             path="/admin/permits/:key"
             element={
               <RequireAdmin>
-                <PermitShow asAdmin />
+                <PermitRecord mode="admin" />
               </RequireAdmin>
             }
           />
@@ -239,7 +238,7 @@ export default function App() {
             path="/admin/applications/:id"
             element={
               <RequireAdmin>
-                <ApplicationWorkspace />
+                <PermitRecord mode="admin" />
               </RequireAdmin>
             }
           />

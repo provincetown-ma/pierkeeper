@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import ApplicationDetail from "./ApplicationWorkspace";
+import PermitRecord from "./PermitRecord";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
@@ -141,13 +141,13 @@ function mountDetail(d: Record<string, unknown> = detail, record: Record<string,
     http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(permitTypes)),
     http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
   );
-  return renderWithProviders(<ApplicationDetail />, {
+  return renderWithProviders(<PermitRecord mode="admin" />, {
     route: "/admin/applications/a1",
     path: "/admin/applications/:id",
   });
 }
 
-describe("ApplicationDetail", () => {
+describe("PermitRecord — admin view", () => {
   it("renders applicant, vessel+insurance (expired), labeled field answer, thread, and history", async () => {
     mountDetail();
 
@@ -279,6 +279,7 @@ describe("ApplicationDetail", () => {
     ];
     let granted: Record<string, unknown> | null = null;
     server.use(
+      http.get("*/api/v1/permits/view/a1", () => HttpResponse.json(applicationRecord)),
       http.get("*/api/v1/admin/applications/a1", () => HttpResponse.json(detail)),
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(typesWithHM)),
       http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
@@ -287,7 +288,7 @@ describe("ApplicationDetail", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const { user } = renderWithProviders(<ApplicationDetail />, {
+    const { user } = renderWithProviders(<PermitRecord mode="admin" />, {
       route: "/admin/applications/a1",
       path: "/admin/applications/:id",
     });
@@ -339,7 +340,7 @@ const approvedIncomplete = {
   },
 };
 
-describe("ApplicationDetail — conditional grant (Phase 4)", () => {
+describe("PermitRecord — admin view — conditional grant (Phase 4)", () => {
   it("shows the incomplete profile indicator with the missing field label", async () => {
     mountDetail(approvedIncomplete);
     await screen.findAllByText("Jane Boater");
@@ -417,7 +418,7 @@ describe("ApplicationDetail — conditional grant (Phase 4)", () => {
 
 });
 
-describe("ApplicationDetail — the permit and its payments on the one record page", () => {
+describe("PermitRecord — admin view — the permit and its payments on the one record page", () => {
   const grantedRecord = {
     phase: "granted",
     permitId: "p1",
