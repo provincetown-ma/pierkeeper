@@ -25,7 +25,7 @@ import {
   ReviewYourInfo,
   type FieldDef,
 } from "./RecordDetails";
-import { parsePointText } from "./format";
+import { parsePoint } from "../lib/geojson";
 
 type PermitView = components["schemas"]["PermitView"];
 type Detail = components["schemas"]["AdminApplicationDetail"];
@@ -166,7 +166,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
   }
 
   const granted = view.phase === "granted";
-  const locPoint = parsePointText(view.location?.point);
+  const locPoint = parsePoint(view.location?.point);
   const emailActivity = detail?.emailActivity ?? [];
   const emailByMessage = new Map<string, EmailRecord>(
     emailActivity.filter((e) => e.applicationMessageId).map((e) => [e.applicationMessageId as string, e]),
@@ -246,7 +246,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
       {!asAdmin && granted && locPoint && (
         <section className="mb-6">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Location</h2>
-          <LocationMap lng={locPoint[0]} lat={locPoint[1]} color={brand} />
+          <LocationMap lng={locPoint.lng} lat={locPoint.lat} color={brand} />
         </section>
       )}
 
