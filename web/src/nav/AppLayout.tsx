@@ -34,7 +34,9 @@ export function AppLayout() {
 
   return (
     <AreaOverride.Provider value={setOverride}>
-      <div className="min-h-screen flex flex-col bg-slate-50">
+      {/* The screen height less the environment banner, which the server puts above the
+          app on non-production deployments (it sets --env-banner-h; 0 in production). */}
+      <div className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50">
         {area === "resident" && <ResidentBar />}
         {area === "admin" && <AdminBar drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)} />}
         <div className="relative flex flex-1">

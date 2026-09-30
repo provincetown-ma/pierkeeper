@@ -25,15 +25,21 @@ func TestInjectBanner(t *testing.T) {
 		if !strings.Contains(out, ">STAGING<") {
 			t.Fatalf("banner text missing or not upper-cased: %s", out)
 		}
-		// Before #root, so it is on screen from the first paint.
+		// The first element in <body>, before #root, so it is on screen from the first paint.
+		if !strings.Contains(out, "<body>"+`<style>`) {
+			t.Fatalf("banner must be the first thing in <body>: %s", out)
+		}
 		if strings.Index(out, "STAGING") > strings.Index(out, `id="root"`) {
 			t.Fatalf("banner must precede the app root: %s", out)
 		}
-		// Fixed + pointer-events:none: it shifts no layout and swallows no clicks, so the
-		// full-bleed harbour map and every overlay control keep working underneath it.
-		for _, want := range []string{"position:fixed", "pointer-events:none", "#dc2626"} {
+		// A normal block (not fixed), so it pushes the app down instead of covering it, and
+		// it tells the app layout its height.
+		if strings.Contains(out, "position:fixed") {
+			t.Errorf("banner must not be fixed: %s", out)
+		}
+		for _, want := range []string{"--env-banner-h:22px", "height:22px", "#dc2626"} {
 			if !strings.Contains(out, want) {
-				t.Errorf("banner style missing %q: %s", want, out)
+				t.Errorf("banner missing %q: %s", want, out)
 			}
 		}
 	})

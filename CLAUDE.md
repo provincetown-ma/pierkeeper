@@ -3340,8 +3340,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
   on any public non-production deployment — see the allowlist under Auth → Email),
-  **`ENVIRONMENT_BANNER`** (names this deployment in a fixed red bar on every page; EMPTY in
-  production), **`CANONICAL_HOST_ALIASES`** (hosts redirected to `PLATFORM_HOST`; empty ⇒
+  **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
+  production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
+  normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts
+  from the screen height), **`CANONICAL_HOST_ALIASES`** (hosts redirected to `PLATFORM_HOST`; empty ⇒
   none). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`

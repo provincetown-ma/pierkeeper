@@ -9,6 +9,7 @@ import (
 	"html"
 	"io/fs"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -186,21 +187,33 @@ func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant, banne
 	return injectBanner(out, banner)
 }
 
-// injectBanner puts a fixed bar above the app naming this environment. It is rendered by the
-// SERVER, ahead of the React bundle, so it is on screen from the first paint and cannot be
-// missed while a page loads. pointer-events:none means it never swallows a click on whatever
-// sits beneath it, and being fixed it shifts no layout, so the full-bleed harbour map is
-// unaffected. Empty banner = nothing injected, which is production.
+// injectBanner puts a bar naming this environment at the top of the page, as the first
+// element in <body>. It is rendered by the SERVER, ahead of the React bundle, so it is on
+// screen from the first paint and cannot be missed while a page loads. It is a normal block,
+// not fixed, so it pushes all of the app down instead of covering the top of it. It also sets
+// --env-banner-h, which the app layout subtracts from the screen height, so a full-screen page
+// (the harbor map) does not scroll by the banner's height. Empty banner = nothing injected,
+// which is production.
 func injectBanner(out []byte, banner string) []byte {
 	if strings.TrimSpace(banner) == "" {
 		return out
 	}
-	bar := `<div style="position:fixed;top:0;left:0;right:0;z-index:2147483647;` +
+	bar := `<style>:root{--env-banner-h:22px}</style>` +
+		`<div role="note" style="display:block;position:relative;z-index:2147483647;` +
 		`background:#dc2626;color:#fff;font:700 12px/22px system-ui,sans-serif;` +
-		`height:22px;text-align:center;letter-spacing:.08em;pointer-events:none">` +
+		`height:22px;text-align:center;letter-spacing:.08em">` +
 		html.EscapeString(strings.ToUpper(strings.TrimSpace(banner))) + `</div>`
+	if loc := bodyOpenRe.FindIndex(out); loc != nil {
+		res := make([]byte, 0, len(out)+len(bar))
+		res = append(res, out[:loc[1]]...)
+		res = append(res, bar...)
+		return append(res, out[loc[1]:]...)
+	}
 	return bytes.Replace(out, []byte(`<div id="root">`), []byte(bar+`<div id="root">`), 1)
 }
+
+// bodyOpenRe finds the opening <body> tag (with or without attributes).
+var bodyOpenRe = regexp.MustCompile(`(?i)<body[^>]*>`)
 
 // requestOrigin reconstructs the public origin (scheme://host); Railway terminates TLS
 // and forwards X-Forwarded-Proto.
