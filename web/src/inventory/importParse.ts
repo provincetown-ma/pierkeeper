@@ -64,17 +64,28 @@ export function parseCsv(text: string): string[][] {
   return out.data.map((r) => r.map((c) => (c ?? "").trim()));
 }
 
-// detectHeaderRow returns the index of the first row whose cells are mostly non-empty and
-// unique. A title row such as "Table 1" fails that test. It returns 0 when no row passes.
+// detectHeaderRow returns the index of the first row with at least 2 filled cells that fills
+// more than half of the widest row. A title row ("Table 1") and a stub row ("Property,,,,")
+// fail that test. A header may repeat a name; the wizard addresses columns by index. It
+// returns 0 when no row passes.
 export function detectHeaderRow(rows: string[][]): number {
   const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
   for (let i = 0; i < rows.length; i++) {
-    const filled = rows[i].filter((c) => c !== "");
-    if (filled.length < 2 || filled.length * 2 <= width) continue;
-    const lower = filled.map((c) => c.toLowerCase());
-    if (new Set(lower).size === lower.length) return i;
+    const filled = rows[i].filter((c) => c !== "").length;
+    if (filled >= 2 && filled * 2 > width) return i;
   }
   return 0;
+}
+
+// columnLabels names each column of the header for display. A repeated name gets its 1-based
+// column number ("Property (col 1)", "Property (col 16)"); an empty cell is "Column N".
+export function columnLabels(header: string[]): string[] {
+  const count = new Map<string, number>();
+  for (const h of header) if (h !== "") count.set(h.toLowerCase(), (count.get(h.toLowerCase()) ?? 0) + 1);
+  return header.map((h, i) => {
+    if (h === "") return `Column ${i + 1}`;
+    return (count.get(h.toLowerCase()) ?? 0) > 1 ? `${h} (col ${i + 1})` : h;
+  });
 }
 
 // distinctValues lists the non-empty values of a column, in order of first appearance.
@@ -110,20 +121,24 @@ export function extractCode(cell: string, leadingCode: boolean): string {
   return collapse(c);
 }
 
-// groupFromCode returns the code without its trailing number: "N. Floating 3" → "N. Floating",
-// "S. Fixed 0.5" → "S. Fixed", "Float Space 10W" → "Float Space". A bare number gives "".
+// groupFromCode returns the code without its trailing number and the separators before it:
+// "N. Floating 3" → "N. Floating", "S. Fixed 0.5" → "S. Fixed", "Float Space 10W" →
+// "Float Space", "MFA-102" → "MFA". A bare number gives "".
 export function groupFromCode(code: string): string {
-  return collapse(code).replace(/\s*\d+(?:\.\d+)?[A-Za-z]?$/, "").trim();
+  return collapse(code)
+    .replace(/[\s._-]*\d+(?:\.\d+)?[A-Za-z]?$/, "")
+    .trim();
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // matchChoice returns the longest choice found in the cell (case-insensitive, on word
-// boundaries), as the choice is written. "Middle Upper" wins over "Middle". No match → null.
+// boundaries), as the choice is written. "Middle Upper" wins over "Middle". The words of a
+// choice may be joined by spaces or hyphens in the cell ("Middle-Upper"). No match → null.
 export function matchChoice(cell: string, choices: string[]): string | null {
   const sorted = choices.map(collapse).filter((c) => c !== "").sort((a, b) => b.length - a.length);
   for (const choice of sorted) {
-    const body = choice.split(" ").map(escapeRe).join("\\s+");
+    const body = choice.split(" ").map(escapeRe).join("[\\s-]+");
     const re = new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, "i");
     if (re.test(cell)) return choice;
   }

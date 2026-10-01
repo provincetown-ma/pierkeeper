@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import placesCsv from "./__fixtures__/places.csv?raw";
 import {
   buildImport,
+  columnLabels,
   detectHeaderRow,
   distinctValues,
   extractCode,
@@ -35,17 +36,35 @@ describe("parseCsv", () => {
 });
 
 describe("detectHeaderRow", () => {
-  it("skips the title row", () => {
-    const { h, header } = sheet();
-    expect(h).toBe(1);
+  it("skips the title row and the stub row, and picks the full header", () => {
+    const { h, header, all } = sheet();
+    expect(all[0][0]).toBe("Table 1");
+    expect(all[1].filter((c) => c !== "")).toEqual(["Property"]);
+    expect(h).toBe(2);
     expect(header[0]).toBe("Property");
     expect(header).toContain("GPS");
+    expect(header.filter((c) => c === "Property")).toHaveLength(2);
   });
-  it("skips a row with repeated cells", () => {
-    expect(detectHeaderRow([["x", "x", "x"], ["a", "b", "c"]])).toBe(1);
+  it("allows a repeated name in the header", () => {
+    expect(detectHeaderRow([["only"], ["x", "x", "y"]])).toBe(1);
   });
   it("falls back to 0", () => {
     expect(detectHeaderRow([["only"]])).toBe(0);
+  });
+});
+
+describe("columnLabels", () => {
+  it("makes repeated names unique with the column number", () => {
+    expect(columnLabels(["Property", "GPS", "Property", ""])).toEqual([
+      "Property (col 1)",
+      "GPS",
+      "Property (col 3)",
+      "Column 4",
+    ]);
+    const { header } = sheet();
+    const labels = columnLabels(header);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels[0]).toBe("Property (col 1)");
   });
 });
 
@@ -79,6 +98,11 @@ describe("groupFromCode", () => {
     expect(groupFromCode("Lantern Lot  Space 605")).toBe("Lantern Lot Space");
     expect(groupFromCode("001")).toBe("");
   });
+  it("drops the separator before the number", () => {
+    expect(groupFromCode("MFA-102")).toBe("MFA");
+    expect(groupFromCode("Attenuator-1")).toBe("Attenuator");
+    expect(groupFromCode("Dock_7")).toBe("Dock");
+  });
 });
 
 describe("matchChoice", () => {
@@ -86,6 +110,10 @@ describe("matchChoice", () => {
     expect(matchChoice("002 - Harbor Rd Middle Upper", LEVELS)).toBe("Middle Upper");
     expect(matchChoice("005  - Harbor Rd Middle", LEVELS)).toBe("Middle");
     expect(matchChoice("009  - Bay - St Middle  Upper", LEVELS)).toBe("Middle Upper");
+  });
+  it("lets hyphens join the words of a choice", () => {
+    expect(matchChoice("012 - Harbor Rd Middle-Upper", LEVELS)).toBe("Middle Upper");
+    expect(matchChoice("013 - Harbor Rd Middle - Lower", LEVELS)).toBe("Middle Lower");
   });
   it("is case-insensitive and keeps the choice's spelling", () => {
     expect(matchChoice("004 - harbor rd BOTTOM", LEVELS)).toBe("Bottom");

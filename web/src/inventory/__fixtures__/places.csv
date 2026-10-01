@@ -1,5 +1,6 @@
-Table 1
-Property,Harbor,Location,Type,Designation,Balance,Paid,GPS,Owner,Vacant,Address,Local,Email,Primary Phone,Notes
+Table 1,,,,,,,,,,,,,,,,,,,
+Property,,,,,,,,,,,,,,,,,,,
+Property,Harbor,Location,Type,Designation,Balance,Paid,GPS,Owner,Vacant,Address,Local,Email,Primary Phone,Notes,Excise,Property,Contact,,
 001 - Harbor Rd Top,Inner Harbor,Harbor Rd,Kayak Rack,Resident,$0.00,Yes,,"Fake, Person",No,"1 Nowhere Ln, Faketown, ZZ 00000",Yes,fake@example.invalid,555-0100,
 002 - Harbor Rd Middle Upper,Inner Harbor,Harbor Rd,Kayak Rack,Resident,$0.00,Yes,,"Phony, Name",No,"2 Nowhere Ln, Faketown, ZZ 00000",Yes,phony@example.invalid,555-0101,
 003 - Harbor Rd Middle Lower,Inner Harbor,Harbor Rd,Kayak Rack,Resident,$25.00,No,,"Sample, Someone",No,"3 Nowhere Ln, Faketown, ZZ 00000",No,sample@example.invalid,555-0102,"Note with, a comma"
