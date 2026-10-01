@@ -36,9 +36,12 @@ export function MapView({
   candidate,
   onCandidateMove,
   depthProbe,
+  admin = false,
 }: {
   data: MapData;
   brand: string;
+  // admin: the viewer manages this harbor. Some layer groups start off for an admin.
+  admin?: boolean;
   onPick?: (p: MapPick) => void;
   candidate?: MapCandidate;
   onCandidateMove?: (lng: number, lat: number) => void;
@@ -86,6 +89,8 @@ export function MapView({
   // Latest data for the create-once load handler (which can't depend on `data`).
   const dataRef = useRef(data);
   dataRef.current = data;
+  const adminRef = useRef(admin);
+  adminRef.current = admin;
 
   // Create the map once.
   useEffect(() => {
@@ -108,7 +113,7 @@ export function MapView({
       // (harbor, restricted, mooring fields, moorings, depth, eelgrass, mooring blocks).
       // The control restores each layer's saved on/off choice and seeds the depth legend
       // via onDepthToggle (respecting a persisted "depth off"), so no separate seed here.
-      addLayerToggles(map, { data: dataRef.current, brand, onDepthToggle: setDepthOn });
+      addLayerToggles(map, { data: dataRef.current, brand, admin: adminRef.current, onDepthToggle: setDepthOn });
     });
     map.on("click", (ev) => {
       // moorings-pt is the only apply/pick target; mooring-blocks are display-only and
@@ -551,6 +556,38 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       source: "mooring-blocks",
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
+  // "Available": one green point per top-level inventory group, labeled with its open count.
+  // Only the harbor map page supplies it (inventory/mapLayer.ts builds the points).
+  if (data.inventoryGroups) {
+    upsertSource(map, "inventory-groups", asFC(data.inventoryGroups));
+    if (!map.getLayer("inventory-groups-pt"))
+      map.addLayer({
+        id: "inventory-groups-pt",
+        type: "circle",
+        source: "inventory-groups",
+        paint: {
+          "circle-radius": 9,
+          "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#94a3b8"],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+    if (!map.getLayer("inventory-groups-label"))
+      map.addLayer({
+        id: "inventory-groups-label",
+        type: "symbol",
+        source: "inventory-groups",
+        layout: {
+          "text-field": ["get", "label"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 12,
+          "text-anchor": "top",
+          "text-offset": [0, 1],
+          "text-optional": true,
+        },
+        paint: { "text-color": "#14532d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      });
+  }
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
   // (which sits below depth-raster) so depth's translucent colors read over the sonar imagery.

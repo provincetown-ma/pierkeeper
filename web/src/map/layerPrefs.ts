@@ -28,7 +28,8 @@ export function saveLayerPref(key: string, visible: boolean): void {
   }
 }
 
-// layerVisible resolves a group's effective visibility (default visible when unset).
-export function layerVisible(prefs: LayerPrefs, key: string): boolean {
-  return prefs[key] !== false;
+// layerVisible resolves a group's effective visibility: the saved choice, else `fallback`
+// (visible unless the group says otherwise).
+export function layerVisible(prefs: LayerPrefs, key: string, fallback = true): boolean {
+  return typeof prefs[key] === "boolean" ? prefs[key] : fallback;
 }

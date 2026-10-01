@@ -30,4 +30,9 @@ describe("layerPrefs", () => {
     expect(prefs).toEqual({});
     expect(layerVisible(prefs, "moorings")).toBe(true);
   });
+  it("uses the fallback only when nothing is saved", () => {
+    expect(layerVisible({}, "available", false)).toBe(false);
+    expect(layerVisible({ available: true }, "available", false)).toBe(true);
+    expect(layerVisible({ available: false }, "available", true)).toBe(false);
+  });
 });

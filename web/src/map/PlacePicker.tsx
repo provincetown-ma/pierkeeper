@@ -40,6 +40,7 @@ export function PlacePicker({
   radiusM,
   valid,
   height = 320,
+  center: startCenter,
 }: {
   mapData: MapData;
   brand: string;
@@ -52,6 +53,8 @@ export function PlacePicker({
   radiusM?: number | null;
   valid?: boolean | null;
   height?: number;
+  // center: where the map starts when nothing is chosen (else the harbor's center).
+  center?: { lng: number; lat: number } | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -78,7 +81,9 @@ export function PlacePicker({
       ? [newPoint.lng, newPoint.lat]
       : sel
         ? [sel.lng, sel.lat]
-        : [mapData.settings.centerLng ?? -70.5, mapData.settings.centerLat ?? 42.3];
+        : startCenter
+          ? [startCenter.lng, startCenter.lat]
+          : [mapData.settings.centerLng ?? -70.5, mapData.settings.centerLat ?? 42.3];
     const map = new maplibregl.Map({ container: containerRef.current, style: osmStyle, center, zoom: mapData.settings.defaultZoom ?? 15 });
     map.addControl(new maplibregl.NavigationControl({}), "top-right");
     mapRef.current = map;

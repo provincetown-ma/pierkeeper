@@ -13,6 +13,7 @@ export type NavItem = { to: string; label: string; badge?: "open"; activeFor?: s
 
 export const RESIDENT_LINKS: NavItem[] = [
   { to: "/", label: "Map" },
+  { to: "/available", label: "Available" },
   { to: "/apply", label: "Apply" },
 ];
 

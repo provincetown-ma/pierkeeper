@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
@@ -10,6 +10,7 @@ import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyl
 import { api } from "../auth/csrf";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
+import { inventoryGroupFeatures } from "../inventory/mapLayer";
 
 // The tenant root: the harbor map under the top bar (nav/AppLayout), with a side box that holds
 // the apply form (the same quick form as /apply and the harbormaster's issue form). For a
@@ -25,6 +26,25 @@ export default function Harbor() {
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
+  // The "Available" layer: what residents can apply for, read once. The map waits for this read
+  // (or its failure) and for the sign-in check, because the layer panel is built when the map
+  // loads and an admin sees the layer off at first.
+  const [inventoryGroups, setInventoryGroups] = useState<GeoJSON.FeatureCollection | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api
+      .GET("/inventory/available", {})
+      .then(({ data: list }) => live && setInventoryGroups(list ? inventoryGroupFeatures(list) : null))
+      .catch(() => live && setInventoryGroups(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const mapData = useMemo(
+    () => (data && inventoryGroups ? { ...data, inventoryGroups } : data),
+    [data, inventoryGroups],
+  );
+  const admin = me?.role === "admin" || me?.isPlatformAdmin === true;
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
 
@@ -60,10 +80,11 @@ export default function Harbor() {
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-      {data ? (
+      {mapData && inventoryGroups !== undefined && !loading ? (
         <MapView
-          data={data}
+          data={mapData}
           brand={brand}
+          admin={admin}
           onPick={placing ? onPick : undefined}
           candidate={
             placing && c.mooringMode === "new" && c.newPoint

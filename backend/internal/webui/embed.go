@@ -89,6 +89,7 @@ type route struct {
 // title = the page's usePageTitle string; dynamic detail routes (:id/:slug) collapse to
 // their list title. The root "/" is intentionally absent (keeps the marketing title).
 var routeTable = []route{
+	{[]string{"available"}, "What's available", "See which places are open in {M} and apply for one."},
 	{[]string{"apply"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
 	{[]string{"apply", ":slug"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
 	{[]string{"login"}, "Sign in", "Sign in to your {M} harbor account."},

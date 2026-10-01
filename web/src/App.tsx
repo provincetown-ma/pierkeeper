@@ -34,6 +34,7 @@ import InvoicePage from "./invoice/InvoicePage";
 import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
+import Available from "./pages/Available";
 import MyApplications from "./pages/MyApplications";
 import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
@@ -68,6 +69,7 @@ export default function App() {
           {/* Every page is framed by the navigation of its area (nav/AppLayout). */}
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
+          <Route path="/available" element={<Available />} />
           <Route path="/apply" element={<Apply />} />
           <Route path="/apply/:slug" element={<Apply />} />
           <Route path="/login" element={<Login />} />

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { presentToggleGroups, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
+import { presentToggleGroups, groupDefaultVisible, LAYER_TOGGLE_GROUPS, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
 import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
@@ -115,5 +115,20 @@ describe("mooringStatusFilter", () => {
 
   it("governs the dot, label, and swing-circle mooring layers", () => {
     expect([...MOORING_FILTER_LAYERS]).toEqual(["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"]);
+  });
+});
+
+describe("the Available layer group", () => {
+  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(n) });
+  it("is present only when the page has inventory points, after Moorings", () => {
+    expect(presentToggleGroups(data(0)).map((g) => g.key)).toEqual(["moorings"]);
+    expect(presentToggleGroups(data(2)).map((g) => g.key)).toEqual(["moorings", "available"]);
+  });
+  it("starts on for the public and off for an admin; other groups start on", () => {
+    const available = LAYER_TOGGLE_GROUPS.find((g) => g.key === "available")!;
+    const moorings = LAYER_TOGGLE_GROUPS.find((g) => g.key === "moorings")!;
+    expect(groupDefaultVisible(available, false)).toBe(true);
+    expect(groupDefaultVisible(available, true)).toBe(false);
+    expect(groupDefaultVisible(moorings, true)).toBe(true);
   });
 });

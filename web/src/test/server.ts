@@ -82,6 +82,9 @@ export const handlers = [
   http.get(`${API}/admin/applications`, () => HttpResponse.json([])),
   http.get(`${API}/admin/permits`, () => HttpResponse.json([])),
   http.get(`${API}/admin/invoices`, () => HttpResponse.json([])),
+  // The harbor map reads what is available for its "Available" layer. Empty by default; the
+  // What's available page tests register their own trees.
+  http.get(`${API}/inventory/available`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

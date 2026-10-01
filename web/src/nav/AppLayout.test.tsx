@@ -49,6 +49,7 @@ describe("resident bar", () => {
     expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
     expect(within(bar).getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register");
     expect(within(bar).getByRole("link", { name: "Map" })).toHaveAttribute("aria-current", "page");
+    expect(within(bar).getByRole("link", { name: "Available" })).toHaveAttribute("href", "/available");
     expect(within(bar).getByRole("link", { name: "Apply" })).toHaveAttribute("href", "/apply");
     expect(within(bar).queryByRole("link", { name: "My permits" })).not.toBeInTheDocument();
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).not.toBeInTheDocument();

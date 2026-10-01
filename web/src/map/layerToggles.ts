@@ -40,13 +40,20 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // `layers` lists every layer id in the group; `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "available" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: string[];
   present: (data: MapData) => boolean;
   // swatch: how to draw the little color chip. `brand` uses the per-tenant brand color.
   swatch: { kind: "outline" | "fill" | "dash" | "dot" | "gradient"; color?: string; brand?: boolean };
+  // defaultVisible: whether the group starts on when the person has not chosen. Absent = on.
+  defaultVisible?: (ctx: { admin: boolean }) => boolean;
 };
+
+// groupDefaultVisible says whether a group starts on for this viewer (before any saved choice).
+export function groupDefaultVisible(g: ToggleGroup, admin: boolean): boolean {
+  return g.defaultVisible ? g.defaultVisible({ admin }) : true;
+}
 
 function fcCount(v: unknown): number {
   return ((v as { features?: unknown[] } | undefined)?.features ?? []).length;
@@ -60,6 +67,9 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
+  // What residents can apply for (from /inventory/available). On for the public, off for an
+  // admin, who uses the map to manage the harbor.
+  { key: "available", label: "Available", layers: ["inventory-groups-pt", "inventory-groups-label"], present: (d) => fcCount(d.inventoryGroups) > 0, swatch: { kind: "dot", color: "#16a34a" }, defaultVisible: ({ admin }) => !admin },
   { key: "depth", label: "Depth", layers: ["depth-raster"], present: (d) => d.settings.hasDepthSurvey === true, swatch: { kind: "gradient" } },
   { key: "sonar", label: "Sonar", layers: ["sonar-raster"], present: (d) => d.settings.hasSonarSurvey === true, swatch: { kind: "fill", color: "#64748b" } },
   { key: "eelgrass", label: "Eelgrass", layers: ["eelgrass-line"], present: (d) => fcCount(d.eelgrass) > 0, swatch: { kind: "outline", color: FEATURE_STYLES.eelgrass.color } },
@@ -121,7 +131,7 @@ const LAYERS_ICON =
 // checkbox state to React so the depth legend shows only while Depth is on.
 export function addLayerToggles(
   map: maplibregl.Map,
-  opts: { data: MapData; brand?: string; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
+  opts: { data: MapData; brand?: string; admin?: boolean; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
 ) {
   const groups = presentToggleGroups(opts.data);
   // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
@@ -212,7 +222,7 @@ export function addLayerToggles(
     row.style.whiteSpace = "nowrap";
     row.style.padding = "2px 0";
 
-    const visible = layerVisible(prefs, g.key); // saved choice, default visible
+    const visible = layerVisible(prefs, g.key, groupDefaultVisible(g, opts.admin ?? false)); // saved choice, else the default
     const applyVisibility = (vis: boolean) => {
       const v = vis ? "visible" : "none";
       for (const id of g.layers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
