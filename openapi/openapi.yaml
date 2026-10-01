@@ -1924,6 +1924,127 @@ paths:
         "403": { description: not the applicant }
         "404": { description: not found }
 
+  /admin/inventory:
+    get:
+      operationId: listInventoryRoots
+      summary: Every inventory tree (its root), with open and total unit counts (admin)
+      responses:
+        "200": { description: roots, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryRoot" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createInventoryRoot
+      summary: Start a new inventory tree (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses:
+        "200": { description: the new root, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryRoot" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/inventory/{rootId}:
+    get:
+      operationId: getInventoryTree
+      summary: One inventory tree with every node, its traits, holders and linked permit types (admin)
+      parameters: [{ in: path, name: rootId, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the tree, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryTree" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not a root here }
+  /admin/inventory/{rootId}/traits:
+    put:
+      operationId: saveInventoryTraits
+      summary: Replace a tree's trait schema (admin)
+      description: >-
+        Removing a trait that a unit still carries is refused (409, field traitDefs). A schema
+        that an existing unit value does not fit is refused (400).
+      parameters: [{ in: path, name: rootId, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [traitDefs]
+              properties:
+                traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDefInput" } }
+      responses:
+        "200": { description: the tree, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryTree" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not a root here }
+        "409": { description: a removed trait is still in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/inventory/nodes:
+    post:
+      operationId: createInventoryNode
+      summary: Add a group or a unit under a group (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNodeInput" } } } }
+      responses:
+        "200": { description: the new node, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNode" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/inventory/nodes/bulk:
+    post:
+      operationId: bulkCreateInventoryUnits
+      summary: Add many numbered units under a group at once (at most 500) (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryBulkInput" } } } }
+      responses:
+        "200": { description: the new units, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/inventory/nodes/{id}/duplicate:
+    post:
+      operationId: duplicateInventoryNode
+      summary: Copy a node and everything under it, with new ids and no permits (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, description: "the copy's name" } } } } }
+      responses:
+        "200": { description: the copy, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNode" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/inventory/nodes/{id}:
+    patch:
+      operationId: updateInventoryNode
+      summary: Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNodeUpdate" } } } }
+      responses:
+        "200": { description: the node, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNode" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+    delete:
+      operationId: deleteInventoryNode
+      summary: Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: in use (retire it instead), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /inventory/available:
+    get:
+      operationId: listAvailableInventory
+      summary: What each inventory permit type sells, with open counts (public; tenant required; auth optional)
+      description: >-
+        One entry per active permit type with spatialMode=inventory (or only permitTypeId).
+        Active nodes only. Never carries a holder.
+      parameters: [{ in: query, name: permitTypeId, required: false, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: available inventory, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AvailableInventory" } } } } }
+        "404": { description: platform context }
+
 components:
   schemas:
     Health:
@@ -2594,12 +2715,86 @@ components:
         position: { type: integer }
         active: { type: boolean }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
-        markerPoint: { type: array, items: { type: number }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
+        markerPoint: { type: array, items: { type: number, format: double }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
         traits: { type: object, additionalProperties: true }
         status: { type: string, enum: [open, taken], nullable: true, description: "units only: open = no active permit" }
         openCount: { type: integer, description: "open units at or under this node" }
         totalCount: { type: integer, description: "active units at or under this node" }
         holder: { allOf: [{ $ref: "#/components/schemas/InventoryHolder" }], nullable: true }
+    InventoryRoot:
+      type: object
+      description: The top of one inventory tree, with its counts.
+      required: [id, name, active, openCount, totalCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        active: { type: boolean }
+        openCount: { type: integer }
+        totalCount: { type: integer }
+    InventoryLinkedType:
+      type: object
+      description: A permit type that sells from a node (and everything under it).
+      required: [nodeId, permitTypeId, permitTypeName]
+      properties:
+        nodeId: { type: string, format: uuid }
+        permitTypeId: { type: string, format: uuid }
+        permitTypeName: { type: string }
+    InventoryTree:
+      type: object
+      description: One inventory tree for the admin builder. nodes holds every node, the root included, retired ones too.
+      required: [root, traitDefs, nodes, linkedTypes]
+      properties:
+        root: { $ref: "#/components/schemas/InventoryNode" }
+        traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDef" } }
+        nodes: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } }
+        linkedTypes: { type: array, items: { $ref: "#/components/schemas/InventoryLinkedType" } }
+    InventoryTraitDefInput:
+      type: object
+      required: [key, label, fieldType]
+      properties:
+        key: { type: string, description: "lowercase letters, digits and _" }
+        label: { type: string }
+        fieldType: { type: string, enum: [text, number, select, boolean] }
+        options: { type: array, items: { type: string }, description: "choices for fieldType=select (at least one)" }
+    InventoryNodeInput:
+      type: object
+      required: [parentId, kind, name]
+      properties:
+        parentId: { type: string, format: uuid, description: "the group this node goes under" }
+        kind: { type: string, enum: [group, unit] }
+        name: { type: string }
+        geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point, Polygon or MultiPolygon" }
+        traits: { type: object, additionalProperties: true, description: "units only: values keyed by trait key" }
+    InventoryBulkInput:
+      type: object
+      required: [parentId, prefix, start, count]
+      properties:
+        parentId: { type: string, format: uuid }
+        prefix: { type: string, description: "name prefix, e.g. \"Slot \"" }
+        start: { type: integer, description: "the first number" }
+        count: { type: integer, description: "how many units (1 to 500)" }
+        traits: { type: object, additionalProperties: true }
+    InventoryNodeUpdate:
+      type: object
+      description: Every field is optional; a missing field stays as it is. parentId moves the node and its subtree.
+      properties:
+        name: { type: string }
+        position: { type: integer }
+        geom: { type: object, additionalProperties: true, nullable: true, description: "a new GeoJSON shape" }
+        clearGeom: { type: boolean, description: "true removes the shape" }
+        traits: { type: object, additionalProperties: true }
+        active: { type: boolean, description: "false retires the node (and everything under it)" }
+        parentId: { type: string, format: uuid }
+    AvailableInventory:
+      type: object
+      description: What one inventory permit type sells, as a resident sees it. Never a holder.
+      required: [permitTypeId, permitTypeName, slug, traitDefs, nodes]
+      properties:
+        permitTypeId: { type: string, format: uuid }
+        permitTypeName: { type: string }
+        slug: { type: string }
+        traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDef" } }
+        nodes: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } }
     AvailableInventoryTree:
       type: object
       description: The inventory tree a permit type sells, with its trait schema.

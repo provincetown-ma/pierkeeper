@@ -19,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/inventory"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
@@ -224,13 +225,6 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 	return out, err
 }
 
-// AvailableTree is the inventory tree an inventory type sells, as the Apply page sees it.
-// Task 3 of the inventory slice fills it from the inventory package. For now it is empty.
-type AvailableTree struct {
-	TraitDefs []any `json:"traitDefs"`
-	Nodes     []any `json:"nodes"`
-}
-
 // SpatialModeMooring is the built-in reserved mode: a mooring is placed on the harbor
 // map AND always collects a boat.
 const SpatialModeMooring = "mooring"
@@ -255,11 +249,11 @@ type ApplyPermitType struct {
 	State        string `json:"state"`
 	// RequiresVessel drives the Apply form's boat picker; PricingMode/MinimumChargeCents
 	// let it show what the permit will actually cost for the chosen boat.
-	RequiresVessel     bool           `json:"requiresVessel"`
-	PricingMode        string         `json:"pricingMode"`
-	MinimumChargeCents int            `json:"minimumChargeCents"`
-	Fields             []Field        `json:"fields"`
-	Inventory          *AvailableTree `json:"inventory"` // nil for a type that is not inventory
+	RequiresVessel     bool                     `json:"requiresVessel"`
+	PricingMode        string                   `json:"pricingMode"`
+	MinimumChargeCents int                      `json:"minimumChargeCents"`
+	Fields             []Field                  `json:"fields"`
+	Inventory          *inventory.AvailableTree `json:"inventory"` // nil for a type that is not inventory
 }
 
 // applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
@@ -290,9 +284,13 @@ func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r
 	if err != nil {
 		return ApplyPermitType{}, err
 	}
-	var tree *AvailableTree
+	var tree *inventory.AvailableTree
 	if r.SpatialMode == SpatialModeInventory {
-		tree = &AvailableTree{TraitDefs: []any{}, Nodes: []any{}}
+		t, err := inventory.AvailableForType(ctx, q, r.ID)
+		if err != nil {
+			return ApplyPermitType{}, err
+		}
+		tree = &t
 	}
 	if fields == nil {
 		fields = []Field{}

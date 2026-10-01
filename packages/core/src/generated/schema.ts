@@ -2428,6 +2428,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every inventory tree (its root), with open and total unit counts (admin) */
+        get: operations["listInventoryRoots"];
+        put?: never;
+        /** Start a new inventory tree (admin) */
+        post: operations["createInventoryRoot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/{rootId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One inventory tree with every node, its traits, holders and linked permit types (admin) */
+        get: operations["getInventoryTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/{rootId}/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace a tree's trait schema (admin)
+         * @description Removing a trait that a unit still carries is refused (409, field traitDefs). A schema that an existing unit value does not fit is refused (400).
+         */
+        put: operations["saveInventoryTraits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a group or a unit under a group (admin) */
+        post: operations["createInventoryNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/nodes/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add many numbered units under a group at once (at most 500) (admin) */
+        post: operations["bulkCreateInventoryUnits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/nodes/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy a node and everything under it, with new ids and no permits (admin) */
+        post: operations["duplicateInventoryNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/nodes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin) */
+        delete: operations["deleteInventoryNode"];
+        options?: never;
+        head?: never;
+        /** Rename, reorder, reshape, retire or restore, change traits, or move a node (admin) */
+        patch: operations["updateInventoryNode"];
+        trace?: never;
+    };
+    "/inventory/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each inventory permit type sells, with open counts (public; tenant required; auth optional)
+         * @description One entry per active permit type with spatialMode=inventory (or only permitTypeId). Active nodes only. Never carries a holder.
+         */
+        get: operations["listAvailableInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3204,6 +3348,97 @@ export interface components {
             /** @description active units at or under this node */
             totalCount: number;
             holder?: components["schemas"]["InventoryHolder"] | null;
+        };
+        /** @description The top of one inventory tree, with its counts. */
+        InventoryRoot: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            active: boolean;
+            openCount: number;
+            totalCount: number;
+        };
+        /** @description A permit type that sells from a node (and everything under it). */
+        InventoryLinkedType: {
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            permitTypeId: string;
+            permitTypeName: string;
+        };
+        /** @description One inventory tree for the admin builder. nodes holds every node, the root included, retired ones too. */
+        InventoryTree: {
+            root: components["schemas"]["InventoryNode"];
+            traitDefs: components["schemas"]["InventoryTraitDef"][];
+            nodes: components["schemas"]["InventoryNode"][];
+            linkedTypes: components["schemas"]["InventoryLinkedType"][];
+        };
+        InventoryTraitDefInput: {
+            /** @description lowercase letters, digits and _ */
+            key: string;
+            label: string;
+            /** @enum {string} */
+            fieldType: "text" | "number" | "select" | "boolean";
+            /** @description choices for fieldType=select (at least one) */
+            options?: string[];
+        };
+        InventoryNodeInput: {
+            /**
+             * Format: uuid
+             * @description the group this node goes under
+             */
+            parentId: string;
+            /** @enum {string} */
+            kind: "group" | "unit";
+            name: string;
+            /** @description GeoJSON Point, Polygon or MultiPolygon */
+            geom?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description units only: values keyed by trait key */
+            traits?: {
+                [key: string]: unknown;
+            };
+        };
+        InventoryBulkInput: {
+            /** Format: uuid */
+            parentId: string;
+            /** @description name prefix, e.g. "Slot " */
+            prefix: string;
+            /** @description the first number */
+            start: number;
+            /** @description how many units (1 to 500) */
+            count: number;
+            traits?: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Every field is optional; a missing field stays as it is. parentId moves the node and its subtree. */
+        InventoryNodeUpdate: {
+            name?: string;
+            position?: number;
+            /** @description a new GeoJSON shape */
+            geom?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description true removes the shape */
+            clearGeom?: boolean;
+            traits?: {
+                [key: string]: unknown;
+            };
+            /** @description false retires the node (and everything under it) */
+            active?: boolean;
+            /** Format: uuid */
+            parentId?: string;
+        };
+        /** @description What one inventory permit type sells, as a resident sees it. Never a holder. */
+        AvailableInventory: {
+            /** Format: uuid */
+            permitTypeId: string;
+            permitTypeName: string;
+            slug: string;
+            traitDefs: components["schemas"]["InventoryTraitDef"][];
+            nodes: components["schemas"]["InventoryNode"][];
         };
         /** @description The inventory tree a permit type sells, with its trait schema. */
         AvailableInventoryTree: {
@@ -11463,6 +11698,487 @@ export interface operations {
                 content?: never;
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listInventoryRoots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description roots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryRoot"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createInventoryRoot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the new root */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryRoot"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getInventoryTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rootId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryTree"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not a root here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saveInventoryTraits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rootId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    traitDefs: components["schemas"]["InventoryTraitDefInput"][];
+                };
+            };
+        };
+        responses: {
+            /** @description the tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryTree"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not a root here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a removed trait is still in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryNodeInput"];
+            };
+        };
+        responses: {
+            /** @description the new node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    bulkCreateInventoryUnits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryBulkInput"];
+            };
+        };
+        responses: {
+            /** @description the new units */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"][];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    duplicateInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description the copy's name */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the copy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description in use (retire it instead) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateInventoryNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryNodeUpdate"];
+            };
+        };
+        responses: {
+            /** @description the node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryNode"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAvailableInventory: {
+        parameters: {
+            query?: {
+                permitTypeId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description available inventory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableInventory"][];
+                };
+            };
+            /** @description platform context */
             404: {
                 headers: {
                     [name: string]: unknown;

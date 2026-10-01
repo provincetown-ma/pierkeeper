@@ -83,7 +83,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 		Available *int `json:"available"`
 		SoldOut   bool `json:"soldOut"`
 		Inventory *struct {
-			Nodes []any `json:"nodes"`
+			Nodes []invNode `json:"nodes"`
 		} `json:"inventory"`
 	}
 	anon := e.client(t, ptown) // no login: auth-optional public read
@@ -109,10 +109,12 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
 		t.Fatalf("active type fields wrong: %+v", got.Fields)
 	}
-	// The unit-level tree assertions come with the inventory read (Task 3); here the counts.
 	if got.Available == nil || *got.Available != 1 || got.SoldOut || got.Inventory == nil {
 		t.Fatalf("expected 1 open unit and an inventory tree, got %+v", got)
 	}
+	assertUnitStatuses(t, got.Inventory.Nodes, root.String(), map[string]string{
+		units[0].String(): "taken", units[1].String(): "open",
+	})
 
 	// The built-in Mooring type (active, spatial_mode='mooring') is also present.
 	var sawMooring bool
@@ -204,6 +206,9 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 			Label string `json:"label"`
 		} `json:"fields"`
 		Available *int `json:"available"`
+		Inventory *struct {
+			Nodes []invNode `json:"nodes"`
+		} `json:"inventory"`
 	}
 	anon := e.client(t, ptown) // no login: auth-optional public read
 	var got applyType
@@ -221,9 +226,12 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
 		t.Fatalf("apply by-slug fields wrong: %+v", got.Fields)
 	}
-	if got.Available == nil || *got.Available != 1 || got.SoldOut {
+	if got.Available == nil || *got.Available != 1 || got.SoldOut || got.Inventory == nil {
 		t.Fatalf("apply by-slug should count one open unit: %+v", got)
 	}
+	assertUnitStatuses(t, got.Inventory.Nodes, root.String(), map[string]string{
+		units[0].String(): "taken", units[1].String(): "open",
+	})
 
 	// --- flip the type INACTIVE → 404 ---
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+active.ID, obj(
@@ -246,5 +254,20 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	apex := e.client(t, "harbor.app")
 	if r := apex.get("/api/v1/apply/permit-types/by-slug/kayak-rack"); r.StatusCode != 404 {
 		t.Fatalf("apply by-slug in platform context expected 404, got %d", r.StatusCode)
+	}
+}
+
+// assertUnitStatuses checks an Apply read's inventory tree: the root rolls up 1 open of 2,
+// each unit has the wanted status, and no node carries a holder.
+func assertUnitStatuses(t *testing.T, nodes []invNode, rootID string, want map[string]string) {
+	t.Helper()
+	if r := findNode(nodes, rootID); r == nil || r.OpenCount != 1 || r.TotalCount != 2 {
+		t.Fatalf("inventory root: %+v", r)
+	}
+	for id, status := range want {
+		u := findNode(nodes, id)
+		if u == nil || u.Kind != "unit" || u.Status == nil || *u.Status != status || u.Holder != nil {
+			t.Fatalf("unit %s: %+v (want status %s, no holder)", id, u, status)
+		}
 	}
 }

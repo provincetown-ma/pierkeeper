@@ -651,16 +651,16 @@ func (e IngestJobStatus) Valid() bool {
 
 // Defines values for InventoryNodeKind.
 const (
-	Group InventoryNodeKind = "group"
-	Unit  InventoryNodeKind = "unit"
+	InventoryNodeKindGroup InventoryNodeKind = "group"
+	InventoryNodeKindUnit  InventoryNodeKind = "unit"
 )
 
 // Valid indicates whether the value is a known member of the InventoryNodeKind enum.
 func (e InventoryNodeKind) Valid() bool {
 	switch e {
-	case Group:
+	case InventoryNodeKindGroup:
 		return true
-	case Unit:
+	case InventoryNodeKindUnit:
 		return true
 	default:
 		return false
@@ -685,6 +685,24 @@ func (e InventoryNodeStatus) Valid() bool {
 	}
 }
 
+// Defines values for InventoryNodeInputKind.
+const (
+	InventoryNodeInputKindGroup InventoryNodeInputKind = "group"
+	InventoryNodeInputKindUnit  InventoryNodeInputKind = "unit"
+)
+
+// Valid indicates whether the value is a known member of the InventoryNodeInputKind enum.
+func (e InventoryNodeInputKind) Valid() bool {
+	switch e {
+	case InventoryNodeInputKindGroup:
+		return true
+	case InventoryNodeInputKindUnit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InventoryTraitDefFieldType.
 const (
 	InventoryTraitDefFieldTypeBoolean InventoryTraitDefFieldType = "boolean"
@@ -703,6 +721,30 @@ func (e InventoryTraitDefFieldType) Valid() bool {
 	case InventoryTraitDefFieldTypeSelect:
 		return true
 	case InventoryTraitDefFieldTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryTraitDefInputFieldType.
+const (
+	InventoryTraitDefInputFieldTypeBoolean InventoryTraitDefInputFieldType = "boolean"
+	InventoryTraitDefInputFieldTypeNumber  InventoryTraitDefInputFieldType = "number"
+	InventoryTraitDefInputFieldTypeSelect  InventoryTraitDefInputFieldType = "select"
+	InventoryTraitDefInputFieldTypeText    InventoryTraitDefInputFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the InventoryTraitDefInputFieldType enum.
+func (e InventoryTraitDefInputFieldType) Valid() bool {
+	switch e {
+	case InventoryTraitDefInputFieldTypeBoolean:
+		return true
+	case InventoryTraitDefInputFieldTypeNumber:
+		return true
+	case InventoryTraitDefInputFieldTypeSelect:
+		return true
+	case InventoryTraitDefInputFieldTypeText:
 		return true
 	default:
 		return false
@@ -1656,28 +1698,28 @@ func (e VesselTypeFieldInputShow) Valid() bool {
 
 // Defines values for VesselTypeFieldInputType.
 const (
-	Boolean  VesselTypeFieldInputType = "boolean"
-	Date     VesselTypeFieldInputType = "date"
-	Document VesselTypeFieldInputType = "document"
-	Number   VesselTypeFieldInputType = "number"
-	Select   VesselTypeFieldInputType = "select"
-	Text     VesselTypeFieldInputType = "text"
+	VesselTypeFieldInputTypeBoolean  VesselTypeFieldInputType = "boolean"
+	VesselTypeFieldInputTypeDate     VesselTypeFieldInputType = "date"
+	VesselTypeFieldInputTypeDocument VesselTypeFieldInputType = "document"
+	VesselTypeFieldInputTypeNumber   VesselTypeFieldInputType = "number"
+	VesselTypeFieldInputTypeSelect   VesselTypeFieldInputType = "select"
+	VesselTypeFieldInputTypeText     VesselTypeFieldInputType = "text"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldInputType enum.
 func (e VesselTypeFieldInputType) Valid() bool {
 	switch e {
-	case Boolean:
+	case VesselTypeFieldInputTypeBoolean:
 		return true
-	case Date:
+	case VesselTypeFieldInputTypeDate:
 		return true
-	case Document:
+	case VesselTypeFieldInputTypeDocument:
 		return true
-	case Number:
+	case VesselTypeFieldInputTypeNumber:
 		return true
-	case Select:
+	case VesselTypeFieldInputTypeSelect:
 		return true
-	case Text:
+	case VesselTypeFieldInputTypeText:
 		return true
 	default:
 		return false
@@ -2224,6 +2266,15 @@ type AudienceRecipient struct {
 type AudienceRequest struct {
 	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
+}
+
+// AvailableInventory What one inventory permit type sells, as a resident sees it. Never a holder.
+type AvailableInventory struct {
+	Nodes          []InventoryNode     `json:"nodes"`
+	PermitTypeId   openapi_types.UUID  `json:"permitTypeId"`
+	PermitTypeName string              `json:"permitTypeName"`
+	Slug           string              `json:"slug"`
+	TraitDefs      []InventoryTraitDef `json:"traitDefs"`
 }
 
 // AvailableInventoryTree The inventory tree a permit type sells, with its trait schema.
@@ -2816,12 +2867,33 @@ type InsurancePolicyInput struct {
 	Provider      *string `json:"provider,omitempty"`
 }
 
+// InventoryBulkInput defines model for InventoryBulkInput.
+type InventoryBulkInput struct {
+	// Count how many units (1 to 500)
+	Count    int                `json:"count"`
+	ParentId openapi_types.UUID `json:"parentId"`
+
+	// Prefix name prefix, e.g. "Slot "
+	Prefix string `json:"prefix"`
+
+	// Start the first number
+	Start  int                     `json:"start"`
+	Traits *map[string]interface{} `json:"traits,omitempty"`
+}
+
 // InventoryHolder Who holds the permit on a unit. Admin reads only.
 type InventoryHolder struct {
 	Name         string              `json:"name"`
 	PeriodEnd    *openapi_types.Date `json:"periodEnd,omitempty"`
 	PermitId     openapi_types.UUID  `json:"permitId"`
 	PermitNumber string              `json:"permitNumber"`
+}
+
+// InventoryLinkedType A permit type that sells from a node (and everything under it).
+type InventoryLinkedType struct {
+	NodeId         openapi_types.UUID `json:"nodeId"`
+	PermitTypeId   openapi_types.UUID `json:"permitTypeId"`
+	PermitTypeName string             `json:"permitTypeName"`
 }
 
 // InventoryNode A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
@@ -2835,7 +2907,7 @@ type InventoryNode struct {
 	Kind   InventoryNodeKind       `json:"kind"`
 
 	// MarkerPoint [lng, lat] where a map draws this node's marker
-	MarkerPoint *[]float32 `json:"markerPoint,omitempty"`
+	MarkerPoint *[]float64 `json:"markerPoint,omitempty"`
 	Name        string     `json:"name"`
 
 	// OpenCount open units at or under this node
@@ -2858,6 +2930,48 @@ type InventoryNodeKind string
 // InventoryNodeStatus units only: open = no active permit
 type InventoryNodeStatus string
 
+// InventoryNodeInput defines model for InventoryNodeInput.
+type InventoryNodeInput struct {
+	// Geom GeoJSON Point, Polygon or MultiPolygon
+	Geom *map[string]interface{} `json:"geom,omitempty"`
+	Kind InventoryNodeInputKind  `json:"kind"`
+	Name string                  `json:"name"`
+
+	// ParentId the group this node goes under
+	ParentId openapi_types.UUID `json:"parentId"`
+
+	// Traits units only: values keyed by trait key
+	Traits *map[string]interface{} `json:"traits,omitempty"`
+}
+
+// InventoryNodeInputKind defines model for InventoryNodeInput.Kind.
+type InventoryNodeInputKind string
+
+// InventoryNodeUpdate Every field is optional; a missing field stays as it is. parentId moves the node and its subtree.
+type InventoryNodeUpdate struct {
+	// Active false retires the node (and everything under it)
+	Active *bool `json:"active,omitempty"`
+
+	// ClearGeom true removes the shape
+	ClearGeom *bool `json:"clearGeom,omitempty"`
+
+	// Geom a new GeoJSON shape
+	Geom     *map[string]interface{} `json:"geom,omitempty"`
+	Name     *string                 `json:"name,omitempty"`
+	ParentId *openapi_types.UUID     `json:"parentId,omitempty"`
+	Position *int                    `json:"position,omitempty"`
+	Traits   *map[string]interface{} `json:"traits,omitempty"`
+}
+
+// InventoryRoot The top of one inventory tree, with its counts.
+type InventoryRoot struct {
+	Active     bool               `json:"active"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+	OpenCount  int                `json:"openCount"`
+	TotalCount int                `json:"totalCount"`
+}
+
 // InventoryTraitDef One trait (a typed property) that the units under an inventory root carry.
 type InventoryTraitDef struct {
 	FieldType InventoryTraitDefFieldType `json:"fieldType"`
@@ -2870,6 +2984,31 @@ type InventoryTraitDef struct {
 
 // InventoryTraitDefFieldType defines model for InventoryTraitDef.FieldType.
 type InventoryTraitDefFieldType string
+
+// InventoryTraitDefInput defines model for InventoryTraitDefInput.
+type InventoryTraitDefInput struct {
+	FieldType InventoryTraitDefInputFieldType `json:"fieldType"`
+
+	// Key lowercase letters, digits and _
+	Key   string `json:"key"`
+	Label string `json:"label"`
+
+	// Options choices for fieldType=select (at least one)
+	Options *[]string `json:"options,omitempty"`
+}
+
+// InventoryTraitDefInputFieldType defines model for InventoryTraitDefInput.FieldType.
+type InventoryTraitDefInputFieldType string
+
+// InventoryTree One inventory tree for the admin builder. nodes holds every node, the root included, retired ones too.
+type InventoryTree struct {
+	LinkedTypes []InventoryLinkedType `json:"linkedTypes"`
+	Nodes       []InventoryNode       `json:"nodes"`
+
+	// Root A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
+	Root      InventoryNode       `json:"root"`
+	TraitDefs []InventoryTraitDef `json:"traitDefs"`
+}
 
 // Invoice defines model for Invoice.
 type Invoice struct {
@@ -4249,6 +4388,22 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// CreateInventoryRootJSONBody defines parameters for CreateInventoryRoot.
+type CreateInventoryRootJSONBody struct {
+	Name string `json:"name"`
+}
+
+// DuplicateInventoryNodeJSONBody defines parameters for DuplicateInventoryNode.
+type DuplicateInventoryNodeJSONBody struct {
+	// Name the copy's name
+	Name string `json:"name"`
+}
+
+// SaveInventoryTraitsJSONBody defines parameters for SaveInventoryTraits.
+type SaveInventoryTraitsJSONBody struct {
+	TraitDefs []InventoryTraitDefInput `json:"traitDefs"`
+}
+
 // ListInvoicesParams defines parameters for ListInvoices.
 type ListInvoicesParams struct {
 	Status *ListInvoicesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -4353,6 +4508,11 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// ListAvailableInventoryParams defines parameters for ListAvailableInventory.
+type ListAvailableInventoryParams struct {
+	PermitTypeId *openapi_types.UUID `form:"permitTypeId,omitempty" json:"permitTypeId,omitempty"`
+}
+
 // StartInvoiceCheckoutJSONBody defines parameters for StartInvoiceCheckout.
 type StartInvoiceCheckoutJSONBody struct {
 	// AmountCents pay part of the balance; omit to pay it all
@@ -4435,6 +4595,24 @@ type CreateHarborJSONRequestBody = HarborInput
 
 // UpdateHarborJSONRequestBody defines body for UpdateHarbor for application/json ContentType.
 type UpdateHarborJSONRequestBody = HarborUpdate
+
+// CreateInventoryRootJSONRequestBody defines body for CreateInventoryRoot for application/json ContentType.
+type CreateInventoryRootJSONRequestBody CreateInventoryRootJSONBody
+
+// CreateInventoryNodeJSONRequestBody defines body for CreateInventoryNode for application/json ContentType.
+type CreateInventoryNodeJSONRequestBody = InventoryNodeInput
+
+// BulkCreateInventoryUnitsJSONRequestBody defines body for BulkCreateInventoryUnits for application/json ContentType.
+type BulkCreateInventoryUnitsJSONRequestBody = InventoryBulkInput
+
+// UpdateInventoryNodeJSONRequestBody defines body for UpdateInventoryNode for application/json ContentType.
+type UpdateInventoryNodeJSONRequestBody = InventoryNodeUpdate
+
+// DuplicateInventoryNodeJSONRequestBody defines body for DuplicateInventoryNode for application/json ContentType.
+type DuplicateInventoryNodeJSONRequestBody DuplicateInventoryNodeJSONBody
+
+// SaveInventoryTraitsJSONRequestBody defines body for SaveInventoryTraits for application/json ContentType.
+type SaveInventoryTraitsJSONRequestBody SaveInventoryTraitsJSONBody
 
 // CreateInvoiceJSONRequestBody defines body for CreateInvoice for application/json ContentType.
 type CreateInvoiceJSONRequestBody = CreateInvoiceRequest
@@ -4702,6 +4880,33 @@ type ServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Every inventory tree (its root), with open and total unit counts (admin)
+	// (GET /admin/inventory)
+	ListInventoryRoots(w http.ResponseWriter, r *http.Request)
+	// Start a new inventory tree (admin)
+	// (POST /admin/inventory)
+	CreateInventoryRoot(w http.ResponseWriter, r *http.Request)
+	// Add a group or a unit under a group (admin)
+	// (POST /admin/inventory/nodes)
+	CreateInventoryNode(w http.ResponseWriter, r *http.Request)
+	// Add many numbered units under a group at once (at most 500) (admin)
+	// (POST /admin/inventory/nodes/bulk)
+	BulkCreateInventoryUnits(w http.ResponseWriter, r *http.Request)
+	// Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+	// (DELETE /admin/inventory/nodes/{id})
+	DeleteInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
+	// (PATCH /admin/inventory/nodes/{id})
+	UpdateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Copy a node and everything under it, with new ids and no permits (admin)
+	// (POST /admin/inventory/nodes/{id}/duplicate)
+	DuplicateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// One inventory tree with every node, its traits, holders and linked permit types (admin)
+	// (GET /admin/inventory/{rootId})
+	GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
+	// Replace a tree's trait schema (admin)
+	// (PUT /admin/inventory/{rootId}/traits)
+	SaveInventoryTraits(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
 	// Every invoice for the municipality (admin), or one customer's
 	// (GET /admin/invoices)
 	ListInvoices(w http.ResponseWriter, r *http.Request, params ListInvoicesParams)
@@ -5029,6 +5234,9 @@ type ServerInterface interface {
 	// Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// What each inventory permit type sells, with open counts (public; tenant required; auth optional)
+	// (GET /inventory/available)
+	ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams)
 	// The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(w http.ResponseWriter, r *http.Request)
@@ -5333,6 +5541,60 @@ func (_ Unimplemented) DeleteHarbor(w http.ResponseWriter, r *http.Request, id o
 // Rename a harbor and/or replace its boundary (admin)
 // (PUT /admin/harbors/{id})
 func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every inventory tree (its root), with open and total unit counts (admin)
+// (GET /admin/inventory)
+func (_ Unimplemented) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Start a new inventory tree (admin)
+// (POST /admin/inventory)
+func (_ Unimplemented) CreateInventoryRoot(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add a group or a unit under a group (admin)
+// (POST /admin/inventory/nodes)
+func (_ Unimplemented) CreateInventoryNode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add many numbered units under a group at once (at most 500) (admin)
+// (POST /admin/inventory/nodes/bulk)
+func (_ Unimplemented) BulkCreateInventoryUnits(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+// (DELETE /admin/inventory/nodes/{id})
+func (_ Unimplemented) DeleteInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
+// (PATCH /admin/inventory/nodes/{id})
+func (_ Unimplemented) UpdateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Copy a node and everything under it, with new ids and no permits (admin)
+// (POST /admin/inventory/nodes/{id}/duplicate)
+func (_ Unimplemented) DuplicateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One inventory tree with every node, its traits, holders and linked permit types (admin)
+// (GET /admin/inventory/{rootId})
+func (_ Unimplemented) GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Replace a tree's trait schema (admin)
+// (PUT /admin/inventory/{rootId}/traits)
+func (_ Unimplemented) SaveInventoryTraits(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5965,6 +6227,12 @@ func (_ Unimplemented) DeleteInsurance(w http.ResponseWriter, r *http.Request, i
 // Update one of the authenticated user's insurance policies
 // (PUT /insurance-policies/{id})
 func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// What each inventory permit type sells, with open counts (public; tenant required; auth optional)
+// (GET /inventory/available)
+func (_ Unimplemented) ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6943,6 +7211,192 @@ func (siw *ServerInterfaceWrapper) UpdateHarbor(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateHarbor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListInventoryRoots operation middleware
+func (siw *ServerInterfaceWrapper) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInventoryRoots(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateInventoryRoot operation middleware
+func (siw *ServerInterfaceWrapper) CreateInventoryRoot(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInventoryRoot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateInventoryNode operation middleware
+func (siw *ServerInterfaceWrapper) CreateInventoryNode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInventoryNode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BulkCreateInventoryUnits operation middleware
+func (siw *ServerInterfaceWrapper) BulkCreateInventoryUnits(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BulkCreateInventoryUnits(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteInventoryNode operation middleware
+func (siw *ServerInterfaceWrapper) DeleteInventoryNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteInventoryNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateInventoryNode operation middleware
+func (siw *ServerInterfaceWrapper) UpdateInventoryNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateInventoryNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DuplicateInventoryNode operation middleware
+func (siw *ServerInterfaceWrapper) DuplicateInventoryNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DuplicateInventoryNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInventoryTree operation middleware
+func (siw *ServerInterfaceWrapper) GetInventoryTree(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rootId" -------------
+	var rootId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rootId", chi.URLParam(r, "rootId"), &rootId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rootId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInventoryTree(w, r, rootId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveInventoryTraits operation middleware
+func (siw *ServerInterfaceWrapper) SaveInventoryTraits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rootId" -------------
+	var rootId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rootId", chi.URLParam(r, "rootId"), &rootId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rootId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveInventoryTraits(w, r, rootId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9301,6 +9755,39 @@ func (siw *ServerInterfaceWrapper) UpdateInsurance(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListAvailableInventory operation middleware
+func (siw *ServerInterfaceWrapper) ListAvailableInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAvailableInventoryParams
+
+	// ------------- Optional query parameter "permitTypeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "permitTypeId", r.URL.Query(), &params.PermitTypeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permitTypeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permitTypeId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAvailableInventory(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInvoices operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
 
@@ -10121,6 +10608,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/harbors/{id}", wrapper.UpdateHarbor)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inventory", wrapper.ListInventoryRoots)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory", wrapper.CreateInventoryRoot)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/nodes", wrapper.CreateInventoryNode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/nodes/bulk", wrapper.BulkCreateInventoryUnits)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.DeleteInventoryNode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.UpdateInventoryNode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/nodes/{id}/duplicate", wrapper.DuplicateInventoryNode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inventory/{rootId}", wrapper.GetInventoryTree)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/inventory/{rootId}/traits", wrapper.SaveInventoryTraits)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/invoices", wrapper.ListInvoices)
 	})
 	r.Group(func(r chi.Router) {
@@ -10446,6 +10960,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/insurance-policies/{id}", wrapper.UpdateInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/inventory/available", wrapper.ListAvailableInventory)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/invoices/mine", wrapper.ListMyInvoices)
@@ -12192,6 +12709,496 @@ type UpdateHarbor403Response struct {
 func (response UpdateHarbor403Response) VisitUpdateHarborResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type ListInventoryRootsRequestObject struct {
+}
+
+type ListInventoryRootsResponseObject interface {
+	VisitListInventoryRootsResponse(w http.ResponseWriter) error
+}
+
+type ListInventoryRoots200JSONResponse []InventoryRoot
+
+func (response ListInventoryRoots200JSONResponse) VisitListInventoryRootsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListInventoryRoots401Response struct {
+}
+
+func (response ListInventoryRoots401Response) VisitListInventoryRootsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListInventoryRoots403Response struct {
+}
+
+func (response ListInventoryRoots403Response) VisitListInventoryRootsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateInventoryRootRequestObject struct {
+	Body *CreateInventoryRootJSONRequestBody
+}
+
+type CreateInventoryRootResponseObject interface {
+	VisitCreateInventoryRootResponse(w http.ResponseWriter) error
+}
+
+type CreateInventoryRoot200JSONResponse InventoryRoot
+
+func (response CreateInventoryRoot200JSONResponse) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInventoryRoot400JSONResponse ErrorResponse
+
+func (response CreateInventoryRoot400JSONResponse) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInventoryRoot401Response struct {
+}
+
+func (response CreateInventoryRoot401Response) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateInventoryRoot403Response struct {
+}
+
+func (response CreateInventoryRoot403Response) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateInventoryNodeRequestObject struct {
+	Body *CreateInventoryNodeJSONRequestBody
+}
+
+type CreateInventoryNodeResponseObject interface {
+	VisitCreateInventoryNodeResponse(w http.ResponseWriter) error
+}
+
+type CreateInventoryNode200JSONResponse InventoryNode
+
+func (response CreateInventoryNode200JSONResponse) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInventoryNode400JSONResponse ErrorResponse
+
+func (response CreateInventoryNode400JSONResponse) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInventoryNode401Response struct {
+}
+
+func (response CreateInventoryNode401Response) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateInventoryNode403Response struct {
+}
+
+func (response CreateInventoryNode403Response) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type BulkCreateInventoryUnitsRequestObject struct {
+	Body *BulkCreateInventoryUnitsJSONRequestBody
+}
+
+type BulkCreateInventoryUnitsResponseObject interface {
+	VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error
+}
+
+type BulkCreateInventoryUnits200JSONResponse []InventoryNode
+
+func (response BulkCreateInventoryUnits200JSONResponse) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkCreateInventoryUnits400JSONResponse ErrorResponse
+
+func (response BulkCreateInventoryUnits400JSONResponse) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkCreateInventoryUnits401Response struct {
+}
+
+func (response BulkCreateInventoryUnits401Response) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BulkCreateInventoryUnits403Response struct {
+}
+
+func (response BulkCreateInventoryUnits403Response) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteInventoryNodeRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteInventoryNodeResponseObject interface {
+	VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error
+}
+
+type DeleteInventoryNode204Response struct {
+}
+
+func (response DeleteInventoryNode204Response) VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteInventoryNode401Response struct {
+}
+
+func (response DeleteInventoryNode401Response) VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteInventoryNode403Response struct {
+}
+
+func (response DeleteInventoryNode403Response) VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteInventoryNode404Response struct {
+}
+
+func (response DeleteInventoryNode404Response) VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type DeleteInventoryNode409JSONResponse ErrorResponse
+
+func (response DeleteInventoryNode409JSONResponse) VisitDeleteInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInventoryNodeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateInventoryNodeJSONRequestBody
+}
+
+type UpdateInventoryNodeResponseObject interface {
+	VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error
+}
+
+type UpdateInventoryNode200JSONResponse InventoryNode
+
+func (response UpdateInventoryNode200JSONResponse) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInventoryNode400JSONResponse ErrorResponse
+
+func (response UpdateInventoryNode400JSONResponse) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateInventoryNode401Response struct {
+}
+
+func (response UpdateInventoryNode401Response) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateInventoryNode403Response struct {
+}
+
+func (response UpdateInventoryNode403Response) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateInventoryNode404Response struct {
+}
+
+func (response UpdateInventoryNode404Response) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type DuplicateInventoryNodeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *DuplicateInventoryNodeJSONRequestBody
+}
+
+type DuplicateInventoryNodeResponseObject interface {
+	VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error
+}
+
+type DuplicateInventoryNode200JSONResponse InventoryNode
+
+func (response DuplicateInventoryNode200JSONResponse) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DuplicateInventoryNode400JSONResponse ErrorResponse
+
+func (response DuplicateInventoryNode400JSONResponse) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DuplicateInventoryNode401Response struct {
+}
+
+func (response DuplicateInventoryNode401Response) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DuplicateInventoryNode403Response struct {
+}
+
+func (response DuplicateInventoryNode403Response) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DuplicateInventoryNode404Response struct {
+}
+
+func (response DuplicateInventoryNode404Response) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetInventoryTreeRequestObject struct {
+	RootId openapi_types.UUID `json:"rootId"`
+}
+
+type GetInventoryTreeResponseObject interface {
+	VisitGetInventoryTreeResponse(w http.ResponseWriter) error
+}
+
+type GetInventoryTree200JSONResponse InventoryTree
+
+func (response GetInventoryTree200JSONResponse) VisitGetInventoryTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryTree401Response struct {
+}
+
+func (response GetInventoryTree401Response) VisitGetInventoryTreeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetInventoryTree403Response struct {
+}
+
+func (response GetInventoryTree403Response) VisitGetInventoryTreeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetInventoryTree404Response struct {
+}
+
+func (response GetInventoryTree404Response) VisitGetInventoryTreeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SaveInventoryTraitsRequestObject struct {
+	RootId openapi_types.UUID `json:"rootId"`
+	Body   *SaveInventoryTraitsJSONRequestBody
+}
+
+type SaveInventoryTraitsResponseObject interface {
+	VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error
+}
+
+type SaveInventoryTraits200JSONResponse InventoryTree
+
+func (response SaveInventoryTraits200JSONResponse) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveInventoryTraits400JSONResponse ErrorResponse
+
+func (response SaveInventoryTraits400JSONResponse) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveInventoryTraits401Response struct {
+}
+
+func (response SaveInventoryTraits401Response) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveInventoryTraits403Response struct {
+}
+
+func (response SaveInventoryTraits403Response) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SaveInventoryTraits404Response struct {
+}
+
+func (response SaveInventoryTraits404Response) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SaveInventoryTraits409JSONResponse ErrorResponse
+
+func (response SaveInventoryTraits409JSONResponse) VisitSaveInventoryTraitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListInvoicesRequestObject struct {
@@ -16691,6 +17698,36 @@ func (response UpdateInsurance404Response) VisitUpdateInsuranceResponse(w http.R
 	return nil
 }
 
+type ListAvailableInventoryRequestObject struct {
+	Params ListAvailableInventoryParams
+}
+
+type ListAvailableInventoryResponseObject interface {
+	VisitListAvailableInventoryResponse(w http.ResponseWriter) error
+}
+
+type ListAvailableInventory200JSONResponse []AvailableInventory
+
+func (response ListAvailableInventory200JSONResponse) VisitListAvailableInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAvailableInventory404Response struct {
+}
+
+func (response ListAvailableInventory404Response) VisitListAvailableInventoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListMyInvoicesRequestObject struct {
 }
 
@@ -17790,6 +18827,33 @@ type StrictServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
+	// Every inventory tree (its root), with open and total unit counts (admin)
+	// (GET /admin/inventory)
+	ListInventoryRoots(ctx context.Context, request ListInventoryRootsRequestObject) (ListInventoryRootsResponseObject, error)
+	// Start a new inventory tree (admin)
+	// (POST /admin/inventory)
+	CreateInventoryRoot(ctx context.Context, request CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error)
+	// Add a group or a unit under a group (admin)
+	// (POST /admin/inventory/nodes)
+	CreateInventoryNode(ctx context.Context, request CreateInventoryNodeRequestObject) (CreateInventoryNodeResponseObject, error)
+	// Add many numbered units under a group at once (at most 500) (admin)
+	// (POST /admin/inventory/nodes/bulk)
+	BulkCreateInventoryUnits(ctx context.Context, request BulkCreateInventoryUnitsRequestObject) (BulkCreateInventoryUnitsResponseObject, error)
+	// Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
+	// (DELETE /admin/inventory/nodes/{id})
+	DeleteInventoryNode(ctx context.Context, request DeleteInventoryNodeRequestObject) (DeleteInventoryNodeResponseObject, error)
+	// Rename, reorder, reshape, retire or restore, change traits, or move a node (admin)
+	// (PATCH /admin/inventory/nodes/{id})
+	UpdateInventoryNode(ctx context.Context, request UpdateInventoryNodeRequestObject) (UpdateInventoryNodeResponseObject, error)
+	// Copy a node and everything under it, with new ids and no permits (admin)
+	// (POST /admin/inventory/nodes/{id}/duplicate)
+	DuplicateInventoryNode(ctx context.Context, request DuplicateInventoryNodeRequestObject) (DuplicateInventoryNodeResponseObject, error)
+	// One inventory tree with every node, its traits, holders and linked permit types (admin)
+	// (GET /admin/inventory/{rootId})
+	GetInventoryTree(ctx context.Context, request GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error)
+	// Replace a tree's trait schema (admin)
+	// (PUT /admin/inventory/{rootId}/traits)
+	SaveInventoryTraits(ctx context.Context, request SaveInventoryTraitsRequestObject) (SaveInventoryTraitsResponseObject, error)
 	// Every invoice for the municipality (admin), or one customer's
 	// (GET /admin/invoices)
 	ListInvoices(ctx context.Context, request ListInvoicesRequestObject) (ListInvoicesResponseObject, error)
@@ -18117,6 +19181,9 @@ type StrictServerInterface interface {
 	// Update one of the authenticated user's insurance policies
 	// (PUT /insurance-policies/{id})
 	UpdateInsurance(ctx context.Context, request UpdateInsuranceRequestObject) (UpdateInsuranceResponseObject, error)
+	// What each inventory permit type sells, with open counts (public; tenant required; auth optional)
+	// (GET /inventory/available)
+	ListAvailableInventory(ctx context.Context, request ListAvailableInventoryRequestObject) (ListAvailableInventoryResponseObject, error)
 	// The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(ctx context.Context, request ListMyInvoicesRequestObject) (ListMyInvoicesResponseObject, error)
@@ -19308,6 +20375,274 @@ func (sh *strictHandler) UpdateHarbor(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateHarborResponseObject); ok {
 		if err := validResponse.VisitUpdateHarborResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListInventoryRoots operation middleware
+func (sh *strictHandler) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
+	var request ListInventoryRootsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListInventoryRoots(ctx, request.(ListInventoryRootsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListInventoryRoots")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListInventoryRootsResponseObject); ok {
+		if err := validResponse.VisitListInventoryRootsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateInventoryRoot operation middleware
+func (sh *strictHandler) CreateInventoryRoot(w http.ResponseWriter, r *http.Request) {
+	var request CreateInventoryRootRequestObject
+
+	var body CreateInventoryRootJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInventoryRoot(ctx, request.(CreateInventoryRootRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInventoryRoot")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateInventoryRootResponseObject); ok {
+		if err := validResponse.VisitCreateInventoryRootResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateInventoryNode operation middleware
+func (sh *strictHandler) CreateInventoryNode(w http.ResponseWriter, r *http.Request) {
+	var request CreateInventoryNodeRequestObject
+
+	var body CreateInventoryNodeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInventoryNode(ctx, request.(CreateInventoryNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInventoryNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateInventoryNodeResponseObject); ok {
+		if err := validResponse.VisitCreateInventoryNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BulkCreateInventoryUnits operation middleware
+func (sh *strictHandler) BulkCreateInventoryUnits(w http.ResponseWriter, r *http.Request) {
+	var request BulkCreateInventoryUnitsRequestObject
+
+	var body BulkCreateInventoryUnitsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.BulkCreateInventoryUnits(ctx, request.(BulkCreateInventoryUnitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BulkCreateInventoryUnits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BulkCreateInventoryUnitsResponseObject); ok {
+		if err := validResponse.VisitBulkCreateInventoryUnitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteInventoryNode operation middleware
+func (sh *strictHandler) DeleteInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteInventoryNodeRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteInventoryNode(ctx, request.(DeleteInventoryNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteInventoryNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteInventoryNodeResponseObject); ok {
+		if err := validResponse.VisitDeleteInventoryNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateInventoryNode operation middleware
+func (sh *strictHandler) UpdateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateInventoryNodeRequestObject
+
+	request.Id = id
+
+	var body UpdateInventoryNodeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateInventoryNode(ctx, request.(UpdateInventoryNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateInventoryNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateInventoryNodeResponseObject); ok {
+		if err := validResponse.VisitUpdateInventoryNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DuplicateInventoryNode operation middleware
+func (sh *strictHandler) DuplicateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DuplicateInventoryNodeRequestObject
+
+	request.Id = id
+
+	var body DuplicateInventoryNodeJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DuplicateInventoryNode(ctx, request.(DuplicateInventoryNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DuplicateInventoryNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DuplicateInventoryNodeResponseObject); ok {
+		if err := validResponse.VisitDuplicateInventoryNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInventoryTree operation middleware
+func (sh *strictHandler) GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID) {
+	var request GetInventoryTreeRequestObject
+
+	request.RootId = rootId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInventoryTree(ctx, request.(GetInventoryTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInventoryTree")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInventoryTreeResponseObject); ok {
+		if err := validResponse.VisitGetInventoryTreeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveInventoryTraits operation middleware
+func (sh *strictHandler) SaveInventoryTraits(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID) {
+	var request SaveInventoryTraitsRequestObject
+
+	request.RootId = rootId
+
+	var body SaveInventoryTraitsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveInventoryTraits(ctx, request.(SaveInventoryTraitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveInventoryTraits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveInventoryTraitsResponseObject); ok {
+		if err := validResponse.VisitSaveInventoryTraitsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -22372,6 +23707,32 @@ func (sh *strictHandler) UpdateInsurance(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateInsuranceResponseObject); ok {
 		if err := validResponse.VisitUpdateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAvailableInventory operation middleware
+func (sh *strictHandler) ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams) {
+	var request ListAvailableInventoryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAvailableInventory(ctx, request.(ListAvailableInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAvailableInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAvailableInventoryResponseObject); ok {
+		if err := validResponse.VisitListAvailableInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

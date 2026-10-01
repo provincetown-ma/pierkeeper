@@ -128,17 +128,27 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		InventoryUnitID: unit,
 		Conditional:     conditional,
 	})
-	// The per-tenant partial unique index on a non-blank permit_number (migration 0058) rejects
-	// a duplicate number → surface a clean 409 rather than a raw 500.
-	// The unique index permits_active_unit_key allows one active permit per unit: a race
-	// that passed the in-tx check still loses here → the same 409 as the check.
-	if err != nil && pgerr.IsConstraint(err, "permits_active_unit_key") {
-		return uuid.Nil, ErrSpotUnavailable
+	if err != nil {
+		return uuid.Nil, mapCreatePermitErr(err)
 	}
-	if err != nil && pgerr.IsUniqueViolation(err) {
-		return uuid.Nil, ErrPermitNumberTaken
+	return id, nil
+}
+
+// mapCreatePermitErr turns a unique violation from CreatePermit into the error a person can
+// act on (409 either way):
+//   - permits_active_unit_key (one active permit per unit): a race that passed the in-tx
+//     check still loses here → ErrSpotUnavailable, the same answer as the check;
+//   - the per-tenant unique permit_number (migration 0058) → ErrPermitNumberTaken.
+//
+// Any other error is returned as it is.
+func mapCreatePermitErr(err error) error {
+	switch {
+	case pgerr.IsConstraint(err, "permits_active_unit_key"):
+		return ErrSpotUnavailable
+	case pgerr.IsUniqueViolation(err):
+		return ErrPermitNumberTaken
 	}
-	return id, err
+	return err
 }
 
 // loaFtOrZero unwraps the application's snapshotted LOA. A nil length means "no vessel

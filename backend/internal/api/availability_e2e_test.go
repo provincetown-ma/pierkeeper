@@ -108,6 +108,9 @@ func TestAvailabilityE2E(t *testing.T) {
 			Available    *int   `json:"available"`
 			SoldOut      bool   `json:"soldOut"`
 			State        string `json:"state"`
+			Inventory    *struct {
+				Nodes []invNode `json:"nodes"`
+			} `json:"inventory"`
 		}
 		anon := e.client(t, ptown)
 		var types []applyType
@@ -140,6 +143,13 @@ func TestAvailabilityE2E(t *testing.T) {
 		// inventory (2 units, 1 taken), when_full → open, available=1.
 		if g := byID[spotsType.ID]; g.State != "open" || g.SoldOut || g.Available == nil || *g.Available != 1 {
 			t.Fatalf("inventory type: %+v (want state=open soldOut=false available=1)", g)
+		}
+		if g := byID[spotsType.ID]; g.Inventory == nil {
+			t.Fatal("inventory type: no tree")
+		} else {
+			assertUnitStatuses(t, g.Inventory.Nodes, root.String(), map[string]string{
+				units[0].String(): "taken", units[1].String(): "open",
+			})
 		}
 	})
 

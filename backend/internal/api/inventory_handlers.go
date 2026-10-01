@@ -1,0 +1,319 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/inventory"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// The inventory tree: the admin builder (/admin/inventory/...) and the public "What's
+// available" read (/inventory/available). The public read never carries a holder.
+
+const msgInventoryInUse = "This place has permits or applications, or a permit type sells from it. Retire it instead."
+
+var msgOwnSite = ErrorResponse{Message: "Open this page on the municipality's own site."}
+
+// inventoryActor is the admin who makes a change, for the audit log.
+func inventoryActor(ctx context.Context) inventory.Actor {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return inventory.Actor{}
+	}
+	a := inventory.Actor{Email: id.Email}
+	if id.MembershipID != uuid.Nil {
+		m := id.MembershipID
+		a.UserID = &m
+	}
+	return a
+}
+
+// inventoryRefusal turns a FieldError into the ErrorResponse body. ok=false for any other error.
+func inventoryRefusal(err error) (ErrorResponse, bool) {
+	var fe *inventory.FieldError
+	if errors.As(err, &fe) {
+		return ErrorResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, true
+	}
+	return ErrorResponse{}, false
+}
+
+// --- mappers -------------------------------------------------------------------------
+
+func inventoryNodeToAPI(n inventory.Node) InventoryNode {
+	out := InventoryNode{
+		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name,
+		Position: n.Position, Active: n.Active, Traits: n.Traits,
+		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
+	}
+	if out.Traits == nil {
+		out.Traits = map[string]interface{}{}
+	}
+	if n.GeomJSON != "" {
+		g := geomToMap(n.GeomJSON)
+		out.Geom = &g
+	}
+	if n.MarkerPoint != nil {
+		mp := []float64{n.MarkerPoint[0], n.MarkerPoint[1]}
+		out.MarkerPoint = &mp
+	}
+	if n.IsUnit() {
+		st := InventoryNodeStatusOpen
+		if n.Taken {
+			st = InventoryNodeStatusTaken
+		}
+		out.Status = &st
+	}
+	if n.Holder != nil {
+		h := InventoryHolder{PermitId: n.Holder.PermitID, PermitNumber: n.Holder.PermitNumber, Name: n.Holder.Name}
+		if n.Holder.PeriodEnd != nil {
+			if t, err := time.Parse("2006-01-02", *n.Holder.PeriodEnd); err == nil {
+				h.PeriodEnd = &openapi_types.Date{Time: t}
+			}
+		}
+		out.Holder = &h
+	}
+	return out
+}
+
+func inventoryNodesToAPI(nodes []inventory.Node) []InventoryNode {
+	out := make([]InventoryNode, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, inventoryNodeToAPI(n))
+	}
+	return out
+}
+
+func traitDefsToAPI(defs []inventory.TraitDef) []InventoryTraitDef {
+	out := make([]InventoryTraitDef, 0, len(defs))
+	for _, d := range defs {
+		opts := d.Options
+		if opts == nil {
+			opts = []string{}
+		}
+		out = append(out, InventoryTraitDef{RootId: d.RootID, Key: d.Key, Label: d.Label,
+			FieldType: InventoryTraitDefFieldType(d.FieldType), Options: opts, Position: d.Position})
+	}
+	return out
+}
+
+func inventoryRootToAPI(n inventory.Node) InventoryRoot {
+	return InventoryRoot{Id: n.ID, Name: n.Name, Active: n.Active, OpenCount: n.OpenCount, TotalCount: n.TotalCount}
+}
+
+func inventoryTreeToAPI(t inventory.Tree) InventoryTree {
+	out := InventoryTree{
+		Root: inventoryNodeToAPI(t.Root), TraitDefs: traitDefsToAPI(t.TraitDefs),
+		Nodes: inventoryNodesToAPI(t.Nodes), LinkedTypes: make([]InventoryLinkedType, 0, len(t.LinkedTypes)),
+	}
+	for _, l := range t.LinkedTypes {
+		out.LinkedTypes = append(out.LinkedTypes, InventoryLinkedType{NodeId: l.NodeID, PermitTypeId: l.PermitTypeID, PermitTypeName: l.PermitTypeName})
+	}
+	return out
+}
+
+func traitsArg(p *map[string]interface{}) map[string]any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// --- admin ---------------------------------------------------------------------------
+
+func (s *Server) ListInventoryRoots(ctx context.Context, _ ListInventoryRootsRequestObject) (ListInventoryRootsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return ListInventoryRoots200JSONResponse{}, nil
+	}
+	roots, err := s.inventory.ListRoots(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := ListInventoryRoots200JSONResponse{}
+	for _, r := range roots {
+		out = append(out, inventoryRootToAPI(r))
+	}
+	return out, nil
+}
+
+func (s *Server) CreateInventoryRoot(ctx context.Context, req CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return CreateInventoryRoot400JSONResponse(msgOwnSite), nil
+	}
+	n, err := s.inventory.CreateRoot(ctx, tid, inventoryActor(ctx), req.Body.Name)
+	if r, ok := inventoryRefusal(err); ok {
+		return CreateInventoryRoot400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return CreateInventoryRoot200JSONResponse(inventoryRootToAPI(n)), nil
+}
+
+func (s *Server) GetInventoryTree(ctx context.Context, req GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return GetInventoryTree404Response{}, nil
+	}
+	t, err := s.inventory.Tree(ctx, tid, req.RootId, true)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return GetInventoryTree404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetInventoryTree200JSONResponse(inventoryTreeToAPI(t)), nil
+}
+
+func (s *Server) SaveInventoryTraits(ctx context.Context, req SaveInventoryTraitsRequestObject) (SaveInventoryTraitsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return SaveInventoryTraits404Response{}, nil
+	}
+	defs := make([]inventory.TraitDefInput, 0, len(req.Body.TraitDefs))
+	for _, d := range req.Body.TraitDefs {
+		in := inventory.TraitDefInput{Key: d.Key, Label: d.Label, FieldType: string(d.FieldType)}
+		if d.Options != nil {
+			in.Options = *d.Options
+		}
+		defs = append(defs, in)
+	}
+	t, err := s.inventory.SaveTraitDefs(ctx, tid, inventoryActor(ctx), req.RootId, defs)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return SaveInventoryTraits404Response{}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		if errors.Is(err, inventory.ErrTraitInUse) {
+			return SaveInventoryTraits409JSONResponse(r), nil
+		}
+		return SaveInventoryTraits400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return SaveInventoryTraits200JSONResponse(inventoryTreeToAPI(t)), nil
+}
+
+func (s *Server) CreateInventoryNode(ctx context.Context, req CreateInventoryNodeRequestObject) (CreateInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return CreateInventoryNode400JSONResponse(msgOwnSite), nil
+	}
+	in := inventory.NodeInput{ParentID: req.Body.ParentId, Kind: string(req.Body.Kind), Name: req.Body.Name, Traits: traitsArg(req.Body.Traits)}
+	if req.Body.Geom != nil {
+		in.GeomJSON = marshalGeom(*req.Body.Geom)
+	}
+	n, err := s.inventory.CreateNode(ctx, tid, inventoryActor(ctx), in)
+	if r, ok := inventoryRefusal(err); ok {
+		return CreateInventoryNode400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return CreateInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
+}
+
+func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInventoryUnitsRequestObject) (BulkCreateInventoryUnitsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return BulkCreateInventoryUnits400JSONResponse(msgOwnSite), nil
+	}
+	nodes, err := s.inventory.BulkCreateUnits(ctx, tid, inventoryActor(ctx), inventory.BulkInput{
+		ParentID: req.Body.ParentId, Prefix: req.Body.Prefix, Start: req.Body.Start, Count: req.Body.Count,
+		Traits: traitsArg(req.Body.Traits),
+	})
+	if r, ok := inventoryRefusal(err); ok {
+		return BulkCreateInventoryUnits400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return BulkCreateInventoryUnits200JSONResponse(inventoryNodesToAPI(nodes)), nil
+}
+
+func (s *Server) DuplicateInventoryNode(ctx context.Context, req DuplicateInventoryNodeRequestObject) (DuplicateInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return DuplicateInventoryNode404Response{}, nil
+	}
+	n, err := s.inventory.Duplicate(ctx, tid, inventoryActor(ctx), req.Id, req.Body.Name)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return DuplicateInventoryNode404Response{}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return DuplicateInventoryNode400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return DuplicateInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
+}
+
+func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNodeRequestObject) (UpdateInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return UpdateInventoryNode404Response{}, nil
+	}
+	b := req.Body
+	in := inventory.UpdateInput{Name: b.Name, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
+	if b.ClearGeom != nil {
+		in.ClearGeom = *b.ClearGeom
+	}
+	in.GeomJSON = marshalGeomPtr(b.Geom)
+	n, err := s.inventory.UpdateNode(ctx, tid, inventoryActor(ctx), req.Id, in)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return UpdateInventoryNode404Response{}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return UpdateInventoryNode400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return UpdateInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
+}
+
+func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNodeRequestObject) (DeleteInventoryNodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return DeleteInventoryNode404Response{}, nil
+	}
+	err := s.inventory.DeleteNode(ctx, tid, inventoryActor(ctx), req.Id)
+	switch {
+	case errors.Is(err, inventory.ErrNotFound):
+		return DeleteInventoryNode404Response{}, nil
+	case errors.Is(err, inventory.ErrInUse):
+		return DeleteInventoryNode409JSONResponse{Message: msgInventoryInUse}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeleteInventoryNode204Response{}, nil
+}
+
+// --- public --------------------------------------------------------------------------
+
+func (s *Server) ListAvailableInventory(ctx context.Context, req ListAvailableInventoryRequestObject) (ListAvailableInventoryResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return ListAvailableInventory404Response{}, nil
+	}
+	trees, err := s.inventory.Available(ctx, t.ID, req.Params.PermitTypeId)
+	if err != nil {
+		return nil, err
+	}
+	out := ListAvailableInventory200JSONResponse{}
+	for _, tr := range trees {
+		out = append(out, AvailableInventory{
+			PermitTypeId: tr.PermitTypeID, PermitTypeName: tr.PermitTypeName, Slug: tr.Slug,
+			TraitDefs: traitDefsToAPI(tr.TraitDefs), Nodes: inventoryNodesToAPI(tr.Nodes),
+		})
+	}
+	return out, nil
+}

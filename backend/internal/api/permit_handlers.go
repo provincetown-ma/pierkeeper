@@ -315,8 +315,10 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 		out.Fields = append(out.Fields, permitFieldToAPI(f))
 	}
 	if p.Inventory != nil {
-		// Task 3 of the inventory slice maps the real tree here. Until then it is empty.
-		out.Inventory = &AvailableInventoryTree{TraitDefs: []InventoryTraitDef{}, Nodes: []InventoryNode{}}
+		out.Inventory = &AvailableInventoryTree{
+			TraitDefs: traitDefsToAPI(p.Inventory.TraitDefs),
+			Nodes:     inventoryNodesToAPI(p.Inventory.Nodes),
+		}
 	}
 	return out
 }
