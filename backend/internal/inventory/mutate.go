@@ -250,6 +250,9 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 // another unit uses refuses the whole request (ErrCodeTaken); nothing is written.
 func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Actor, in BulkInput) ([]Node, error) {
 	rows := in.Rows
+	if rows != nil && len(rows) == 0 {
+		return nil, invalid("rows", "Add at least one row.")
+	}
 	if len(rows) == 0 {
 		rows = []BulkRow{{Prefix: in.Prefix, Start: in.Start, Count: in.Count, CodeStart: in.CodeStart, Traits: in.Traits}}
 	}

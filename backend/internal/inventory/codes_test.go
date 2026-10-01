@@ -2,8 +2,11 @@ package inventory
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestCodeSequence(t *testing.T) {
@@ -61,5 +64,24 @@ func TestPlanBulk(t *testing.T) {
 	_, err = planBulk([]BulkRow{{Prefix: "A", Start: 1, Count: 1}, {Prefix: "B", Start: 1, Count: 1, CodeStart: "x"}})
 	if !errors.As(err, &fe) || fe.Field != "codeStart" || fe.Message[:7] != "Row 2: " {
 		t.Fatalf("bad row 2: %v", err)
+	}
+}
+
+// TestMapCodeViolation: a unique violation on the code index (two writers raced past the
+// check) becomes the ErrCodeTaken refusal on field "code"; any other error passes through.
+func TestMapCodeViolation(t *testing.T) {
+	race := &pgconn.PgError{Code: "23505", ConstraintName: "inventory_nodes_tenant_code_key"}
+	err := mapCodeViolation(fmt.Errorf("insert: %w", race), "097")
+	var fe *FieldError
+	if !errors.Is(err, ErrCodeTaken) || !errors.As(err, &fe) || fe.Field != "code" ||
+		fe.Message != "Code 097 is already used by another unit." {
+		t.Fatalf("race: %v", err)
+	}
+	other := &pgconn.PgError{Code: "23505", ConstraintName: "some_other_key"}
+	if got := mapCodeViolation(other, "097"); got != error(other) {
+		t.Fatalf("other constraint: %v", got)
+	}
+	if mapCodeViolation(nil, "097") != nil {
+		t.Fatal("nil must stay nil")
 	}
 }

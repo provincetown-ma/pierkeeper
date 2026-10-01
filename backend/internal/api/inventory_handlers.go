@@ -67,9 +67,8 @@ func intOr(p *int) int {
 // --- mappers -------------------------------------------------------------------------
 
 func inventoryNodeToAPI(n inventory.Node) InventoryNode {
-	code := n.Code // always sent, '' when the node has no code
 	out := InventoryNode{
-		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: &code,
+		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: n.Code,
 		Position: n.Position, Active: n.Active, Traits: n.Traits,
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
 	}
@@ -269,6 +268,7 @@ func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInv
 		CodeStart: strOr(b.CodeStart), Traits: traitsArg(b.Traits),
 	}
 	if b.Rows != nil {
+		in.Rows = make([]inventory.BulkRow, 0, len(*b.Rows)) // present but empty is refused
 		for _, r := range *b.Rows {
 			in.Rows = append(in.Rows, inventory.BulkRow{Prefix: r.Prefix, Start: r.Start, Count: r.Count,
 				CodeStart: strOr(r.CodeStart), Traits: traitsArg(r.Traits)})

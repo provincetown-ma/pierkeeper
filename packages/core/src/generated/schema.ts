@@ -3348,7 +3348,7 @@ export interface components {
             kind: "group" | "unit";
             name: string;
             /** @description the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it. */
-            code?: string;
+            code: string;
             position: number;
             active: boolean;
             /** @description GeoJSON geometry (a point or a polygon) */

@@ -4,7 +4,7 @@ import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, topGroups,
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "group", name: p.id, position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: null, rootId: "beach", kind: "group", name: p.id, code: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
 }
 function type(name: string, nodes: InventoryNode[]): AvailableInventory {
   return { permitTypeId: name, permitTypeName: name, slug: name.toLowerCase(), traitDefs: [], nodes };
@@ -73,7 +73,7 @@ describe("inventory map layer", () => {
     expect(unitPoint(node({ id: "u", geom: { type: "Point", coordinates: [1, 2] } }))).toEqual([1, 2]);
     expect(unitPoint(node({ id: "u", geom: null }))).toBeNull();
     expect(unitTitle({ name: "Slot 7", code: " 007 " })).toBe("007");
-    expect(unitTitle({ name: "Slot 7" })).toBe("Slot 7");
+    expect(unitTitle({ name: "Slot 7", code: "" })).toBe("Slot 7");
     expect(parseTypeIds("")).toEqual([]);
     expect(parseTypeIds(undefined)).toEqual([]);
   });

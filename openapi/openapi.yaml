@@ -2729,7 +2729,7 @@ components:
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
-      required: [id, rootId, kind, name, position, active, traits, openCount, totalCount]
+      required: [id, rootId, kind, name, code, position, active, traits, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }

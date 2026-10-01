@@ -60,15 +60,12 @@ func checkCodesFree(ctx context.Context, q *gen.Queries, self uuid.UUID, codes .
 	if len(list) == 0 {
 		return nil
 	}
-	row, err := q.FirstInventoryCodeTaken(ctx, list)
+	row, err := q.FirstInventoryCodeTaken(ctx, gen.FirstInventoryCodeTakenParams{Codes: list, Self: self})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	if row.ID == self {
-		return nil // codes are unique, so self is the only node with this code
 	}
 	label, err := nodeLabel(ctx, q, row.ID)
 	if err != nil {

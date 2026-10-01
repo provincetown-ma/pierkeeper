@@ -235,10 +235,11 @@ SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] FOR 
 SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || sqlc.arg(tenant_id)::uuid::text));
 
 -- name: FirstInventoryCodeTaken :one
--- The first of the codes that a node of this municipality already uses, with that node
--- (pgx.ErrNoRows = every code is free). Empty codes never match.
+-- The first of the codes that a node of this municipality other than self already uses, with
+-- that node (pgx.ErrNoRows = every code is free). Empty codes never match. self may be the
+-- nil uuid (a new node).
 SELECT id, code FROM inventory_nodes
-WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[])
+WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]) AND id <> sqlc.arg(self)::uuid
 ORDER BY code LIMIT 1;
 
 -- name: InventoryNodeLabels :one

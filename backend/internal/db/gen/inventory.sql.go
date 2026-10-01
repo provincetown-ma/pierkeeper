@@ -123,19 +123,25 @@ func (q *Queries) DeletePermitTypeInventoryLinks(ctx context.Context, permitType
 
 const firstInventoryCodeTaken = `-- name: FirstInventoryCodeTaken :one
 SELECT id, code FROM inventory_nodes
-WHERE code <> '' AND code = ANY($1::text[])
+WHERE code <> '' AND code = ANY($1::text[]) AND id <> $2::uuid
 ORDER BY code LIMIT 1
 `
+
+type FirstInventoryCodeTakenParams struct {
+	Codes []string  `json:"codes"`
+	Self  uuid.UUID `json:"self"`
+}
 
 type FirstInventoryCodeTakenRow struct {
 	ID   uuid.UUID `json:"id"`
 	Code string    `json:"code"`
 }
 
-// The first of the codes that a node of this municipality already uses, with that node
-// (pgx.ErrNoRows = every code is free). Empty codes never match.
-func (q *Queries) FirstInventoryCodeTaken(ctx context.Context, codes []string) (FirstInventoryCodeTakenRow, error) {
-	row := q.db.QueryRow(ctx, firstInventoryCodeTaken, codes)
+// The first of the codes that a node of this municipality other than self already uses, with
+// that node (pgx.ErrNoRows = every code is free). Empty codes never match. self may be the
+// nil uuid (a new node).
+func (q *Queries) FirstInventoryCodeTaken(ctx context.Context, arg FirstInventoryCodeTakenParams) (FirstInventoryCodeTakenRow, error) {
+	row := q.db.QueryRow(ctx, firstInventoryCodeTaken, arg.Codes, arg.Self)
 	var i FirstInventoryCodeTakenRow
 	err := row.Scan(&i.ID, &i.Code)
 	return i, err

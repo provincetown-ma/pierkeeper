@@ -2347,18 +2347,22 @@ inventory; they keep their own model (see "Geospatial / maps").
   unique index **`inventory_nodes_tenant_code_key ON (tenant_id, code) WHERE code <> ''`** keeps a
   non-empty code unique in a municipality; empty codes repeat. A code is trimmed, at most 50
   characters, and on units only (a group code → 400 `field: code`). Create, bulk and PATCH accept
-  `code` (PATCH `""` removes it); `InventoryNode.code` is always sent (admin and public reads). A
+  `code` (PATCH `""` removes it); `InventoryNode.code` is always sent and REQUIRED in the contract (admin and public reads). A
   used code → **409** `field: code` "Code 097 is already used by Ryder St. › 097." (a pre-check
   `FirstInventoryCodeTaken` names the holder through `InventoryNodeLabels`; a race maps the
   unique violation by the index name). Duplicate gives the copies EMPTY codes. **The permit
   `spotLabel` uses a unit's code for the unit segment** ("Town Beach › Rack 2 › 097") in every
-  `granted_permits.sql` label; `name` is unchanged.
+  `granted_permits.sql` label; `name` is unchanged. **The label is live, not a snapshot:** it is
+  read from the unit at each request, so changing a unit's code (PATCH) renames it on existing
+  permits too. The change is audited (`inventory.node.update` carries `code`). The self check
+  in `FirstInventoryCodeTaken` excludes the node itself in SQL (`id <> self`).
 - **Multi-row bulk.** `POST …/nodes/bulk` takes `rows: [{prefix, start, count, codeStart?,
   traits?}]` (the old single-row body, plus an optional `codeStart`, still works). All rows run in
   one tx, **≤ 500 units in total**, positions continue across rows. `codeStart` is digits only
   (else 400 `field: codeStart`) and keeps its width: "0097" → "0098", "240" → "241", "99" →
   "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
   → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
+  `rows` present but empty → 400 `field: rows` "Add at least one row.".
 - **Spreadsheet import (`inventory/import.go`).** **`POST /admin/inventory/import`** (admin)
   takes `InventoryImportRequest {rootId | rootName (exactly one), traitDefs, units: [{code,
   group?, traits?, point?: [lng, lat]}]}` (≤ **5000** units; the web parses the CSV and sends
@@ -2400,7 +2404,11 @@ inventory; they keep their own model (see "Geospatial / maps").
   calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
   status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,
   {levelId|unitId})` (the browser remounts on `focus.seq` and opens at `initialLevelId`); two
-  selling types → "Which permit?" chips first; a taken dot flashes "097 · Taken". Test:
+  selling types → "Which permit?" chips first; a taken dot flashes "097 · Taken"; an unknown
+  type (types not loaded) flashes "Loading permits…". A click with no unit clears the chosen
+  unit; `focus.seq` grows only when the type, level or unit changes (a repeat click keeps the
+  filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
+  no pointer cursor), and `choose` to another type clears the mooring state. Test:
   `pages/Harbor.inventory.test.tsx` (MapView stubbed). **Admin:**
   `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
   `/admin/inventory/:rootId` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens

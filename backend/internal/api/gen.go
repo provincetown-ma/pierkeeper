@@ -2977,7 +2977,7 @@ type InventoryNode struct {
 	Active bool `json:"active"`
 
 	// Code the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it.
-	Code *string `json:"code,omitempty"`
+	Code string `json:"code"`
 
 	// Geom GeoJSON geometry (a point or a polygon)
 	Geom   *map[string]interface{} `json:"geom,omitempty"`

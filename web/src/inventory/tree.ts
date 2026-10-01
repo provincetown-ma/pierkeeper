@@ -47,7 +47,7 @@ export function pathLabel(nodes: InventoryNode[], id: string): string {
 // unitTitle names a unit the way the town does: its code ("097") when it has one, else its
 // name. A group has no code, so it gives the name.
 export function unitTitle(n: Pick<InventoryNode, "name" | "code">): string {
-  const code = (n.code ?? "").trim();
+  const code = n.code.trim();
   return code !== "" ? code : n.name;
 }
 

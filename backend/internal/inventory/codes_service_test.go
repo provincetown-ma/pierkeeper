@@ -58,6 +58,11 @@ func TestInventoryCodes(t *testing.T) {
 	if n, err := svc.UpdateNode(ctx, tid, actor, u97.ID, inventory.UpdateInput{Code: &c}); err != nil || n.Code != "097" {
 		t.Fatalf("update to its own code: %v", err)
 	}
+	// A rows list that is present but empty is refused (not read as the single-row body).
+	if _, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: ryder.ID, Prefix: "S", Start: 1, Count: 1,
+		Rows: []inventory.BulkRow{}}); fieldOf(err) != "rows" || messageOf(err) != "Add at least one row." {
+		t.Fatalf("empty rows: %v", err)
+	}
 	c2 := "098"
 	if n, err := svc.UpdateNode(ctx, tid, actor, other.ID, inventory.UpdateInput{Code: &c2}); err != nil || n.Code != "098" {
 		t.Fatalf("update to a free code: %v %q", err, n.Code)
