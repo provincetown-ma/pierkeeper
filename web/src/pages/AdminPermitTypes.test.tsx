@@ -204,6 +204,32 @@ describe("AdminPermitTypes", () => {
     expect(put?.inventoryNodeIds).toEqual(["beach"]);
   });
 
+  it("lists a saved place that no longer exists and removes it", async () => {
+    const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["r1", "gone"] };
+    let put: { inventoryNodeIds?: string[] } | undefined;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(rack)),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        put = (await request.json()) as typeof put;
+        return HttpResponse.json(rack);
+      }),
+      mapHandler,
+      ...glHandlers,
+      ...inventoryHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByText("Kayak rack"));
+    expect(await screen.findByText("A place that no longer exists")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.queryByText("A place that no longer exists")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(put?.inventoryNodeIds).toEqual(["r1"]);
+  });
+
   it("returns to the list and flashes success when a permit type saves", async () => {
     let postedGL: string | undefined;
     server.use(

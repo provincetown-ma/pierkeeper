@@ -98,7 +98,9 @@ export function InventoryTreePicker({
     );
   }
 
-  const missing = selected.filter((s) => !byId.has(s)).length;
+  // Saved ids that no tree holds any more (the node was deleted). Each gets a row so the
+  // admin can remove it; the picker never sends an id it cannot show.
+  const missing = selected.filter((s) => !byId.has(s));
 
   return (
     <div id={id} tabIndex={-1} className={`rounded-lg border p-3 ${error ? "border-red-500" : "border-slate-200"}`}>
@@ -110,10 +112,21 @@ export function InventoryTreePicker({
       ) : (
         <ul>{trees.flatMap((t) => buildTree(t.nodes)).map((n) => row(n, 0))}</ul>
       )}
-      {missing > 0 && (
-        <p className="mt-2 text-xs text-amber-700">
-          {missing === 1 ? "1 place this type sold from is" : `${missing} places this type sold from are`} no longer in the inventory.
-        </p>
+      {missing.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {missing.map((m) => (
+            <li key={m} className="flex items-center gap-2 text-sm text-amber-700">
+              <span>A place that no longer exists</span>
+              <button
+                type="button"
+                onClick={() => onChange(selected.filter((s) => s !== m))}
+                className="text-xs text-red-600 hover:underline"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
       {stopped.map(({ node, held }) => (
         <p key={node.id} role="status" className="mt-2 text-xs text-amber-700">
