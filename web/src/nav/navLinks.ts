@@ -40,6 +40,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
         badge: "open",
         activeFor: ["/admin/applications/", "/admin/invoices/"],
       },
+      { to: "/admin/accounting", label: "Accounting" },
       { to: "/admin/users", label: "Users" },
       { to: "/admin/vessels", label: "Vessels" },
     ],

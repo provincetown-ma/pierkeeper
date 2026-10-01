@@ -271,7 +271,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
-    a phone) grouped **Work** (Permits & applications, Users, Vessels) and **Setup** (Harbor
+    a phone) grouped **Work** (Issue a permit, Permits & applications, Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The two areas look different on purpose,
     so an admin always knows whether they act for themselves or for the municipality. The
@@ -3445,6 +3445,36 @@ takes a `*billing.Service` in `NewService`.
   teardown); web `invoice/InvoicePage.test.tsx` + `AdminInvoices.test.tsx` + the MyApplications
   invoice-link case.
 
+## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
+
+The admin **Accounting** page (`/admin/accounting`, "Accounting", Work group) has two tabs
+(`?tab=earned|owed`): **Money earned** and **Money owed**. Both read the charges ledger LINE
+by line, because the GL code is snapshotted on the line. Nothing is stored.
+
+- **Money earned** — `GET /admin/accounting/earned?from=&to=&tz=` (admin; `from`/`to` are
+  inclusive calendar days; `tz` is the IANA zone that sets the day boundaries, default UTC;
+  reversed range or unknown zone → 400 `ErrorResponse`). A line counts as **collected on the
+  day it was paid** (`status IN (paid, refunded)` by `paid_at`) and as **refunded on the day it
+  was refunded** (`status='refunded'` by `refunded_at`). So a report for a closed month never
+  changes when a later refund happens. Returns totals (collected, refunded, net, and
+  `clearingCents` — bank payments still `processing`), `byGlCode`, `byMethod`, and every line.
+  The web sends the viewer's time zone and offers This month / Last month / This year / Last
+  year plus From/To inputs. `time/tzdata` is embedded, because the runtime image may lack
+  zoneinfo.
+- **Money owed** — `GET /admin/accounting/owed` (admin): every `owed` line, aged from its
+  invoice's `issued_at` (else the line's `created_at`): total, aging buckets (0–30, 31–60,
+  61–90, over 90 days), `byGlCode`, `byHolder` (largest first; links to `/admin/users/{id}`),
+  and every line (links to `/admin/invoices/{id}`).
+- **CSV export** — "Download CSV" on each tab, built in the browser by the pure
+  `lib/accounting.ts` (`earnedCsv`: payments positive, refunds negative; `owedCsv`). `csvCell`
+  quotes and puts a `'` before a value that starts with `= + - @`, so a name a resident typed
+  cannot run as a spreadsheet formula.
+- **Known limit:** a PARTIAL dashboard refund does not flip a line (the ledger flips only on a
+  full refund), so it is not in "Refunded" until the payment is refunded in full.
+- Grouping is pure (`SummarizeEarned`, `SummarizeOwed`, `ReportRange`, unit-tested in
+  `billing/accounting_test.go`). Queries: `queries/accounting.sql`. Tests:
+  `api/accounting_e2e_test.go`, web `pages/AdminAccounting.test.tsx`, `lib/accounting.test.ts`.
+
 ## Billing — charges ledger / offline payments (Slice 3, built; `internal/billing`)
 
 The money ledger: a per-tenant list of what each boater **owes/paid**. Offline-only (no
@@ -3723,7 +3753,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
     billed separately; the platform is a pure passthrough). **Invoices/offline payments
     (slice 2) and online invoice Checkout + whole-payment refunds (slice 3a) are also done.**
     Remaining per `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: cart +
-    instant purchase/auto-grant (slice 3b), and reports (slice 4). **Plus a per-method
+    instant purchase/auto-grant (slice 3b), and fuller reports (slice 4; the first two — money earned and money owed — are built, see "Accounting reports"). **Plus a per-method
     payment slice** (not yet specced): today every Checkout Session excludes ACH/BNPL/
     wallets (see `nonCardCheckoutMethods`) because the ledger settles only on
     `payment_status=paid` and the pass-through fee is frozen at the card rate before the

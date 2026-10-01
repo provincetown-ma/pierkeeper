@@ -18,6 +18,7 @@ import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import AdminVessels from "./pages/AdminVessels";
+import AdminAccounting from "./pages/AdminAccounting";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
@@ -82,6 +83,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <PersonPage mode="admin" />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/accounting"
+            element={
+              <RequireAdmin>
+                <AdminAccounting />
               </RequireAdmin>
             }
           />

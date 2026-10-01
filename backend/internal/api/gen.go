@@ -2128,6 +2128,23 @@ type DepthSurvey struct {
 	VerticalDatum string `json:"verticalDatum"`
 }
 
+// EarnedReport defines model for EarnedReport.
+type EarnedReport struct {
+	ByGlCode []GLTotal     `json:"byGlCode"`
+	ByMethod []MethodTotal `json:"byMethod"`
+
+	// ClearingCents part of collectedCents still clearing
+	ClearingCents  int                `json:"clearingCents"`
+	Collected      []ReportLine       `json:"collected"`
+	CollectedCents int                `json:"collectedCents"`
+	From           openapi_types.Date `json:"from"`
+	NetCents       int                `json:"netCents"`
+	Refunded       []ReportLine       `json:"refunded"`
+	RefundedCents  int                `json:"refundedCents"`
+	TimeZone       string             `json:"timeZone"`
+	To             openapi_types.Date `json:"to"`
+}
+
 // EmailEventEntry defines model for EmailEventEntry.
 type EmailEventEntry struct {
 	// ClickedUrl the link, for click events
@@ -2294,6 +2311,16 @@ type GLCodeUpdate struct {
 	Description *string `json:"description,omitempty"`
 }
 
+// GLTotal defines model for GLTotal.
+type GLTotal struct {
+	CollectedCents int    `json:"collectedCents"`
+	Description    string `json:"description"`
+	GlCode         string `json:"glCode"`
+	NetCents       int    `json:"netCents"`
+	OwedCents      int    `json:"owedCents"`
+	RefundedCents  int    `json:"refundedCents"`
+}
+
 // HandoffRequest defines model for HandoffRequest.
 type HandoffRequest struct {
 	TenantId openapi_types.UUID `json:"tenantId"`
@@ -2345,6 +2372,16 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// HolderOwed defines model for HolderOwed.
+type HolderOwed struct {
+	Email        string             `json:"email"`
+	HolderUserId openapi_types.UUID `json:"holderUserId"`
+	Lines        int                `json:"lines"`
+	Name         string             `json:"name"`
+	OldestAt     time.Time          `json:"oldestAt"`
+	OwedCents    int                `json:"owedCents"`
+}
 
 // IngestJob An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress.
 type IngestJob struct {
@@ -2708,6 +2745,14 @@ type MessageRequest struct {
 	Body string `json:"body"`
 }
 
+// MethodTotal defines model for MethodTotal.
+type MethodTotal struct {
+	CollectedCents int    `json:"collectedCents"`
+	Method         string `json:"method"`
+	NetCents       int    `json:"netCents"`
+	RefundedCents  int    `json:"refundedCents"`
+}
+
 // Mooring defines model for Mooring.
 type Mooring struct {
 	Geom            map[string]interface{} `json:"geom"`
@@ -2782,6 +2827,22 @@ type OutstandingItem struct {
 
 	// Type text|number|date|select|boolean|address|document
 	Type string `json:"type"`
+}
+
+// OwedReport defines model for OwedReport.
+type OwedReport struct {
+	Aging struct {
+		// CurrentCents 0–30 days
+		CurrentCents    int `json:"currentCents"`
+		Days31To60Cents int `json:"days31To60Cents"`
+		Days61To90Cents int `json:"days61To90Cents"`
+		Over90Cents     int `json:"over90Cents"`
+	} `json:"aging"`
+	AsOf       time.Time    `json:"asOf"`
+	ByGlCode   []GLTotal    `json:"byGlCode"`
+	ByHolder   []HolderOwed `json:"byHolder"`
+	Lines      []ReportLine `json:"lines"`
+	TotalCents int          `json:"totalCents"`
 }
 
 // PaymentCoverageCharge defines model for PaymentCoverageCharge.
@@ -3350,6 +3411,32 @@ type RegisterRequest struct {
 	Password    string              `json:"password"`
 }
 
+// ReportLine defines model for ReportLine.
+type ReportLine struct {
+	// AgeDays owed lines: days since issued
+	AgeDays     int `json:"ageDays"`
+	AmountCents int `json:"amountCents"`
+
+	// At paid, refunded, or (owed) issued
+	At       time.Time          `json:"at"`
+	ChargeId openapi_types.UUID `json:"chargeId"`
+
+	// Clearing a bank payment that has not cleared yet
+	Clearing         bool                `json:"clearing"`
+	Description      string              `json:"description"`
+	GlCode           string              `json:"glCode"`
+	HolderEmail      string              `json:"holderEmail"`
+	HolderName       string              `json:"holderName"`
+	HolderUserId     openapi_types.UUID  `json:"holderUserId"`
+	InvoiceId        *openapi_types.UUID `json:"invoiceId,omitempty"`
+	InvoiceReference string              `json:"invoiceReference"`
+	Kind             string              `json:"kind"`
+
+	// Method how it was paid (empty for owed lines)
+	Method    string `json:"method"`
+	Reference string `json:"reference"`
+}
+
 // RevokeRequest defines model for RevokeRequest.
 type RevokeRequest struct {
 	// Refund also refund, in full, every payment that paid for the permit (default false: payments stand)
@@ -3648,6 +3735,18 @@ type WaitlistEntry struct {
 
 	// WaitlistedAt RFC3339 timestamp the app joined the waitlist, or empty
 	WaitlistedAt *string `json:"waitlistedAt,omitempty"`
+}
+
+// GetEarnedReportParams defines parameters for GetEarnedReport.
+type GetEarnedReportParams struct {
+	// From first day, inclusive
+	From openapi_types.Date `form:"from" json:"from"`
+
+	// To last day, inclusive
+	To openapi_types.Date `form:"to" json:"to"`
+
+	// Tz IANA time zone for the day boundaries (default UTC)
+	Tz *string `form:"tz,omitempty" json:"tz,omitempty"`
 }
 
 // ListApplicationQueueParams defines parameters for ListApplicationQueue.
@@ -3993,6 +4092,12 @@ type UpdateVesselJSONRequestBody = VesselInput
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// Money received and refunded between two days, by GL code and method (admin)
+	// (GET /admin/accounting/earned)
+	GetEarnedReport(w http.ResponseWriter, r *http.Request, params GetEarnedReportParams)
+	// Every line still owed, by GL code, person and age (admin)
+	// (GET /admin/accounting/owed)
+	GetOwedReport(w http.ResponseWriter, r *http.Request)
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(w http.ResponseWriter, r *http.Request)
@@ -4475,6 +4580,18 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// Money received and refunded between two days, by GL code and method (admin)
+// (GET /admin/accounting/earned)
+func (_ Unimplemented) GetEarnedReport(w http.ResponseWriter, r *http.Request, params GetEarnedReportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every line still owed, by GL code, person and age (admin)
+// (GET /admin/accounting/owed)
+func (_ Unimplemented) GetOwedReport(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // What the municipality's harbormaster must act on (the admin notification bell)
 // (GET /admin/action-items)
@@ -5411,6 +5528,79 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetEarnedReport operation middleware
+func (siw *ServerInterfaceWrapper) GetEarnedReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetEarnedReportParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "tz" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tz", r.URL.Query(), &params.Tz, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tz"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tz", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetEarnedReport(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOwedReport operation middleware
+func (siw *ServerInterfaceWrapper) GetOwedReport(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOwedReport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListAdminActionItems operation middleware
 func (siw *ServerInterfaceWrapper) ListAdminActionItems(w http.ResponseWriter, r *http.Request) {
@@ -8973,6 +9163,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/accounting/earned", wrapper.GetEarnedReport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/accounting/owed", wrapper.GetOwedReport)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/action-items", wrapper.ListAdminActionItems)
 	})
 	r.Group(func(r chi.Router) {
@@ -9451,6 +9647,95 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 
 	return r
+}
+
+type GetEarnedReportRequestObject struct {
+	Params GetEarnedReportParams
+}
+
+type GetEarnedReportResponseObject interface {
+	VisitGetEarnedReportResponse(w http.ResponseWriter) error
+}
+
+type GetEarnedReport200JSONResponse EarnedReport
+
+func (response GetEarnedReport200JSONResponse) VisitGetEarnedReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEarnedReport400JSONResponse ErrorResponse
+
+func (response GetEarnedReport400JSONResponse) VisitGetEarnedReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEarnedReport401Response struct {
+}
+
+func (response GetEarnedReport401Response) VisitGetEarnedReportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetEarnedReport403Response struct {
+}
+
+func (response GetEarnedReport403Response) VisitGetEarnedReportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetOwedReportRequestObject struct {
+}
+
+type GetOwedReportResponseObject interface {
+	VisitGetOwedReportResponse(w http.ResponseWriter) error
+}
+
+type GetOwedReport200JSONResponse OwedReport
+
+func (response GetOwedReport200JSONResponse) VisitGetOwedReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOwedReport401Response struct {
+}
+
+func (response GetOwedReport401Response) VisitGetOwedReportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetOwedReport403Response struct {
+}
+
+func (response GetOwedReport403Response) VisitGetOwedReportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
 }
 
 type ListAdminActionItemsRequestObject struct {
@@ -15877,6 +16162,12 @@ func (response UpdateVessel404Response) VisitUpdateVesselResponse(w http.Respons
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// Money received and refunded between two days, by GL code and method (admin)
+	// (GET /admin/accounting/earned)
+	GetEarnedReport(ctx context.Context, request GetEarnedReportRequestObject) (GetEarnedReportResponseObject, error)
+	// Every line still owed, by GL code, person and age (admin)
+	// (GET /admin/accounting/owed)
+	GetOwedReport(ctx context.Context, request GetOwedReportRequestObject) (GetOwedReportResponseObject, error)
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(ctx context.Context, request ListAdminActionItemsRequestObject) (ListAdminActionItemsResponseObject, error)
@@ -16383,6 +16674,56 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetEarnedReport operation middleware
+func (sh *strictHandler) GetEarnedReport(w http.ResponseWriter, r *http.Request, params GetEarnedReportParams) {
+	var request GetEarnedReportRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetEarnedReport(ctx, request.(GetEarnedReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetEarnedReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetEarnedReportResponseObject); ok {
+		if err := validResponse.VisitGetEarnedReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOwedReport operation middleware
+func (sh *strictHandler) GetOwedReport(w http.ResponseWriter, r *http.Request) {
+	var request GetOwedReportRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOwedReport(ctx, request.(GetOwedReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOwedReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOwedReportResponseObject); ok {
+		if err := validResponse.VisitGetOwedReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListAdminActionItems operation middleware

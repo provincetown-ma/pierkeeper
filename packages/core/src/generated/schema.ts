@@ -1827,6 +1827,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/accounting/earned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Money received and refunded between two days, by GL code and method (admin) */
+        get: operations["getEarnedReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/accounting/owed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every line still owed, by GL code, person and age (admin) */
+        get: operations["getOwedReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/action-items": {
         parameters: {
             query?: never;
@@ -3686,6 +3720,88 @@ export interface components {
             sendEmail: boolean;
             /** @description a note above the invoice in the email */
             note?: string;
+        };
+        ReportLine: {
+            /** Format: uuid */
+            chargeId: string;
+            kind: string;
+            description: string;
+            amountCents: number;
+            glCode: string;
+            /** @description how it was paid (empty for owed lines) */
+            method: string;
+            reference: string;
+            /**
+             * Format: date-time
+             * @description paid, refunded, or (owed) issued
+             */
+            at: string;
+            /** Format: uuid */
+            invoiceId?: string | null;
+            invoiceReference: string;
+            /** Format: uuid */
+            holderUserId: string;
+            holderName: string;
+            holderEmail: string;
+            /** @description a bank payment that has not cleared yet */
+            clearing: boolean;
+            /** @description owed lines: days since issued */
+            ageDays: number;
+        };
+        GLTotal: {
+            glCode: string;
+            description: string;
+            collectedCents: number;
+            refundedCents: number;
+            netCents: number;
+            owedCents: number;
+        };
+        MethodTotal: {
+            method: string;
+            collectedCents: number;
+            refundedCents: number;
+            netCents: number;
+        };
+        EarnedReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            timeZone: string;
+            collectedCents: number;
+            refundedCents: number;
+            netCents: number;
+            /** @description part of collectedCents still clearing */
+            clearingCents: number;
+            byGlCode: components["schemas"]["GLTotal"][];
+            byMethod: components["schemas"]["MethodTotal"][];
+            collected: components["schemas"]["ReportLine"][];
+            refunded: components["schemas"]["ReportLine"][];
+        };
+        HolderOwed: {
+            /** Format: uuid */
+            holderUserId: string;
+            name: string;
+            email: string;
+            owedCents: number;
+            /** Format: date-time */
+            oldestAt: string;
+            lines: number;
+        };
+        OwedReport: {
+            /** Format: date-time */
+            asOf: string;
+            totalCents: number;
+            aging: {
+                /** @description 0–30 days */
+                currentCents: number;
+                days31To60Cents: number;
+                days61To90Cents: number;
+                over90Cents: number;
+            };
+            byGlCode: components["schemas"]["GLTotal"][];
+            byHolder: components["schemas"]["HolderOwed"][];
+            lines: components["schemas"]["ReportLine"][];
         };
         Charge: {
             /** Format: uuid */
@@ -9296,6 +9412,90 @@ export interface operations {
             };
             /** @description invoice has an active online checkout */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getEarnedReport: {
+        parameters: {
+            query: {
+                /** @description first day, inclusive */
+                from: string;
+                /** @description last day, inclusive */
+                to: string;
+                /** @description IANA time zone for the day boundaries (default UTC) */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EarnedReport"];
+                };
+            };
+            /** @description bad date range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOwedReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwedReport"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
