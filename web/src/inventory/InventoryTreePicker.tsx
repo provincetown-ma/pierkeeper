@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
 import { buildTree, heldUnder, pathTo, type TreeNode } from "./tree";
+import { fieldBorder } from "../lib/formErrors";
 
 // InventoryTreePicker is the "Sells from" checkbox tree of the permit-type builder. A
 // checked node sells every unit at or under it, so a node under a checked node shows as
@@ -103,7 +104,7 @@ export function InventoryTreePicker({
   const missing = selected.filter((s) => !byId.has(s));
 
   return (
-    <div id={id} tabIndex={-1} className={`rounded-lg border p-3 ${error ? "border-red-500" : "border-slate-200"}`}>
+    <div id={id} tabIndex={-1} className={`rounded-lg border p-3 ${fieldBorder(error)}`}>
       <span className="block text-sm text-slate-600 mb-2">Sells from</span>
       {trees.length === 0 ? (
         <p className="text-sm text-slate-500">

@@ -169,7 +169,7 @@ describe("AdminPermitTypes", () => {
     await user.click(screen.getByRole("button", { name: /create permit type/i }));
 
     expect(await screen.findByText("Choose at least one place from the inventory.")).toBeInTheDocument();
-    expect(document.getElementById("pt-inventoryNodeIds")).toHaveClass("border-red-500");
+    expect(document.getElementById("pt-inventoryNodeIds")).toHaveClass("border-red-400");
   });
 
   it("warns that held permits stay valid when a saved node is unchecked", async () => {
