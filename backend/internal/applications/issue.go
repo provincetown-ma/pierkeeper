@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
@@ -201,13 +200,24 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 
 // customerUnclaimed reports whether the application's applicant has no password yet.
 func (s *Service) customerUnclaimed(ctx context.Context, tenantID, appID uuid.UUID) (bool, error) {
-	var unclaimed bool
+	var userID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplication(ctx, appID)
-		if e != nil {
-			return e
-		}
-		identityID, e := holderIdentityID(ctx, q, app.UserID)
+		userID = app.UserID
+		return e
+	})
+	if err != nil {
+		return false, err
+	}
+	return s.memberUnclaimed(ctx, tenantID, userID)
+}
+
+// memberUnclaimed reports whether a membership's person has no password yet, so a link that
+// stops at sign-in would stop them.
+func (s *Service) memberUnclaimed(ctx context.Context, tenantID, membershipID uuid.UUID) (bool, error) {
+	var unclaimed bool
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		identityID, e := holderIdentityID(ctx, q, membershipID)
 		if e != nil {
 			return e
 		}
@@ -250,10 +260,11 @@ func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to,
 		}
 	}
 	subject := "Welcome — your " + typeNameOr(typeName) + " permit"
-	htmlBody, textBody := email.Render(email.Message{
+	// Recorded against the permit and its invoice, so the invoice shows it was emailed.
+	meta := emailMeta{Kind: "welcome", RecipientUserID: &res.CustomerUserID, ApplicationID: &res.ApplicationID, PermitID: &res.PermitID, InvoiceID: res.InvoiceID}
+	s.sendMessage(ctx, tenantID, to, subject, email.Message{
 		Brand: brand, Preheader: lines[0], Heading: "Welcome to " + brand.Name, Body: lines, Button: btn,
-	})
-	_, _ = s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody})
+	}, meta, false)
 }
 
 // welcomeLines is the welcome email's text: what was done, how the fee stands, what to do next.

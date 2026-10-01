@@ -60,3 +60,11 @@ export function formatPeriod(start?: string | null, end?: string | null): string
   if (!start && !end) return "No expiry";
   return `${start ? formatDay(start) : "—"} – ${end ? formatDay(end) : "no expiry"}`;
 }
+
+// formatMoment shows a timestamp as "Sep 29, 2026, 3:04 PM" in the viewer's time zone.
+export function formatMoment(ts?: string | null): string {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}

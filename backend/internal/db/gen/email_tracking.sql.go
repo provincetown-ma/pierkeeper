@@ -111,11 +111,11 @@ const insertEmailMessage = `-- name: InsertEmailMessage :one
 
 INSERT INTO email_messages (
     tenant_id, provider_message_id, kind, subject, recipient_email,
-    recipient_user_id, application_id, permit_id, application_message_id
+    recipient_user_id, application_id, permit_id, application_message_id, invoice_id
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
-    $8, $9
+    $8, $9, $10
 )
 RETURNING id
 `
@@ -130,6 +130,7 @@ type InsertEmailMessageParams struct {
 	ApplicationID        pgtype.UUID `json:"application_id"`
 	PermitID             pgtype.UUID `json:"permit_id"`
 	ApplicationMessageID pgtype.UUID `json:"application_message_id"`
+	InvoiceID            pgtype.UUID `json:"invoice_id"`
 }
 
 // Email delivery/open/click tracking (migration 0057). email_messages + email_events are
@@ -147,10 +148,53 @@ func (q *Queries) InsertEmailMessage(ctx context.Context, arg InsertEmailMessage
 		arg.ApplicationID,
 		arg.PermitID,
 		arg.ApplicationMessageID,
+		arg.InvoiceID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lastEmailForInvoices = `-- name: LastEmailForInvoices :many
+SELECT DISTINCT ON (invoice_id) invoice_id::uuid AS invoice_id, created_at, delivered_at, first_opened_at, bounced_at
+FROM email_messages
+WHERE invoice_id IS NOT NULL
+ORDER BY invoice_id, created_at DESC
+`
+
+type LastEmailForInvoicesRow struct {
+	InvoiceID     uuid.UUID          `json:"invoice_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt   pgtype.Timestamptz `json:"delivered_at"`
+	FirstOpenedAt pgtype.Timestamptz `json:"first_opened_at"`
+	BouncedAt     pgtype.Timestamptz `json:"bounced_at"`
+}
+
+// When each of the tenant's invoices was last emailed (the admin invoice list).
+func (q *Queries) LastEmailForInvoices(ctx context.Context) ([]LastEmailForInvoicesRow, error) {
+	rows, err := q.db.Query(ctx, lastEmailForInvoices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastEmailForInvoicesRow
+	for rows.Next() {
+		var i LastEmailForInvoicesRow
+		if err := rows.Scan(
+			&i.InvoiceID,
+			&i.CreatedAt,
+			&i.DeliveredAt,
+			&i.FirstOpenedAt,
+			&i.BouncedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEmailEventsForApplication = `-- name: ListEmailEventsForApplication :many
@@ -304,6 +348,60 @@ func (q *Queries) ListEmailMessagesForApplication(ctx context.Context, applicati
 			&i.ClickCount,
 			&i.BouncedAt,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmailMessagesForInvoice = `-- name: ListEmailMessagesForInvoice :many
+SELECT id, kind, recipient_email, created_at, provider_message_id,
+       delivered_at, first_opened_at, open_count, first_clicked_at, bounced_at
+FROM email_messages
+WHERE invoice_id = $1
+ORDER BY created_at, id
+`
+
+type ListEmailMessagesForInvoiceRow struct {
+	ID                uuid.UUID          `json:"id"`
+	Kind              string             `json:"kind"`
+	RecipientEmail    string             `json:"recipient_email"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ProviderMessageID *string            `json:"provider_message_id"`
+	DeliveredAt       pgtype.Timestamptz `json:"delivered_at"`
+	FirstOpenedAt     pgtype.Timestamptz `json:"first_opened_at"`
+	OpenCount         int32              `json:"open_count"`
+	FirstClickedAt    pgtype.Timestamptz `json:"first_clicked_at"`
+	BouncedAt         pgtype.Timestamptz `json:"bounced_at"`
+}
+
+// Every email that delivered this invoice (the invoice email, a reminder, a welcome email that
+// carried it), oldest first. tracked = the provider was asked to report opens and clicks.
+func (q *Queries) ListEmailMessagesForInvoice(ctx context.Context, invoiceID pgtype.UUID) ([]ListEmailMessagesForInvoiceRow, error) {
+	rows, err := q.db.Query(ctx, listEmailMessagesForInvoice, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListEmailMessagesForInvoiceRow
+	for rows.Next() {
+		var i ListEmailMessagesForInvoiceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.RecipientEmail,
+			&i.CreatedAt,
+			&i.ProviderMessageID,
+			&i.DeliveredAt,
+			&i.FirstOpenedAt,
+			&i.OpenCount,
+			&i.FirstClickedAt,
+			&i.BouncedAt,
 		); err != nil {
 			return nil, err
 		}

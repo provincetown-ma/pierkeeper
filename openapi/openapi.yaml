@@ -1405,14 +1405,27 @@ paths:
   /admin/invoices/{id}/resend:
     post:
       operationId: resendInvoice
-      summary: Re-send the invoice email to the holder (admin)
+      summary: Email the invoice to its holder, with an optional note (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: false, content: { application/json: { schema: { $ref: "#/components/schemas/SendInvoiceRequest" } } } }
       responses:
         "204": { description: sent }
+        "400": { description: the note is too long, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown invoice }
+        "409": { description: the invoice is void, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/invoices/send-open:
+    post:
+      operationId: sendOpenInvoices
+      summary: Email every open invoice that has money due (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SendOpenInvoicesRequest" } } } }
+      responses:
+        "200": { description: what was sent, content: { application/json: { schema: { $ref: "#/components/schemas/SendOpenInvoicesResult" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/invoices/{id}/void:
     post:
       operationId: voidInvoice
@@ -2780,6 +2793,37 @@ components:
         holderEmail: { type: string }
         holderName: { type: string, nullable: true }
         charges: { type: array, items: { $ref: "#/components/schemas/Charge" }, description: "line items (detail reads)" }
+        lastEmailedAt: { type: string, format: date-time, nullable: true, description: "admin reads only: when the invoice was last emailed; null = never" }
+        emails: { type: array, items: { $ref: "#/components/schemas/InvoiceEmail" }, description: "admin detail read only: every email that delivered this invoice, oldest first" }
+    InvoiceEmail:
+      type: object
+      required: [id, kind, to, sentAt, tracked, openCount]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, description: "invoice, or welcome (the in-person welcome email that carried it)" }
+        to: { type: string }
+        sentAt: { type: string, format: date-time }
+        tracked: { type: boolean, description: "the provider reports delivery and opens; false for a set-password email (its link is single-use) or dev mail" }
+        deliveredAt: { type: string, format: date-time, nullable: true }
+        openedAt: { type: string, format: date-time, nullable: true }
+        openCount: { type: integer }
+        clickedAt: { type: string, format: date-time, nullable: true }
+        bouncedAt: { type: string, format: date-time, nullable: true }
+    SendInvoiceRequest:
+      type: object
+      properties:
+        note: { type: string, maxLength: 2000, description: "shown above the invoice, as a note from the harbormaster" }
+    SendOpenInvoicesRequest:
+      type: object
+      properties:
+        note: { type: string, maxLength: 2000 }
+        skipSentWithinDays: { type: integer, minimum: 0, default: 7, description: "skip an invoice emailed within this many days; 0 = send every one" }
+    SendOpenInvoicesResult:
+      type: object
+      required: [sent, skipped]
+      properties:
+        sent: { type: integer }
+        skipped: { type: integer, description: "emailed within the skip window" }
     InvoicePayment:
       type: object
       required: [id, amountCents, method, status, reference, refundStatus, refundedAmountCents, charges]
@@ -2820,6 +2864,8 @@ components:
         holderUserId: { type: string, format: uuid }
         memo: { type: string }
         lines: { type: array, items: { $ref: "#/components/schemas/InvoiceLineInput" }, minItems: 1 }
+        sendEmail: { type: boolean, default: true, description: "email the invoice to the holder now; false = create it only, send it later" }
+        note: { type: string, maxLength: 2000, description: "a note above the invoice in the email" }
     Charge:
       type: object
       required: [id, kind, description, amountCents, glCode, status, createdAt]

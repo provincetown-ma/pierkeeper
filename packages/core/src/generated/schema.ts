@@ -1700,8 +1700,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Re-send the invoice email to the holder (admin) */
+        /** Email the invoice to its holder, with an optional note (admin) */
         post: operations["resendInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/invoices/send-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email every open invoice that has money due (admin) */
+        post: operations["sendOpenInvoices"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3555,6 +3572,50 @@ export interface components {
             holderName?: string | null;
             /** @description line items (detail reads) */
             charges?: components["schemas"]["Charge"][];
+            /**
+             * Format: date-time
+             * @description admin reads only: when the invoice was last emailed; null = never
+             */
+            lastEmailedAt?: string | null;
+            /** @description admin detail read only: every email that delivered this invoice, oldest first */
+            emails?: components["schemas"]["InvoiceEmail"][];
+        };
+        InvoiceEmail: {
+            /** Format: uuid */
+            id: string;
+            /** @description invoice, or welcome (the in-person welcome email that carried it) */
+            kind: string;
+            to: string;
+            /** Format: date-time */
+            sentAt: string;
+            /** @description the provider reports delivery and opens; false for a set-password email (its link is single-use) or dev mail */
+            tracked: boolean;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            /** Format: date-time */
+            openedAt?: string | null;
+            openCount: number;
+            /** Format: date-time */
+            clickedAt?: string | null;
+            /** Format: date-time */
+            bouncedAt?: string | null;
+        };
+        SendInvoiceRequest: {
+            /** @description shown above the invoice, as a note from the harbormaster */
+            note?: string;
+        };
+        SendOpenInvoicesRequest: {
+            note?: string;
+            /**
+             * @description skip an invoice emailed within this many days; 0 = send every one
+             * @default 7
+             */
+            skipSentWithinDays: number;
+        };
+        SendOpenInvoicesResult: {
+            sent: number;
+            /** @description emailed within the skip window */
+            skipped: number;
         };
         InvoicePayment: {
             /** Format: uuid */
@@ -3618,6 +3679,13 @@ export interface components {
             holderUserId: string;
             memo?: string;
             lines: components["schemas"]["InvoiceLineInput"][];
+            /**
+             * @description email the invoice to the holder now; false = create it only, send it later
+             * @default true
+             */
+            sendEmail: boolean;
+            /** @description a note above the invoice in the email */
+            note?: string;
         };
         Charge: {
             /** Format: uuid */
@@ -8854,7 +8922,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SendInvoiceRequest"];
+            };
+        };
         responses: {
             /** @description sent */
             204: {
@@ -8862,6 +8934,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the note is too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {
@@ -8879,6 +8960,62 @@ export interface operations {
             };
             /** @description unknown invoice */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the invoice is void */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendOpenInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendOpenInvoicesRequest"];
+            };
+        };
+        responses: {
+            /** @description what was sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendOpenInvoicesResult"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

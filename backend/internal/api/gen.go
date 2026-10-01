@@ -2064,6 +2064,12 @@ type CreateInvoiceRequest struct {
 	HolderUserId openapi_types.UUID `json:"holderUserId"`
 	Lines        []InvoiceLineInput `json:"lines"`
 	Memo         *string            `json:"memo,omitempty"`
+
+	// Note a note above the invoice in the email
+	Note *string `json:"note,omitempty"`
+
+	// SendEmail email the invoice to the holder now; false = create it only, send it later
+	SendEmail *bool `json:"sendEmail,omitempty"`
 }
 
 // CreateMunicipalityRequest defines model for CreateMunicipalityRequest.
@@ -2407,16 +2413,22 @@ type Invoice struct {
 	BalanceCents int `json:"balanceCents"`
 
 	// Charges line items (detail reads)
-	Charges     *[]Charge `json:"charges,omitempty"`
-	HolderEmail *string   `json:"holderEmail,omitempty"`
-	HolderName  *string   `json:"holderName,omitempty"`
+	Charges *[]Charge `json:"charges,omitempty"`
+
+	// Emails admin detail read only: every email that delivered this invoice, oldest first
+	Emails      *[]InvoiceEmail `json:"emails,omitempty"`
+	HolderEmail *string         `json:"holderEmail,omitempty"`
+	HolderName  *string         `json:"holderName,omitempty"`
 
 	// HolderUserId omitted on the holder's own list read
 	HolderUserId *openapi_types.UUID `json:"holderUserId,omitempty"`
 	Id           openapi_types.UUID  `json:"id"`
 	IssuedAt     time.Time           `json:"issuedAt"`
-	Memo         string              `json:"memo"`
-	PaidAt       *time.Time          `json:"paidAt,omitempty"`
+
+	// LastEmailedAt admin reads only: when the invoice was last emailed; null = never
+	LastEmailedAt *time.Time `json:"lastEmailedAt,omitempty"`
+	Memo          string     `json:"memo"`
+	PaidAt        *time.Time `json:"paidAt,omitempty"`
 
 	// Payable open, has a balance, and this municipality can accept cards
 	Payable *bool `json:"payable,omitempty"`
@@ -2434,6 +2446,24 @@ type Invoice struct {
 
 // InvoiceStatus defines model for Invoice.Status.
 type InvoiceStatus string
+
+// InvoiceEmail defines model for InvoiceEmail.
+type InvoiceEmail struct {
+	BouncedAt   *time.Time         `json:"bouncedAt,omitempty"`
+	ClickedAt   *time.Time         `json:"clickedAt,omitempty"`
+	DeliveredAt *time.Time         `json:"deliveredAt,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Kind invoice, or welcome (the in-person welcome email that carried it)
+	Kind      string     `json:"kind"`
+	OpenCount int        `json:"openCount"`
+	OpenedAt  *time.Time `json:"openedAt,omitempty"`
+	SentAt    time.Time  `json:"sentAt"`
+	To        string     `json:"to"`
+
+	// Tracked the provider reports delivery and opens; false for a set-password email (its link is single-use) or dev mail
+	Tracked bool `json:"tracked"`
+}
 
 // InvoiceLineInput defines model for InvoiceLineInput.
 type InvoiceLineInput struct {
@@ -3335,6 +3365,28 @@ type RevokeResult struct {
 	RefundedCount int `json:"refundedCount"`
 }
 
+// SendInvoiceRequest defines model for SendInvoiceRequest.
+type SendInvoiceRequest struct {
+	// Note shown above the invoice, as a note from the harbormaster
+	Note *string `json:"note,omitempty"`
+}
+
+// SendOpenInvoicesRequest defines model for SendOpenInvoicesRequest.
+type SendOpenInvoicesRequest struct {
+	Note *string `json:"note,omitempty"`
+
+	// SkipSentWithinDays skip an invoice emailed within this many days; 0 = send every one
+	SkipSentWithinDays *int `json:"skipSentWithinDays,omitempty"`
+}
+
+// SendOpenInvoicesResult defines model for SendOpenInvoicesResult.
+type SendOpenInvoicesResult struct {
+	Sent int `json:"sent"`
+
+	// Skipped emailed within the skip window
+	Skipped int `json:"skipped"`
+}
+
 // SetPasswordRequest defines model for SetPasswordRequest.
 type SetPasswordRequest struct {
 	Password string `json:"password"`
@@ -3804,8 +3856,14 @@ type UpdateHarborJSONRequestBody = HarborUpdate
 // CreateInvoiceJSONRequestBody defines body for CreateInvoice for application/json ContentType.
 type CreateInvoiceJSONRequestBody = CreateInvoiceRequest
 
+// SendOpenInvoicesJSONRequestBody defines body for SendOpenInvoices for application/json ContentType.
+type SendOpenInvoicesJSONRequestBody = SendOpenInvoicesRequest
+
 // RecordInvoicePaymentJSONRequestBody defines body for RecordInvoicePayment for application/json ContentType.
 type RecordInvoicePaymentJSONRequestBody RecordInvoicePaymentJSONBody
+
+// ResendInvoiceJSONRequestBody defines body for ResendInvoice for application/json ContentType.
+type ResendInvoiceJSONRequestBody = SendInvoiceRequest
 
 // CreateMooringFieldJSONRequestBody defines body for CreateMooringField for application/json ContentType.
 type CreateMooringFieldJSONRequestBody = AreaInput
@@ -4046,10 +4104,13 @@ type ServerInterface interface {
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(w http.ResponseWriter, r *http.Request)
+	// Email every open invoice that has money due (admin)
+	// (POST /admin/invoices/send-open)
+	SendOpenInvoices(w http.ResponseWriter, r *http.Request)
 	// Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Re-send the invoice email to the holder (admin)
+	// Email the invoice to its holder, with an optional note (admin)
 	// (POST /admin/invoices/{id}/resend)
 	ResendInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Void an invoice's owed lines (admin; paid lines block — refund instead)
@@ -4632,13 +4693,19 @@ func (_ Unimplemented) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Email every open invoice that has money due (admin)
+// (POST /admin/invoices/send-open)
+func (_ Unimplemented) SendOpenInvoices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Record one offline payment — the whole balance, or part of it (admin)
 // (POST /admin/invoices/{id}/record-payment)
 func (_ Unimplemented) RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Re-send the invoice email to the holder (admin)
+// Email the invoice to its holder, with an optional note (admin)
 // (POST /admin/invoices/{id}/resend)
 func (_ Unimplemented) ResendInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -6116,6 +6183,20 @@ func (siw *ServerInterfaceWrapper) CreateInvoice(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateInvoice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendOpenInvoices operation middleware
+func (siw *ServerInterfaceWrapper) SendOpenInvoices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendOpenInvoices(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9003,6 +9084,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/invoices", wrapper.CreateInvoice)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/invoices/send-open", wrapper.SendOpenInvoices)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/invoices/{id}/record-payment", wrapper.RecordInvoicePayment)
 	})
 	r.Group(func(r chi.Router) {
@@ -10963,6 +11047,58 @@ func (response CreateInvoice403Response) VisitCreateInvoiceResponse(w http.Respo
 	return nil
 }
 
+type SendOpenInvoicesRequestObject struct {
+	Body *SendOpenInvoicesJSONRequestBody
+}
+
+type SendOpenInvoicesResponseObject interface {
+	VisitSendOpenInvoicesResponse(w http.ResponseWriter) error
+}
+
+type SendOpenInvoices200JSONResponse SendOpenInvoicesResult
+
+func (response SendOpenInvoices200JSONResponse) VisitSendOpenInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendOpenInvoices400JSONResponse ErrorResponse
+
+func (response SendOpenInvoices400JSONResponse) VisitSendOpenInvoicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendOpenInvoices401Response struct {
+}
+
+func (response SendOpenInvoices401Response) VisitSendOpenInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendOpenInvoices403Response struct {
+}
+
+func (response SendOpenInvoices403Response) VisitSendOpenInvoicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type RecordInvoicePaymentRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *RecordInvoicePaymentJSONRequestBody
@@ -11027,7 +11163,8 @@ func (response RecordInvoicePayment409Response) VisitRecordInvoicePaymentRespons
 }
 
 type ResendInvoiceRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
+	Id   openapi_types.UUID `json:"id"`
+	Body *ResendInvoiceJSONRequestBody
 }
 
 type ResendInvoiceResponseObject interface {
@@ -11040,6 +11177,20 @@ type ResendInvoice204Response struct {
 func (response ResendInvoice204Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
+}
+
+type ResendInvoice400JSONResponse ErrorResponse
+
+func (response ResendInvoice400JSONResponse) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ResendInvoice401Response struct {
@@ -11064,6 +11215,20 @@ type ResendInvoice404Response struct {
 func (response ResendInvoice404Response) VisitResendInvoiceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type ResendInvoice409JSONResponse ErrorResponse
+
+func (response ResendInvoice409JSONResponse) VisitResendInvoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type VoidInvoiceRequestObject struct {
@@ -15823,10 +15988,13 @@ type StrictServerInterface interface {
 	// Create a manual/ad-hoc invoice and attempt best-effort email delivery (admin)
 	// (POST /admin/invoices)
 	CreateInvoice(ctx context.Context, request CreateInvoiceRequestObject) (CreateInvoiceResponseObject, error)
+	// Email every open invoice that has money due (admin)
+	// (POST /admin/invoices/send-open)
+	SendOpenInvoices(ctx context.Context, request SendOpenInvoicesRequestObject) (SendOpenInvoicesResponseObject, error)
 	// Record one offline payment — the whole balance, or part of it (admin)
 	// (POST /admin/invoices/{id}/record-payment)
 	RecordInvoicePayment(ctx context.Context, request RecordInvoicePaymentRequestObject) (RecordInvoicePaymentResponseObject, error)
-	// Re-send the invoice email to the holder (admin)
+	// Email the invoice to its holder, with an optional note (admin)
 	// (POST /admin/invoices/{id}/resend)
 	ResendInvoice(ctx context.Context, request ResendInvoiceRequestObject) (ResendInvoiceResponseObject, error)
 	// Void an invoice's owed lines (admin; paid lines block — refund instead)
@@ -17287,6 +17455,37 @@ func (sh *strictHandler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// SendOpenInvoices operation middleware
+func (sh *strictHandler) SendOpenInvoices(w http.ResponseWriter, r *http.Request) {
+	var request SendOpenInvoicesRequestObject
+
+	var body SendOpenInvoicesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendOpenInvoices(ctx, request.(SendOpenInvoicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendOpenInvoices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendOpenInvoicesResponseObject); ok {
+		if err := validResponse.VisitSendOpenInvoicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RecordInvoicePayment operation middleware
 func (sh *strictHandler) RecordInvoicePayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request RecordInvoicePaymentRequestObject
@@ -17325,6 +17524,16 @@ func (sh *strictHandler) ResendInvoice(w http.ResponseWriter, r *http.Request, i
 	var request ResendInvoiceRequestObject
 
 	request.Id = id
+
+	var body ResendInvoiceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ResendInvoice(ctx, request.(ResendInvoiceRequestObject))

@@ -568,6 +568,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   `info_requested`/`status_granted`/`status_offered`/`waitlisted`/`application_received`/
   `invoice`/`refund`/…),
   `subject`, `recipient_email`, nullable `recipient_user_id`/`application_id`/`permit_id`/
+  **`invoice_id`** (migration 0077 — see "Emailing invoices") /
   **`application_message_id`** (links a thread email to its exact message for inline status;
   `ListEmailMessagesForRecord`, by permit id OR application id, feeds the permit page's
   activity record), plus
@@ -3390,6 +3391,29 @@ takes a `*billing.Service` in `NewService`.
   (`?status=`), `POST /admin/invoices` (manual, creates + emails),
   `POST /admin/invoices/{id}/{resend,void,record-payment}`. `Charge` DTO/schema gained
   nullable `invoiceId`.
+- **Emailing invoices (migration 0077).** `email_messages.invoice_id` links each email to the
+  invoice it delivered (0077 backfills older invoice emails by their "Invoice {ref} — " subject).
+  ONE sender, **`applications.Service.SendInvoice(tid, invoiceID, host, note)`**
+  (`SendInvoiceEmail` = no note, used by every lifecycle flow). The copy is the pure
+  `invoiceEmailBody` (the harbormaster's note first, then the lines, the total due and how to
+  pay). A void invoice is refused (`ErrInvoiceVoid` → 409). **A holder with no password**
+  (`memberUnclaimed`) gets "Set your password and pay" — a claim link that signs them in and
+  opens the invoice — and that email is NOT tracked (single-use token), but it is recorded.
+  The in-person welcome email is recorded too (kind `welcome`, with the permit and the
+  invoice). Endpoints (admin): `POST /admin/invoices/{id}/resend {note?}` (204; note ≤ 2000 →
+  else 400), **`POST /admin/invoices/send-open {note?, skipSentWithinDays=7}`** →
+  `{sent, skipped}` (every open invoice with money due; one emailed inside the window is
+  skipped so a second press does not email a person twice; 0 = send all), and
+  `POST /admin/invoices {…, sendEmail=true, note?}` (false = create it, send it later). Reads:
+  the admin `Invoice` carries **`lastEmailedAt`** (list + detail) and, on the detail read only,
+  **`emails[]`** (`InvoiceEmail`: to, sent, tracked, delivered/opened/clicked/bounced). The
+  holder's read carries neither. **Web:** `invoice/SendInvoice.tsx` — `SendInvoicePanel`
+  ("Email invoice" in `InvoiceAdminActions`, so everywhere an invoice is managed: who it goes
+  to, an optional note, Send, and "Sent before" with each email's state in words, `emailState`)
+  + "Emailed {date}" / "Not emailed yet" beside it; `SendOpenInvoicesPanel` ("Email open
+  invoices" on the Payments tab); the New invoice form has "Email it to them now" (default on)
+  + a note. Tests: `invoice_send_e2e_test.go`, `migrate_email_invoice_test.go`,
+  `TestInvoiceEmailBody`, `AdminInvoices.test.tsx`, `invoice/InvoicePage.test.tsx`.
 - **Web:** **`/invoices/:id`** (`invoice/InvoicePage.tsx`, "Invoice", `RequireAuth`; webui
   routeTable entry) — the branded invoice document (lines + `ChargeStatusBadge`, total,
   amber balance-due + pay-by-mail card, green settled, void note; exported

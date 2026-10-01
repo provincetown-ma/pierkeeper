@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -98,7 +99,21 @@ func (s *Server) GetInvoice(ctx context.Context, req GetInvoiceRequestObject) (G
 	if !id.IsAdminHere() && inv.HolderUserID != id.MembershipID {
 		return GetInvoice404Response{}, nil // not yours: indistinguishable from unknown
 	}
-	return GetInvoice200JSONResponse(invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID))), nil
+	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID))
+	// The delivery record is the harbormaster's: the holder does not see it.
+	if id.IsAdminHere() {
+		emails, err := s.apps.InvoiceEmails(ctx, t.ID, inv.ID)
+		if err != nil {
+			return nil, err
+		}
+		list := invoiceEmailsToAPI(emails)
+		out.Emails = &list
+		if n := len(emails); n > 0 {
+			last := emails[n-1].SentAt
+			out.LastEmailedAt = &last
+		}
+	}
+	return GetInvoice200JSONResponse(out), nil
 }
 
 // ListInvoices returns every invoice for the municipality (admin).
@@ -117,9 +132,18 @@ func (s *Server) ListInvoices(ctx context.Context, req ListInvoicesRequestObject
 		return nil, err
 	}
 	cards := s.cardsEnabled(ctx, tid)
+	last, err := s.apps.LastInvoiceEmails(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Invoice, 0, len(rows))
 	for _, inv := range rows {
-		out = append(out, invoiceToAPI(inv, true, cards))
+		a := invoiceToAPI(inv, true, cards)
+		if l, ok := last[inv.ID]; ok {
+			at := l.SentAt
+			a.LastEmailedAt = &at
+		}
+		out = append(out, a)
 	}
 	return ListInvoices200JSONResponse(out), nil
 }
@@ -144,25 +168,84 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	if err != nil {
 		return nil, err
 	}
-	// Best-effort invoice email (the resend endpoint covers a failed send).
-	_ = s.apps.SendInvoiceEmail(ctx, tid, inv.ID, hostFrom(ctx))
-	return CreateInvoice200JSONResponse(invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid))), nil
+	// Email it now unless the harbormaster chose to send it later (best-effort; the send
+	// endpoint covers a failed send).
+	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid))
+	if req.Body.SendEmail == nil || *req.Body.SendEmail {
+		_ = s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note))
+		now := time.Now()
+		out.LastEmailedAt = &now
+	}
+	return CreateInvoice200JSONResponse(out), nil
 }
 
-// ResendInvoice re-sends the invoice email to the holder (admin).
+// maxInvoiceNote is the longest note the harbormaster may add above an invoice email.
+const maxInvoiceNote = 2000
+
+// ResendInvoice emails the invoice to its holder, with an optional note (admin). The email is
+// recorded against the invoice, so the page shows when it was sent and whether it was opened.
 func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObject) (ResendInvoiceResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	err := s.apps.SendInvoiceEmail(ctx, tid, req.Id, hostFrom(ctx))
-	if errors.Is(err, billing.ErrInvoiceNotFound) {
-		return ResendInvoice404Response{}, nil
+	note := ""
+	if req.Body != nil {
+		note = strOrEmpty(req.Body.Note)
 	}
-	if err != nil {
+	if len([]rune(note)) > maxInvoiceNote {
+		return ResendInvoice400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
+	}
+	err := s.apps.SendInvoice(ctx, tid, req.Id, hostFrom(ctx), note)
+	switch {
+	case errors.Is(err, billing.ErrInvoiceNotFound):
+		return ResendInvoice404Response{}, nil
+	case errors.Is(err, applications.ErrInvoiceVoid):
+		return ResendInvoice409JSONResponse(ErrorResponse{Message: "This invoice is void, so there is nothing to send.", Field: fieldPtr("")}), nil
+	case err != nil:
 		return nil, err
 	}
 	return ResendInvoice204Response{}, nil
+}
+
+// SendOpenInvoices emails every open invoice that has money due (admin), skipping any emailed
+// within the window so a second press does not email a person twice.
+func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesRequestObject) (SendOpenInvoicesResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	note, skip := "", 7
+	if req.Body != nil {
+		note = strOrEmpty(req.Body.Note)
+		if req.Body.SkipSentWithinDays != nil {
+			skip = *req.Body.SkipSentWithinDays
+		}
+	}
+	if len([]rune(note)) > maxInvoiceNote {
+		return SendOpenInvoices400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
+	}
+	if skip < 0 {
+		return SendOpenInvoices400JSONResponse(ErrorResponse{Message: "The number of days cannot be negative.", Field: fieldPtr("skipSentWithinDays")}), nil
+	}
+	res, err := s.apps.SendOpenInvoices(ctx, tid, hostFrom(ctx), note, skip, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return SendOpenInvoices200JSONResponse{Sent: res.Sent, Skipped: res.Skipped}, nil
+}
+
+// invoiceEmailsToAPI maps the emails that delivered an invoice.
+func invoiceEmailsToAPI(rows []applications.InvoiceEmail) []InvoiceEmail {
+	out := make([]InvoiceEmail, 0, len(rows))
+	for _, e := range rows {
+		out = append(out, InvoiceEmail{
+			Id: e.ID, Kind: e.Kind, To: e.To, SentAt: e.SentAt, Tracked: e.Tracked,
+			DeliveredAt: e.DeliveredAt, OpenedAt: e.OpenedAt, OpenCount: e.OpenCount,
+			ClickedAt: e.ClickedAt, BouncedAt: e.BouncedAt,
+		})
+	}
+	return out
 }
 
 // VoidInvoice voids an invoice's owed lines (admin); paid lines block (→ 409).

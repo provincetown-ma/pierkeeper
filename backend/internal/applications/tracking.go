@@ -20,6 +20,7 @@ type emailMeta struct {
 	ApplicationID        *uuid.UUID
 	PermitID             *uuid.UUID
 	ApplicationMessageID *uuid.UUID
+	InvoiceID            *uuid.UUID // the invoice the email delivered
 }
 
 // recordSentEmail persists an email_messages row for a sent applicant email (best-effort, in its
@@ -41,6 +42,7 @@ func (s *Service) recordSentEmail(ctx context.Context, tenantID uuid.UUID, provi
 			ApplicationID:        pgUUID(meta.ApplicationID),
 			PermitID:             pgUUID(meta.PermitID),
 			ApplicationMessageID: pgUUID(meta.ApplicationMessageID),
+			InvoiceID:            pgUUID(meta.InvoiceID),
 		})
 		return err
 	})

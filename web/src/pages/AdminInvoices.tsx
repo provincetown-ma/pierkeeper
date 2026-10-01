@@ -7,6 +7,7 @@ import { dollarsToCents } from "../lib/format";
 import { Button } from "../ui/Button";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { InvoiceRow } from "../invoice/InvoiceRow";
+import { SendOpenInvoicesPanel } from "../invoice/SendInvoice";
 
 type Invoice = components["schemas"]["Invoice"];
 type GLCode = components["schemas"]["GLCode"];
@@ -25,6 +26,10 @@ export function InvoicesView({ brand }: { brand: string }) {
   const [codes, setCodes] = useState<GLCode[]>([]);
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [showNew, setShowNew] = useState(false);
+  const [showSendOpen, setShowSendOpen] = useState(false);
+  // Email the new invoice now (default), or create it and send it later.
+  const [sendNow, setSendNow] = useState(true);
+  const [note, setNote] = useState("");
 
   // New-invoice draft.
   const [holderId, setHolderId] = useState("");
@@ -74,15 +79,18 @@ export function InvoicesView({ brand }: { brand: string }) {
       bodyLines.push({ description: l.description.trim(), amountCents: cents, glCodeId: l.glCodeId });
     }
     await apiCall(
-      () => api.POST("/admin/invoices", { body: { holderUserId: holderId, memo: memo.trim() || undefined, lines: bodyLines } }),
+      () => api.POST("/admin/invoices", {
+          body: { holderUserId: holderId, memo: memo.trim() || undefined, lines: bodyLines, sendEmail: sendNow, note: sendNow && note.trim() ? note.trim() : undefined },
+        }),
       {
         flash,
-        success: "Invoice created.",
+        success: sendNow ? "Invoice created and emailed." : "Invoice created. Email it when you are ready.",
         errors: { 400: "Check the invoice lines and try again." },
         onSuccess: () => {
           setShowNew(false);
           setHolderId("");
           setMemo("");
+          setNote("");
           setLines([{ description: "", amountDollars: "", glCodeId: null }]);
           void load();
         },
@@ -107,11 +115,22 @@ export function InvoicesView({ brand }: { brand: string }) {
             <option value="void">Void</option>
             <option value="refunded">Refunded</option>
           </select>
+          <Button type="button" variant="secondary" aria-expanded={showSendOpen} onClick={() => setShowSendOpen((v) => !v)}>
+            Email open invoices
+          </Button>
           <Button type="button" onClick={() => setShowNew((v) => !v)}>
             {showNew ? "Close" : "New invoice"}
           </Button>
         </div>
       </div>
+
+      {showSendOpen && (
+        <SendOpenInvoicesPanel
+          openCount={invoices.filter((i) => i.status === "open" && i.balanceCents > 0).length}
+          onSent={() => void load()}
+          onClose={() => setShowSendOpen(false)}
+        />
+      )}
 
       {showNew && (
         <form onSubmit={createInvoice} className="rounded-lg border bg-slate-50 p-4 space-y-3">
@@ -176,7 +195,19 @@ export function InvoicesView({ brand }: { brand: string }) {
               </button>
             </div>
           ))}
-          <div className="flex items-center gap-3">
+          {sendNow && (
+            <label className="block text-sm">
+              <span className="block text-slate-600 mb-1">Note in the email (optional)</span>
+              <textarea
+                className="w-full rounded border border-slate-300 px-2 py-1.5"
+                rows={2}
+                maxLength={2000}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               className="text-sm underline"
@@ -185,7 +216,11 @@ export function InvoicesView({ brand }: { brand: string }) {
             >
               Add line
             </button>
-            <Button type="submit">Create invoice</Button>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={sendNow} onChange={(e) => setSendNow(e.target.checked)} />
+              <span>Email it to them now</span>
+            </label>
+            <Button type="submit">{sendNow ? "Create and email" : "Create invoice"}</Button>
           </div>
         </form>
       )}

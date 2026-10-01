@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import InvoicePage from "./InvoicePage";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
 const stripeMocks = vi.hoisted(() => ({
@@ -96,9 +96,18 @@ describe("InvoicePage", () => {
   it("the admin view shows the harbormaster actions and no payment controls, even on the admin's own invoice", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, email: "boater@x.test" })),
-      http.get("*/api/v1/invoices/inv-1", () => HttpResponse.json(openInvoice)),
+      http.get("*/api/v1/invoices/inv-1", () =>
+        HttpResponse.json({
+          ...openInvoice,
+          lastEmailedAt: "2026-09-21T15:00:00Z",
+          emails: [
+            { id: "em-1", kind: "invoice", to: "bo@x.test", sentAt: "2026-09-20T15:00:00Z", tracked: true, deliveredAt: "2026-09-20T15:00:05Z", openedAt: "2026-09-20T16:00:00Z", openCount: 2 },
+            { id: "em-2", kind: "invoice", to: "bo@x.test", sentAt: "2026-09-21T15:00:00Z", tracked: true, bouncedAt: "2026-09-21T15:00:03Z", openCount: 0 },
+          ],
+        }),
+      ),
     );
-    renderWithProviders(<InvoicePage mode="admin" />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="admin" />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
     expect(await screen.findByText("Dock slip permit")).toBeInTheDocument();
     expect(screen.getByText("Billed to Bo Boater")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
@@ -106,7 +115,13 @@ describe("InvoicePage", () => {
     // The same actions as the Payments list, from the one shared component.
     expect(screen.getByRole("heading", { name: "Harbormaster actions" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Resend email" })).toBeInTheDocument();
+    expect(screen.getByText(/Emailed Sep 21, 2026/)).toBeInTheDocument();
+    // The send panel lists every email that delivered the invoice, newest first.
+    await user.click(screen.getByRole("button", { name: "Email invoice" }));
+    const sent = screen.getByRole("list", { name: /Emails for/ });
+    const items = within(sent).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Bounced");
+    expect(items[1]).toHaveTextContent("Opened 2 times");
   });
 
   it("renders an open invoice: reference, lines, balance due, pay-by-mail instructions", async () => {

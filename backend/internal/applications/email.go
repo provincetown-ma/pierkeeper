@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -144,44 +145,57 @@ func (s *Service) tenantHost(ctx context.Context, tenantID uuid.UUID) string {
 	return h
 }
 
-// SendInvoiceEmail loads an invoice + its lines and emails the holder the invoice
-// document (kind "invoice", tracked — it's billing evidence). Called post-commit by
-// every auto-generating lifecycle flow AND by the admin resend endpoint. The copy names
-// every payment route the municipality accepts — card when its Stripe account can take one,
-// and always cheque/cash — and the CTA opens the invoice page. NOTE: email_messages has no invoice FK — the audit row links via the first
-// line's application/permit id when present (documented limitation).
-// Unknown id → billing.ErrInvoiceNotFound (the resend endpoint's 404).
+// SendInvoiceEmail emails the holder their invoice with no note. Every lifecycle flow that
+// raises an invoice calls it post-commit (best-effort). Unknown id → billing.ErrInvoiceNotFound.
 func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, host string) error {
+	return s.SendInvoice(ctx, tenantID, invoiceID, host, "")
+}
+
+// ErrInvoiceVoid: a void invoice is not sent; nothing is due on it.
+var ErrInvoiceVoid = errors.New("this invoice is void, so there is nothing to send")
+
+// SendInvoice emails the holder the invoice document, with an optional note from the
+// harbormaster above it. The copy names every payment route the municipality accepts (card
+// when its Stripe account can take one, and always check or cash). The email is recorded
+// against the invoice (email_messages.invoice_id), so the harbormaster sees when it was sent
+// and whether it was delivered and opened.
+//
+// A holder who has not set a password cannot pass the sign-in page that "View invoice" opens,
+// so for them the button is "Set your password and pay": a single-use claim link that signs
+// them in and opens the invoice. That email is NOT tracked, because click-tracking would let
+// an inbox scanner spend the token; it is still recorded.
+func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID, host, note string) error {
 	inv, err := s.billing.GetInvoiceDetail(ctx, tenantID, invoiceID)
 	if err != nil {
 		return err
 	}
+	if inv.Status == "void" {
+		return ErrInvoiceVoid
+	}
 	brand := s.brandForTenant(ctx, tenantID)
-	body := []string{fmt.Sprintf("Invoice %s from %s.", inv.Reference, brand.Name)}
+	lines := make([]invoiceEmailLine, 0, len(inv.Charges))
 	for _, c := range inv.Charges {
-		if c.Status == "void" {
-			continue
+		if c.Status != "void" {
+			lines = append(lines, invoiceEmailLine{c.Description, c.AmountCents})
 		}
-		body = append(body, fmt.Sprintf("%s — $%.2f", c.Description, float64(c.AmountCents)/100))
 	}
-	if inv.BalanceCents > 0 {
-		body = append(body, fmt.Sprintf("Total due: $%.2f.", float64(inv.BalanceCents)/100))
-		// Name every route the municipality actually accepts. The copy was written when
-		// there was no online payment and still said cheque-or-cash only, months after card
-		// payment went live — so boaters were told to post a cheque for an invoice they
-		// could have paid in a minute from the button below.
-		body = append(body, paymentInstructions(s.acceptsCards(ctx, tenantID))...)
-	} else {
-		body = append(body, "This invoice is settled — no payment is due.")
+	unclaimed, _ := s.memberUnclaimed(ctx, tenantID, inv.HolderUserID)
+	body := invoiceEmailBody(inv.Reference, brand.Name, lines, inv.BalanceCents, s.acceptsCards(ctx, tenantID), note, unclaimed)
+
+	btn := &email.Button{Text: "View invoice", URL: s.invoiceLink(host, inv.ID)}
+	track := true
+	if unclaimed && s.claimLink != nil {
+		if link, e := s.claimLink(ctx, host, inv.HolderEmail, "/invoices/"+inv.ID.String()); e == nil && link != "" {
+			label := "Set your password to view it"
+			if inv.BalanceCents > 0 {
+				label = "Set your password and pay"
+			}
+			btn = &email.Button{Text: label, URL: link}
+			track = false
+		}
 	}
-	m := email.Message{
-		Brand:     brand,
-		Preheader: "Invoice " + inv.Reference,
-		Heading:   "Invoice " + inv.Reference,
-		Body:      body,
-		Button:    &email.Button{Text: "View invoice", URL: s.invoiceLink(host, inv.ID)},
-	}
-	meta := emailMeta{Kind: "invoice", RecipientUserID: &inv.HolderUserID}
+	m := email.Message{Brand: brand, Preheader: "Invoice " + inv.Reference, Heading: "Invoice " + inv.Reference, Body: body, Button: btn}
+	meta := emailMeta{Kind: "invoice", RecipientUserID: &inv.HolderUserID, InvoiceID: &inv.ID}
 	for _, c := range inv.Charges {
 		if c.ApplicationID != nil && meta.ApplicationID == nil {
 			meta.ApplicationID = c.ApplicationID
@@ -190,8 +204,42 @@ func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid
 			meta.PermitID = c.PermitID
 		}
 	}
-	s.sendRendered(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta)
+	s.sendMessage(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+brand.Name, m, meta, track)
 	return nil
+}
+
+type invoiceEmailLine struct {
+	Description string
+	AmountCents int
+}
+
+// invoiceEmailBody is the invoice email's text. Pure, so what it says is checkable: the note
+// first (the harbormaster's own words), then the lines, the total due and how to pay — or,
+// when nothing is due, that the invoice is settled.
+func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceCents int, acceptsCards bool, note string, unclaimed bool) []string {
+	body := []string{fmt.Sprintf("Invoice %s from %s.", reference, town)}
+	if n := strings.TrimSpace(note); n != "" {
+		body = append(body, "A note from the harbormaster: "+n)
+	}
+	for _, l := range lines {
+		body = append(body, fmt.Sprintf("%s — %s", l.Description, money(l.AmountCents)))
+	}
+	if balanceCents > 0 {
+		body = append(body, fmt.Sprintf("Total due: %s.", money(balanceCents)))
+		// Name every route the municipality actually accepts. The copy was written when
+		// there was no online payment and still said cheque-or-cash only, months after card
+		// payment went live — so boaters were told to post a cheque for an invoice they
+		// could have paid in a minute from the button below.
+		if unclaimed && acceptsCards {
+			body = append(body, "To pay online, set your password with the button below. It opens this invoice, and the link works once.",
+				"You can also pay by check or cash at the harbormaster's office; they'll mark it paid.")
+		} else {
+			body = append(body, paymentInstructions(acceptsCards)...)
+		}
+	} else {
+		body = append(body, "This invoice is settled — no payment is due.")
+	}
+	return body
 }
 
 // sendStatus emails the applicant a status update. host + permitID are threaded only for
@@ -314,7 +362,13 @@ func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uu
 // records an email_messages row (best-effort) so the harbormaster can audit its delivery history.
 // tenantID scopes the recording; meta supplies the application/permit/message linkage + kind.
 func (s *Service) sendRendered(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta) {
+	s.sendMessage(ctx, tenantID, to, subject, m, meta, true)
+}
+
+// sendMessage sends one applicant email and records it. track=false for an email that carries
+// a single-use link (a claim link): the provider must not rewrite its links.
+func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool) {
 	htmlBody, textBody := email.Render(m)
-	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: true}) // best-effort
+	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track}) // best-effort
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
 }

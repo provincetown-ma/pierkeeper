@@ -123,6 +123,7 @@ type EmailMessage struct {
 	ClickCount           int32              `json:"click_count"`
 	BouncedAt            pgtype.Timestamptz `json:"bounced_at"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	InvoiceID            pgtype.UUID        `json:"invoice_id"`
 }
 
 type FinanceSetting struct {

@@ -445,3 +445,16 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       payment or fee. Cancel using the app button and verify the invoice becomes payable again.
 - [ ] Confirm client secrets appear only in authenticated no-store API responses, never in
       the address bar, application logs, browser storage, or payment rows.
+
+### Emailing invoices (2026-09-30, migration 0077)
+
+- [ ] On an open invoice, open "Email invoice", add a note, and send. The email arrives with the
+      note above the lines. The panel then lists it under "Sent before", and the webhook later
+      marks it Delivered and Opened.
+- [ ] Issue a permit in person to a new customer with "Pay online now". The invoice shows the
+      welcome email. Email the invoice again: the button reads "Set your password and pay" and
+      opens the invoice, signed in.
+- [ ] Press "Email open invoices" twice. The second press skips every invoice the first press
+      emailed (on staging, only addresses on `EMAIL_ALLOWLIST` receive mail).
+- [ ] Create a manual invoice with "Email it to them now" turned off. Nothing is sent, and the
+      row reads "Not emailed yet".

@@ -27,7 +27,8 @@ function baseHandlers(overrides: {
   invoices?: object[];
   onRecord?: (id: string, body: Record<string, unknown>) => void;
   onVoid?: (id: string) => void;
-  onResend?: (id: string) => void;
+  onResend?: (id: string, body: Record<string, unknown> | null) => void;
+  onSendOpen?: (body: Record<string, unknown>) => void;
   onCreate?: (body: Record<string, unknown>) => void;
   recordStatus?: number;
   voidStatus?: number;
@@ -48,9 +49,14 @@ function baseHandlers(overrides: {
       overrides.onVoid?.(params.id as string);
       return new HttpResponse(null, { status: overrides.voidStatus ?? 204 });
     }),
-    http.post("*/api/v1/admin/invoices/:id/resend", ({ params }) => {
-      overrides.onResend?.(params.id as string);
+    http.post("*/api/v1/admin/invoices/:id/resend", async ({ params, request }) => {
+      const text = await request.text();
+      overrides.onResend?.(params.id as string, text ? (JSON.parse(text) as Record<string, unknown>) : null);
       return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("*/api/v1/admin/invoices/send-open", async ({ request }) => {
+      overrides.onSendOpen?.((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json({ sent: 3, skipped: 1 });
     }),
   );
 }
@@ -117,10 +123,9 @@ describe("AdminInvoices (InvoicesView)", () => {
     }
   });
 
-  it("voids after confirm and resends", async () => {
+  it("voids after confirm", async () => {
     const voided: string[] = [];
-    const resent: string[] = [];
-    baseHandlers({ onVoid: (id) => voided.push(id), onResend: (id) => resent.push(id) });
+    baseHandlers({ onVoid: (id) => voided.push(id) });
     const confirmSpy = window.confirm;
     window.confirm = () => true;
     try {
@@ -128,11 +133,41 @@ describe("AdminInvoices (InvoicesView)", () => {
       await screen.findByText("2026-0042");
       await user.click(screen.getByRole("button", { name: /^void$/i }));
       await waitFor(() => expect(voided).toEqual(["inv-1"]));
-      await user.click(screen.getByRole("button", { name: /resend email/i }));
-      await waitFor(() => expect(resent).toEqual(["inv-1"]));
     } finally {
       window.confirm = confirmSpy;
     }
+  });
+
+  it("emails one invoice with a note, and says when it was last emailed", async () => {
+    const sent: [string, Record<string, unknown> | null][] = [];
+    baseHandlers({
+      invoices: [{ ...openInvoice, lastEmailedAt: "2026-09-20T14:00:00Z" }],
+      onResend: (id, body) => sent.push([id, body]),
+    });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await screen.findByText("2026-0042");
+    expect(screen.getByText(/Emailed Sep 20, 2026/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Email invoice" }));
+    const panel = screen.getByRole("group", { name: "Email invoice 2026-0042" });
+    expect(panel).toHaveTextContent("to bo@x.test");
+    await user.type(within(panel).getByLabelText(/Note/), "Due before May.");
+    await user.click(within(panel).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sent).toEqual([["inv-1", { note: "Due before May." }]]));
+    expect(await screen.findByText("Invoice 2026-0042 emailed to bo@x.test.")).toBeInTheDocument();
+  });
+
+  it("emails every open invoice, skipping recent ones by default", async () => {
+    let body: Record<string, unknown> | null = null;
+    baseHandlers({ onSendOpen: (b) => (body = b) });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await screen.findByText("2026-0042");
+    await user.click(screen.getByRole("button", { name: "Email open invoices" }));
+    const panel = screen.getByRole("group", { name: "Email open invoices" });
+    expect(panel).toHaveTextContent("(1 open)");
+    await user.click(within(panel).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(body).toEqual({ skipSentWithinDays: 7 }));
+    expect(await screen.findByText("Emailed 3 invoices. Skipped 1 emailed in the last 7 days.")).toBeInTheDocument();
   });
 
   it("creates a manual invoice with cents + glCodeId from the form", async () => {
@@ -148,14 +183,32 @@ describe("AdminInvoices (InvoicesView)", () => {
     await user.type(screen.getByLabelText("Line 1 amount"), "25");
     await user.type(document.getElementById("inv-line-0-gl") as HTMLInputElement, "6000-MISC");
     await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
-    await user.click(screen.getByRole("button", { name: /create invoice/i }));
+    await user.click(screen.getByRole("button", { name: "Create and email" }));
 
-    expect(await screen.findByText("Invoice created.")).toBeInTheDocument();
+    expect(await screen.findByText("Invoice created and emailed.")).toBeInTheDocument();
     expect(created).toMatchObject({
       holderUserId: "u1",
       memo: "Repairs",
+      sendEmail: true,
       lines: [{ description: "Cleat replacement", amountCents: 2500, glCodeId: "gl-1" }],
     });
+  });
+
+  it("creates an invoice without emailing it", async () => {
+    let created: Record<string, unknown> | null = null;
+    baseHandlers({ onCreate: (b) => (created = b) });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await screen.findByText("2026-0042");
+    await user.click(screen.getByRole("button", { name: /new invoice/i }));
+    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
+    await user.type(screen.getByLabelText("Line 1 amount"), "25");
+    await user.type(document.getElementById("inv-line-0-gl") as HTMLInputElement, "6000-MISC");
+    await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
+    await user.click(screen.getByLabelText("Email it to them now"));
+    await user.click(screen.getByRole("button", { name: "Create invoice" }));
+    expect(await screen.findByText(/Email it when you are ready/)).toBeInTheDocument();
+    expect(created).toMatchObject({ sendEmail: false });
   });
 
   it("clears a selected GL id when the visible code is edited", async () => {
@@ -172,7 +225,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     await user.type(glInput, "6000-MISC");
     await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
     await user.type(glInput, "-TYPO");
-    await user.click(screen.getByRole("button", { name: /create invoice/i }));
+    await user.click(screen.getByRole("button", { name: "Create and email" }));
 
     expect(await screen.findByText(/every line needs.*gl code/i)).toBeInTheDocument();
     expect(created).toBeNull();

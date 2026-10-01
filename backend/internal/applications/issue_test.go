@@ -1,6 +1,9 @@
 package applications
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNextPermitNumber(t *testing.T) {
 	cases := map[string]string{
@@ -34,5 +37,28 @@ func TestWelcomeLines(t *testing.T) {
 	waived := welcomeLines("Mooring", IssueResult{PermitNumber: "M-1", Payment: "waived"}, "")
 	if waived[1] != "There is no fee for this permit." {
 		t.Fatalf("waived: %q", waived)
+	}
+}
+
+func TestInvoiceEmailBody(t *testing.T) {
+	lines := []invoiceEmailLine{{"Winter storage", 30000}}
+	b := invoiceEmailBody("2026-0007", "Provincetown", lines, 30000, true, "  Due in May. ", false)
+	if b[0] != "Invoice 2026-0007 from Provincetown." || b[1] != "A note from the harbormaster: Due in May." {
+		t.Fatalf("note goes first, trimmed: %q", b)
+	}
+	if !strings.Contains(strings.Join(b, "\n"), "Total due: $300.00.") || !strings.Contains(strings.Join(b, "\n"), "choose Pay online") {
+		t.Fatalf("total and how to pay: %q", b)
+	}
+	// No note: no note line.
+	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, false, "", false); strings.Contains(strings.Join(b, "\n"), "note") {
+		t.Fatalf("empty note shows: %q", b)
+	}
+	// Unclaimed: told to set a password to pay online.
+	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, true, "", true); !strings.Contains(strings.Join(b, "\n"), "set your password") {
+		t.Fatalf("unclaimed copy: %q", b)
+	}
+	// Settled.
+	if b := invoiceEmailBody("2026-0007", "P", lines, 0, true, "", false); b[len(b)-1] != "This invoice is settled — no payment is due." {
+		t.Fatalf("settled: %q", b)
 	}
 }

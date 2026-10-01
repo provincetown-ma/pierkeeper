@@ -6,12 +6,13 @@ import { apiCall } from "../lib/apiCall";
 import { money, dollarsToCents, paymentMethodLabel } from "../lib/format";
 import { Button } from "../ui/Button";
 import { ActionMenu } from "../ui/ActionMenu";
+import { SendInvoicePanel, lastEmailedLine } from "./SendInvoice";
 
 type Invoice = components["schemas"]["Invoice"];
 type InvoicePayment = components["schemas"]["InvoicePayment"];
 
 // InvoiceAdminActions is every harbormaster action on one invoice: record an offline payment
-// (whole or part), void, list the payments, refund a payment, and resend the email. The
+// (whole or part), void, list the payments, refund a payment, and email the invoice. The
 // invoice page (admin view) and the invoice row (the Payments list and the permit record)
 // both render it, so an invoice is managed the same way everywhere.
 export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; onChange: () => Promise<void> | void }) {
@@ -22,6 +23,7 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
   const [reference, setReference] = useState("");
   // Blank = the whole balance. A smaller amount records a part-payment.
   const [partDollars, setPartDollars] = useState("");
+  const [sending, setSending] = useState(false);
 
   async function record() {
     await apiCall(
@@ -65,12 +67,6 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
       onSuccess: () => void onChange(),
       },
     );
-  }
-  async function resend() {
-    await apiCall(() => api.POST("/admin/invoices/{id}/resend", { params: { path: { id: invoice.id } } }), {
-      flash,
-      success: "Invoice email re-sent.",
-    });
   }
 
   return (
@@ -149,10 +145,27 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
               </button>
             );
           })}
-        <button type="button" className="text-sm text-slate-500 underline" onClick={() => void resend()}>
-          Resend email
-        </button>
+        {invoice.status !== "void" && (
+          <span className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={sending}
+              className="text-sm text-slate-600 underline"
+              onClick={() => setSending((v) => !v)}
+            >
+              Email invoice
+            </button>
+            <span className="text-xs text-slate-400">{lastEmailedLine(invoice)}</span>
+          </span>
+        )}
       </div>
+      {sending && (
+        <SendInvoicePanel
+          invoice={invoice}
+          onSent={() => void onChange()}
+          onClose={() => setSending(false)}
+        />
+      )}
       {invoice.payments
         .filter((payment) => payment.id === refunding)
         .map((payment) => (

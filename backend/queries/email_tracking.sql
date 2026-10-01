@@ -6,11 +6,11 @@
 -- name: InsertEmailMessage :one
 INSERT INTO email_messages (
     tenant_id, provider_message_id, kind, subject, recipient_email,
-    recipient_user_id, application_id, permit_id, application_message_id
+    recipient_user_id, application_id, permit_id, application_message_id, invoice_id
 ) VALUES (
     sqlc.arg(tenant_id), sqlc.narg(provider_message_id), sqlc.arg(kind), sqlc.arg(subject),
     sqlc.arg(recipient_email), sqlc.narg(recipient_user_id), sqlc.narg(application_id),
-    sqlc.narg(permit_id), sqlc.narg(application_message_id)
+    sqlc.narg(permit_id), sqlc.narg(application_message_id), sqlc.narg(invoice_id)
 )
 RETURNING id;
 
@@ -80,3 +80,19 @@ JOIN email_messages m ON m.id = e.email_message_id
 WHERE (sqlc.narg(permit_id)::uuid IS NOT NULL AND m.permit_id = sqlc.narg(permit_id))
    OR (sqlc.narg(application_id)::uuid IS NOT NULL AND m.application_id = sqlc.narg(application_id))
 ORDER BY e.occurred_at, e.id;
+
+-- name: ListEmailMessagesForInvoice :many
+-- Every email that delivered this invoice (the invoice email, a reminder, a welcome email that
+-- carried it), oldest first. tracked = the provider was asked to report opens and clicks.
+SELECT id, kind, recipient_email, created_at, provider_message_id,
+       delivered_at, first_opened_at, open_count, first_clicked_at, bounced_at
+FROM email_messages
+WHERE invoice_id = sqlc.arg(invoice_id)
+ORDER BY created_at, id;
+
+-- name: LastEmailForInvoices :many
+-- When each of the tenant's invoices was last emailed (the admin invoice list).
+SELECT DISTINCT ON (invoice_id) invoice_id::uuid AS invoice_id, created_at, delivered_at, first_opened_at, bounced_at
+FROM email_messages
+WHERE invoice_id IS NOT NULL
+ORDER BY invoice_id, created_at DESC;

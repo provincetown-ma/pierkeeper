@@ -195,6 +195,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/invoices", si.ListInvoices)
 			r.Post("/admin/invoices", si.CreateInvoice)
 			r.Post("/admin/invoices/{id}/resend", si.ResendInvoice)
+			r.Post("/admin/invoices/send-open", si.SendOpenInvoices)
 			r.Post("/admin/invoices/{id}/void", si.VoidInvoice)
 			r.Post("/admin/invoices/{id}/record-payment", si.RecordInvoicePayment)
 			r.Post("/admin/payments/{id}/refund", si.RefundPayment)
