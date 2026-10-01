@@ -34,11 +34,13 @@ export type MapData = {
   // Survey display-only layers (FeatureCollections, loosely typed by the contract).
   eelgrass?: unknown; // FeatureCollection of LineStrings (eelgrass beds)
   mooringBlocks?: unknown; // FeatureCollection of Points (mooring blocks, w/ properties)
-  // Not part of /map: the harbor map page adds the "Available" layer (one point per top-level
+  // Not part of /map: the harbor map page adds the inventory layers (one marker per placed
   // inventory group, from /inventory/available — see inventory/mapLayer.ts).
   inventoryGroups?: unknown;
   // The unit dots: one point per unit that has its own point (inventory/mapLayer.ts).
   inventoryUnits?: unknown;
+  // The inventory trees, one row each in the layer panel (inventory/mapLayer.ts inventoryTrees).
+  inventoryTrees?: { rootId: string; name: string }[];
 };
 
 export function useMapData() {

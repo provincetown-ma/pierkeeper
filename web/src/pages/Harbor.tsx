@@ -10,7 +10,7 @@ import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyl
 import { api } from "../auth/csrf";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
-import { inventoryGroupFeatures, inventoryUnitFeatures } from "../inventory/mapLayer";
+import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, type InventoryTree } from "../inventory/mapLayer";
 import { unitTitle } from "../inventory/tree";
 
 // The tenant root: the harbor map under the top bar (nav/AppLayout), with a side box that holds
@@ -29,15 +29,15 @@ export default function Harbor() {
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
-  // The "Available" layer: what residents can apply for, read once. The map does not wait for
-  // it: the layer (and its row in the layer panel) is added when the data arrives.
-  const [inventory, setInventory] = useState<{ groups: GeoJSON.FeatureCollection; units: GeoJSON.FeatureCollection } | null>(null);
+  // The inventory layers: what residents can apply for, read once. The map does not wait for
+  // it: the layers (and a row per tree in the layer panel) are added when the data arrives.
+  const [inventory, setInventory] = useState<{ groups: GeoJSON.FeatureCollection; units: GeoJSON.FeatureCollection; trees: InventoryTree[] } | null>(null);
   useEffect(() => {
     let live = true;
     api
       .GET("/inventory/available", {})
       .then(({ data: list }) => {
-        if (live && list && list.length > 0) setInventory({ groups: inventoryGroupFeatures(list), units: inventoryUnitFeatures(list) });
+        if (live && list && list.length > 0) setInventory({ groups: inventoryGroupFeatures(list), units: inventoryUnitFeatures(list), trees: inventoryTrees(list) });
       })
       .catch(() => {});
     return () => {
@@ -45,7 +45,7 @@ export default function Harbor() {
     };
   }, []);
   const mapData = useMemo(
-    () => (data && inventory ? { ...data, inventoryGroups: inventory.groups, inventoryUnits: inventory.units } : data),
+    () => (data && inventory ? { ...data, inventoryGroups: inventory.groups, inventoryUnits: inventory.units, inventoryTrees: inventory.trees } : data),
     [data, inventory],
   );
   const admin = me?.role === "admin" || me?.isPlatformAdmin === true;

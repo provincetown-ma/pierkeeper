@@ -1,7 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type maplibregl from "maplibre-gl";
 import { saveLayerPref } from "./layerPrefs";
-import { presentToggleGroups, groupDefaultVisible, LAYER_TOGGLE_GROUPS, newToggleGroups, addLayerToggles, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
+import {
+  presentToggleGroups,
+  groupDefaultVisible,
+  LAYER_TOGGLE_GROUPS,
+  newToggleGroups,
+  addLayerToggles,
+  hasHiddenStatusMoorings,
+  mooringStatusFilter,
+  MOORING_FILTER_LAYERS,
+  inventoryTreeRows,
+  hiddenInventoryRoots,
+  inventoryLayerFilters,
+  INVENTORY_GROUP_ZOOM_FILTER,
+} from "./layerToggles";
 import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
@@ -120,76 +133,122 @@ describe("mooringStatusFilter", () => {
   });
 });
 
-describe("the Available layer group", () => {
-  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(n) });
-  it("is present only when the page has inventory points, after Moorings", () => {
-    expect(presentToggleGroups(data(0)).map((g) => g.key)).toEqual(["moorings"]);
-    expect(presentToggleGroups(data(2)).map((g) => g.key)).toEqual(["moorings", "available"]);
+describe("one row per inventory tree", () => {
+  const trees = [
+    { rootId: "racks", name: "Kayak racks" },
+    { rootId: "dock", name: "Dinghy dock" },
+  ];
+  const data = (t = trees): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(1), inventoryTrees: t });
+
+  it("makes a row per tree from the data, keyed inventory:<rootId>", () => {
+    expect(inventoryTreeRows(data())).toEqual([
+      { key: "inventory:racks", rootId: "racks", label: "Kayak racks" },
+      { key: "inventory:dock", rootId: "dock", label: "Dinghy dock" },
+    ]);
+    expect(inventoryTreeRows({ ...data(), inventoryTrees: undefined })).toEqual([]);
   });
-  it("starts on for everyone, admins included; other groups start on", () => {
-    const available = LAYER_TOGGLE_GROUPS.find((g) => g.key === "available")!;
-    const moorings = LAYER_TOGGLE_GROUPS.find((g) => g.key === "moorings")!;
-    expect(groupDefaultVisible(available, false)).toBe(true);
-    expect(groupDefaultVisible(available, true)).toBe(true);
-    expect(groupDefaultVisible(moorings, true)).toBe(true);
+
+  it("no longer has a single Available group", () => {
+    expect(LAYER_TOGGLE_GROUPS.map((g) => g.key)).not.toContain("available");
+    expect(presentToggleGroups(data()).map((g) => g.key)).toEqual(["moorings"]);
+    expect(LAYER_TOGGLE_GROUPS.every((g) => groupDefaultVisible(g, true) && groupDefaultVisible(g, false))).toBe(true);
+  });
+
+  it("hides only the trees with a saved choice to hide them", () => {
+    expect(hiddenInventoryRoots(trees, {})).toEqual([]);
+    expect(hiddenInventoryRoots(trees, { "inventory:dock": false, "inventory:racks": true })).toEqual(["dock"]);
+    expect(hiddenInventoryRoots(undefined, { "inventory:dock": false })).toEqual([]);
+  });
+
+  it("filters the inventory layers by tree, and keeps the zoom rule on the group layers", () => {
+    const none = inventoryLayerFilters([]);
+    expect(none["inventory-groups-pt"]).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
+    expect(none["inventory-groups-label"]).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
+    expect(none["inventory-units-pt"]).toBeNull();
+    expect(none["inventory-units-label"]).toBeNull();
+    const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
+    const some = inventoryLayerFilters(["dock"]);
+    expect(some["inventory-groups-pt"]).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
+    expect(some["inventory-units-pt"]).toEqual(tree);
+    expect(some["inventory-units-label"]).toEqual(tree);
   });
 });
 
 describe("rows added after the map loads", () => {
-  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(n) });
+  const trees = [
+    { rootId: "racks", name: "Kayak racks" },
+    { rootId: "dock", name: "Dinghy dock" },
+  ];
+  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {} , inventoryGroups: fc(n) });
 
   it("newToggleGroups lists only groups with data and no row yet", () => {
     expect(newToggleGroups(data(0), new Set()).map((g) => g.key)).toEqual(["moorings"]);
-    expect(newToggleGroups(data(2), new Set(["moorings"])).map((g) => g.key)).toEqual(["available"]);
-    expect(newToggleGroups(data(2), new Set(["moorings", "available"]))).toEqual([]);
+    expect(newToggleGroups(data(2), new Set(["moorings"]))).toEqual([]);
   });
 
   function fakeMap() {
     const controls: HTMLElement[] = [];
     const setLayoutProperty = vi.fn();
+    const setFilter = vi.fn();
     const map = {
       getLayer: () => ({}),
       setLayoutProperty,
-      setFilter: vi.fn(),
+      setFilter,
       addControl: vi.fn((c: { onAdd: () => HTMLElement }) => controls.push(c.onAdd())),
     } as unknown as maplibregl.Map;
-    return { map, controls, setLayoutProperty };
+    return { map, controls, setLayoutProperty, setFilter };
   }
   const labels = (root: HTMLElement) => Array.from(root.querySelectorAll("label")).map((l) => l.textContent);
+  const box = (root: HTMLElement, label: string) =>
+    Array.from(root.querySelectorAll("label")).find((l) => l.textContent === label)!.querySelector("input") as HTMLInputElement;
+  const lastFilter = (setFilter: ReturnType<typeof vi.fn>, id: string) => setFilter.mock.calls.filter((c) => c[0] === id).at(-1)?.[1];
 
   beforeEach(() => localStorage.clear());
 
-  it("refresh adds the Available row in catalog order, on for an admin", () => {
-    const { map, controls, setLayoutProperty } = fakeMap();
+  it("refresh adds a row per tree in place of Available, on by default", () => {
+    const { map, controls, setFilter } = fakeMap();
     const all = { ...data(0), harbors: fc(1), eelgrass: fc(1) };
     const toggles = addLayerToggles(map, { data: all, admin: true });
     expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Eelgrass"]);
-    toggles.refresh({ ...all, inventoryGroups: fc(1) }, true);
-    toggles.refresh({ ...all, inventoryGroups: fc(1) }, true); // a second refresh adds nothing
-    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Available", "Eelgrass"]);
-    const box = controls[0].querySelectorAll("input")[2] as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    expect(setLayoutProperty).toHaveBeenCalledWith("inventory-groups-pt", "visibility", "visible");
+    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTrees: trees }, true);
+    toggles.refresh({ ...all, inventoryGroups: fc(1), inventoryTrees: trees }, true); // a second refresh adds nothing
+    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Kayak racks", "Dinghy dock", "Eelgrass"]);
+    expect(box(controls[0], "Kayak racks").checked).toBe(true);
+    expect(box(controls[0], "Dinghy dock").checked).toBe(true);
+    expect(lastFilter(setFilter, "inventory-units-pt")).toBeNull();
+    expect(lastFilter(setFilter, "inventory-groups-pt")).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(map.addControl).toHaveBeenCalledTimes(1);
   });
 
-  it("a saved choice to hide Available wins over the default", () => {
-    saveLayerPref("available", false);
-    const { map, controls, setLayoutProperty } = fakeMap();
-    addLayerToggles(map, { data: data(1), admin: true });
-    const box = controls[0].querySelectorAll("input")[1] as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(setLayoutProperty).toHaveBeenCalledWith("inventory-groups-pt", "visibility", "none");
+  it("turning a tree off filters out only that tree and saves the choice", () => {
+    const { map, controls, setFilter } = fakeMap();
+    addLayerToggles(map, { data: { ...data(1), inventoryTrees: trees } });
+    const cb = box(controls[0], "Dinghy dock");
+    cb.checked = false;
+    cb.dispatchEvent(new Event("change"));
+    const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
+    expect(lastFilter(setFilter, "inventory-units-pt")).toEqual(tree);
+    expect(lastFilter(setFilter, "inventory-groups-pt")).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
+    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility")!)).toEqual({ "inventory:dock": false });
   });
 
-  it("mounts the panel only once it has a row, and the row starts on for the public", () => {
+  it("a saved choice to hide a tree wins over the default", () => {
+    saveLayerPref("inventory:racks", false);
+    const { map, controls, setFilter } = fakeMap();
+    addLayerToggles(map, { data: { ...data(1), inventoryTrees: trees }, admin: true });
+    expect(box(controls[0], "Kayak racks").checked).toBe(false);
+    expect(box(controls[0], "Dinghy dock").checked).toBe(true);
+    expect(lastFilter(setFilter, "inventory-units-pt")).toEqual(["!", ["in", ["get", "rootId"], ["literal", ["racks"]]]]);
+  });
+
+  it("mounts the panel only once it has a row, and a tree row starts on for the public", () => {
     const { map, controls } = fakeMap();
     const empty: MapData = { settings: baseSettings, restrictedAreas: {}, moorings: {}, mooringFields: {} };
     const toggles = addLayerToggles(map, { data: empty });
     expect(map.addControl).not.toHaveBeenCalled();
-    toggles.refresh({ ...empty, inventoryGroups: fc(1) }, false);
+    toggles.refresh({ ...empty, inventoryGroups: fc(1), inventoryTrees: [trees[0]] }, false);
     expect(map.addControl).toHaveBeenCalledTimes(1);
-    expect(labels(controls[0])).toEqual(["Available"]);
+    expect(labels(controls[0])).toEqual(["Kayak racks"]);
     expect((controls[0].querySelector("input") as HTMLInputElement).checked).toBe(true);
   });
 });

@@ -60,12 +60,12 @@ export function groupMarkerAt(g: InventoryNode, nodes: InventoryNode[]): [number
   return pointedUnit ? mp : null;
 }
 
-// inventoryGroupFeatures builds the harbor map's "Available" layer: one point per group that
+// inventoryGroupFeatures builds the harbor map's inventory layer: one point per group that
 // has its own marker (see groupMarkerAt), labeled "Washington Ave · 11 open". When two permit
 // types sell from the same group, the label names each type: "Town Beach · Kayak rack 3 open ·
 // Dinghy 2 open". Each point carries the group's id, the permit types that sell it (`typeIds`),
-// and `pointed` (all its units have their own point, so the marker hides close up where the
-// unit dots show).
+// `pointed` (all its units have their own point, so the marker hides close up where the unit
+// dots show), and `rootId` (its tree, which the layer panel turns on and off).
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
   const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
   for (const t of list) {
@@ -94,7 +94,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
     features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: at },
-      properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed },
+      properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed, rootId: node.rootId },
     });
   }
   return { type: "FeatureCollection", features };
@@ -102,7 +102,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
 
 // inventoryUnitFeatures builds the unit dots: one point per active unit that has its own point,
 // with its title (the code, else the name), "open" or "taken", and the permit types that sell
-// it. The same unit sold by two types gives one dot. Never a holder: the map is public.
+// it, and its tree (`rootId`). The same unit sold by two types gives one dot. Never a holder: the map is public.
 export function inventoryUnitFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
   const byUnit = new Map<string, { unit: InventoryNode; at: [number, number]; typeIds: string[] }>();
   for (const t of list) {
@@ -120,7 +120,25 @@ export function inventoryUnitFeatures(list: AvailableInventory[]): GeoJSON.Featu
     features: [...byUnit.values()].map(({ unit, at, typeIds }) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: at },
-      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds) },
+      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds), rootId: unit.rootId },
     })),
   };
+}
+
+// InventoryTree names one inventory tree: the id of its root node and the root's name.
+export type InventoryTree = { rootId: string; name: string };
+
+// inventoryTrees lists each tree once, in the order it first appears, named by its root node
+// ("Kayak racks"). The layer panel gives each tree its own row. A tree that two permit types sell
+// is listed once.
+export function inventoryTrees(list: AvailableInventory[]): InventoryTree[] {
+  const out = new Map<string, InventoryTree>();
+  for (const t of list) {
+    for (const n of t.nodes) {
+      if (out.has(n.rootId)) continue;
+      const root = n.id === n.rootId ? n : t.nodes.find((x) => x.id === n.rootId);
+      if (root) out.set(n.rootId, { rootId: n.rootId, name: root.name });
+    }
+  }
+  return [...out.values()];
 }

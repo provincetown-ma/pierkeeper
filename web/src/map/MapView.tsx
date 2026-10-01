@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
 import { FEATURE_STYLES, depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
-import { addLayerToggles, type LayerToggles } from "./layerToggles";
-import { loadLayerPrefs, layerVisible } from "./layerPrefs";
+import { addLayerToggles, applyInventoryFilters, hiddenInventoryRoots, type LayerToggles } from "./layerToggles";
+import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
 import { depthUnitOf, metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 import { trailingThrottle } from "../lib/throttle";
@@ -50,7 +50,7 @@ export function MapView({
   candidate?: MapCandidate;
   onCandidateMove?: (lng: number, lat: number) => void;
   depthProbe?: (lng: number, lat: number) => Promise<number | null>;
-  // The "Available" layer: a click on a group marker or a unit dot, with the permit types that
+  // The inventory layers: a click on a group marker or a unit dot, with the permit types that
   // sell it. The caller opens its apply form there.
   onInventoryGroupClick?: (nodeId: string, permitTypeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, permitTypeIds: string[], status: "open" | "taken") => void;
@@ -122,7 +122,7 @@ export function MapView({
       readyRef.current = true;
       setReady(true);
       addSatelliteToggle(map);
-      applyData(map, dataRef.current, brand, adminRef.current);
+      applyData(map, dataRef.current, brand);
       // "Map layers" panel — a row (checkbox + color swatch) per data-bearing layer group
       // (harbor, restricted, mooring fields, moorings, depth, eelgrass, mooring blocks).
       // The control restores each layer's saved on/off choice and seeds the depth legend
@@ -130,7 +130,7 @@ export function MapView({
       togglesRef.current = addLayerToggles(map, { data: dataRef.current, brand, admin: adminRef.current, onDepthToggle: setDepthOn });
     });
     map.on("click", (ev) => {
-      // The "Available" layer comes first: a unit dot, else a group marker, opens the apply
+      // The inventory layers come first: a unit dot, else a group marker, opens the apply
       // form there. While a mooring is being placed (onPick set), the placement wins and the
       // inventory layers are ignored.
       const invLayers = onPickRef.current ? [] : presentLayers(map, INVENTORY_CLICK_LAYERS);
@@ -230,7 +230,7 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (map && readyRef.current) {
-      applyData(map, data, brand, adminRef.current);
+      applyData(map, data, brand);
       togglesRef.current?.refresh(data, adminRef.current);
     }
   }, [data, brand]);
@@ -481,7 +481,7 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = false) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string) {
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
     upsertSource(map, "approved", asFeature(data.approvedWaters));
@@ -605,22 +605,20 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
       source: "mooring-blocks",
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
-  // "Available": one green point per top-level inventory group, labeled with its open count.
-  // Only the harbor map page supplies it (inventory/mapLayer.ts builds the points). The data can
-  // arrive after the map loads, so each layer starts with the person's saved choice, else the
-  // default (on for the public, off for an admin).
+  // The inventory: one marker per placed inventory group, labeled with its open count, green
+  // when something is open and red when nothing is. Only the harbor map page supplies it
+  // (inventory/mapLayer.ts builds the points). The layer panel has one row per tree; a row
+  // hides its tree with a filter (layerToggles.ts), because every tree shares these layers.
   if (data.inventoryGroups) {
     upsertSource(map, "inventory-groups", asFC(data.inventoryGroups));
-    const visibility = layerVisible(loadLayerPrefs(), "available", !admin) ? "visible" : "none";
     if (!map.getLayer("inventory-groups-pt"))
       map.addLayer({
         id: "inventory-groups-pt",
         type: "circle",
         source: "inventory-groups",
-        layout: { visibility },
         paint: {
           "circle-radius": 9,
-          "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#94a3b8"],
+          "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#dc2626"],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#ffffff",
         },
@@ -631,7 +629,6 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
         type: "symbol",
         source: "inventory-groups",
         layout: {
-          visibility,
           "text-field": ["get", "label"],
           "text-font": ["Noto Sans Regular"],
           "text-size": 12,
@@ -642,22 +639,20 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
         paint: { "text-color": "#14532d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
       });
   }
-  // The unit dots: units with their own point, green when open and gray when taken, from zoom
+  // The unit dots: units with their own point, green when open and red when taken, from zoom
   // 16 (the code shows from zoom 17). A group whose units all have points hides its marker from
   // zoom 16, where its dots take over; any other group keeps its marker at every zoom.
   if (data.inventoryUnits) {
     upsertSource(map, "inventory-units", asFC(data.inventoryUnits));
-    const visibility = layerVisible(loadLayerPrefs(), "available", !admin) ? "visible" : "none";
     if (!map.getLayer("inventory-units-pt"))
       map.addLayer({
         id: "inventory-units-pt",
         type: "circle",
         source: "inventory-units",
         minzoom: 16,
-        layout: { visibility },
         paint: {
           "circle-radius": 6,
-          "circle-color": ["match", ["get", "status"], "open", "#16a34a", "#94a3b8"],
+          "circle-color": ["match", ["get", "status"], "open", "#16a34a", "#dc2626"],
           "circle-stroke-width": 1.5,
           "circle-stroke-color": "#ffffff",
         },
@@ -669,7 +664,6 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
         source: "inventory-units",
         minzoom: 17,
         layout: {
-          visibility,
           "text-field": ["get", "code"],
           "text-font": ["Noto Sans Regular"],
           "text-size": 11,
@@ -680,10 +674,8 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
         paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
       });
   }
-  if (data.inventoryGroups) {
-    const zoomFilter: maplibregl.FilterSpecification = ["any", ["!", ["to-boolean", ["get", "pointed"]]], ["<", ["zoom"], 16]];
-    for (const id of ["inventory-groups-pt", "inventory-groups-label"]) if (map.getLayer(id)) map.setFilter(id, zoomFilter);
-  }
+  // The filters: the trees the person turned off, and the group markers' zoom rule.
+  if (data.inventoryGroups || data.inventoryUnits) applyInventoryFilters(map, hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs()));
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
   // (which sits below depth-raster) so depth's translucent colors read over the sonar imagery.

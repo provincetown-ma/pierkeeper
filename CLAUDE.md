@@ -2436,17 +2436,25 @@ inventory; they keep their own model (see "Geospatial / maps").
   available", resident bar) — permit-type chips + the browser; "Apply for this" →
   `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
   linked unit is gone; a 409 reloads the types so the taken unit shows as taken. **Harbor map:**
-  an **"Available"** layer (`inventory/mapLayer.ts`) is added when
-  `/inventory/available` answers (the map does not wait for it). It has one count marker
-  ("Washington Ave · 11 open") per group that has its own place (`groupMarkerAt`): a group with its
+  the inventory layers (`inventory/mapLayer.ts`) are added when
+  `/inventory/available` answers (the map does not wait for it). They have one count marker
+  ("Washington Ave · 11 open"; green with something open, **red `#dc2626` with nothing open**) per group that has its own place (`groupMarkerAt`): a group with its
   own Point → that point; with its own Polygon/MultiPolygon → its `markerPoint`; with no own geom
   but a DIRECT unit child that has its own point → its `markerPoint`. Any other group, a root with
   no own geom included, has no marker, so each location in a tree shows on its own. (It once made
-  ONE marker per tree at the root's centroid, so a placed location never showed.) Its toggle row is
-  added late via `addLayerToggles().refresh`; on by default for everyone, admins included (a saved
-  choice still wins). **Picking on the
+  ONE marker per tree at the root's centroid, so a placed location never showed.) **The layer
+  panel has ONE ROW PER TREE**, labeled with the root's name ("Kayak racks", green dot swatch;
+  `inventoryTrees` → `MapData.inventoryTrees` → `inventoryTreeRows`), added late via
+  `addLayerToggles().refresh`, right after Moorings. There is no single "Available" row. Every
+  group and unit feature carries its tree's `rootId`; because all trees share the four
+  `inventory-*` layers, a row hides its tree with a MapLibre **filter**, not layout visibility
+  (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
+  `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
+  default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
+  in `layerPrefs` (a saved choice wins). MapView re-applies the filters from the saved choices on
+  every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
-  `inventory-units-pt`, green open / gray taken, from zoom 16; the code label from zoom 17;
+  `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
   its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
   index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature

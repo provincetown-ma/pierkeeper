@@ -1,7 +1,7 @@
 import type maplibregl from "maplibre-gl";
 import type { MapData } from "./useMapData";
 import { FEATURE_STYLES, depthRampGradient, HIDDEN_MOORING_STATUSES, MOORING_STATUS_COLORS } from "./featureStyles";
-import { loadLayerPrefs, saveLayerPref, layerVisible } from "./layerPrefs";
+import { loadLayerPrefs, saveLayerPref, layerVisible, type LayerPrefs } from "./layerPrefs";
 
 // The mooring layers a "show expired & derelict" filter governs (the dot, its label, and its
 // faint swing circles — so a hidden mooring hides entirely).
@@ -40,7 +40,7 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // `layers` lists every layer id in the group; `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "available" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: string[];
   present: (data: MapData) => boolean;
@@ -67,14 +67,60 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
-  // What residents can apply for (from /inventory/available). On for everyone, admins
-  // included, so an admin sees what the public sees. A saved choice still wins.
-  { key: "available", label: "Available", layers: ["inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label"], present: (d) => fcCount(d.inventoryGroups) > 0 || fcCount(d.inventoryUnits) > 0, swatch: { kind: "dot", color: "#16a34a" } },
+  // The inventory (what residents can apply for) is not one group: each tree gets its own row,
+  // after Moorings. See inventoryTreeRows below.
   { key: "depth", label: "Depth", layers: ["depth-raster"], present: (d) => d.settings.hasDepthSurvey === true, swatch: { kind: "gradient" } },
   { key: "sonar", label: "Sonar", layers: ["sonar-raster"], present: (d) => d.settings.hasSonarSurvey === true, swatch: { kind: "fill", color: "#64748b" } },
   { key: "eelgrass", label: "Eelgrass", layers: ["eelgrass-line"], present: (d) => fcCount(d.eelgrass) > 0, swatch: { kind: "outline", color: FEATURE_STYLES.eelgrass.color } },
   { key: "mooring-blocks", label: "Mooring blocks", layers: ["mooring-blocks-pt"], present: (d) => fcCount(d.mooringBlocks) > 0, swatch: { kind: "dot", color: FEATURE_STYLES["mooring-block"].color } },
 ];
+
+// ---- Inventory: one row per tree ----
+// All trees share the same four MapLibre layers, so a tree row does not change a layer's
+// visibility. It sets a filter on the layers that drops the features of the hidden trees (each
+// feature carries its tree's `rootId`).
+
+// The inventory layers. The group layers also keep a zoom rule: a group whose units all have
+// their own point hides its marker from zoom 16, where its unit dots take over.
+export const INVENTORY_GROUP_LAYERS = ["inventory-groups-pt", "inventory-groups-label"] as const;
+export const INVENTORY_UNIT_LAYERS = ["inventory-units-pt", "inventory-units-label"] as const;
+export const INVENTORY_GROUP_ZOOM_FILTER: unknown[] = ["any", ["!", ["to-boolean", ["get", "pointed"]]], ["<", ["zoom"], 16]];
+
+// The prefix of a tree's key in the layer panel and in the saved choices: "inventory:<rootId>".
+export const INVENTORY_KEY_PREFIX = "inventory:";
+// A tree row's swatch: a green dot, the color of an open marker.
+const INVENTORY_SWATCH: ToggleGroup["swatch"] = { kind: "dot", color: "#16a34a" };
+
+export type InventoryTreeRow = { key: string; rootId: string; label: string };
+
+// inventoryTreeRows returns one row per inventory tree in the data, labeled with the tree's name
+// (its root node, e.g. "Kayak racks"). Pure, so it is unit-tested.
+export function inventoryTreeRows(data: MapData): InventoryTreeRow[] {
+  return (data.inventoryTrees ?? []).map((t) => ({ key: INVENTORY_KEY_PREFIX + t.rootId, rootId: t.rootId, label: t.name }));
+}
+
+// hiddenInventoryRoots returns the root ids of the trees the person chose to hide. A tree is on
+// unless a saved choice says otherwise.
+export function hiddenInventoryRoots(trees: { rootId: string }[] | undefined, prefs: LayerPrefs): string[] {
+  return (trees ?? []).filter((t) => !layerVisible(prefs, INVENTORY_KEY_PREFIX + t.rootId, true)).map((t) => t.rootId);
+}
+
+// inventoryLayerFilters builds the filter for each inventory layer: drop the hidden trees, and
+// keep the zoom rule on the group layers. null = no filter. Pure, so it is unit-tested.
+export function inventoryLayerFilters(hiddenRootIds: string[]): Record<string, unknown[] | null> {
+  const tree = hiddenRootIds.length > 0 ? ["!", ["in", ["get", "rootId"], ["literal", [...hiddenRootIds]]]] : null;
+  const out: Record<string, unknown[] | null> = {};
+  for (const id of INVENTORY_GROUP_LAYERS) out[id] = tree ? ["all", INVENTORY_GROUP_ZOOM_FILTER, tree] : INVENTORY_GROUP_ZOOM_FILTER;
+  for (const id of INVENTORY_UNIT_LAYERS) out[id] = tree;
+  return out;
+}
+
+// applyInventoryFilters sets the filters on every inventory layer present on the map.
+export function applyInventoryFilters(map: maplibregl.Map, hiddenRootIds: string[]): void {
+  for (const [id, filter] of Object.entries(inventoryLayerFilters(hiddenRootIds))) {
+    if (map.getLayer(id)) map.setFilter(id, filter as maplibregl.FilterSpecification | null);
+  }
+}
 
 // presentToggleGroups returns just the groups that have data — the rows the panel renders.
 // Pure (no MapLibre), so it's the unit-testable core.
@@ -131,13 +177,13 @@ const LAYERS_ICON =
 // checkbox state to React so the depth legend shows only while Depth is on.
 // newToggleGroups returns the groups that now have data but have no row yet, in catalog order.
 // The control calls it when the data changes, so a layer whose data arrives late (the
-// "Available" layer) still gets its row. Pure, so it is unit-tested.
+// inventory) still gets its row. Pure, so it is unit-tested.
 export function newToggleGroups(data: MapData, shown: ReadonlySet<string>): ToggleGroup[] {
   return presentToggleGroups(data).filter((g) => !shown.has(g.key));
 }
 
 // LayerToggles is the handle addLayerToggles returns: refresh(data) adds the rows of groups
-// whose data arrived after the map loaded.
+// and inventory trees whose data arrived after the map loaded.
 // `admin` updates who is viewing (the sign-in check can end after the map loads).
 export type LayerToggles = { refresh: (data: MapData, admin?: boolean) => void };
 
@@ -228,10 +274,12 @@ export function addLayerToggles(
   const shown = new Set<string>();
   let admin = opts.admin ?? false;
 
-  const addRow = (g: ToggleGroup) => {
-    shown.add(g.key);
-    // Restore the group's saved visibility (persisted per-browser), else its default.
-    const prefs = loadLayerPrefs();
+  // Keep catalog order: a late row goes before the first row that comes after it. The tree
+  // rows sit right after Moorings, in the order they arrive.
+  const mooringsAt = LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === "moorings");
+  const order = (k: string | undefined) => (k?.startsWith(INVENTORY_KEY_PREFIX) ? mooringsAt + 0.5 : LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === k));
+  const makeRow = (key: string, label: string, swatch: ToggleGroup["swatch"], checked: boolean, onChange: (on: boolean) => void) => {
+    shown.add(key);
     const row = document.createElement("label");
     row.style.display = "flex";
     row.style.alignItems = "center";
@@ -240,41 +288,64 @@ export function addLayerToggles(
     row.style.whiteSpace = "nowrap";
     row.style.padding = "2px 0";
 
-    const visible = layerVisible(prefs, g.key, groupDefaultVisible(g, admin)); // saved choice, else the default
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = checked;
+    cb.style.cursor = "pointer";
+    cb.style.margin = "0";
+    cb.style.accentColor = brand;
+    cb.onchange = () => {
+      onChange(cb.checked);
+      saveLayerPref(key, cb.checked);
+    };
+
+    const text = document.createElement("span");
+    text.textContent = label;
+    text.style.flex = "1 1 auto";
+
+    row.appendChild(cb);
+    row.appendChild(swatchEl({ swatch } as ToggleGroup, brand));
+    row.appendChild(text);
+    row.dataset.key = key;
+    const next = Array.from(rowsBox.children).find((el) => order((el as HTMLElement).dataset.key) > order(key));
+    rowsBox.insertBefore(row, next ?? null);
+  };
+
+  const addRow = (g: ToggleGroup) => {
+    // Restore the group's saved visibility (persisted per-browser), else its default.
+    const visible = layerVisible(loadLayerPrefs(), g.key, groupDefaultVisible(g, admin));
     const applyVisibility = (vis: boolean) => {
       const v = vis ? "visible" : "none";
       for (const id of g.layers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
       if (g.key === "depth") opts.onDepthToggle?.(vis);
     };
-
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = visible;
-    cb.style.cursor = "pointer";
-    cb.style.margin = "0";
-    cb.style.accentColor = brand;
     // Apply the restored state to the map up front (layers are added visible by applyData;
     // this hides any the user had turned off, and seeds the depth legend's on/off state).
     applyVisibility(visible);
-    cb.onchange = () => {
-      applyVisibility(cb.checked);
-      saveLayerPref(g.key, cb.checked);
-    };
-
-    const text = document.createElement("span");
-    text.textContent = g.label;
-    text.style.flex = "1 1 auto";
-
-    row.appendChild(cb);
-    row.appendChild(swatchEl(g, brand));
-    row.appendChild(text);
-    // Keep catalog order: a late row goes before the first row that comes after it.
-    const order = (k: string | undefined) => LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === k);
-    row.dataset.key = g.key;
-    const next = Array.from(rowsBox.children).find((el) => order((el as HTMLElement).dataset.key) > order(g.key));
-    rowsBox.insertBefore(row, next ?? null);
+    makeRow(g.key, g.label, g.swatch, visible, applyVisibility);
   };
+
+  // The trees the person turned off. A tree starts on unless a saved choice says otherwise.
+  const hiddenRoots = new Set<string>();
+  let hasTrees = false;
+  const addTreeRow = (t: InventoryTreeRow) => {
+    hasTrees = true;
+    const visible = layerVisible(loadLayerPrefs(), t.key, true);
+    if (!visible) hiddenRoots.add(t.rootId);
+    makeRow(t.key, t.label, INVENTORY_SWATCH, visible, (on) => {
+      if (on) hiddenRoots.delete(t.rootId);
+      else hiddenRoots.add(t.rootId);
+      applyInventoryFilters(map, [...hiddenRoots]);
+    });
+  };
+  const addTreeRows = (data: MapData) => {
+    for (const t of inventoryTreeRows(data)) if (!shown.has(t.key)) addTreeRow(t);
+    // Apply after every data change: MapView re-applies its own filters when the data changes.
+    if (hasTrees) applyInventoryFilters(map, [...hiddenRoots]);
+  };
+
   for (const g of groups) addRow(g);
+  addTreeRows(opts.data);
 
   // "Show expired & derelict" — toggles a MapLibre filter on the mooring layers rather than a
   // layer's visibility (hidden statuses off by default; expired_reserved always shown). Surfaced
@@ -321,6 +392,7 @@ export function addLayerToggles(
     refresh(data: MapData, nowAdmin?: boolean) {
       if (nowAdmin !== undefined) admin = nowAdmin;
       for (const g of newToggleGroups(data, shown)) addRow(g);
+      addTreeRows(data);
       mount();
     },
   };

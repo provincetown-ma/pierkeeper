@@ -9,7 +9,7 @@ import { server } from "../test/server";
 // The harbor map is a MapLibre map jsdom cannot draw, so MapView is replaced by a stub that keeps
 // its props. A test "clicks" a group marker or a unit dot by calling the prop MapView calls.
 type MapProps = {
-  data: { inventoryGroups?: GeoJSON.FeatureCollection; inventoryUnits?: GeoJSON.FeatureCollection };
+  data: { inventoryGroups?: GeoJSON.FeatureCollection; inventoryUnits?: GeoJSON.FeatureCollection; inventoryTrees?: { rootId: string; name: string }[] };
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
 };
@@ -52,9 +52,22 @@ const kayak = { ...base, id: "t1", name: "Kayak rack", slug: "kayak-rack", spati
 const mooring = { ...base, id: "t3", name: "Mooring permit", slug: "mooring-permit", spatialMode: "mooring", requiresVessel: true, inventory: null };
 const dinghy = { ...base, id: "t2", name: "Dinghy rack", slug: "dinghy-rack", spatialMode: "inventory", inventory: { traitDefs: [], nodes } };
 
-function available(types: { id: string; name: string; slug: string }[]) {
-  return types.map((t) => ({ permitTypeId: t.id, permitTypeName: t.name, slug: t.slug, traitDefs: [], nodes }));
+function available(types: { id: string; name: string; slug: string; inventory?: { nodes: InventoryNode[] } | null }[]) {
+  return types.map((t) => ({ permitTypeId: t.id, permitTypeName: t.name, slug: t.slug, traitDefs: [], nodes: t.inventory?.nodes ?? nodes }));
 }
+
+// Kayak racks → Washington Ave (W-1 open, W-2 open), Bradford St (B-1 open), Commercial St (C-1 open).
+const racksNodes = [
+  node({ id: "racks", rootId: "racks", kind: "group", name: "Kayak racks", markerPoint: [-70, 42] }),
+  node({ id: "wash", rootId: "racks", parentId: "racks", kind: "group", name: "Washington Ave", position: 0, geom: pt(-70.3), markerPoint: [-70.3, 42] }),
+  node({ id: "brad", rootId: "racks", parentId: "racks", kind: "group", name: "Bradford St", position: 1 }),
+  node({ id: "comm", rootId: "racks", parentId: "racks", kind: "group", name: "Commercial St", position: 2 }),
+  node({ id: "w1", rootId: "racks", parentId: "wash", name: "W-1", code: "W-1", position: 0, status: "open" }),
+  node({ id: "w2", rootId: "racks", parentId: "wash", name: "W-2", code: "W-2", position: 1, status: "open" }),
+  node({ id: "b1", rootId: "racks", parentId: "brad", name: "B-1", code: "B-1", position: 0, status: "open" }),
+  node({ id: "c1", rootId: "racks", parentId: "comm", name: "C-1", code: "C-1", position: 0, status: "open" }),
+];
+const racks = { ...base, id: "t4", name: "Kayak rack", slug: "kayak-rack", spatialMode: "inventory", inventory: { traitDefs: [], nodes: racksNodes } };
 
 function setup(types: { id: string; name: string; slug: string }[], applyTypes: unknown[] = types) {
   server.use(
@@ -82,7 +95,7 @@ async function formSettled() {
   expect(await screen.findByText("$50.00")).toBeInTheDocument();
 }
 
-// waitForInventory waits until the map has the "Available" layer and the form has its types.
+// waitForInventory waits until the map has the inventory layers and the form has its types.
 async function waitForInventory() {
   await screen.findByRole("radio", { name: /Kayak rack/ });
   await vi.waitFor(() => expect(map.props?.data.inventoryUnits).toBeTruthy());
@@ -100,8 +113,8 @@ describe("Harbor map: picking inventory", () => {
     renderWithProviders(<Harbor />);
     await waitForInventory();
     expect(map.props!.data.inventoryUnits!.features.map((f) => f.properties)).toEqual([
-      { id: "s1", code: "097", status: "taken", typeIds: "t1" },
-      { id: "s2", code: "098", status: "open", typeIds: "t1" },
+      { id: "s1", code: "097", status: "taken", typeIds: "t1", rootId: "beach" },
+      { id: "s2", code: "098", status: "open", typeIds: "t1", rootId: "beach" },
     ]);
   });
 
@@ -116,6 +129,26 @@ describe("Harbor map: picking inventory", () => {
     // The units of Rack 1 are listed by code; Rack 2's are not.
     expect(screen.getByRole("radio", { name: "098" })).not.toBeChecked();
     expect(screen.queryByRole("radio", { name: "Slot 3" })).not.toBeInTheDocument();
+    await formSettled();
+  });
+
+  it("a click on a group below the root opens the browser at that group, not at the root", async () => {
+    setup([racks]);
+    renderWithProviders(<Harbor />);
+    await waitForInventory();
+    expect(map.props!.data.inventoryGroups!.features.map((f) => f.properties?.id)).toEqual(["wash"]);
+    // The layer panel gets one row for the tree, named by its root.
+    expect(map.props!.data.inventoryTrees).toEqual([{ rootId: "racks", name: "Kayak racks" }]);
+    act(() => map.props!.onInventoryGroupClick!("wash", ["t4"]));
+    expect(await screen.findByRole("radio", { name: /Kayak rack/, checked: true })).toBeInTheDocument();
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).getByText("Washington Ave")).toBeInTheDocument();
+    // Washington Ave's units are listed; the sibling groups and their units are not.
+    expect(await screen.findByRole("radio", { name: "W-1" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "W-2" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "B-1" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Bradford St")).not.toBeInTheDocument();
+    expect(screen.queryByText("Commercial St")).not.toBeInTheDocument();
     await formSettled();
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint } from "./mapLayer";
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
@@ -26,7 +26,7 @@ describe("inventory map layer", () => {
     ]);
     expect(fc.features).toHaveLength(1);
     expect(fc.features[0].geometry.coordinates).toEqual([-70.2, 42.1]);
-    expect(fc.features[0].properties).toMatchObject({ id: "wash", label: "Washington Ave · 11 open", open: 11 });
+    expect(fc.features[0].properties).toMatchObject({ id: "wash", label: "Washington Ave · 11 open", open: 11, rootId: "beach" });
   });
 
   it("marks a polygon group at its marker point", () => {
@@ -97,10 +97,24 @@ describe("inventory map layer", () => {
     ];
     const fc = inventoryUnitFeatures([type("Kayak", nodes), type("Dinghy", nodes.slice(0, 2))]);
     expect(fc.features.map((f) => f.properties)).toEqual([
-      { id: "u1", code: "097", status: "open", typeIds: "Kayak,Dinghy" },
-      { id: "u2", code: "Slot 2", status: "taken", typeIds: "Kayak" },
+      { id: "u1", code: "097", status: "open", typeIds: "Kayak,Dinghy", rootId: "beach" },
+      { id: "u2", code: "Slot 2", status: "taken", typeIds: "Kayak", rootId: "beach" },
     ]);
     expect(fc.features[0].geometry.coordinates).toEqual([-70.1, 42]);
+  });
+
+  it("lists each tree once, named by its root, in the order it first appears", () => {
+    const racks = [
+      node({ id: "racks", rootId: "racks", name: "Kayak racks" }),
+      node({ id: "wash", rootId: "racks", parentId: "racks", name: "Washington Ave" }),
+    ];
+    const dock = [node({ id: "dock", rootId: "dock", name: "Dinghy dock" })];
+    // A tree sold by two types is listed once.
+    expect(inventoryTrees([type("Kayak", racks), type("Dinghy", [...dock, ...racks])])).toEqual([
+      { rootId: "racks", name: "Kayak racks" },
+      { rootId: "dock", name: "Dinghy dock" },
+    ]);
+    expect(inventoryTrees([])).toEqual([]);
   });
 
   it("reads a unit's point, its title and the type list", () => {
