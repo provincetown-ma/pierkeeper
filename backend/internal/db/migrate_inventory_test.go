@@ -344,6 +344,18 @@ func TestInventoryMigration(t *testing.T) {
 		t.Fatalf("application.permit_spot_id after down = %v, want %v", restoredAppSpot, spot2)
 	}
 
+	// The orphan application's unit had no permit_spots row to come back as (its type was
+	// never in spots mode, so the up migration linked no permit_type_inventory row for it).
+	// Down documents this with a WARNING and clears the reference; assert the clearing here.
+	var orphanAppSpotAfterDown *uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`SELECT permit_spot_id FROM permit_applications WHERE id=$1`, orphanAppID).Scan(&orphanAppSpotAfterDown); err != nil {
+		t.Fatalf("orphan application.permit_spot_id after down: %v", err)
+	}
+	if orphanAppSpotAfterDown != nil {
+		t.Fatalf("orphan application.permit_spot_id after down = %v, want NULL", *orphanAppSpotAfterDown)
+	}
+
 	var modeAfterDown string
 	if err := pool.QueryRow(ctx, `SELECT spatial_mode FROM permit_types WHERE id=$1`, ptSpots).Scan(&modeAfterDown); err != nil {
 		t.Fatalf("permit type mode after down: %v", err)
@@ -381,5 +393,78 @@ func TestInventoryMigration(t *testing.T) {
 	}
 	if modeAfterReapply != "inventory" {
 		t.Fatalf("permit type spatial_mode after re-apply = %q, want inventory", modeAfterReapply)
+	}
+}
+
+// TestInventoryMigrationRejectsSharedActiveSpot proves 0079's up-migration pre-check: two
+// ACTIVE permits sharing one permit_spots row (a state the app can't reach, since nothing
+// before 0079 enforces it, but one raw SQL or a bug could leave behind) must stop the
+// migration outright — the new permits_active_unit_key index could not otherwise be
+// created. Runs against its own fresh database, separate from TestInventoryMigration.
+func TestInventoryMigrationRejectsSharedActiveSpot(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+
+	m, sqlDB := newMigrator(t, superDSN)
+	defer sqlDB.Close()
+	if err := m.Migrate(78); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 78: %v", err)
+	}
+
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	var tid uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO tenants (slug, name) VALUES ('inv79c','Inv79c') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatalf("tenant: %v", err)
+	}
+	var glID uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO gl_codes (tenant_id, code, description) VALUES ($1,'4200-KAYAK','Kayak rack fees') RETURNING id`,
+		tid).Scan(&glID); err != nil {
+		t.Fatalf("gl code: %v", err)
+	}
+	var ptSpots uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO permit_types (tenant_id, name, slug, price_cents, gl_code_id, active, billing_period, spatial_mode)
+		 VALUES ($1,'Kayak rack','kayak-rack',12000,$2,true,'annual','spots') RETURNING id`,
+		tid, glID).Scan(&ptSpots); err != nil {
+		t.Fatalf("permit type: %v", err)
+	}
+	var spotID uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO permit_spots (tenant_id, permit_type_id, label, geom)
+		 VALUES ($1,$2,'A1', ST_SetSRID(ST_MakePoint(-70.18,42.05),4326)) RETURNING id`,
+		tid, ptSpots).Scan(&spotID); err != nil {
+		t.Fatalf("spot: %v", err)
+	}
+
+	// Two holders, two ACTIVE permits, the SAME spot — nothing before 0079 stops this.
+	for i, email := range []string{"inv79c-1@example.com", "inv79c-2@example.com"} {
+		var identityID, userID uuid.UUID
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO identities (email, status) VALUES ($1,'active') RETURNING id`, email).Scan(&identityID); err != nil {
+			t.Fatalf("identity %d: %v", i, err)
+		}
+		if err := pool.QueryRow(ctx,
+			`INSERT INTO users (tenant_id, identity_id, email, role) VALUES ($1,$2,$3,'user') RETURNING id`,
+			tid, identityID, email).Scan(&userID); err != nil {
+			t.Fatalf("user %d: %v", i, err)
+		}
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_spot_id, status)
+			 VALUES ($1,$2,$3,$4,'active')`, tid, ptSpots, userID, spotID); err != nil {
+			t.Fatalf("seed shared-spot active permit %d: %v", i, err)
+		}
+	}
+
+	if err := m.Migrate(79); err == nil {
+		t.Fatal("migrate to 79 should fail: two active permits share one spot")
+	} else if !strings.Contains(err.Error(), "0079: two active permits share one spot") {
+		t.Fatalf("expected the 0079 pre-check message, got: %v", err)
 	}
 }

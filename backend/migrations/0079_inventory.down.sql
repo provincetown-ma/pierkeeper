@@ -38,6 +38,26 @@ WHERE u.kind = 'unit';
 DROP INDEX permits_active_unit_key;
 ALTER TABLE permits DROP CONSTRAINT permits_inventory_unit_id_fkey;
 ALTER TABLE permit_applications DROP CONSTRAINT permit_applications_inventory_unit_id_fkey;
+
+-- A unit with no permit_spots row (its permit type was never in spots mode, so the up
+-- migration gave it a root but no permit_type_inventory link) cannot be expressed by
+-- permit_spots at all. Any permit/application still pointing at one loses that reference
+-- here — say so, so a down run is never a silent data loss.
+DO $$
+DECLARE
+  permits_count      integer;
+  applications_count integer;
+BEGIN
+  SELECT count(*) INTO permits_count FROM permits
+   WHERE inventory_unit_id IS NOT NULL AND inventory_unit_id NOT IN (SELECT id FROM permit_spots);
+  SELECT count(*) INTO applications_count FROM permit_applications
+   WHERE inventory_unit_id IS NOT NULL AND inventory_unit_id NOT IN (SELECT id FROM permit_spots);
+  IF permits_count > 0 OR applications_count > 0 THEN
+    RAISE WARNING '0079 down: clearing inventory_unit_id on % permit(s) and % application(s) whose unit has no permit_spots row (their permit type was not in spots mode)',
+      permits_count, applications_count;
+  END IF;
+END $$;
+
 UPDATE permits SET inventory_unit_id = NULL
  WHERE inventory_unit_id IS NOT NULL AND inventory_unit_id NOT IN (SELECT id FROM permit_spots);
 UPDATE permit_applications SET inventory_unit_id = NULL
