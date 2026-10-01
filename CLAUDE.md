@@ -1862,7 +1862,7 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   stands (`welcomeLines`, pure + tested: paid by cash/check, due, or waived; conditional → finish
   the profile), and carries **"Set your password"** (or **"Set your password and pay"**): a link
   from **`auth.Service.ClaimLink`** (injected via `applications.Service.SetClaimLinker`) to
-  `/set-password?token=…&email=…&next=/invoices/{id}` (or the permit). NOT tracked (a single-use
+  `/set-password?token=…&email=…&next=/permits/{number}` (the permit page, which also takes the fee). NOT tracked (a single-use
   token; click-tracking would let inbox scanners spend it). **`SetPassword`** signs the person
   in with that email and opens `next` (`safeNext`), so a customer at the counter sets a password
   and lands on their invoice, signed in, on their phone. A plain reset link still goes to sign-in.
@@ -3406,7 +3406,11 @@ takes a `*billing.Service` in `NewService`.
   ONE sender, **`applications.Service.SendInvoice(tid, invoiceID, host, note)`**
   (`SendInvoiceEmail` = no note, used by every lifecycle flow). The copy is the pure
   `invoiceEmailBody` (the harbormaster's note first, then the lines, the total due and how to
-  pay). A void invoice is refused (`ErrInvoiceVoid` → 409). **A holder with no password**
+  pay). **The button opens the PERMIT page when the invoice is for a permit** (`invoicePayPath`:
+  the first line's permit, else its application, which `/permits/{id}` also resolves) — "View your
+  permit and pay", because the permit page shows the permit and takes its fee in its Cost section.
+  Only a manual invoice with no permit opens `/invoices/{id}` ("View invoice"). A void invoice is
+  refused (`ErrInvoiceVoid` → 409). **A holder with no password**
   (`memberUnclaimed`) gets "Set your password and pay" — a claim link that signs them in and
   opens the invoice — and that email is NOT tracked (single-use token), but it is recorded.
   The in-person welcome email is recorded too (kind `welcome`, with the permit and the

@@ -233,7 +233,7 @@ func (s *Service) memberUnclaimed(ctx context.Context, tenantID, membershipID uu
 
 // sendWelcome is the ONE email a customer signed up in person gets: what the harbormaster just
 // did for them (the permit, and how the fee stands), and a button to set their password. The
-// button opens their invoice when a fee is waiting, else their permit, signed in. NOT tracked:
+// button opens their permit, signed in; the permit page also takes the fee. NOT tracked:
 // the link carries a single-use token, and click-tracking would let inbox scanners spend it.
 // Best-effort, after the commits.
 func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to, typeName string, res IssueResult, method string) {
@@ -246,9 +246,8 @@ func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to,
 	if res.PermitNumber == "" {
 		next = "/permits/" + res.PermitID.String()
 	}
-	if res.Payment == "invoice" && res.InvoiceID != nil {
-		next = "/invoices/" + res.InvoiceID.String()
-	}
+	// The permit page shows the permit and takes its fee (its Cost section), so the button opens
+	// it whether or not a fee is waiting.
 	var btn *email.Button
 	if s.claimLink != nil {
 		if link, err := s.claimLink(ctx, host, to, next); err == nil && link != "" {

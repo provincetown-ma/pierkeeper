@@ -3,6 +3,10 @@ package applications
 import (
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 )
 
 func TestNextPermitNumber(t *testing.T) {
@@ -42,7 +46,7 @@ func TestWelcomeLines(t *testing.T) {
 
 func TestInvoiceEmailBody(t *testing.T) {
 	lines := []invoiceEmailLine{{"Winter storage", 30000}}
-	b := invoiceEmailBody("2026-0007", "Provincetown", lines, 30000, true, "  Due in May. ", false)
+	b := invoiceEmailBody("2026-0007", "Provincetown", lines, 30000, true, "  Due in May. ", false, false)
 	if b[0] != "Invoice 2026-0007 from Provincetown." || b[1] != "A note from the harbormaster: Due in May." {
 		t.Fatalf("note goes first, trimmed: %q", b)
 	}
@@ -50,15 +54,15 @@ func TestInvoiceEmailBody(t *testing.T) {
 		t.Fatalf("total and how to pay: %q", b)
 	}
 	// No note: no note line.
-	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, false, "", false); strings.Contains(strings.Join(b, "\n"), "note") {
+	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, false, "", false, false); strings.Contains(strings.Join(b, "\n"), "note") {
 		t.Fatalf("empty note shows: %q", b)
 	}
 	// Unclaimed: told to set a password to pay online.
-	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, true, "", true); !strings.Contains(strings.Join(b, "\n"), "set your password") {
+	if b := invoiceEmailBody("2026-0007", "P", lines, 30000, true, "", true, false); !strings.Contains(strings.Join(b, "\n"), "set your password") {
 		t.Fatalf("unclaimed copy: %q", b)
 	}
 	// Settled.
-	if b := invoiceEmailBody("2026-0007", "P", lines, 0, true, "", false); b[len(b)-1] != "This invoice is settled — no payment is due." {
+	if b := invoiceEmailBody("2026-0007", "P", lines, 0, true, "", false, false); b[len(b)-1] != "This invoice is settled — no payment is due." {
 		t.Fatalf("settled: %q", b)
 	}
 }
@@ -76,5 +80,23 @@ func TestGrantedWithFeeBody(t *testing.T) {
 	}
 	if b := strings.Join(grantedWithFeeBody("Kayak Rack", "2026-0006", lines, 12000, false, false), "\n"); strings.Contains(b, "online") {
 		t.Fatalf("no card payments: no online line:\n%s", b)
+	}
+}
+
+func TestInvoicePayPath(t *testing.T) {
+	inv := uuid.New()
+	permit, app := uuid.New(), uuid.New()
+	if got := invoicePayPath(inv, []billing.Charge{{ApplicationID: &app}, {PermitID: &permit}}); got != "/permits/"+permit.String() {
+		t.Fatalf("a permit's line wins: %s", got)
+	}
+	if got := invoicePayPath(inv, []billing.Charge{{ApplicationID: &app}}); got != "/permits/"+app.String() {
+		t.Fatalf("an application's fee opens its record: %s", got)
+	}
+	if got := invoicePayPath(inv, []billing.Charge{{}}); got != "/invoices/"+inv.String() {
+		t.Fatalf("a manual invoice opens the invoice: %s", got)
+	}
+	b := strings.Join(invoiceEmailBody("2026-0007", "P", []invoiceEmailLine{{"Kayak", 100}}, 100, true, "", false, true), "\n")
+	if !strings.Contains(b, "Your permit and its fee are on the same page") {
+		t.Fatalf("a permit's invoice says where to pay: %s", b)
 	}
 }

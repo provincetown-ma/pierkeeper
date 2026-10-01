@@ -164,4 +164,12 @@ func TestInvoiceSendE2E(t *testing.T) {
 	if last.Track || !strings.Contains(last.TextBody, "Set your password and pay") || !strings.Contains(last.TextBody, "/set-password") {
 		t.Fatalf("an unclaimed holder's invoice email: track=%v %s", last.Track, last.TextBody)
 	}
+	// An invoice for a permit opens the permit page, where the fee is paid.
+	if !strings.Contains(last.TextBody, "next=%2Fpermits%2F") {
+		t.Fatalf("a permit's invoice email opens the permit: %s", last.TextBody)
+	}
+	// So does the welcome email.
+	if !strings.Contains(w[0].TextBody, "next=%2Fpermits%2F") {
+		t.Fatalf("the welcome email opens the permit: %s", w[0].TextBody)
+	}
 }

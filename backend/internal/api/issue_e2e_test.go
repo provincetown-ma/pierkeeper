@@ -144,14 +144,15 @@ func TestIssuePermitE2E(t *testing.T) {
 		t.Fatalf("invoiced: %q", st)
 	}
 
-	// --- a new customer invoiced to pay on their phone: the welcome link opens the invoice ---
+	// --- a new customer invoiced to pay on their phone: the welcome link opens the permit,
+	// whose page takes the fee ---
 	phone := issue(obj("email", "phonepay@x.test", "name", "Pat Phone", "permitTypeId", pt.ID, "permitNumber", "IP-5", "payment", "invoice"))
 	if phone.Payment != "invoice" || invoiceStatus(*phone.InvoiceId) != "open" {
 		t.Fatalf("invoiced new customer: %+v", phone)
 	}
 	pm := e.mail.to("phonepay@x.test")
-	if len(pm) != 1 || !strings.Contains(pm[0].TextBody, "fee is due") || !strings.Contains(pm[0].TextBody, "next=%2Finvoices%2F"+*phone.InvoiceId) {
-		t.Fatalf("the welcome email sends a new customer to pay their invoice: %+v", pm)
+	if len(pm) != 1 || !strings.Contains(pm[0].TextBody, "fee is due") || !strings.Contains(pm[0].TextBody, "next=%2Fpermits%2FIP-5") {
+		t.Fatalf("the welcome email sends a new customer to their permit to pay: %+v", pm)
 	}
 
 	// --- waived ---

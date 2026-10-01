@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
 )
@@ -180,12 +181,24 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 		}
 	}
 	unclaimed, _ := s.memberUnclaimed(ctx, tenantID, inv.HolderUserID)
-	body := invoiceEmailBody(inv.Reference, brand.Name, lines, inv.BalanceCents, s.acceptsCards(ctx, tenantID), note, unclaimed)
+	// An invoice for a permit (or an application) opens the permit page: the person sees the
+	// permit and pays its fee in one place (its Cost section). A manual invoice with no permit
+	// opens the invoice page.
+	path := invoicePayPath(inv.ID, inv.Charges)
+	onPermit := !strings.HasPrefix(path, "/invoices/")
+	body := invoiceEmailBody(inv.Reference, brand.Name, lines, inv.BalanceCents, s.acceptsCards(ctx, tenantID), note, unclaimed, onPermit)
 
-	btn := &email.Button{Text: "View invoice", URL: s.invoiceLink(host, inv.ID)}
+	label := "View invoice"
+	if onPermit {
+		label = "View your permit"
+		if inv.BalanceCents > 0 {
+			label = "View your permit and pay"
+		}
+	}
+	btn := &email.Button{Text: label, URL: strings.TrimSuffix(s.resetLink(host), "/reset") + path}
 	track := true
 	if unclaimed && s.claimLink != nil {
-		if link, e := s.claimLink(ctx, host, inv.HolderEmail, "/invoices/"+inv.ID.String()); e == nil && link != "" {
+		if link, e := s.claimLink(ctx, host, inv.HolderEmail, path); e == nil && link != "" {
 			label := "Set your password to view it"
 			if inv.BalanceCents > 0 {
 				label = "Set your password and pay"
@@ -208,6 +221,22 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 	return nil
 }
 
+// invoicePayPath is where an invoice email's button goes: the permit page of the first line's
+// permit, else of its application (the page resolves an application id too), else the invoice.
+func invoicePayPath(invoiceID uuid.UUID, charges []billing.Charge) string {
+	for _, c := range charges {
+		if c.PermitID != nil {
+			return "/permits/" + c.PermitID.String()
+		}
+	}
+	for _, c := range charges {
+		if c.ApplicationID != nil {
+			return "/permits/" + c.ApplicationID.String()
+		}
+	}
+	return "/invoices/" + invoiceID.String()
+}
+
 type invoiceEmailLine struct {
 	Description string
 	AmountCents int
@@ -216,7 +245,7 @@ type invoiceEmailLine struct {
 // invoiceEmailBody is the invoice email's text. Pure, so what it says is checkable: the note
 // first (the harbormaster's own words), then the lines, the total due and how to pay — or,
 // when nothing is due, that the invoice is settled.
-func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceCents int, acceptsCards bool, note string, unclaimed bool) []string {
+func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceCents int, acceptsCards bool, note string, unclaimed, onPermit bool) []string {
 	body := []string{fmt.Sprintf("Invoice %s from %s.", reference, town)}
 	if n := strings.TrimSpace(note); n != "" {
 		body = append(body, "A note from the harbormaster: "+n)
@@ -230,10 +259,15 @@ func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceC
 		// there was no online payment and still said cheque-or-cash only, months after card
 		// payment went live — so boaters were told to post a cheque for an invoice they
 		// could have paid in a minute from the button below.
-		if unclaimed && acceptsCards {
-			body = append(body, "To pay online, set your password with the button below. It opens this invoice, and the link works once.",
-				"You can also pay by check or cash at the harbormaster's office.")
-		} else {
+		const office = "You can also pay by check or cash at the harbormaster's office."
+		switch {
+		case unclaimed && acceptsCards && onPermit:
+			body = append(body, "To pay online, set your password with the button below. It opens your permit, where you can pay its fee. The link works once.", office)
+		case unclaimed && acceptsCards:
+			body = append(body, "To pay online, set your password with the button below. It opens this invoice, and the link works once.", office)
+		case acceptsCards && onPermit:
+			body = append(body, "Your permit and its fee are on the same page: open it with the button below to pay online.", office)
+		default:
 			body = append(body, paymentInstructions(acceptsCards)...)
 		}
 	} else {
