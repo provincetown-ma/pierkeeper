@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import type { components } from "@harbor/core";
+import type { InventoryRoot } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -10,8 +10,6 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { RowLink } from "../ui/RowLink";
-
-type InventoryRoot = components["schemas"]["InventoryRoot"];
 
 // AdminInventory lists the municipality's inventory trees (a beach, a dock, a rack area). A
 // row opens the tree builder. "New inventory" asks for a name, creates the root, and opens it.
