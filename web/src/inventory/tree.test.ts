@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { buildTree, childrenOf, countsUnder, filterableTraits, pathLabel, pathTo, unitMatches, unitOpen } from "./tree";
+import { buildTree, childrenOf, countsUnder, filterableTraits, heldUnder, pathLabel, pathTo, unitMatches, unitOpen } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
   return {
@@ -93,5 +93,14 @@ describe("inventory tree helpers", () => {
     expect(both.map((d) => d.key)).toEqual(["level"]);
     expect(both[0].options).toEqual(["ground", "top", "middle"]);
     expect(filterableTraits(defs, [])).toEqual([]);
+  });
+
+  it("counts the held units at or under a node", () => {
+    const holder = { permitId: "p1", permitNumber: "K-1", name: "Ann" };
+    const held = nodes.map((n) => (n.id === "s2" ? { ...n, holder } : n));
+    expect(heldUnder(held, "beach")).toBe(1);
+    expect(heldUnder(held, "r1")).toBe(1);
+    expect(heldUnder(held, "s2")).toBe(1);
+    expect(heldUnder(held, "r2")).toBe(0);
   });
 });

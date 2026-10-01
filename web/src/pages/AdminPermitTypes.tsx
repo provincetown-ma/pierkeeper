@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { components } from "@harbor/core";
+import type { components, InventoryRoot, InventoryTree } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../auth/csrf";
@@ -16,6 +16,7 @@ import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor } from "../map/PermitMapEditor";
+import { InventoryTreePicker } from "../inventory/InventoryTreePicker";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
 
@@ -66,9 +67,11 @@ type Draft = {
   renewable: boolean;
   renewalGraceDays: string;
   fields: Field[];
-  // The inventory nodes an inventory type sells from. Saved unchanged until the node
-  // picker arrives (inventory slice, Task 8).
+  // The inventory nodes an inventory type sells from (each sells every unit under it).
   inventoryNodeIds: string[];
+  // The nodes the type sold from when it was opened. The picker warns when one of them
+  // is unchecked while permits hold units under it.
+  savedInventoryNodeIds: string[];
 };
 
 // Months <-> the (number, unit) UI pair: prefer whole years when the months divide evenly.
@@ -84,6 +87,11 @@ function intervalToMonths(value: string, unit: IntervalUnit): number {
 
 const FIELD_TYPES: FieldType[] = ["text", "number", "date", "select", "boolean", "document"];
 const REQUIREMENT_OPTIONS: [Requirement, string][] = [["optional","Optional"],["required_to_submit","Required to submit"],["required_to_approve","Required to approve"]];
+const SPATIAL_OPTIONS: [SpatialMode, string][] = [
+  ["none", "Anywhere in town"],
+  ["area", "One designated area"],
+  ["inventory", "Places from inventory"],
+];
 const waitlistLabel = (m: WaitlistMode) =>
   m === "always" ? "waitlist: always" : m === "when_full" ? "waitlist: when full" : "no waitlist";
 
@@ -94,7 +102,7 @@ function blankDraft(): Draft {
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
     expirationMode: "billing_period", expirationInterval: "1", expirationIntervalUnit: "years", renewable: false, renewalGraceDays: "0",
-    fields: [], inventoryNodeIds: [],
+    fields: [], inventoryNodeIds: [], savedInventoryNodeIds: [],
   };
 }
 
@@ -119,6 +127,7 @@ function toDraft(p: PermitType): Draft {
     renewalGraceDays: (p.renewalGraceDays ?? 0).toString(),
     fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, requirement: (f.requirement ?? "optional") as Requirement, options: f.options ?? [], config: f.config, hmAssigned: !!f.hmAssigned })),
     inventoryNodeIds: p.inventoryNodeIds ?? [],
+    savedInventoryNodeIds: p.inventoryNodeIds ?? [],
   };
 }
 
@@ -131,6 +140,9 @@ export default function AdminPermitTypes() {
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [center, setCenter] = useState({ lng: -70.5, lat: 42.3, zoom: 13 });
+  // Every inventory tree, loaded the first time an inventory type is open (null = not yet).
+  const [trees, setTrees] = useState<InventoryTree[] | null>(null);
+  const [treesFailed, setTreesFailed] = useState(false);
   const flash = useFlash();
   const fe = useFormErrors();
   usePageTitle(draft?.name || "Permit types");
@@ -160,6 +172,34 @@ export default function AdminPermitTypes() {
       if (s?.centerLng != null && s?.centerLat != null) setCenter({ lng: s.centerLng, lat: s.centerLat, zoom: s.defaultZoom ?? 13 });
     });
   }, [load]);
+
+  // Load every inventory tree once, when the builder first shows the inventory mode.
+  const sellsFromInventory = draft?.spatialMode === "inventory";
+  useEffect(() => {
+    if (!sellsFromInventory || trees !== null) return;
+    let cancelled = false;
+    void (async () => {
+      const { data: roots, response } = await api.GET("/admin/inventory");
+      if (!response.ok || !roots) {
+        if (!cancelled) setTreesFailed(true);
+        return;
+      }
+      const loaded = await Promise.all(
+        (roots as InventoryRoot[]).map((r) =>
+          api.GET("/admin/inventory/{rootId}", { params: { path: { rootId: r.id } } }).then(({ data }) => data),
+        ),
+      );
+      if (cancelled) return;
+      if (loaded.some((t) => !t)) {
+        setTreesFailed(true);
+        return;
+      }
+      setTrees(loaded as InventoryTree[]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sellsFromInventory, trees]);
 
   // URL-driven selection: open the type named in /admin/permit-types/:slug.
   // No slug → the builder stays closed unless the user clicks "New".
@@ -310,7 +350,7 @@ export default function AdminPermitTypes() {
     }
     const waitlistMode: WaitlistMode = draft.waitlistEnabled ? draft.waitlistMode : "none";
     if (waitlistMode === "when_full" && capacityMode === "unlimited") {
-      flash.error("Choose a capacity (fixed number or spots) to use 'only when full'.");
+      flash.error("Choose a capacity (fixed number or one per place) to use 'only when full'.");
       return;
     }
     const body: PermitTypeInput = {
@@ -403,7 +443,7 @@ export default function AdminPermitTypes() {
   return (
     <PageShell
       title="Permit types"
-      subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional spot on the map."
+      subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional place on the map or in the inventory."
       maxWidth="max-w-3xl"
     >
         {!draft && (
@@ -432,7 +472,9 @@ export default function AdminPermitTypes() {
                     </div>
                     <div className="text-xs text-slate-400">
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
-                      {p.spatialMode === "inventory" ? " · sells from inventory" : p.spatialMode === "area" ? " · mapped area" : ""}
+                      {p.spatialMode === "inventory"
+                        ? ` · sells from ${p.inventoryNodeIds.length} place group${p.inventoryNodeIds.length === 1 ? "" : "s"}`
+                        : p.spatialMode === "area" ? " · mapped area" : ""}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
                       <span className="font-medium text-slate-600">
@@ -649,7 +691,7 @@ export default function AdminPermitTypes() {
                 {draft.spatialMode === "inventory" && (
                   <label className="flex items-center gap-2">
                     <input type="radio" name="capacityMode" checked={draft.capacityMode === "inventory"} onChange={() => up({ capacityMode: "inventory" })} />
-                    Limited to spots created
+                    One per place
                   </label>
                 )}
               </div>
@@ -674,7 +716,7 @@ export default function AdminPermitTypes() {
                       </label>
                     </div>
                     {draft.waitlistMode === "when_full" && draft.capacityMode === "unlimited" && (
-                      <span className="block text-xs text-amber-700 mt-1">Choose a capacity (fixed number or spots) to use "only when full".</span>
+                      <span className="block text-xs text-amber-700 mt-1">Choose a capacity (fixed number or one per place) to use "only when full".</span>
                     )}
                   </div>
 
@@ -775,20 +817,48 @@ export default function AdminPermitTypes() {
                   Built-in mooring permit — moorings are placed on the harbor map (Manage harbor → moorings).
                   The location mode can't be changed.
                 </p>
-              ) : draft.spatialMode === "inventory" ? (
-                <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-                  Sells places from inventory.
-                </p>
               ) : (
               <>
-              <div className="flex gap-4 text-sm mb-3">
-                {(["none", "area"] as SpatialMode[]).map((m) => (
+              <div className="flex flex-wrap gap-4 text-sm mb-3">
+                {SPATIAL_OPTIONS.map(([m, label]) => (
                   <label key={m} className="flex items-center gap-1">
-                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, capacityMode: draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
-                    {m === "none" ? "Anywhere in town" : "One designated area"}
+                    <input
+                      type="radio"
+                      name="spatialMode"
+                      checked={draft.spatialMode === m}
+                      onChange={() => {
+                        fe.clearField("inventoryNodeIds");
+                        // Inventory starts at "one per place"; leaving it drops that capacity.
+                        const capacityMode: CapacityMode =
+                          m === "inventory"
+                            ? draft.capacityMode === "unlimited" ? "inventory" : draft.capacityMode
+                            : draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode;
+                        up({ spatialMode: m, areaGeom: null, capacityMode });
+                      }}
+                    />
+                    {label}
                   </label>
                 ))}
               </div>
+              {draft.spatialMode === "inventory" && (
+                trees ? (
+                  <>
+                    <InventoryTreePicker
+                      id="pt-inventoryNodeIds"
+                      trees={trees}
+                      selected={draft.inventoryNodeIds}
+                      savedIds={draft.savedInventoryNodeIds}
+                      error={fe.errors.inventoryNodeIds}
+                      onChange={(ids) => { fe.clearField("inventoryNodeIds"); up({ inventoryNodeIds: ids }); }}
+                    />
+                    <FieldError msg={fe.errors.inventoryNodeIds} />
+                  </>
+                ) : treesFailed ? (
+                  <p className="text-sm text-red-600">Couldn't load the inventory. Reload the page to try again.</p>
+                ) : (
+                  <p className="text-sm text-slate-500">Loading the inventory…</p>
+                )
+              )}
               {draft.spatialMode === "area" && (
                 <PermitMapEditor
                   key={`${draft.spatialMode}:${draft.id ?? "new"}`}

@@ -45,6 +45,28 @@ const glHandlers = [
   }),
 ];
 
+// One inventory tree: Town Beach > Rack 1 > Slot 1 (held) + Slot 2 (open).
+const invNode = (p: Record<string, unknown>) => ({
+  parentId: null, rootId: "beach", kind: "unit", position: 0, active: true, traits: {},
+  openCount: 0, totalCount: 0, ...p,
+});
+const beachTree = {
+  root: invNode({ id: "beach", kind: "group", name: "Town Beach", openCount: 1, totalCount: 2 }),
+  traitDefs: [],
+  linkedTypes: [],
+  nodes: [
+    invNode({ id: "beach", kind: "group", name: "Town Beach", openCount: 1, totalCount: 2 }),
+    invNode({ id: "r1", parentId: "beach", kind: "group", name: "Rack 1", openCount: 1, totalCount: 2 }),
+    invNode({ id: "s1", parentId: "r1", name: "Slot 1", status: "taken", holder: { permitId: "p1", permitNumber: "K-1", name: "Ann Holder" } }),
+    invNode({ id: "s2", parentId: "r1", name: "Slot 2", status: "open", openCount: 1, totalCount: 1 }),
+  ],
+};
+const inventoryHandlers = [
+  http.get("*/api/v1/admin/inventory", () =>
+    HttpResponse.json([{ id: "beach", name: "Town Beach", active: true, openCount: 1, totalCount: 2 }])),
+  http.get("*/api/v1/admin/inventory/beach", () => HttpResponse.json(beachTree)),
+];
+
 // Mount both the list and detail routes so cross-route navigation (row-click open,
 // save → return-to-list) works in a single render.
 const detailRoutes = [
@@ -85,9 +107,74 @@ describe("AdminPermitTypes", () => {
     expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Kayak rack");
   });
 
-  it("shows an inventory type's note and saves its inventory links unchanged", async () => {
-    const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["node-1", "node-2"] };
-    let put: { spatialMode?: string; inventoryNodeIds?: string[]; capacityMode?: string } | undefined;
+  it("lists an inventory type with its place-group count", async () => {
+    const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["beach"] };
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
+      mapHandler,
+      ...glHandlers,
+    );
+    renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    expect(await screen.findByText(/sells from 1 place group$/)).toBeInTheDocument();
+  });
+
+  it("sells a new type from a checked inventory node", async () => {
+    let posted: { spatialMode?: string; inventoryNodeIds?: string[]; capacityMode?: string } | undefined;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json(aPermitType);
+      }),
+      mapHandler,
+      ...glHandlers,
+      ...inventoryHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("radio", { name: "Places from inventory" }));
+
+    // The tree loads; the capacity offers "One per place" and starts there.
+    await user.click(await screen.findByRole("checkbox", { name: "Town Beach" }));
+    expect(screen.getByRole("radio", { name: "One per place" })).toBeChecked();
+    // A node under a checked node is sold already: it shows checked and locked.
+    expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted?.spatialMode).toBe("inventory");
+    expect(posted?.capacityMode).toBe("inventory");
+    expect(posted?.inventoryNodeIds).toEqual(["beach"]);
+  });
+
+  it("shows the server's field error when no place is checked", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json(
+          { message: "Choose at least one place from the inventory.", field: "inventoryNodeIds" },
+          { status: 400 },
+        )),
+      mapHandler,
+      ...glHandlers,
+      ...inventoryHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("radio", { name: "Places from inventory" }));
+    await screen.findByRole("checkbox", { name: "Town Beach" });
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Choose at least one place from the inventory.")).toBeInTheDocument();
+    expect(document.getElementById("pt-inventoryNodeIds")).toHaveClass("border-red-500");
+  });
+
+  it("warns that held permits stay valid when a saved node is unchecked", async () => {
+    const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["r1"] };
+    let put: { inventoryNodeIds?: string[] } | undefined;
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
       http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(rack)),
@@ -97,18 +184,24 @@ describe("AdminPermitTypes", () => {
       }),
       mapHandler,
       ...glHandlers,
+      ...inventoryHandlers,
     );
-
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
     await user.click(await screen.findByText("Kayak rack"));
-    await screen.findByRole("heading", { name: /edit permit type/i });
-    expect(screen.getByText("Sells places from inventory.")).toBeInTheDocument();
+    const r1 = await screen.findByRole("checkbox", { name: "Rack 1" });
+    expect(r1).toBeChecked();
+    expect(screen.queryByText(/stay valid|stays valid/)).toBeNull();
+
+    await user.click(r1);
+    expect(screen.getByText("Rack 1: 1 active permit stays valid; new sales stop.")).toBeInTheDocument();
+
+    // Checking the whole beach sells Rack 1 again, so the warning goes.
+    await user.click(screen.getByRole("checkbox", { name: "Town Beach" }));
+    expect(screen.queryByText(/stays valid/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
-    expect(put?.spatialMode).toBe("inventory");
-    expect(put?.capacityMode).toBe("inventory");
-    expect(put?.inventoryNodeIds).toEqual(["node-1", "node-2"]);
+    expect(put?.inventoryNodeIds).toEqual(["beach"]);
   });
 
   it("returns to the list and flashes success when a permit type saves", async () => {
