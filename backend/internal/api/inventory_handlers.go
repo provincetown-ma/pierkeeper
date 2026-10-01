@@ -355,6 +355,50 @@ func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNod
 	return DeleteInventoryNode204Response{}, nil
 }
 
+func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequestObject) (ImportInventoryResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return ImportInventory404Response{}, nil
+	}
+	if req.Body == nil {
+		return ImportInventory400JSONResponse{Message: msgNoBody.Message}, nil
+	}
+	b := req.Body
+	in := inventory.ImportInput{RootID: b.RootId, RootName: strOr(b.RootName),
+		TraitDefs: make([]inventory.TraitDefInput, 0, len(b.TraitDefs)), Units: make([]inventory.ImportUnit, 0, len(b.Units))}
+	for _, d := range b.TraitDefs {
+		td := inventory.TraitDefInput{Key: d.Key, Label: d.Label, FieldType: string(d.FieldType)}
+		if d.Options != nil {
+			td.Options = *d.Options
+		}
+		in.TraitDefs = append(in.TraitDefs, td)
+	}
+	for _, u := range b.Units {
+		iu := inventory.ImportUnit{Code: u.Code, Group: strOr(u.Group), Traits: traitsArg(u.Traits)}
+		if u.Point != nil {
+			iu.Point = *u.Point
+		}
+		in.Units = append(in.Units, iu)
+	}
+	res, err := s.inventory.Import(ctx, tid, inventoryActor(ctx), in)
+	var ie *inventory.ImportError
+	if errors.As(err, &ie) {
+		rows := make([]InventoryImportRowError, 0, len(ie.Rows))
+		for _, r := range ie.Rows {
+			rows = append(rows, InventoryImportRowError{Index: r.Index, Code: r.Code, Field: r.Field, Message: r.Message})
+		}
+		return ImportInventory400JSONResponse{Message: ie.Error(), RowErrors: &rows}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return ImportInventory400JSONResponse{Message: r.Message, Field: r.Field}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ImportInventory200JSONResponse{RootId: res.RootID, Created: res.Created, Updated: res.Updated,
+		GroupsCreated: res.GroupsCreated}, nil
+}
+
 // --- public --------------------------------------------------------------------------
 
 func (s *Server) ListAvailableInventory(ctx context.Context, req ListAvailableInventoryRequestObject) (ListAvailableInventoryResponseObject, error) {

@@ -249,3 +249,42 @@ SELECT ARRAY(
   FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path)
   WHERE n.id = sqlc.arg(id)
   ORDER BY array_position(n.path, a.id))::text[] AS labels;
+
+-- ---------------------------------------------------------------------------------------
+-- The spreadsheet import (internal/inventory/import.go). It writes up to 5000 units in one
+-- request, so it reads and writes them in sets, not one by one.
+
+-- name: ListInventoryNodesByCodes :many
+-- The nodes of this municipality that use one of the codes (any root).
+SELECT id, root_id, parent_id, kind, code FROM inventory_nodes
+WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]);
+
+-- name: InsertInventoryUnits :execrows
+-- Adds many units in one statement; the arrays are parallel, one element per unit. Each unit
+-- goes under its parent (a group or the root): its root and path come from the parent.
+-- name = code. An empty geoms[i] = no point.
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, position, active, geom, traits)
+SELECT v.id, sqlc.arg(tenant_id)::uuid, v.parent_id, p.root_id, p.path || v.id, 'unit', v.code, v.code,
+       v.position, true, ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(v.geom, '')), 4326), v.traits::jsonb
+FROM (SELECT (sqlc.arg(ids)::uuid[])[i] AS id, (sqlc.arg(parent_ids)::uuid[])[i] AS parent_id,
+             (sqlc.arg(codes)::text[])[i] AS code, (sqlc.arg(positions)::int[])[i] AS position,
+             (sqlc.arg(geoms)::text[])[i] AS geom, (sqlc.arg(traits)::text[])[i] AS traits
+      FROM generate_series(1, cardinality(sqlc.arg(ids)::uuid[])) AS i) AS v
+JOIN inventory_nodes p ON p.id = v.parent_id;
+
+-- name: UpdateInventoryUnits :execrows
+-- Updates many units (no children) in one statement; the arrays are parallel. It sets the
+-- traits, the point (an empty geoms[i] keeps it) and the parent. A unit that changes parent gets
+-- the parent's path and positions[i]; positions[i] -1 keeps its position.
+UPDATE inventory_nodes n SET
+  traits    = v.traits::jsonb,
+  geom      = CASE WHEN v.geom <> '' THEN ST_SetSRID(ST_GeomFromGeoJSON(v.geom), 4326) ELSE n.geom END,
+  parent_id = v.parent_id,
+  path      = p.path || n.id,
+  position  = CASE WHEN v.position >= 0 THEN v.position ELSE n.position END
+FROM (SELECT (sqlc.arg(ids)::uuid[])[i] AS id, (sqlc.arg(parent_ids)::uuid[])[i] AS parent_id,
+             (sqlc.arg(positions)::int[])[i] AS position, (sqlc.arg(geoms)::text[])[i] AS geom,
+             (sqlc.arg(traits)::text[])[i] AS traits
+      FROM generate_series(1, cardinality(sqlc.arg(ids)::uuid[])) AS i) AS v
+JOIN inventory_nodes p ON p.id = v.parent_id
+WHERE n.id = v.id AND n.kind = 'unit';

@@ -2909,6 +2909,62 @@ type InventoryHolder struct {
 	PermitNumber string              `json:"permitNumber"`
 }
 
+// InventoryImportError An ErrorResponse plus the row problems (at most 100). Nothing was written.
+type InventoryImportError struct {
+	// Field the input that caused it, when identifiable
+	Field     *string                    `json:"field,omitempty"`
+	Message   string                     `json:"message"`
+	RowErrors *[]InventoryImportRowError `json:"rowErrors,omitempty"`
+}
+
+// InventoryImportRequest Exactly one of rootId (an existing tree) and rootName (a new tree). At most 5000 units.
+type InventoryImportRequest struct {
+	RootId   *openapi_types.UUID `json:"rootId,omitempty"`
+	RootName *string             `json:"rootName,omitempty"`
+
+	// TraitDefs merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended
+	TraitDefs []InventoryTraitDefInput `json:"traitDefs"`
+	Units     []InventoryImportUnit    `json:"units"`
+}
+
+// InventoryImportResult defines model for InventoryImportResult.
+type InventoryImportResult struct {
+	// Created new units
+	Created       int                `json:"created"`
+	GroupsCreated int                `json:"groupsCreated"`
+	RootId        openapi_types.UUID `json:"rootId"`
+
+	// Updated units found by code and updated
+	Updated int `json:"updated"`
+}
+
+// InventoryImportRowError A problem with one unit of the request.
+type InventoryImportRowError struct {
+	Code string `json:"code"`
+
+	// Field code | group | traits | point
+	Field string `json:"field"`
+
+	// Index the unit's index in units (from 0)
+	Index   int    `json:"index"`
+	Message string `json:"message"`
+}
+
+// InventoryImportUnit One unit of an import. The code finds the unit; a new code creates it.
+type InventoryImportUnit struct {
+	// Code the town's code (trimmed, at most 50 characters)
+	Code string `json:"code"`
+
+	// Group the group under the root (found or created by its trimmed name); omit to put a new unit straight under the root
+	Group *string `json:"group,omitempty"`
+
+	// Point [lng, lat]
+	Point *[]float64 `json:"point,omitempty"`
+
+	// Traits values keyed by trait key; empty values are ignored
+	Traits *map[string]interface{} `json:"traits,omitempty"`
+}
+
 // InventoryLinkedType A permit type that sells from a node (and everything under it).
 type InventoryLinkedType struct {
 	NodeId         openapi_types.UUID `json:"nodeId"`
@@ -4628,6 +4684,9 @@ type UpdateHarborJSONRequestBody = HarborUpdate
 // CreateInventoryRootJSONRequestBody defines body for CreateInventoryRoot for application/json ContentType.
 type CreateInventoryRootJSONRequestBody CreateInventoryRootJSONBody
 
+// ImportInventoryJSONRequestBody defines body for ImportInventory for application/json ContentType.
+type ImportInventoryJSONRequestBody = InventoryImportRequest
+
 // CreateInventoryNodeJSONRequestBody defines body for CreateInventoryNode for application/json ContentType.
 type CreateInventoryNodeJSONRequestBody = InventoryNodeInput
 
@@ -4915,6 +4974,9 @@ type ServerInterface interface {
 	// Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(w http.ResponseWriter, r *http.Request)
+	// Load places from a spreadsheet into one inventory tree, all or nothing (admin)
+	// (POST /admin/inventory/import)
+	ImportInventory(w http.ResponseWriter, r *http.Request)
 	// Add a group or a unit under a group (admin)
 	// (POST /admin/inventory/nodes)
 	CreateInventoryNode(w http.ResponseWriter, r *http.Request)
@@ -5582,6 +5644,12 @@ func (_ Unimplemented) ListInventoryRoots(w http.ResponseWriter, r *http.Request
 // Start a new inventory tree (admin)
 // (POST /admin/inventory)
 func (_ Unimplemented) CreateInventoryRoot(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Load places from a spreadsheet into one inventory tree, all or nothing (admin)
+// (POST /admin/inventory/import)
+func (_ Unimplemented) ImportInventory(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7268,6 +7336,20 @@ func (siw *ServerInterfaceWrapper) CreateInventoryRoot(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateInventoryRoot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportInventory operation middleware
+func (siw *ServerInterfaceWrapper) ImportInventory(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportInventory(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10643,6 +10725,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/inventory", wrapper.CreateInventoryRoot)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/import", wrapper.ImportInventory)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/inventory/nodes", wrapper.CreateInventoryNode)
 	})
 	r.Group(func(r chi.Router) {
@@ -12841,6 +12926,66 @@ type CreateInventoryRoot404Response struct {
 }
 
 func (response CreateInventoryRoot404Response) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ImportInventoryRequestObject struct {
+	Body *ImportInventoryJSONRequestBody
+}
+
+type ImportInventoryResponseObject interface {
+	VisitImportInventoryResponse(w http.ResponseWriter) error
+}
+
+type ImportInventory200JSONResponse InventoryImportResult
+
+func (response ImportInventory200JSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportInventory400JSONResponse InventoryImportError
+
+func (response ImportInventory400JSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportInventory401Response struct {
+}
+
+func (response ImportInventory401Response) VisitImportInventoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ImportInventory403Response struct {
+}
+
+func (response ImportInventory403Response) VisitImportInventoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ImportInventory404Response struct {
+}
+
+func (response ImportInventory404Response) VisitImportInventoryResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -18936,6 +19081,9 @@ type StrictServerInterface interface {
 	// Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(ctx context.Context, request CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error)
+	// Load places from a spreadsheet into one inventory tree, all or nothing (admin)
+	// (POST /admin/inventory/import)
+	ImportInventory(ctx context.Context, request ImportInventoryRequestObject) (ImportInventoryResponseObject, error)
 	// Add a group or a unit under a group (admin)
 	// (POST /admin/inventory/nodes)
 	CreateInventoryNode(ctx context.Context, request CreateInventoryNodeRequestObject) (CreateInventoryNodeResponseObject, error)
@@ -20533,6 +20681,37 @@ func (sh *strictHandler) CreateInventoryRoot(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateInventoryRootResponseObject); ok {
 		if err := validResponse.VisitCreateInventoryRootResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportInventory operation middleware
+func (sh *strictHandler) ImportInventory(w http.ResponseWriter, r *http.Request) {
+	var request ImportInventoryRequestObject
+
+	var body ImportInventoryJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ImportInventory(ctx, request.(ImportInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportInventoryResponseObject); ok {
+		if err := validResponse.VisitImportInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

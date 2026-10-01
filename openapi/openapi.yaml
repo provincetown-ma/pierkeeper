@@ -1945,6 +1945,23 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
+  /admin/inventory/import:
+    post:
+      operationId: importInventory
+      summary: Load places from a spreadsheet into one inventory tree, all or nothing (admin)
+      description: >-
+        The web parses the spreadsheet and sends only the place columns. The server finds or
+        creates each group by name under the root and finds each unit by its code in the
+        municipality: a new code creates a unit (name = code), a known code under the same root
+        updates its traits, point and group. Any row problem refuses the whole import (400 with
+        rowErrors) and writes nothing.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryImportRequest" } } } }
+      responses:
+        "200": { description: what the import did, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryImportResult" } } } }
+        "400": { description: invalid input or row problems (nothing written), content: { application/json: { schema: { $ref: "#/components/schemas/InventoryImportError" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
   /admin/inventory/{rootId}:
     get:
       operationId: getInventoryTree
@@ -2796,6 +2813,49 @@ components:
         codeStart: { type: string, description: "optional: the first code, digits only" }
         traits: { type: object, additionalProperties: true }
         rows: { type: array, items: { $ref: "#/components/schemas/InventoryBulkRow" } }
+    InventoryImportUnit:
+      type: object
+      description: One unit of an import. The code finds the unit; a new code creates it.
+      required: [code]
+      properties:
+        code: { type: string, description: "the town's code (trimmed, at most 50 characters)" }
+        group: { type: string, description: "the group under the root (found or created by its trimmed name); omit to put a new unit straight under the root" }
+        traits: { type: object, additionalProperties: true, description: "values keyed by trait key; empty values are ignored" }
+        point: { type: array, items: { type: number, format: double }, minItems: 2, maxItems: 2, description: "[lng, lat]" }
+    InventoryImportRequest:
+      type: object
+      description: Exactly one of rootId (an existing tree) and rootName (a new tree). At most 5000 units.
+      required: [traitDefs, units]
+      properties:
+        rootId: { type: string, format: uuid }
+        rootName: { type: string }
+        traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDefInput" }, description: "merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended" }
+        units: { type: array, items: { $ref: "#/components/schemas/InventoryImportUnit" } }
+    InventoryImportResult:
+      type: object
+      required: [rootId, created, updated, groupsCreated]
+      properties:
+        rootId: { type: string, format: uuid }
+        created: { type: integer, description: "new units" }
+        updated: { type: integer, description: "units found by code and updated" }
+        groupsCreated: { type: integer }
+    InventoryImportRowError:
+      type: object
+      description: A problem with one unit of the request.
+      required: [index, code, field, message]
+      properties:
+        index: { type: integer, description: "the unit's index in units (from 0)" }
+        code: { type: string }
+        field: { type: string, description: "code | group | traits | point" }
+        message: { type: string }
+    InventoryImportError:
+      type: object
+      description: An ErrorResponse plus the row problems (at most 100). Nothing was written.
+      required: [message]
+      properties:
+        message: { type: string }
+        field: { type: string, description: "the input that caused it, when identifiable" }
+        rowErrors: { type: array, items: { $ref: "#/components/schemas/InventoryImportRowError" } }
     InventoryNodeUpdate:
       type: object
       description: Every field is optional; a missing field stays as it is. parentId moves the node and its subtree.

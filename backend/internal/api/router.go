@@ -219,6 +219,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/permit-types/{id}/offer-next", si.OfferNextWaitlisted)
 			r.Get("/admin/inventory", si.ListInventoryRoots)
 			r.Post("/admin/inventory", si.CreateInventoryRoot)
+			r.Post("/admin/inventory/import", si.ImportInventory)
 			r.Get("/admin/inventory/{rootId}", si.GetInventoryTree)
 			r.Put("/admin/inventory/{rootId}/traits", si.SaveInventoryTraits)
 			r.Post("/admin/inventory/nodes", si.CreateInventoryNode)

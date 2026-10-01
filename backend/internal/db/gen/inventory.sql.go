@@ -248,6 +248,46 @@ func (q *Queries) InsertInventoryTraitDef(ctx context.Context, arg InsertInvento
 	return err
 }
 
+const insertInventoryUnits = `-- name: InsertInventoryUnits :execrows
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, position, active, geom, traits)
+SELECT v.id, $1::uuid, v.parent_id, p.root_id, p.path || v.id, 'unit', v.code, v.code,
+       v.position, true, ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(v.geom, '')), 4326), v.traits::jsonb
+FROM (SELECT ($2::uuid[])[i] AS id, ($3::uuid[])[i] AS parent_id,
+             ($4::text[])[i] AS code, ($5::int[])[i] AS position,
+             ($6::text[])[i] AS geom, ($7::text[])[i] AS traits
+      FROM generate_series(1, cardinality($2::uuid[])) AS i) AS v
+JOIN inventory_nodes p ON p.id = v.parent_id
+`
+
+type InsertInventoryUnitsParams struct {
+	TenantID  uuid.UUID   `json:"tenant_id"`
+	Ids       []uuid.UUID `json:"ids"`
+	ParentIds []uuid.UUID `json:"parent_ids"`
+	Codes     []string    `json:"codes"`
+	Positions []int32     `json:"positions"`
+	Geoms     []string    `json:"geoms"`
+	Traits    []string    `json:"traits"`
+}
+
+// Adds many units in one statement; the arrays are parallel, one element per unit. Each unit
+// goes under its parent (a group or the root): its root and path come from the parent.
+// name = code. An empty geoms[i] = no point.
+func (q *Queries) InsertInventoryUnits(ctx context.Context, arg InsertInventoryUnitsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertInventoryUnits,
+		arg.TenantID,
+		arg.Ids,
+		arg.ParentIds,
+		arg.Codes,
+		arg.Positions,
+		arg.Geoms,
+		arg.Traits,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertPermitTypeInventoryLink = `-- name: InsertPermitTypeInventoryLink :exec
 INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3)
 `
@@ -436,6 +476,50 @@ func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([
 			&i.PermitNumber,
 			&i.PeriodEnd,
 			&i.HolderName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryNodesByCodes = `-- name: ListInventoryNodesByCodes :many
+
+SELECT id, root_id, parent_id, kind, code FROM inventory_nodes
+WHERE code <> '' AND code = ANY($1::text[])
+`
+
+type ListInventoryNodesByCodesRow struct {
+	ID       uuid.UUID   `json:"id"`
+	RootID   uuid.UUID   `json:"root_id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+	Kind     string      `json:"kind"`
+	Code     string      `json:"code"`
+}
+
+// ---------------------------------------------------------------------------------------
+// The spreadsheet import (internal/inventory/import.go). It writes up to 5000 units in one
+// request, so it reads and writes them in sets, not one by one.
+// The nodes of this municipality that use one of the codes (any root).
+func (q *Queries) ListInventoryNodesByCodes(ctx context.Context, codes []string) ([]ListInventoryNodesByCodesRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryNodesByCodes, codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryNodesByCodesRow
+	for rows.Next() {
+		var i ListInventoryNodesByCodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RootID,
+			&i.ParentID,
+			&i.Kind,
+			&i.Code,
 		); err != nil {
 			return nil, err
 		}
@@ -867,4 +951,44 @@ func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNo
 		arg.ID,
 	)
 	return err
+}
+
+const updateInventoryUnits = `-- name: UpdateInventoryUnits :execrows
+UPDATE inventory_nodes n SET
+  traits    = v.traits::jsonb,
+  geom      = CASE WHEN v.geom <> '' THEN ST_SetSRID(ST_GeomFromGeoJSON(v.geom), 4326) ELSE n.geom END,
+  parent_id = v.parent_id,
+  path      = p.path || n.id,
+  position  = CASE WHEN v.position >= 0 THEN v.position ELSE n.position END
+FROM (SELECT ($1::uuid[])[i] AS id, ($2::uuid[])[i] AS parent_id,
+             ($3::int[])[i] AS position, ($4::text[])[i] AS geom,
+             ($5::text[])[i] AS traits
+      FROM generate_series(1, cardinality($1::uuid[])) AS i) AS v
+JOIN inventory_nodes p ON p.id = v.parent_id
+WHERE n.id = v.id AND n.kind = 'unit'
+`
+
+type UpdateInventoryUnitsParams struct {
+	Ids       []uuid.UUID `json:"ids"`
+	ParentIds []uuid.UUID `json:"parent_ids"`
+	Positions []int32     `json:"positions"`
+	Geoms     []string    `json:"geoms"`
+	Traits    []string    `json:"traits"`
+}
+
+// Updates many units (no children) in one statement; the arrays are parallel. It sets the
+// traits, the point (an empty geoms[i] keeps it) and the parent. A unit that changes parent gets
+// the parent's path and positions[i]; positions[i] -1 keeps its position.
+func (q *Queries) UpdateInventoryUnits(ctx context.Context, arg UpdateInventoryUnitsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateInventoryUnits,
+		arg.Ids,
+		arg.ParentIds,
+		arg.Positions,
+		arg.Geoms,
+		arg.Traits,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

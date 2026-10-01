@@ -568,31 +568,12 @@ func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 // Removing a key that a unit still carries refuses with ErrTraitInUse; a schema that an
 // existing unit value does not fit refuses with a 400 that names the unit and the trait.
 func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor, rootID uuid.UUID, defs []TraitDefInput) (Tree, error) {
-	seen := map[string]bool{}
-	for i := range defs {
-		d := &defs[i]
-		d.Key, d.Label = strings.TrimSpace(d.Key), strings.TrimSpace(d.Label)
-		switch {
-		case !traitKeyRe.MatchString(d.Key):
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("The key %q must use lowercase letters, digits and \"_\" only.", d.Key))
-		case seen[d.Key]:
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("The key %q is used twice.", d.Key))
-		case d.Label == "":
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("Enter a label for the trait %q.", d.Key))
-		case utf8.RuneCountInString(d.Label) > MaxNameLen:
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("Use a label of %d characters or fewer.", MaxNameLen))
-		case !slices.Contains([]string{"text", "number", "select", "boolean"}, d.FieldType):
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("Choose a type for the trait %q.", d.Label))
-		case d.FieldType == "select" && len(d.Options) == 0:
-			return Tree{}, invalid("traitDefs", fmt.Sprintf("Add at least one choice for the trait %q.", d.Label))
-		}
-		seen[d.Key] = true
-		if d.FieldType != "select" {
-			d.Options = nil
-		}
+	seen, err := cleanTraitDefs(defs, true)
+	if err != nil {
+		return Tree{}, err
 	}
 	var out Tree
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if err := lockRoots(ctx, q, rootID); err != nil {
 			return err // ErrNotFound: not a root here
 		}
@@ -627,16 +608,8 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 				return invalid("traitDefs", msg+" Change it first.")
 			}
 		}
-		if err := q.DeleteInventoryTraitDefs(ctx, rootID); err != nil {
+		if err := writeTraitDefs(ctx, q, tid, rootID, next); err != nil {
 			return err
-		}
-		for _, d := range next {
-			opts, _ := json.Marshal(d.Options)
-			if err := q.InsertInventoryTraitDef(ctx, gen.InsertInventoryTraitDefParams{
-				TenantID: tid, RootID: rootID, Key: d.Key, Label: d.Label, FieldType: d.FieldType, Options: opts, Position: int32(d.Position),
-			}); err != nil {
-				return err
-			}
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.traits.save", map[string]any{"rootId": rootID, "traitDefs": defs}); err != nil {
 			return err
@@ -645,6 +618,52 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 		return err
 	})
 	return out, err
+}
+
+// cleanTraitDefs trims and checks trait definitions in place (keys are lowercase letters,
+// digits and "_"; with requireChoices, a select has at least one choice) and returns the set
+// of keys.
+func cleanTraitDefs(defs []TraitDefInput, requireChoices bool) (map[string]bool, error) {
+	seen := map[string]bool{}
+	for i := range defs {
+		d := &defs[i]
+		d.Key, d.Label = strings.TrimSpace(d.Key), strings.TrimSpace(d.Label)
+		switch {
+		case !traitKeyRe.MatchString(d.Key):
+			return nil, invalid("traitDefs", fmt.Sprintf("The key %q must use lowercase letters, digits and \"_\" only.", d.Key))
+		case seen[d.Key]:
+			return nil, invalid("traitDefs", fmt.Sprintf("The key %q is used twice.", d.Key))
+		case d.Label == "":
+			return nil, invalid("traitDefs", fmt.Sprintf("Enter a label for the trait %q.", d.Key))
+		case utf8.RuneCountInString(d.Label) > MaxNameLen:
+			return nil, invalid("traitDefs", fmt.Sprintf("Use a label of %d characters or fewer.", MaxNameLen))
+		case !slices.Contains([]string{"text", "number", "select", "boolean"}, d.FieldType):
+			return nil, invalid("traitDefs", fmt.Sprintf("Choose a type for the trait %q.", d.Label))
+		case requireChoices && d.FieldType == "select" && len(d.Options) == 0:
+			return nil, invalid("traitDefs", fmt.Sprintf("Add at least one choice for the trait %q.", d.Label))
+		}
+		seen[d.Key] = true
+		if d.FieldType != "select" {
+			d.Options = nil
+		}
+	}
+	return seen, nil
+}
+
+// writeTraitDefs replaces a root's trait definitions with defs, in order.
+func writeTraitDefs(ctx context.Context, q *gen.Queries, tid, rootID uuid.UUID, defs []TraitDef) error {
+	if err := q.DeleteInventoryTraitDefs(ctx, rootID); err != nil {
+		return err
+	}
+	for i, d := range defs {
+		opts, _ := json.Marshal(nonNil(d.Options))
+		if err := q.InsertInventoryTraitDef(ctx, gen.InsertInventoryTraitDefParams{
+			TenantID: tid, RootID: rootID, Key: d.Key, Label: d.Label, FieldType: d.FieldType, Options: opts, Position: int32(i),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // --- locking -------------------------------------------------------------------------

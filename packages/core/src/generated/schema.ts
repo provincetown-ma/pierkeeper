@@ -2446,6 +2446,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load places from a spreadsheet into one inventory tree, all or nothing (admin)
+         * @description The web parses the spreadsheet and sends only the place columns. The server finds or creates each group by name under the root and finds each unit by its code in the municipality: a new code creates a unit (name = code), a known code under the same root updates its traits, point and group. Any row problem refuses the whole import (400 with rowErrors) and writes nothing.
+         */
+        post: operations["importInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/{rootId}": {
         parameters: {
             query?: never;
@@ -3434,6 +3454,53 @@ export interface components {
                 [key: string]: unknown;
             };
             rows?: components["schemas"]["InventoryBulkRow"][];
+        };
+        /** @description One unit of an import. The code finds the unit; a new code creates it. */
+        InventoryImportUnit: {
+            /** @description the town's code (trimmed, at most 50 characters) */
+            code: string;
+            /** @description the group under the root (found or created by its trimmed name); omit to put a new unit straight under the root */
+            group?: string;
+            /** @description values keyed by trait key; empty values are ignored */
+            traits?: {
+                [key: string]: unknown;
+            };
+            /** @description [lng, lat] */
+            point?: number[];
+        };
+        /** @description Exactly one of rootId (an existing tree) and rootName (a new tree). At most 5000 units. */
+        InventoryImportRequest: {
+            /** Format: uuid */
+            rootId?: string;
+            rootName?: string;
+            /** @description merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended */
+            traitDefs: components["schemas"]["InventoryTraitDefInput"][];
+            units: components["schemas"]["InventoryImportUnit"][];
+        };
+        InventoryImportResult: {
+            /** Format: uuid */
+            rootId: string;
+            /** @description new units */
+            created: number;
+            /** @description units found by code and updated */
+            updated: number;
+            groupsCreated: number;
+        };
+        /** @description A problem with one unit of the request. */
+        InventoryImportRowError: {
+            /** @description the unit's index in units (from 0) */
+            index: number;
+            code: string;
+            /** @description code | group | traits | point */
+            field: string;
+            message: string;
+        };
+        /** @description An ErrorResponse plus the row problems (at most 100). Nothing was written. */
+        InventoryImportError: {
+            message: string;
+            /** @description the input that caused it, when identifiable */
+            field?: string;
+            rowErrors?: components["schemas"]["InventoryImportRowError"][];
         };
         /** @description Every field is optional; a missing field stays as it is. parentId moves the node and its subtree. */
         InventoryNodeUpdate: {
@@ -11802,6 +11869,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryImportRequest"];
+            };
+        };
+        responses: {
+            /** @description what the import did */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImportResult"];
+                };
+            };
+            /** @description invalid input or row problems (nothing written) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImportError"];
                 };
             };
             /** @description unauth */

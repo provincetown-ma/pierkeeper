@@ -2359,6 +2359,29 @@ inventory; they keep their own model (see "Geospatial / maps").
   (else 400 `field: codeStart`) and keeps its width: "0097" → "0098", "240" → "241", "99" →
   "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
   → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
+- **Spreadsheet import (`inventory/import.go`).** **`POST /admin/inventory/import`** (admin)
+  takes `InventoryImportRequest {rootId | rootName (exactly one), traitDefs, units: [{code,
+  group?, traits?, point?: [lng, lat]}]}` (≤ **5000** units; the web parses the CSV and sends
+  only these place columns). ONE `WithTenantTx`: a new root under `LockInventoryRootOrder`, an
+  existing one under its root lock. Trait defs MERGE into the root's schema (`mergeTraitDefs`: a
+  new key is added, an existing key keeps its label and type — a different type → 400 `field:
+  traitDefs` — and new select choices are appended). Each group is found by its trimmed name
+  among the root's direct child groups, else created last. Each unit is found by `code` in the
+  municipality (`ListInventoryNodesByCodes`): new → created last in its group (or straight under
+  the root when no group), `name = code`; under THIS root → traits merged (the file's non-empty
+  values win), point set when given, moved when a different group is named (no group named = it
+  stays); under ANOTHER root → a row error. Rows are written in two set statements
+  (`InsertInventoryUnits` / `UpdateInventoryUnits`, parallel arrays over `generate_series` —
+  sqlc does not take a multi-argument `unnest`); 2000 units take well under a second. A point is
+  checked in Go (`pointGeoJSON`: finite, inside lng ±180 / lat ±90), which is the same check
+  `CheckGeoJSON` makes for a Point, without a round trip per unit. **All or nothing:** any row
+  problem (no code, a code twice in the request, a code of another inventory, a bad group name,
+  a bad point, a trait value that does not fit the merged schema) → **400 `InventoryImportError`
+  = `{message, field?, rowErrors: [{index, code, field, message}]}`** (at most 100 rows listed,
+  the message counts them all), nothing written. Request-level refusals (`rootId`/`rootName`,
+  `units`, `traitDefs`) use the same body with `field`. Success → `{rootId, created, updated,
+  groupsCreated}` and one `admin_audit_log` row `inventory.import` with the counts.
+  `cleanTraitDefs`/`writeTraitDefs` (in `mutate.go`) are shared with `SaveTraitDefs`.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
   trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
@@ -2394,6 +2417,9 @@ inventory; they keep their own model (see "Geospatial / maps").
 - **Tests:** `db/migrate_inventory_test.go` (up/down, spot ids and permit links survive, RLS, the
   pre-check, the down warning), `db/migrate_inventory_codes_test.go` (0080 index, empty codes
   repeat, down), `inventory/{tree,service,service_rules,codes,codes_service}_test.go`,
+  `api/inventory_import_e2e_test.go` (import a made-up sheet, re-import updates + moves without
+  duplicates, other-root code / duplicate code / bad choice / type clash / > 5000 refusals with
+  nothing written, 2000 units, resident 403, audit), `inventory/import_test.go`,
   `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, codes + the code in
   `spotLabel`, multi-row bulk with codes, code 409, retire/delete rules, no
   holder on the public read, 403/apex 404) + `inventory_sell_e2e_test.go` (two types on
