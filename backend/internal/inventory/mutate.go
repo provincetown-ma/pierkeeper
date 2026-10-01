@@ -79,6 +79,9 @@ func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, na
 	}
 	var out Node
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if err := q.LockInventoryRootOrder(ctx, tid); err != nil {
+			return err
+		}
 		pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{})
 		if err != nil {
 			return err
@@ -220,6 +223,9 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 	}
 	var out Node
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if err := lockRootOrderIfRoot(ctx, q, tid, nodeID); err != nil {
+			return err
+		}
 		src, err := lockNode(ctx, q, nodeID)
 		if err != nil {
 			return err
@@ -305,6 +311,11 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 	}
 	var out Node
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if in.Position != nil {
+			if err := lockRootOrderIfRoot(ctx, q, tid, id); err != nil {
+				return err
+			}
+		}
 		cur, np, err := lockForUpdate(ctx, q, id, in.ParentID)
 		if err != nil {
 			return err
@@ -406,6 +417,12 @@ func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		cur, err := lockNode(ctx, q, id)
 		if err != nil {
+			return err
+		}
+		// Lock the subtree rows before the in-use check: a grant that is adding a permit on
+		// one of these units holds a key-share lock through its foreign key, so this waits
+		// for it, and the check below then sees its permit.
+		if _, err := q.LockInventorySubtree(ctx, id); err != nil {
 			return err
 		}
 		used, err := q.InventorySubtreeInUse(ctx, id)
@@ -527,8 +544,28 @@ func lockRoots(ctx context.Context, q *gen.Queries, roots ...uuid.UUID) error {
 	return nil
 }
 
+// lockRootOrderIfRoot takes the municipality's root-order lock when the node is a root. A
+// root never stops being a root (roots cannot move), so the unlocked read is safe. It runs
+// before any root row lock.
+func lockRootOrderIfRoot(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) error {
+	n, err := getNode(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if n.ParentID.Valid {
+		return nil
+	}
+	return q.LockInventoryRootOrder(ctx, tid)
+}
+
 // lockNode locks the tree that holds a node, then reads the node again. A concurrent move to
 // another tree can change the root between the read and the lock; then it tries again.
+//
+// The retry loops here and in lockForUpdate keep the locks they already hold, so a retry can
+// lock a second root out of uuid order. That is acceptable: it needs a move to another tree
+// to land between the read and the lock, which is rare, and if two transactions then wait on
+// each other, Postgres detects the deadlock and fails one of them (the caller sees an error
+// and can try again). After maxLockRetries failed tries the call returns an error.
 func lockNode(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
 	for i := 0; i < maxLockRetries; i++ {
 		n, err := getNode(ctx, q, id)
@@ -781,6 +818,10 @@ func checkSubtreeTraits(ctx context.Context, q *gen.Queries, nodeID, rootID uuid
 // coordinates. hasCRS reports an embedded crs member. normalizeGeom does the full check in
 // the database.
 func checkGeom(geojson string) (hasCRS bool, err error) {
+	_, hasCRS, err = stripCRS84(geojson)
+	if err != nil {
+		return false, err
+	}
 	var g struct {
 		Type        string          `json:"type"`
 		Coordinates json.RawMessage `json:"coordinates"`
@@ -794,7 +835,38 @@ func checkGeom(geojson string) (hasCRS bool, err error) {
 		json.Unmarshal(g.Coordinates, &coords) != nil || len(coords) == 0 {
 		return false, invalid("geom", "The shape must be a point or a polygon.")
 	}
-	return len(g.CRS) > 0 && string(g.CRS) != "null", nil
+	return hasCRS, nil
+}
+
+// crs84Names are the OGC names for lng/lat on WGS 84, which is EPSG:4326 in lng/lat order.
+var crs84Names = []string{"urn:ogc:def:crs:OGC:1.3:CRS84", "urn:ogc:def:crs:OGC::CRS84", "OGC:CRS84"}
+
+// stripCRS84 removes a crs member that names CRS84, because PostGIS does not know these names
+// and would read the shape as SRID 0. hasCRS reports a crs member that is still present.
+func stripCRS84(geojson string) (out string, hasCRS bool, err error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(geojson), &m); err != nil {
+		return "", false, invalid("geom", "The shape is not valid GeoJSON.")
+	}
+	raw, ok := m["crs"]
+	if !ok || string(raw) == "null" {
+		return geojson, false, nil
+	}
+	var crs struct {
+		Properties struct {
+			Name string `json:"name"`
+		} `json:"properties"`
+	}
+	_ = json.Unmarshal(raw, &crs)
+	if !slices.Contains(crs84Names, strings.TrimSpace(crs.Properties.Name)) {
+		return geojson, true, nil
+	}
+	delete(m, "crs")
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "", false, err
+	}
+	return string(b), false, nil
 }
 
 // normalizeGeom checks a shape in the database and returns it as GeoJSON in lng/lat (SRID
@@ -808,6 +880,9 @@ func normalizeGeom(ctx context.Context, q *gen.Queries, geojson string) (string,
 	}
 	hasCRS, err := checkGeom(geojson)
 	if err != nil {
+		return "", err
+	}
+	if geojson, _, err = stripCRS84(geojson); err != nil {
 		return "", err
 	}
 	if err := q.SavepointGeomCheck(ctx); err != nil {

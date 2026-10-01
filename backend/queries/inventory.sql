@@ -224,3 +224,15 @@ SELECT COALESCE(GeometryType(g4326), '')::text AS geom_type,
        COALESCE(ST_YMin(g4326), 0)::float8 AS ymin, COALESCE(ST_YMax(g4326), 0)::float8 AS ymax,
        COALESCE(ST_AsGeoJSON(g4326), '')::text AS geojson_4326
 FROM norm;
+
+-- name: LockInventorySubtree :many
+-- Locks every node of a subtree before a delete. A permit or an application that names one
+-- of these units takes a key-share lock on it through its foreign key, so the delete waits
+-- for that transaction and then sees its row in the in-use check (the references are
+-- ON DELETE SET NULL, so without this a new permit could lose its unit).
+SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] FOR UPDATE;
+
+-- name: LockInventoryRootOrder :exec
+-- Serializes changes to the order of the roots of one municipality (a new root, a copy of a
+-- root, a root's position). Taken before any root row lock, so it cannot deadlock with one.
+SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || sqlc.arg(tenant_id)::uuid::text));

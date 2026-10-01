@@ -3,10 +3,12 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,7 +19,7 @@ import (
 )
 
 // newInventoryService migrates a fresh database, adds a tenant and returns the service.
-func newInventoryService(t *testing.T, slug string) (*inventory.Service, uuid.UUID) {
+func newInventoryService(t *testing.T, slug string) (*inventory.Service, uuid.UUID, *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
@@ -38,7 +40,7 @@ func newInventoryService(t *testing.T, slug string) (*inventory.Service, uuid.UU
 		t.Fatalf("app pool: %v", err)
 	}
 	t.Cleanup(appPool.Close)
-	return inventory.NewService(db.NewStore(appPool)), tid
+	return inventory.NewService(db.NewStore(appPool)), tid, superPool
 }
 
 func fieldOf(err error) string {
@@ -98,7 +100,7 @@ func assertNoCycle(t *testing.T, svc *inventory.Service, tid uuid.UUID) {
 // time. The root lock runs them one after the other: exactly one succeeds, the other sees the
 // new state and refuses the cycle. It runs for groups in one tree and in two trees.
 func TestInventoryConcurrentSwapMove(t *testing.T) {
-	svc, tid := newInventoryService(t, "inv-swap")
+	svc, tid, _ := newInventoryService(t, "inv-swap")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
 	r1, err := svc.CreateRoot(ctx, tid, actor, "Beach")
@@ -155,7 +157,7 @@ func TestInventoryConcurrentSwapMove(t *testing.T) {
 // TestInventoryPositions: an explicit position moves later siblings down; a move without a
 // position goes last; a copy sits right after its source.
 func TestInventoryPositions(t *testing.T) {
-	svc, tid := newInventoryService(t, "inv-pos")
+	svc, tid, _ := newInventoryService(t, "inv-pos")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
 	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
@@ -231,7 +233,7 @@ func TestInventoryPositions(t *testing.T) {
 
 // TestInventoryGeometry: the database checks every shape before it is stored.
 func TestInventoryGeometry(t *testing.T) {
-	svc, tid := newInventoryService(t, "inv-geom")
+	svc, tid, _ := newInventoryService(t, "inv-geom")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
 	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
@@ -261,6 +263,14 @@ func TestInventoryGeometry(t *testing.T) {
 	if _, err := svc.UpdateNode(ctx, tid, actor, u.ID, inventory.UpdateInput{GeomJSON: &bow}); fieldOf(err) != "geom" {
 		t.Fatalf("update with a bowtie: %v", err)
 	}
+	// The OGC CRS84 names mean lng/lat on WGS 84: stored as they are.
+	for _, name := range []string{"urn:ogc:def:crs:OGC:1.3:CRS84", "urn:ogc:def:crs:OGC::CRS84", "OGC:CRS84"} {
+		g := `{"type":"Point","coordinates":[-70.19,42.06],"crs":{"type":"name","properties":{"name":"` + name + `"}}}`
+		c, err := svc.UpdateNode(ctx, tid, actor, u.ID, inventory.UpdateInput{GeomJSON: &g})
+		if err != nil || c.MarkerPoint == nil || c.MarkerPoint[0] != -70.19 || c.MarkerPoint[1] != 42.06 {
+			t.Fatalf("CRS84 %q: %v %+v", name, err, c.MarkerPoint)
+		}
+	}
 	// A shape in Web Mercator (EPSG:3857) is reprojected to lng/lat, not relabeled.
 	merc := `{"type":"Point","coordinates":[-7812552.0,5167000.0],"crs":{"type":"name","properties":{"name":"EPSG:3857"}}}`
 	m, err := svc.UpdateNode(ctx, tid, actor, u.ID, inventory.UpdateInput{GeomJSON: &merc})
@@ -272,7 +282,7 @@ func TestInventoryGeometry(t *testing.T) {
 // TestInventoryInputLimits: names, prefixes and text trait values have limits, and a schema
 // change that a unit no longer fits names the unit and the trait.
 func TestInventoryInputLimits(t *testing.T) {
-	svc, tid := newInventoryService(t, "inv-limits")
+	svc, tid, _ := newInventoryService(t, "inv-limits")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
 	long := strings.Repeat("x", 201)
@@ -310,5 +320,112 @@ func TestInventoryInputLimits(t *testing.T) {
 	})
 	if fieldOf(err) != "traitDefs" || !strings.Contains(messageOf(err), `Slot 3 has Level = "top", which is no longer a choice.`) {
 		t.Fatalf("a dropped choice: %v", err)
+	}
+}
+
+// TestInventoryDeleteWaitsForGrant: a delete cannot remove a unit that a grant is adding a
+// permit on. The delete waits for the grant's transaction, then refuses with ErrInUse, and the
+// permit keeps its unit (the reference is ON DELETE SET NULL, so a lost race would clear it).
+func TestInventoryDeleteWaitsForGrant(t *testing.T) {
+	svc, tid, superPool := newInventoryService(t, "inv-race")
+	ctx := context.Background()
+	actor := inventory.Actor{Email: "boss@inv.test"}
+	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
+	rack, _ := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "group", Name: "Rack"})
+	units, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: rack.ID, Prefix: "Slot", Start: 1, Count: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ptID, userID uuid.UUID
+	if err := superPool.QueryRow(ctx, `WITH g AS (INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4500') RETURNING id)
+		INSERT INTO permit_types (tenant_id,name,slug,description,price_cents,gl_code_id,active,billing_period,spatial_mode)
+		SELECT $1,'Rack','rack','',0,g.id,true,'annual','none' FROM g RETURNING id`, tid).Scan(&ptID); err != nil {
+		t.Fatalf("seed type: %v", err)
+	}
+	if err := superPool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status) VALUES ('h@race.test','active') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT $1,i.id,'h@race.test','user','active' FROM i RETURNING id`, tid).Scan(&userID); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+
+	// The "grant": an active permit on Slot 1, not committed yet.
+	grant, err := superPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer grant.Rollback(ctx) //nolint:errcheck
+	var permitID uuid.UUID
+	if err := grant.QueryRow(ctx, `INSERT INTO permits (tenant_id,permit_type_id,holder_user_id,permit_number,status,inventory_unit_id)
+		VALUES ($1,$2,$3,'R-1','active',$4) RETURNING id`, tid, ptID, userID, units[0].ID).Scan(&permitID); err != nil {
+		t.Fatalf("insert permit: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- svc.DeleteNode(ctx, tid, actor, rack.ID) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the delete did not wait for the grant: %v", err)
+	case <-time.After(700 * time.Millisecond):
+	}
+	if err := grant.Commit(ctx); err != nil {
+		t.Fatalf("commit the grant: %v", err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, inventory.ErrInUse) {
+			t.Fatalf("delete after the grant: %v, want ErrInUse", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the delete still waits after the grant committed")
+	}
+	var unit *uuid.UUID
+	if err := superPool.QueryRow(ctx, `SELECT inventory_unit_id FROM permits WHERE id=$1`, permitID).Scan(&unit); err != nil {
+		t.Fatalf("read permit: %v", err)
+	}
+	if unit == nil || *unit != units[0].ID {
+		t.Fatalf("the permit lost its unit: %v", unit)
+	}
+}
+
+// TestInventoryRootOrder: roots created and copied at the same time get distinct positions.
+func TestInventoryRootOrder(t *testing.T) {
+	svc, tid, _ := newInventoryService(t, "inv-roots")
+	ctx := context.Background()
+	actor := inventory.Actor{Email: "boss@inv.test"}
+	first, err := svc.CreateRoot(ctx, tid, actor, "Root 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 12)
+	for i := 0; i < 6; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			_, err := svc.CreateRoot(ctx, tid, actor, fmt.Sprintf("Root %d", i+1))
+			errs <- err
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			_, err := svc.Duplicate(ctx, tid, actor, first.ID, fmt.Sprintf("Copy %d", i+1))
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent root change: %v", err)
+		}
+	}
+	roots, err := svc.ListRoots(ctx, tid)
+	if err != nil || len(roots) != 13 {
+		t.Fatalf("roots: %v %d", err, len(roots))
+	}
+	seen := map[int]string{}
+	for _, r := range roots {
+		if other, dup := seen[r.Position]; dup {
+			t.Fatalf("%s and %s share position %d", r.Name, other, r.Position)
+		}
+		seen[r.Position] = r.Name
 	}
 }

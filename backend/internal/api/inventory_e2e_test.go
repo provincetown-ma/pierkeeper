@@ -384,6 +384,22 @@ func TestInventoryE2E(t *testing.T) {
 		t.Fatalf("apex available: %d", r.StatusCode)
 	}
 
+	// 10b. A platform super-admin at the apex (no municipality) gets 404 from an admin route.
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
+		t.Fatalf("promote to super-admin: %v", err)
+	}
+	apexAdmin := e.client(t, "harbor.app")
+	apexAdmin.ensureCSRF()
+	if r := apexAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("apex login: %d", r.StatusCode)
+	}
+	if r := apexAdmin.get("/api/v1/admin/inventory"); r.StatusCode != 404 {
+		t.Fatalf("apex admin inventory list: %d, want 404", r.StatusCode)
+	}
+	if r := apexAdmin.post("/api/v1/admin/inventory", obj("name", "Nowhere")); r.StatusCode != 404 {
+		t.Fatalf("apex admin create root: %d, want 404", r.StatusCode)
+	}
+
 	// 11. Audit: each kind of mutation wrote a row.
 	for _, action := range []string{"inventory.root.create", "inventory.traits.save", "inventory.node.create",
 		"inventory.node.bulk", "inventory.node.duplicate", "inventory.node.update", "inventory.node.delete"} {

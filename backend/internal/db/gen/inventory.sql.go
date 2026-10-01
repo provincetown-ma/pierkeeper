@@ -606,6 +606,45 @@ func (q *Queries) LockInventoryRoot(ctx context.Context, id uuid.UUID) (uuid.UUI
 	return id_2, err
 }
 
+const lockInventoryRootOrder = `-- name: LockInventoryRootOrder :exec
+SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || $1::uuid::text))
+`
+
+// Serializes changes to the order of the roots of one municipality (a new root, a copy of a
+// root, a root's position). Taken before any root row lock, so it cannot deadlock with one.
+func (q *Queries) LockInventoryRootOrder(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockInventoryRootOrder, tenantID)
+	return err
+}
+
+const lockInventorySubtree = `-- name: LockInventorySubtree :many
+SELECT id FROM inventory_nodes WHERE path @> ARRAY[$1::uuid] FOR UPDATE
+`
+
+// Locks every node of a subtree before a delete. A permit or an application that names one
+// of these units takes a key-share lock on it through its foreign key, so the delete waits
+// for that transaction and then sees its row in the in-use check (the references are
+// ON DELETE SET NULL, so without this a new permit could lose its unit).
+func (q *Queries) LockInventorySubtree(ctx context.Context, nodeID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockInventorySubtree, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const maxInventoryChildPosition = `-- name: MaxInventoryChildPosition :one
 SELECT COALESCE(MAX(position), -1)::int FROM inventory_nodes
 WHERE parent_id IS NOT DISTINCT FROM $1::uuid
