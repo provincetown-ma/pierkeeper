@@ -62,3 +62,127 @@ LIMIT 1;
 SELECT COALESCE(string_agg(a.name, ' › ' ORDER BY array_position(u.path, a.id)), '')::text
 FROM inventory_nodes u JOIN inventory_nodes a ON a.id = ANY(u.path)
 WHERE u.id = $1;
+
+-- ---------------------------------------------------------------------------------------
+-- The tree itself (internal/inventory). Trees are small (hundreds of units), so the service
+-- reads a whole tree in one query and rolls the counts up in Go.
+
+-- name: ListInventoryNodes :many
+-- Every node of the tenant (or of one root), with the active permit on a unit and its
+-- holder. marker_json is where a map draws the node: a point on its own shape, else the
+-- centroid of its descendants' shapes, else ''.
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
+       COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
+       COALESCE(ST_AsGeoJSON(
+         COALESCE(ST_PointOnSurface(n.geom),
+                  (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
+                   WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
+       n.traits,
+       pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
+       pm.period_end, COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+FROM inventory_nodes n
+LEFT JOIN permits pm ON pm.inventory_unit_id = n.id AND pm.status = 'active'
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid
+ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id;
+
+-- name: GetInventoryNode :one
+SELECT id, parent_id, root_id, path, kind, name, position, active,
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+FROM inventory_nodes WHERE id = $1;
+
+-- name: ListInventorySubtree :many
+-- A node and every node under it, parents before children.
+SELECT id, parent_id, root_id, path, kind, name, position, active,
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
+ORDER BY array_length(path, 1), position, id;
+
+-- name: InsertInventoryNode :exec
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position, active, geom, traits)
+VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(parent_id), sqlc.arg(root_id), sqlc.arg(path)::uuid[],
+        sqlc.arg(kind), sqlc.arg(name), sqlc.arg(position), sqlc.arg(active),
+        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(sqlc.arg(geom)::text, '')), 4326), sqlc.arg(traits));
+
+-- name: UpdateInventoryNode :exec
+-- Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
+UPDATE inventory_nodes SET
+  name     = COALESCE(sqlc.narg(name), name),
+  position = COALESCE(sqlc.narg(position), position),
+  active   = COALESCE(sqlc.narg(active), active),
+  traits   = COALESCE(sqlc.narg(traits), traits),
+  geom     = CASE WHEN sqlc.arg(clear_geom)::bool THEN NULL
+                  WHEN sqlc.narg(geom)::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326)
+                  ELSE geom END
+WHERE id = sqlc.arg(id);
+
+-- name: MoveInventorySubtree :exec
+-- Rewrite path + root_id for the moved node and every descendant in one statement.
+UPDATE inventory_nodes SET
+  path = sqlc.arg(new_parent_path)::uuid[] || path[array_position(path, sqlc.arg(node_id)::uuid):],
+  root_id = sqlc.arg(new_root_id)::uuid,
+  parent_id = CASE WHEN id = sqlc.arg(node_id)::uuid THEN sqlc.arg(new_parent_id)::uuid ELSE parent_id END
+WHERE path @> ARRAY[sqlc.arg(node_id)::uuid];
+
+-- name: ShiftInventorySiblings :exec
+-- Make room after a position: every sibling at or after from_position moves down one.
+UPDATE inventory_nodes SET position = position + 1
+WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid AND position >= sqlc.arg(from_position);
+
+-- name: MaxInventoryChildPosition :one
+-- The highest position among a parent's children (-1 when it has none). NULL parent = roots.
+SELECT COALESCE(MAX(position), -1)::int FROM inventory_nodes
+WHERE parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::uuid;
+
+-- name: InventorySubtreeInUse :one
+-- True when a permit or an application (any status) names a unit in the subtree, or a permit
+-- type links to a node in it. Such a subtree cannot be deleted; it can be retired.
+SELECT (EXISTS (SELECT 1 FROM permits pm JOIN inventory_nodes n ON n.id = pm.inventory_unit_id
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid])
+     OR EXISTS (SELECT 1 FROM permit_applications a JOIN inventory_nodes n ON n.id = a.inventory_unit_id
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid])
+     OR EXISTS (SELECT 1 FROM permit_type_inventory l JOIN inventory_nodes n ON n.id = l.node_id
+                WHERE n.path @> ARRAY[sqlc.arg(node_id)::uuid]))::boolean;
+
+-- name: DeleteInventorySubtree :execrows
+-- One statement: the parent link is RESTRICT, which Postgres checks after the whole delete,
+-- so a subtree deletes together.
+DELETE FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid];
+
+-- name: ListInventoryTraitDefs :many
+-- Trait definitions of one root, or of every root when root_id is NULL.
+SELECT id, root_id, key, label, field_type, options, position FROM inventory_trait_defs
+WHERE sqlc.narg(root_id)::uuid IS NULL OR root_id = sqlc.narg(root_id)::uuid
+ORDER BY root_id, position, key;
+
+-- name: DeleteInventoryTraitDefs :exec
+DELETE FROM inventory_trait_defs WHERE root_id = $1;
+
+-- name: InsertInventoryTraitDef :exec
+INSERT INTO inventory_trait_defs (tenant_id, root_id, key, label, field_type, options, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: InventoryTraitKeyInUse :one
+-- True when a node under the root still carries a value for the trait key.
+SELECT EXISTS (SELECT 1 FROM inventory_nodes
+               WHERE root_id = sqlc.arg(root_id) AND traits ? sqlc.arg(key)::text)::boolean;
+
+-- name: ListInventoryLinksForRoot :many
+-- The permit types linked to a node of one root, with their names (the admin tree).
+SELECT l.node_id, l.permit_type_id, pt.name AS permit_type_name
+FROM permit_type_inventory l
+JOIN inventory_nodes n ON n.id = l.node_id
+JOIN permit_types pt ON pt.id = l.permit_type_id
+WHERE n.root_id = $1
+ORDER BY pt.name, l.node_id;
+
+-- name: ListInventoryLinksForType :many
+SELECT node_id FROM permit_type_inventory WHERE permit_type_id = $1;
+
+-- name: ListInventoryPermitTypes :many
+-- Active permit types that sell from inventory (the public "What's available" read).
+SELECT id, name, slug FROM permit_types
+WHERE active AND spatial_mode = 'inventory'
+  AND (sqlc.narg(id)::uuid IS NULL OR id = sqlc.narg(id)::uuid)
+ORDER BY name, id;

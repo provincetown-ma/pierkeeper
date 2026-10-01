@@ -43,12 +43,138 @@ func (q *Queries) CountUnitsForType(ctx context.Context, permitTypeID uuid.UUID)
 	return count, err
 }
 
+const deleteInventorySubtree = `-- name: DeleteInventorySubtree :execrows
+DELETE FROM inventory_nodes WHERE path @> ARRAY[$1::uuid]
+`
+
+// One statement: the parent link is RESTRICT, which Postgres checks after the whole delete,
+// so a subtree deletes together.
+func (q *Queries) DeleteInventorySubtree(ctx context.Context, nodeID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteInventorySubtree, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteInventoryTraitDefs = `-- name: DeleteInventoryTraitDefs :exec
+DELETE FROM inventory_trait_defs WHERE root_id = $1
+`
+
+func (q *Queries) DeleteInventoryTraitDefs(ctx context.Context, rootID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteInventoryTraitDefs, rootID)
+	return err
+}
+
 const deletePermitTypeInventoryLinks = `-- name: DeletePermitTypeInventoryLinks :exec
 DELETE FROM permit_type_inventory WHERE permit_type_id = $1
 `
 
 func (q *Queries) DeletePermitTypeInventoryLinks(ctx context.Context, permitTypeID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deletePermitTypeInventoryLinks, permitTypeID)
+	return err
+}
+
+const getInventoryNode = `-- name: GetInventoryNode :one
+SELECT id, parent_id, root_id, path, kind, name, position, active,
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+FROM inventory_nodes WHERE id = $1
+`
+
+type GetInventoryNodeRow struct {
+	ID       uuid.UUID   `json:"id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+	RootID   uuid.UUID   `json:"root_id"`
+	Path     []uuid.UUID `json:"path"`
+	Kind     string      `json:"kind"`
+	Name     string      `json:"name"`
+	Position int32       `json:"position"`
+	Active   bool        `json:"active"`
+	GeomJson string      `json:"geom_json"`
+	Traits   []byte      `json:"traits"`
+}
+
+func (q *Queries) GetInventoryNode(ctx context.Context, id uuid.UUID) (GetInventoryNodeRow, error) {
+	row := q.db.QueryRow(ctx, getInventoryNode, id)
+	var i GetInventoryNodeRow
+	err := row.Scan(
+		&i.ID,
+		&i.ParentID,
+		&i.RootID,
+		&i.Path,
+		&i.Kind,
+		&i.Name,
+		&i.Position,
+		&i.Active,
+		&i.GeomJson,
+		&i.Traits,
+	)
+	return i, err
+}
+
+const insertInventoryNode = `-- name: InsertInventoryNode :exec
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position, active, geom, traits)
+VALUES ($1, $2, $3, $4, $5::uuid[],
+        $6, $7, $8, $9,
+        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF($10::text, '')), 4326), $11)
+`
+
+type InsertInventoryNodeParams struct {
+	ID       uuid.UUID   `json:"id"`
+	TenantID uuid.UUID   `json:"tenant_id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+	RootID   uuid.UUID   `json:"root_id"`
+	Path     []uuid.UUID `json:"path"`
+	Kind     string      `json:"kind"`
+	Name     string      `json:"name"`
+	Position int32       `json:"position"`
+	Active   bool        `json:"active"`
+	Geom     string      `json:"geom"`
+	Traits   []byte      `json:"traits"`
+}
+
+func (q *Queries) InsertInventoryNode(ctx context.Context, arg InsertInventoryNodeParams) error {
+	_, err := q.db.Exec(ctx, insertInventoryNode,
+		arg.ID,
+		arg.TenantID,
+		arg.ParentID,
+		arg.RootID,
+		arg.Path,
+		arg.Kind,
+		arg.Name,
+		arg.Position,
+		arg.Active,
+		arg.Geom,
+		arg.Traits,
+	)
+	return err
+}
+
+const insertInventoryTraitDef = `-- name: InsertInventoryTraitDef :exec
+INSERT INTO inventory_trait_defs (tenant_id, root_id, key, label, field_type, options, position)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertInventoryTraitDefParams struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	RootID    uuid.UUID `json:"root_id"`
+	Key       string    `json:"key"`
+	Label     string    `json:"label"`
+	FieldType string    `json:"field_type"`
+	Options   []byte    `json:"options"`
+	Position  int32     `json:"position"`
+}
+
+func (q *Queries) InsertInventoryTraitDef(ctx context.Context, arg InsertInventoryTraitDefParams) error {
+	_, err := q.db.Exec(ctx, insertInventoryTraitDef,
+		arg.TenantID,
+		arg.RootID,
+		arg.Key,
+		arg.Label,
+		arg.FieldType,
+		arg.Options,
+		arg.Position,
+	)
 	return err
 }
 
@@ -65,6 +191,312 @@ type InsertPermitTypeInventoryLinkParams struct {
 func (q *Queries) InsertPermitTypeInventoryLink(ctx context.Context, arg InsertPermitTypeInventoryLinkParams) error {
 	_, err := q.db.Exec(ctx, insertPermitTypeInventoryLink, arg.TenantID, arg.PermitTypeID, arg.NodeID)
 	return err
+}
+
+const inventorySubtreeInUse = `-- name: InventorySubtreeInUse :one
+SELECT (EXISTS (SELECT 1 FROM permits pm JOIN inventory_nodes n ON n.id = pm.inventory_unit_id
+                WHERE n.path @> ARRAY[$1::uuid])
+     OR EXISTS (SELECT 1 FROM permit_applications a JOIN inventory_nodes n ON n.id = a.inventory_unit_id
+                WHERE n.path @> ARRAY[$1::uuid])
+     OR EXISTS (SELECT 1 FROM permit_type_inventory l JOIN inventory_nodes n ON n.id = l.node_id
+                WHERE n.path @> ARRAY[$1::uuid]))::boolean
+`
+
+// True when a permit or an application (any status) names a unit in the subtree, or a permit
+// type links to a node in it. Such a subtree cannot be deleted; it can be retired.
+func (q *Queries) InventorySubtreeInUse(ctx context.Context, nodeID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, inventorySubtreeInUse, nodeID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const inventoryTraitKeyInUse = `-- name: InventoryTraitKeyInUse :one
+SELECT EXISTS (SELECT 1 FROM inventory_nodes
+               WHERE root_id = $1 AND traits ? $2::text)::boolean
+`
+
+type InventoryTraitKeyInUseParams struct {
+	RootID uuid.UUID `json:"root_id"`
+	Key    string    `json:"key"`
+}
+
+// True when a node under the root still carries a value for the trait key.
+func (q *Queries) InventoryTraitKeyInUse(ctx context.Context, arg InventoryTraitKeyInUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, inventoryTraitKeyInUse, arg.RootID, arg.Key)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const listInventoryLinksForRoot = `-- name: ListInventoryLinksForRoot :many
+SELECT l.node_id, l.permit_type_id, pt.name AS permit_type_name
+FROM permit_type_inventory l
+JOIN inventory_nodes n ON n.id = l.node_id
+JOIN permit_types pt ON pt.id = l.permit_type_id
+WHERE n.root_id = $1
+ORDER BY pt.name, l.node_id
+`
+
+type ListInventoryLinksForRootRow struct {
+	NodeID         uuid.UUID `json:"node_id"`
+	PermitTypeID   uuid.UUID `json:"permit_type_id"`
+	PermitTypeName string    `json:"permit_type_name"`
+}
+
+// The permit types linked to a node of one root, with their names (the admin tree).
+func (q *Queries) ListInventoryLinksForRoot(ctx context.Context, rootID uuid.UUID) ([]ListInventoryLinksForRootRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryLinksForRoot, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryLinksForRootRow
+	for rows.Next() {
+		var i ListInventoryLinksForRootRow
+		if err := rows.Scan(&i.NodeID, &i.PermitTypeID, &i.PermitTypeName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryLinksForType = `-- name: ListInventoryLinksForType :many
+SELECT node_id FROM permit_type_inventory WHERE permit_type_id = $1
+`
+
+func (q *Queries) ListInventoryLinksForType(ctx context.Context, permitTypeID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listInventoryLinksForType, permitTypeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var node_id uuid.UUID
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryNodes = `-- name: ListInventoryNodes :many
+
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
+       COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
+       COALESCE(ST_AsGeoJSON(
+         COALESCE(ST_PointOnSurface(n.geom),
+                  (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
+                   WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
+       n.traits,
+       pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
+       pm.period_end, COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+FROM inventory_nodes n
+LEFT JOIN permits pm ON pm.inventory_unit_id = n.id AND pm.status = 'active'
+LEFT JOIN users u ON u.id = pm.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE $1::uuid IS NULL OR n.root_id = $1::uuid
+ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id
+`
+
+type ListInventoryNodesRow struct {
+	ID           uuid.UUID   `json:"id"`
+	ParentID     pgtype.UUID `json:"parent_id"`
+	RootID       uuid.UUID   `json:"root_id"`
+	Path         []uuid.UUID `json:"path"`
+	Kind         string      `json:"kind"`
+	Name         string      `json:"name"`
+	Position     int32       `json:"position"`
+	Active       bool        `json:"active"`
+	GeomJson     string      `json:"geom_json"`
+	MarkerJson   string      `json:"marker_json"`
+	Traits       []byte      `json:"traits"`
+	PermitID     pgtype.UUID `json:"permit_id"`
+	PermitNumber string      `json:"permit_number"`
+	PeriodEnd    pgtype.Date `json:"period_end"`
+	HolderName   string      `json:"holder_name"`
+}
+
+// ---------------------------------------------------------------------------------------
+// The tree itself (internal/inventory). Trees are small (hundreds of units), so the service
+// reads a whole tree in one query and rolls the counts up in Go.
+// Every node of the tenant (or of one root), with the active permit on a unit and its
+// holder. marker_json is where a map draws the node: a point on its own shape, else the
+// centroid of its descendants' shapes, else ”.
+func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([]ListInventoryNodesRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryNodes, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryNodesRow
+	for rows.Next() {
+		var i ListInventoryNodesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.RootID,
+			&i.Path,
+			&i.Kind,
+			&i.Name,
+			&i.Position,
+			&i.Active,
+			&i.GeomJson,
+			&i.MarkerJson,
+			&i.Traits,
+			&i.PermitID,
+			&i.PermitNumber,
+			&i.PeriodEnd,
+			&i.HolderName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryPermitTypes = `-- name: ListInventoryPermitTypes :many
+SELECT id, name, slug FROM permit_types
+WHERE active AND spatial_mode = 'inventory'
+  AND ($1::uuid IS NULL OR id = $1::uuid)
+ORDER BY name, id
+`
+
+type ListInventoryPermitTypesRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+}
+
+// Active permit types that sell from inventory (the public "What's available" read).
+func (q *Queries) ListInventoryPermitTypes(ctx context.Context, id pgtype.UUID) ([]ListInventoryPermitTypesRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryPermitTypes, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryPermitTypesRow
+	for rows.Next() {
+		var i ListInventoryPermitTypesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventorySubtree = `-- name: ListInventorySubtree :many
+SELECT id, parent_id, root_id, path, kind, name, position, active,
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+FROM inventory_nodes WHERE path @> ARRAY[$1::uuid]
+ORDER BY array_length(path, 1), position, id
+`
+
+type ListInventorySubtreeRow struct {
+	ID       uuid.UUID   `json:"id"`
+	ParentID pgtype.UUID `json:"parent_id"`
+	RootID   uuid.UUID   `json:"root_id"`
+	Path     []uuid.UUID `json:"path"`
+	Kind     string      `json:"kind"`
+	Name     string      `json:"name"`
+	Position int32       `json:"position"`
+	Active   bool        `json:"active"`
+	GeomJson string      `json:"geom_json"`
+	Traits   []byte      `json:"traits"`
+}
+
+// A node and every node under it, parents before children.
+func (q *Queries) ListInventorySubtree(ctx context.Context, nodeID uuid.UUID) ([]ListInventorySubtreeRow, error) {
+	rows, err := q.db.Query(ctx, listInventorySubtree, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventorySubtreeRow
+	for rows.Next() {
+		var i ListInventorySubtreeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.RootID,
+			&i.Path,
+			&i.Kind,
+			&i.Name,
+			&i.Position,
+			&i.Active,
+			&i.GeomJson,
+			&i.Traits,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInventoryTraitDefs = `-- name: ListInventoryTraitDefs :many
+SELECT id, root_id, key, label, field_type, options, position FROM inventory_trait_defs
+WHERE $1::uuid IS NULL OR root_id = $1::uuid
+ORDER BY root_id, position, key
+`
+
+type ListInventoryTraitDefsRow struct {
+	ID        uuid.UUID `json:"id"`
+	RootID    uuid.UUID `json:"root_id"`
+	Key       string    `json:"key"`
+	Label     string    `json:"label"`
+	FieldType string    `json:"field_type"`
+	Options   []byte    `json:"options"`
+	Position  int32     `json:"position"`
+}
+
+// Trait definitions of one root, or of every root when root_id is NULL.
+func (q *Queries) ListInventoryTraitDefs(ctx context.Context, rootID pgtype.UUID) ([]ListInventoryTraitDefsRow, error) {
+	rows, err := q.db.Query(ctx, listInventoryTraitDefs, rootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInventoryTraitDefsRow
+	for rows.Next() {
+		var i ListInventoryTraitDefsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RootID,
+			&i.Key,
+			&i.Label,
+			&i.FieldType,
+			&i.Options,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPermitTypeInventoryLinks = `-- name: ListPermitTypeInventoryLinks :many
@@ -99,6 +531,45 @@ func (q *Queries) ListPermitTypeInventoryLinks(ctx context.Context) ([]ListPermi
 		return nil, err
 	}
 	return items, nil
+}
+
+const maxInventoryChildPosition = `-- name: MaxInventoryChildPosition :one
+SELECT COALESCE(MAX(position), -1)::int FROM inventory_nodes
+WHERE parent_id IS NOT DISTINCT FROM $1::uuid
+`
+
+// The highest position among a parent's children (-1 when it has none). NULL parent = roots.
+func (q *Queries) MaxInventoryChildPosition(ctx context.Context, parentID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, maxInventoryChildPosition, parentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const moveInventorySubtree = `-- name: MoveInventorySubtree :exec
+UPDATE inventory_nodes SET
+  path = $1::uuid[] || path[array_position(path, $2::uuid):],
+  root_id = $3::uuid,
+  parent_id = CASE WHEN id = $2::uuid THEN $4::uuid ELSE parent_id END
+WHERE path @> ARRAY[$2::uuid]
+`
+
+type MoveInventorySubtreeParams struct {
+	NewParentPath []uuid.UUID `json:"new_parent_path"`
+	NodeID        uuid.UUID   `json:"node_id"`
+	NewRootID     uuid.UUID   `json:"new_root_id"`
+	NewParentID   uuid.UUID   `json:"new_parent_id"`
+}
+
+// Rewrite path + root_id for the moved node and every descendant in one statement.
+func (q *Queries) MoveInventorySubtree(ctx context.Context, arg MoveInventorySubtreeParams) error {
+	_, err := q.db.Exec(ctx, moveInventorySubtree,
+		arg.NewParentPath,
+		arg.NodeID,
+		arg.NewRootID,
+		arg.NewParentID,
+	)
+	return err
 }
 
 const nextAvailableUnit = `-- name: NextAvailableUnit :one
@@ -141,6 +612,22 @@ func (q *Queries) PermitTypeHasInventoryLinks(ctx context.Context, permitTypeID 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const shiftInventorySiblings = `-- name: ShiftInventorySiblings :exec
+UPDATE inventory_nodes SET position = position + 1
+WHERE parent_id IS NOT DISTINCT FROM $1::uuid AND position >= $2
+`
+
+type ShiftInventorySiblingsParams struct {
+	ParentID     pgtype.UUID `json:"parent_id"`
+	FromPosition int32       `json:"from_position"`
+}
+
+// Make room after a position: every sibling at or after from_position moves down one.
+func (q *Queries) ShiftInventorySiblings(ctx context.Context, arg ShiftInventorySiblingsParams) error {
+	_, err := q.db.Exec(ctx, shiftInventorySiblings, arg.ParentID, arg.FromPosition)
+	return err
 }
 
 const unitHasActivePermit = `-- name: UnitHasActivePermit :one
@@ -188,4 +675,40 @@ func (q *Queries) UnitSoldByType(ctx context.Context, arg UnitSoldByTypeParams) 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const updateInventoryNode = `-- name: UpdateInventoryNode :exec
+UPDATE inventory_nodes SET
+  name     = COALESCE($1, name),
+  position = COALESCE($2, position),
+  active   = COALESCE($3, active),
+  traits   = COALESCE($4, traits),
+  geom     = CASE WHEN $5::bool THEN NULL
+                  WHEN $6::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($6::text), 4326)
+                  ELSE geom END
+WHERE id = $7
+`
+
+type UpdateInventoryNodeParams struct {
+	Name      *string   `json:"name"`
+	Position  *int32    `json:"position"`
+	Active    *bool     `json:"active"`
+	Traits    []byte    `json:"traits"`
+	ClearGeom bool      `json:"clear_geom"`
+	Geom      *string   `json:"geom"`
+	ID        uuid.UUID `json:"id"`
+}
+
+// Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
+func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNodeParams) error {
+	_, err := q.db.Exec(ctx, updateInventoryNode,
+		arg.Name,
+		arg.Position,
+		arg.Active,
+		arg.Traits,
+		arg.ClearGeom,
+		arg.Geom,
+		arg.ID,
+	)
+	return err
 }
