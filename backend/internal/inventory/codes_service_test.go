@@ -17,7 +17,7 @@ func TestInventoryCodes(t *testing.T) {
 	svc, tid, _ := newInventoryService(t, "inv-codes")
 	actor := inventory.Actor{Email: "boss@inv.test"}
 
-	root, err := svc.CreateRoot(ctx, tid, actor, "Kayak racks")
+	root, err := svc.CreateRoot(ctx, tid, actor, "Kayak racks", "")
 	if err != nil {
 		t.Fatalf("root: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestInventoryCodes(t *testing.T) {
 	}
 
 	// Duplicate: the copies get empty codes, because codes are unique.
-	cp, err := svc.Duplicate(ctx, tid, actor, ryder.ID, "Ryder St. copy")
+	cp, err := svc.Duplicate(ctx, tid, actor, ryder.ID, "Ryder St. copy", "")
 	if err != nil {
 		t.Fatalf("duplicate: %v", err)
 	}

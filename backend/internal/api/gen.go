@@ -2922,6 +2922,9 @@ type InventoryImportRequest struct {
 	RootId   *openapi_types.UUID `json:"rootId,omitempty"`
 	RootName *string             `json:"rootName,omitempty"`
 
+	// RootSlug with rootName only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision).
+	RootSlug *string `json:"rootSlug,omitempty"`
+
 	// TraitDefs merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended
 	TraitDefs []InventoryTraitDefInput `json:"traitDefs"`
 	Units     []InventoryImportUnit    `json:"units"`
@@ -2995,6 +2998,9 @@ type InventoryNode struct {
 	Position  int                 `json:"position"`
 	RootId    openapi_types.UUID  `json:"rootId"`
 
+	// Slug a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it.
+	Slug string `json:"slug"`
+
 	// Status units only: open = no active permit
 	Status *InventoryNodeStatus `json:"status,omitempty"`
 
@@ -3045,16 +3051,22 @@ type InventoryNodeUpdate struct {
 	Name     *string                 `json:"name,omitempty"`
 	ParentId *openapi_types.UUID     `json:"parentId,omitempty"`
 	Position *int                    `json:"position,omitempty"`
-	Traits   *map[string]interface{} `json:"traits,omitempty"`
+
+	// Slug roots only: a new URL slug. Renaming a root never changes its slug.
+	Slug   *string                 `json:"slug,omitempty"`
+	Traits *map[string]interface{} `json:"traits,omitempty"`
 }
 
 // InventoryRoot The top of one inventory tree, with its counts.
 type InventoryRoot struct {
-	Active     bool               `json:"active"`
-	Id         openapi_types.UUID `json:"id"`
-	Name       string             `json:"name"`
-	OpenCount  int                `json:"openCount"`
-	TotalCount int                `json:"totalCount"`
+	Active    bool               `json:"active"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	OpenCount int                `json:"openCount"`
+
+	// Slug the tree's URL slug (kayak-racks)
+	Slug       string `json:"slug"`
+	TotalCount int    `json:"totalCount"`
 }
 
 // InventoryTraitDef One trait (a typed property) that the units under an inventory root carry.
@@ -4028,6 +4040,29 @@ type ProposeRequest struct {
 	Point map[string]interface{} `json:"point"`
 }
 
+// PublicInventory One inventory tree's public page. Never a holder.
+type PublicInventory struct {
+	Nodes       []InventoryNode             `json:"nodes"`
+	PermitTypes []PublicInventoryPermitType `json:"permitTypes"`
+	Root        PublicInventoryRoot         `json:"root"`
+	TraitDefs   []InventoryTraitDef         `json:"traitDefs"`
+}
+
+// PublicInventoryPermitType An active permit type that sells from the tree. It sells every active unit under its nodeIds.
+type PublicInventoryPermitType struct {
+	Id      openapi_types.UUID   `json:"id"`
+	Name    string               `json:"name"`
+	NodeIds []openapi_types.UUID `json:"nodeIds"`
+	Slug    string               `json:"slug"`
+}
+
+// PublicInventoryRoot defines model for PublicInventoryRoot.
+type PublicInventoryRoot struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+	Slug string             `json:"slug"`
+}
+
 // QueueApplication defines model for QueueApplication.
 type QueueApplication struct {
 	ApplicantEmail string  `json:"applicantEmail"`
@@ -4476,12 +4511,18 @@ type UploadDepthSurveyMultipartBody struct {
 // CreateInventoryRootJSONBody defines parameters for CreateInventoryRoot.
 type CreateInventoryRootJSONBody struct {
 	Name string `json:"name"`
+
+	// Slug optional URL slug (lowercase letters, digits and single hyphens, at most 80 characters)
+	Slug *string `json:"slug,omitempty"`
 }
 
 // DuplicateInventoryNodeJSONBody defines parameters for DuplicateInventoryNode.
 type DuplicateInventoryNodeJSONBody struct {
 	// Name the copy's name
 	Name string `json:"name"`
+
+	// Slug a copy of a root only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision).
+	Slug *string `json:"slug,omitempty"`
 }
 
 // SaveInventoryTraitsJSONBody defines parameters for SaveInventoryTraits.
@@ -4974,6 +5015,9 @@ type ServerInterface interface {
 	// Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(w http.ResponseWriter, r *http.Request)
+	// One inventory tree, found by its root's slug (admin)
+	// (GET /admin/inventory/by-slug/{slug})
+	GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string)
 	// Load places from a spreadsheet into one inventory tree, all or nothing (admin)
 	// (POST /admin/inventory/import)
 	ImportInventory(w http.ResponseWriter, r *http.Request)
@@ -5328,6 +5372,9 @@ type ServerInterface interface {
 	// What each inventory permit type sells, with open counts (public; tenant required; auth optional)
 	// (GET /inventory/available)
 	ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams)
+	// One inventory tree's public page, found by its slug (public; tenant required; auth optional)
+	// (GET /inventory/by-slug/{slug})
+	GetPublicInventory(w http.ResponseWriter, r *http.Request, slug string)
 	// The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(w http.ResponseWriter, r *http.Request)
@@ -5644,6 +5691,12 @@ func (_ Unimplemented) ListInventoryRoots(w http.ResponseWriter, r *http.Request
 // Start a new inventory tree (admin)
 // (POST /admin/inventory)
 func (_ Unimplemented) CreateInventoryRoot(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One inventory tree, found by its root's slug (admin)
+// (GET /admin/inventory/by-slug/{slug})
+func (_ Unimplemented) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6330,6 +6383,12 @@ func (_ Unimplemented) UpdateInsurance(w http.ResponseWriter, r *http.Request, i
 // What each inventory permit type sells, with open counts (public; tenant required; auth optional)
 // (GET /inventory/available)
 func (_ Unimplemented) ListAvailableInventory(w http.ResponseWriter, r *http.Request, params ListAvailableInventoryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One inventory tree's public page, found by its slug (public; tenant required; auth optional)
+// (GET /inventory/by-slug/{slug})
+func (_ Unimplemented) GetPublicInventory(w http.ResponseWriter, r *http.Request, slug string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7336,6 +7395,32 @@ func (siw *ServerInterfaceWrapper) CreateInventoryRoot(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateInventoryRoot(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInventoryTreeBySlug operation middleware
+func (siw *ServerInterfaceWrapper) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInventoryTreeBySlug(w, r, slug)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9899,6 +9984,32 @@ func (siw *ServerInterfaceWrapper) ListAvailableInventory(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublicInventory operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", chi.URLParam(r, "slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicInventory(w, r, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInvoices operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInvoices(w http.ResponseWriter, r *http.Request) {
 
@@ -10725,6 +10836,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/inventory", wrapper.CreateInventoryRoot)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inventory/by-slug/{slug}", wrapper.GetInventoryTreeBySlug)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/inventory/import", wrapper.ImportInventory)
 	})
 	r.Group(func(r chi.Router) {
@@ -11077,6 +11191,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/inventory/available", wrapper.ListAvailableInventory)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/inventory/by-slug/{slug}", wrapper.GetPublicInventory)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/invoices/mine", wrapper.ListMyInvoices)
@@ -12930,6 +13047,66 @@ func (response CreateInventoryRoot404Response) VisitCreateInventoryRootResponse(
 	return nil
 }
 
+type CreateInventoryRoot409JSONResponse ErrorResponse
+
+func (response CreateInventoryRoot409JSONResponse) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryTreeBySlugRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetInventoryTreeBySlugResponseObject interface {
+	VisitGetInventoryTreeBySlugResponse(w http.ResponseWriter) error
+}
+
+type GetInventoryTreeBySlug200JSONResponse InventoryTree
+
+func (response GetInventoryTreeBySlug200JSONResponse) VisitGetInventoryTreeBySlugResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInventoryTreeBySlug401Response struct {
+}
+
+func (response GetInventoryTreeBySlug401Response) VisitGetInventoryTreeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetInventoryTreeBySlug403Response struct {
+}
+
+func (response GetInventoryTreeBySlug403Response) VisitGetInventoryTreeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetInventoryTreeBySlug404Response struct {
+}
+
+func (response GetInventoryTreeBySlug404Response) VisitGetInventoryTreeBySlugResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ImportInventoryRequestObject struct {
 	Body *ImportInventoryJSONRequestBody
 }
@@ -12988,6 +13165,20 @@ type ImportInventory404Response struct {
 func (response ImportInventory404Response) VisitImportInventoryResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type ImportInventory409JSONResponse InventoryImportError
+
+func (response ImportInventory409JSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateInventoryNodeRequestObject struct {
@@ -13326,6 +13517,20 @@ type DuplicateInventoryNode404Response struct {
 func (response DuplicateInventoryNode404Response) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type DuplicateInventoryNode409JSONResponse ErrorResponse
+
+func (response DuplicateInventoryNode409JSONResponse) VisitDuplicateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetInventoryTreeRequestObject struct {
@@ -17976,6 +18181,36 @@ func (response ListAvailableInventory404Response) VisitListAvailableInventoryRes
 	return nil
 }
 
+type GetPublicInventoryRequestObject struct {
+	Slug string `json:"slug"`
+}
+
+type GetPublicInventoryResponseObject interface {
+	VisitGetPublicInventoryResponse(w http.ResponseWriter) error
+}
+
+type GetPublicInventory200JSONResponse PublicInventory
+
+func (response GetPublicInventory200JSONResponse) VisitGetPublicInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicInventory404Response struct {
+}
+
+func (response GetPublicInventory404Response) VisitGetPublicInventoryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListMyInvoicesRequestObject struct {
 }
 
@@ -19081,6 +19316,9 @@ type StrictServerInterface interface {
 	// Start a new inventory tree (admin)
 	// (POST /admin/inventory)
 	CreateInventoryRoot(ctx context.Context, request CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error)
+	// One inventory tree, found by its root's slug (admin)
+	// (GET /admin/inventory/by-slug/{slug})
+	GetInventoryTreeBySlug(ctx context.Context, request GetInventoryTreeBySlugRequestObject) (GetInventoryTreeBySlugResponseObject, error)
 	// Load places from a spreadsheet into one inventory tree, all or nothing (admin)
 	// (POST /admin/inventory/import)
 	ImportInventory(ctx context.Context, request ImportInventoryRequestObject) (ImportInventoryResponseObject, error)
@@ -19435,6 +19673,9 @@ type StrictServerInterface interface {
 	// What each inventory permit type sells, with open counts (public; tenant required; auth optional)
 	// (GET /inventory/available)
 	ListAvailableInventory(ctx context.Context, request ListAvailableInventoryRequestObject) (ListAvailableInventoryResponseObject, error)
+	// One inventory tree's public page, found by its slug (public; tenant required; auth optional)
+	// (GET /inventory/by-slug/{slug})
+	GetPublicInventory(ctx context.Context, request GetPublicInventoryRequestObject) (GetPublicInventoryResponseObject, error)
 	// The authenticated holder's invoices
 	// (GET /invoices/mine)
 	ListMyInvoices(ctx context.Context, request ListMyInvoicesRequestObject) (ListMyInvoicesResponseObject, error)
@@ -20681,6 +20922,32 @@ func (sh *strictHandler) CreateInventoryRoot(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateInventoryRootResponseObject); ok {
 		if err := validResponse.VisitCreateInventoryRootResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInventoryTreeBySlug operation middleware
+func (sh *strictHandler) GetInventoryTreeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetInventoryTreeBySlugRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInventoryTreeBySlug(ctx, request.(GetInventoryTreeBySlugRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInventoryTreeBySlug")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInventoryTreeBySlugResponseObject); ok {
+		if err := validResponse.VisitGetInventoryTreeBySlugResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24015,6 +24282,32 @@ func (sh *strictHandler) ListAvailableInventory(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAvailableInventoryResponseObject); ok {
 		if err := validResponse.VisitListAvailableInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicInventory operation middleware
+func (sh *strictHandler) GetPublicInventory(w http.ResponseWriter, r *http.Request, slug string) {
+	var request GetPublicInventoryRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPublicInventory(ctx, request.(GetPublicInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicInventoryResponseObject); ok {
+		if err := validResponse.VisitGetPublicInventoryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

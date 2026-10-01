@@ -282,6 +282,7 @@ type InventoryNode struct {
 	Traits    []byte             `json:"traits"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	Code      string             `json:"code"`
+	Slug      string             `json:"slug"`
 }
 
 type InventoryTraitDef struct {

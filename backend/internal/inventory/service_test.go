@@ -48,10 +48,10 @@ func TestInventoryService(t *testing.T) {
 	}
 
 	// --- create a root + a trait schema ---
-	if _, err := svc.CreateRoot(ctx, tid, actor, "  "); field(err) != "name" {
+	if _, err := svc.CreateRoot(ctx, tid, actor, "  ", ""); field(err) != "name" {
 		t.Fatalf("blank root name: %v", err)
 	}
-	root, err := svc.CreateRoot(ctx, tid, actor, "Town Beach")
+	root, err := svc.CreateRoot(ctx, tid, actor, "Town Beach", "")
 	if err != nil {
 		t.Fatalf("create root: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestInventoryService(t *testing.T) {
 	if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: units[0].ID, Kind: "unit", Name: "X"}); field(err) != "parentId" {
 		t.Fatalf("unit under a unit: %v", err)
 	}
-	rack2, err := svc.Duplicate(ctx, tid, actor, rack1.ID, "Rack 2")
+	rack2, err := svc.Duplicate(ctx, tid, actor, rack1.ID, "Rack 2", "")
 	if err != nil || rack2.TotalCount != 12 || rack2.Position != rack1.Position+1 {
 		t.Fatalf("duplicate: %v %+v", err, rack2)
 	}
@@ -118,7 +118,7 @@ func TestInventoryService(t *testing.T) {
 	}
 
 	// --- move a rack to another root: traits must fit the new root's schema ---
-	dock, err := svc.CreateRoot(ctx, tid, actor, "Dock")
+	dock, err := svc.CreateRoot(ctx, tid, actor, "Dock", "")
 	if err != nil {
 		t.Fatalf("create dock: %v", err)
 	}

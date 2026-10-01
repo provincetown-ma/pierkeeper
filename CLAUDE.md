@@ -2331,7 +2331,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   application gets a unit at grant (`NextAvailableUnit`). Capacity counts with
   `CountUnitsForType`/`CountTakenUnitsForType`.
 - **API.** Admin (`RequireAdmin`; apex → 404 on every route): `GET/POST /admin/inventory`
-  (`InventoryRoot`: id, name, openCount, totalCount), `GET /admin/inventory/{rootId}`
+  (`InventoryRoot`: id, name, slug, openCount, totalCount), `GET /admin/inventory/{rootId}`
   (`InventoryTree`: root, traitDefs, flat `nodes[]` with `parentId`, counts, unit `status`, the
   admin-only `holder`, `linkedTypes`), `PUT /admin/inventory/{rootId}/traits`,
   `POST /admin/inventory/nodes`, `POST …/nodes/bulk`, `POST …/nodes/{id}/duplicate`,
@@ -2363,6 +2363,35 @@ inventory; they keep their own model (see "Geospatial / maps").
   "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
   → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
   `rows` present but empty → 400 `field: rows` "Add at least one row.".
+- **Tree slugs (migration 0081, `inventory/slugs.go`).** Every tree (a root) has a URL slug,
+  like a permit type: "Kayak racks" → `kayak-racks`. `inventory_nodes.slug text NOT NULL
+  DEFAULT ''`; roots only (a group or a unit keeps ''). The partial unique index
+  **`inventory_nodes_tenant_slug_key ON (tenant_id, slug) WHERE slug <> ''`** is the backstop.
+  0081 backfills every root from its name with 0031's dedupe loop (`-2`, `-3`, …; a name with
+  no letter or digit gives `inventory`). Format: the shared `internal/slug.Valid`, at most 80
+  characters. **Create** (`POST /admin/inventory {name, slug?}`), **Duplicate of a root**
+  (`{name, slug?}`) and the **import's new root** (`rootSlug`, with `rootName` only) derive an
+  omitted slug from the name (`slug.Slugify`, then `-2`, `-3`, … under the root-order lock,
+  cut to 80 characters with the suffix). A supplied slug is trimmed and lowercased; malformed
+  → 400 `field: slug` (`rootSlug` on the import); taken → **409** "kayak-racks is already used
+  by Kayak racks." (a pre-check `InventorySlugTaken` names the holder; a race maps the unique
+  violation by the index name, `mapSlugViolation`). `PATCH …/nodes/{id} {slug}` changes a
+  root's slug (a non-root → 400; `""` → 400). **Renaming a root never changes its slug.** A
+  copy of a group gets no slug. Audit: the slug rides on `inventory.root.create`,
+  `inventory.node.duplicate`, `inventory.node.update` and `inventory.import` (`rootSlug`).
+  `InventoryRoot.slug` and `InventoryNode.slug` are REQUIRED in the contract ('' on
+  non-roots). Reads: admin **`GET /admin/inventory/by-slug/{slug}`** → `InventoryTree` (404
+  unknown; a retired root still reads); public **`GET /inventory/by-slug/{slug}`** (tenant
+  required, auth optional, apex 404) → **`PublicInventory {root: {id, name, slug}, traitDefs,
+  nodes, permitTypes: [{id, name, slug, nodeIds}]}`** (`Service.PublicBySlug` →
+  `Snapshot.forRoot`): the union of the active types' links into the tree, active nodes only,
+  counts over those units, never a holder; each type lists its linked node ids in the tree (only
+  active ones), so the web knows which types sell a unit. Unknown slug, a retired root, or no
+  active type selling an active node of the tree → 404. Tests:
+  `db/migrate_inventory_slugs_test.go`, `inventory/slugs_test.go`,
+  `api/inventory_slugs_e2e_test.go`. (The web pages — `/admin/inventory/:slug` and the public
+  `/inventory/:slug` — are the next step; see the spec
+  `docs/superpowers/specs/2026-10-01-inventory-slugs-design.md`.)
 - **Spreadsheet import (`inventory/import.go`).** **`POST /admin/inventory/import`** (admin)
   takes `InventoryImportRequest {rootId | rootName (exactly one), traitDefs, units: [{code,
   group?, traits?, point?: [lng, lat]}]}` (≤ **5000** units; the web parses the CSV and sends

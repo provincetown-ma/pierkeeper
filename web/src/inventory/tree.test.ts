@@ -4,7 +4,7 @@ import { buildTree, childrenOf, countsUnder, filterableTraits, heldUnder, pathLa
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
   return {
-    parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", position: 0, active: true,
+    parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true,
     traits: {}, openCount: 0, totalCount: 0, ...p,
   };
 }

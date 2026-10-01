@@ -20,6 +20,7 @@ type Node struct {
 	Kind        string      // group | unit
 	Name        string
 	Code        string // units only: the town's code; "" = none
+	Slug        string // roots only: the tree's URL slug; "" for a group or a unit
 	Position    int
 	Active      bool
 	GeomJSON    string // "" = no shape

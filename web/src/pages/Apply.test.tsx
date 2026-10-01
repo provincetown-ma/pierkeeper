@@ -30,7 +30,7 @@ const dock = { ...kayak, id: "t2", name: "Dock space", slug: "dock-space", state
 const closed = { ...kayak, id: "t3", name: "Dinghy dock", slug: "dinghy-dock", state: "closed", soldOut: true, fields: [] };
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
 }
 // An inventory permit: Town Beach → Rack 1 (Slot 1 taken, Slot 2 open) and Rack 2 (Slot 3 open).
 const slots = {

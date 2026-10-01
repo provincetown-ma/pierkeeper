@@ -2438,8 +2438,28 @@ export interface paths {
         /** Every inventory tree (its root), with open and total unit counts (admin) */
         get: operations["listInventoryRoots"];
         put?: never;
-        /** Start a new inventory tree (admin) */
+        /**
+         * Start a new inventory tree (admin)
+         * @description An omitted slug is derived from the name; on a collision the server appends -2, -3, …. A supplied slug that is malformed → 400 (field slug); one that another tree uses → 409 (field slug).
+         */
         post: operations["createInventoryRoot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inventory/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One inventory tree, found by its root's slug (admin) */
+        get: operations["getInventoryTreeBySlug"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2584,6 +2604,26 @@ export interface paths {
          * @description One entry per active permit type with spatialMode=inventory (or only permitTypeId). Active nodes only. Never carries a holder.
          */
         get: operations["listAvailableInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inventory/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One inventory tree's public page, found by its slug (public; tenant required; auth optional)
+         * @description The parts of the tree that active permit types sell: active nodes only, with open counts over those units. Never carries a holder. Each permit type lists the node ids it links to in this tree. 404 when the slug is unknown, the tree is retired, or no active permit type sells from it.
+         */
+        get: operations["getPublicInventory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3347,6 +3387,8 @@ export interface components {
             /** @enum {string} */
             kind: "group" | "unit";
             name: string;
+            /** @description a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it. */
+            slug: string;
             /** @description the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it. */
             code: string;
             position: number;
@@ -3376,6 +3418,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description the tree's URL slug (kayak-racks) */
+            slug: string;
             active: boolean;
             openCount: number;
             totalCount: number;
@@ -3473,6 +3517,8 @@ export interface components {
             /** Format: uuid */
             rootId?: string;
             rootName?: string;
+            /** @description with rootName only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision). */
+            rootSlug?: string;
             /** @description merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended */
             traitDefs: components["schemas"]["InventoryTraitDefInput"][];
             units: components["schemas"]["InventoryImportUnit"][];
@@ -3507,6 +3553,8 @@ export interface components {
             name?: string;
             /** @description units only: a new code; '' removes the code */
             code?: string;
+            /** @description roots only: a new URL slug. Renaming a root never changes its slug. */
+            slug?: string;
             position?: number;
             /** @description a new GeoJSON shape */
             geom?: {
@@ -3530,6 +3578,27 @@ export interface components {
             slug: string;
             traitDefs: components["schemas"]["InventoryTraitDef"][];
             nodes: components["schemas"]["InventoryNode"][];
+        };
+        /** @description One inventory tree's public page. Never a holder. */
+        PublicInventory: {
+            root: components["schemas"]["PublicInventoryRoot"];
+            traitDefs: components["schemas"]["InventoryTraitDef"][];
+            nodes: components["schemas"]["InventoryNode"][];
+            permitTypes: components["schemas"]["PublicInventoryPermitType"][];
+        };
+        PublicInventoryRoot: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+        };
+        /** @description An active permit type that sells from the tree. It sells every active unit under its nodeIds. */
+        PublicInventoryPermitType: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            slug: string;
+            nodeIds: string[];
         };
         /** @description The inventory tree a permit type sells, with its trait schema. */
         AvailableInventoryTree: {
@@ -11849,6 +11918,8 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
+                    /** @description optional URL slug (lowercase letters, digits and single hyphens, at most 80 characters) */
+                    slug?: string;
                 };
             };
         };
@@ -11886,6 +11957,58 @@ export interface operations {
                 content?: never;
             };
             /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the slug is used by another tree */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getInventoryTreeBySlug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryTree"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no tree with that slug here */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11945,6 +12068,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the new tree's slug is used by another tree (field rootSlug) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImportError"];
+                };
             };
         };
     };
@@ -12198,6 +12330,8 @@ export interface operations {
                 "application/json": {
                     /** @description the copy's name */
                     name: string;
+                    /** @description a copy of a root only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision). */
+                    slug?: string;
                 };
             };
         };
@@ -12240,6 +12374,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the slug is used by another tree */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -12347,7 +12490,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the code is used by another unit */
+            /** @description the code is used by another unit, or the slug by another tree */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12379,6 +12522,35 @@ export interface operations {
                 };
             };
             /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPublicInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicInventory"];
+                };
+            };
+            /** @description not found */
             404: {
                 headers: {
                     [name: string]: unknown;

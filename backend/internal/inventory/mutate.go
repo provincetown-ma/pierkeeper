@@ -69,6 +69,7 @@ type BulkInput struct {
 type UpdateInput struct {
 	Name      *string
 	Code      *string // units only; "" removes the code
+	Slug      *string // roots only; renaming a root never changes it
 	Position  *int
 	GeomJSON  *string
 	ClearGeom bool
@@ -87,15 +88,23 @@ type TraitDefInput struct {
 
 var traitKeyRe = regexp.MustCompile(`^[a-z0-9_]+$`)
 
-// CreateRoot adds a new top-level group (a new tree).
-func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, name string) (Node, error) {
+// CreateRoot adds a new top-level group (a new tree). slugIn "" derives the slug from the
+// name (-2, -3, … on a collision); a supplied slug must be well-formed and free.
+func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, name, slugIn string) (Node, error) {
 	name, err := cleanName("name", name)
 	if err != nil {
+		return Node{}, err
+	}
+	if slugIn, err = optionalSlug("slug", slugIn); err != nil {
 		return Node{}, err
 	}
 	var out Node
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if err := q.LockInventoryRootOrder(ctx, tid); err != nil {
+			return err
+		}
+		sl, err := rootSlug(ctx, q, "slug", slugIn, name)
+		if err != nil {
 			return err
 		}
 		pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{})
@@ -105,11 +114,11 @@ func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, na
 		id := uuid.New()
 		if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 			ID: id, TenantID: tid, RootID: id, Path: []uuid.UUID{id}, Kind: KindGroup,
-			Name: name, Position: pos + 1, Active: true, Traits: []byte("{}"),
+			Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"),
 		}); err != nil {
-			return err
+			return mapSlugViolation(err, "slug", sl)
 		}
-		if err := audit(ctx, q, tid, actor, "inventory.root.create", map[string]any{"id": id, "name": name}); err != nil {
+		if err := audit(ctx, q, tid, actor, "inventory.root.create", map[string]any{"id": id, "name": name, "slug": sl}); err != nil {
 			return err
 		}
 		out, err = nodeWithCounts(ctx, q, id)
@@ -322,10 +331,15 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 // Duplicate copies a node and its whole subtree with new ids: names, traits, shapes and
 // retired flags, but no permits. The copies get EMPTY codes, because a code is unique in the
 // municipality. The copy goes right after the source among its siblings.
-// A copy of a root is a new tree with a copy of the trait schema.
-func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nodeID uuid.UUID, newName string) (Node, error) {
+// A copy of a root is a new tree with a copy of the trait schema and its own slug: slugIn,
+// or, when slugIn is "", one derived from the new name. A slug for a copy of a non-root
+// refuses.
+func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nodeID uuid.UUID, newName, slugIn string) (Node, error) {
 	newName, err := cleanName("name", newName)
 	if err != nil {
+		return Node{}, err
+	}
+	if slugIn, err = optionalSlug("slug", slugIn); err != nil {
 		return Node{}, err
 	}
 	var out Node
@@ -345,6 +359,14 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 			return err
 		}
 		isRoot := !src.ParentID.Valid
+		newSlug := ""
+		if isRoot {
+			if newSlug, err = rootSlug(ctx, q, "slug", slugIn, newName); err != nil {
+				return err
+			}
+		} else if slugIn != "" {
+			return invalid("slug", "Only a top-level place has a link.")
+		}
 		newIDs := make(map[uuid.UUID]uuid.UUID, len(sub))
 		for _, n := range sub {
 			newIDs[n.ID] = uuid.New()
@@ -363,15 +385,15 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 			if mapped, ok := newIDs[uuid.UUID(n.ParentID.Bytes)]; ok && n.ID != src.ID {
 				parent = pgtype.UUID{Bytes: mapped, Valid: true}
 			}
-			name, pos := n.Name, n.Position
+			name, pos, sl := n.Name, n.Position, ""
 			if n.ID == src.ID {
-				name, pos = newName, src.Position+1
+				name, pos, sl = newName, src.Position+1, newSlug
 			}
 			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 				ID: newIDs[n.ID], TenantID: tid, ParentID: parent, RootID: rootID, Path: path,
-				Kind: n.Kind, Name: name, Position: pos, Active: n.Active, Geom: n.GeomJson, Traits: n.Traits,
+				Kind: n.Kind, Name: name, Slug: sl, Position: pos, Active: n.Active, Geom: n.GeomJson, Traits: n.Traits,
 			}); err != nil {
-				return err
+				return mapSlugViolation(err, "slug", sl)
 			}
 		}
 		if isRoot {
@@ -388,7 +410,7 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 			}
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.duplicate", map[string]any{
-			"sourceId": nodeID, "id": newIDs[src.ID], "name": newName, "nodes": len(sub),
+			"sourceId": nodeID, "id": newIDs[src.ID], "name": newName, "slug": newSlug, "nodes": len(sub),
 		}); err != nil {
 			return err
 		}
@@ -419,6 +441,13 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			return Node{}, err
 		}
 		in.Code = &c
+	}
+	if in.Slug != nil {
+		sl, err := cleanSlug("slug", *in.Slug)
+		if err != nil {
+			return Node{}, err
+		}
+		in.Slug = &sl
 	}
 	if in.GeomJSON != nil && (in.ClearGeom || *in.GeomJSON == "") {
 		in.GeomJSON = nil
@@ -502,6 +531,14 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 				return err
 			}
 		}
+		if in.Slug != nil {
+			if cur.ParentID.Valid {
+				return invalid("slug", "Only a top-level place has a link.")
+			}
+			if err := checkSlugFree(ctx, q, "slug", id, *in.Slug); err != nil {
+				return err
+			}
+		}
 		if in.Active != nil && *in.Active && !cur.Active {
 			retired, err := q.InventoryHasRetiredAncestor(ctx, id)
 			if err != nil {
@@ -517,15 +554,18 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			pos = &p
 		}
 		if err := q.UpdateInventoryNode(ctx, gen.UpdateInventoryNodeParams{
-			ID: id, Name: in.Name, Code: in.Code, Position: pos, Active: in.Active, Traits: traits,
+			ID: id, Name: in.Name, Code: in.Code, Slug: in.Slug, Position: pos, Active: in.Active, Traits: traits,
 			ClearGeom: in.ClearGeom, Geom: geom,
 		}); err != nil {
+			if in.Slug != nil {
+				err = mapSlugViolation(err, "slug", *in.Slug)
+			}
 			if in.Code != nil {
 				return mapCodeViolation(err, *in.Code)
 			}
 			return err
 		}
-		detail := map[string]any{"id": id, "name": in.Name, "code": in.Code, "position": in.Position, "active": in.Active,
+		detail := map[string]any{"id": id, "name": in.Name, "code": in.Code, "slug": in.Slug, "position": in.Position, "active": in.Active,
 			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil}
 		if err := audit(ctx, q, tid, actor, "inventory.node.update", detail); err != nil {
 			return err

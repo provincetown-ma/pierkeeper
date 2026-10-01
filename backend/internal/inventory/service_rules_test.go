@@ -103,11 +103,11 @@ func TestInventoryConcurrentSwapMove(t *testing.T) {
 	svc, tid, _ := newInventoryService(t, "inv-swap")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
-	r1, err := svc.CreateRoot(ctx, tid, actor, "Beach")
+	r1, err := svc.CreateRoot(ctx, tid, actor, "Beach", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r2, err := svc.CreateRoot(ctx, tid, actor, "Dock")
+	r2, err := svc.CreateRoot(ctx, tid, actor, "Dock", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestInventoryPositions(t *testing.T) {
 	svc, tid, _ := newInventoryService(t, "inv-pos")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
-	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
+	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach", "")
 	rack, _ := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "group", Name: "Rack"})
 	other, _ := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "group", Name: "Other"})
 	units, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: rack.ID, Prefix: "  Slot  ", Start: 1, Count: 3})
@@ -216,14 +216,14 @@ func TestInventoryPositions(t *testing.T) {
 		t.Fatalf("after a reorder: %v", got)
 	}
 	// A copy of Slot 1 sits right after it.
-	if _, err := svc.Duplicate(ctx, tid, actor, units[0].ID, "Slot 1 copy"); err != nil {
+	if _, err := svc.Duplicate(ctx, tid, actor, units[0].ID, "Slot 1 copy", ""); err != nil {
 		t.Fatalf("duplicate: %v", err)
 	}
 	if got := order(rack.ID); !slices.Equal(got, []string{"A-1", "Slot 3", "Slot 1", "Slot 1 copy", "Slot 2", "A-2"}) {
 		t.Fatalf("after a duplicate: %v", got)
 	}
 	// Rack copy goes right after Rack, before Other.
-	if _, err := svc.Duplicate(ctx, tid, actor, rack.ID, "Rack copy"); err != nil {
+	if _, err := svc.Duplicate(ctx, tid, actor, rack.ID, "Rack copy", ""); err != nil {
 		t.Fatalf("duplicate rack: %v", err)
 	}
 	if got := order(root.ID); !slices.Equal(got, []string{"Rack", "Rack copy", "Other"}) {
@@ -236,7 +236,7 @@ func TestInventoryGeometry(t *testing.T) {
 	svc, tid, _ := newInventoryService(t, "inv-geom")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
-	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
+	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach", "")
 
 	bad := map[string]string{
 		"2-point polygon":    `{"type":"Polygon","coordinates":[[[-70.18,42.05],[-70.17,42.05]]]}`,
@@ -286,10 +286,10 @@ func TestInventoryInputLimits(t *testing.T) {
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
 	long := strings.Repeat("x", 201)
-	if _, err := svc.CreateRoot(ctx, tid, actor, long); fieldOf(err) != "name" {
+	if _, err := svc.CreateRoot(ctx, tid, actor, long, ""); fieldOf(err) != "name" {
 		t.Fatalf("a long root name: %v", err)
 	}
-	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
+	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach", "")
 	if _, err := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "group", Name: "   "}); fieldOf(err) != "name" {
 		t.Fatalf("a blank name: %v", err)
 	}
@@ -330,7 +330,7 @@ func TestInventoryDeleteWaitsForGrant(t *testing.T) {
 	svc, tid, superPool := newInventoryService(t, "inv-race")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
-	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach")
+	root, _ := svc.CreateRoot(ctx, tid, actor, "Beach", "")
 	rack, _ := svc.CreateNode(ctx, tid, actor, inventory.NodeInput{ParentID: root.ID, Kind: "group", Name: "Rack"})
 	units, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: rack.ID, Prefix: "Slot", Start: 1, Count: 2})
 	if err != nil {
@@ -391,7 +391,7 @@ func TestInventoryRootOrder(t *testing.T) {
 	svc, tid, _ := newInventoryService(t, "inv-roots")
 	ctx := context.Background()
 	actor := inventory.Actor{Email: "boss@inv.test"}
-	first, err := svc.CreateRoot(ctx, tid, actor, "Root 0")
+	first, err := svc.CreateRoot(ctx, tid, actor, "Root 0", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,12 +401,12 @@ func TestInventoryRootOrder(t *testing.T) {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
-			_, err := svc.CreateRoot(ctx, tid, actor, fmt.Sprintf("Root %d", i+1))
+			_, err := svc.CreateRoot(ctx, tid, actor, fmt.Sprintf("Root %d", i+1), "")
 			errs <- err
 		}(i)
 		go func(i int) {
 			defer wg.Done()
-			_, err := svc.Duplicate(ctx, tid, actor, first.ID, fmt.Sprintf("Copy %d", i+1))
+			_, err := svc.Duplicate(ctx, tid, actor, first.ID, fmt.Sprintf("Copy %d", i+1), "")
 			errs <- err
 		}(i)
 	}

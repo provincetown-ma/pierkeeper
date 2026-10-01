@@ -70,7 +70,7 @@ LIMIT 1;
 -- Every node of the tenant (or of one root), with the active permit on a unit and its
 -- holder. marker_json is where a map draws the node: a point on its own shape, else the
 -- centroid of its descendants' shapes, else ''.
-SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.position, n.active,
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
@@ -99,9 +99,9 @@ FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
 ORDER BY array_length(path, 1), position, id;
 
 -- name: InsertInventoryNode :exec
-INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, position, active, geom, traits)
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(parent_id), sqlc.arg(root_id), sqlc.arg(path)::uuid[],
-        sqlc.arg(kind), sqlc.arg(name), sqlc.arg(code), sqlc.arg(position), sqlc.arg(active),
+        sqlc.arg(kind), sqlc.arg(name), sqlc.arg(code), sqlc.arg(slug), sqlc.arg(position), sqlc.arg(active),
         ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(sqlc.arg(geom)::text, '')), 4326), sqlc.arg(traits));
 
 -- name: UpdateInventoryNode :exec
@@ -109,6 +109,7 @@ VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(parent_id), sqlc.arg(root_i
 UPDATE inventory_nodes SET
   name     = COALESCE(sqlc.narg(name), name),
   code     = COALESCE(sqlc.narg(code), code),
+  slug     = COALESCE(sqlc.narg(slug), slug),
   position = COALESCE(sqlc.narg(position), position),
   active   = COALESCE(sqlc.narg(active), active),
   traits   = COALESCE(sqlc.narg(traits), traits),
@@ -241,6 +242,18 @@ SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || sqlc.arg(tenant_id):
 SELECT id, code FROM inventory_nodes
 WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[]) AND id <> sqlc.arg(self)::uuid
 ORDER BY code LIMIT 1;
+
+-- name: InventorySlugTaken :one
+-- The root of this municipality other than self that already uses the slug, with its name
+-- (pgx.ErrNoRows = the slug is free). self may be the nil uuid (a new root).
+SELECT id, name FROM inventory_nodes
+WHERE slug = sqlc.arg(slug)::text AND slug <> '' AND id <> sqlc.arg(self)::uuid
+LIMIT 1;
+
+-- name: GetInventoryRootBySlug :one
+-- The root with this slug (pgx.ErrNoRows = none here).
+SELECT id, name, slug, active FROM inventory_nodes
+WHERE parent_id IS NULL AND slug = sqlc.arg(slug)::text AND slug <> '';
 
 -- name: InventoryNodeLabels :one
 -- The path of a node as people read it, one name per ancestor from the root: a unit with a

@@ -118,6 +118,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/apply/permit-types/by-slug/{slug}", si.GetApplyPermitTypeBySlug) // one active type by slug
 			r.Get("/apply/permit-types/{id}/quote", si.QuoteApplyPermitType)         // the apply form's fee estimate
 			r.Get("/inventory/available", si.ListAvailableInventory)                 // "What's available" (public; never a holder)
+			r.Get("/inventory/by-slug/{slug}", si.GetPublicInventory)                // one tree's public page (never a holder)
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
 			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
@@ -220,6 +221,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/inventory", si.ListInventoryRoots)
 			r.Post("/admin/inventory", si.CreateInventoryRoot)
 			r.Post("/admin/inventory/import", si.ImportInventory)
+			r.Get("/admin/inventory/by-slug/{slug}", si.GetInventoryTreeBySlug)
 			r.Get("/admin/inventory/{rootId}", si.GetInventoryTree)
 			r.Put("/admin/inventory/{rootId}/traits", si.SaveInventoryTraits)
 			r.Post("/admin/inventory/nodes", si.CreateInventoryNode)

@@ -47,8 +47,11 @@ func inventoryRefusal(err error) (ErrorResponse, bool) {
 	return ErrorResponse{}, false
 }
 
-// codeConflict reports whether a refusal is a code that another unit already uses (409).
-func codeConflict(err error) bool { return errors.Is(err, inventory.ErrCodeTaken) }
+// codeConflict reports whether a refusal is a code that another unit already uses, or a slug
+// that another tree already uses (409).
+func codeConflict(err error) bool {
+	return errors.Is(err, inventory.ErrCodeTaken) || errors.Is(err, inventory.ErrSlugTaken)
+}
 
 func strOr(p *string) string {
 	if p == nil {
@@ -68,7 +71,7 @@ func intOr(p *int) int {
 
 func inventoryNodeToAPI(n inventory.Node) InventoryNode {
 	out := InventoryNode{
-		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: n.Code,
+		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: n.Code, Slug: n.Slug,
 		Position: n.Position, Active: n.Active, Traits: n.Traits,
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
 	}
@@ -124,7 +127,7 @@ func traitDefsToAPI(defs []inventory.TraitDef) []InventoryTraitDef {
 }
 
 func inventoryRootToAPI(n inventory.Node) InventoryRoot {
-	return InventoryRoot{Id: n.ID, Name: n.Name, Active: n.Active, OpenCount: n.OpenCount, TotalCount: n.TotalCount}
+	return InventoryRoot{Id: n.ID, Name: n.Name, Slug: n.Slug, Active: n.Active, OpenCount: n.OpenCount, TotalCount: n.TotalCount}
 }
 
 func inventoryTreeToAPI(t inventory.Tree) InventoryTree {
@@ -171,8 +174,11 @@ func (s *Server) CreateInventoryRoot(ctx context.Context, req CreateInventoryRoo
 	if req.Body == nil {
 		return CreateInventoryRoot400JSONResponse(msgNoBody), nil
 	}
-	n, err := s.inventory.CreateRoot(ctx, tid, inventoryActor(ctx), req.Body.Name)
+	n, err := s.inventory.CreateRoot(ctx, tid, inventoryActor(ctx), req.Body.Name, strOr(req.Body.Slug))
 	if r, ok := inventoryRefusal(err); ok {
+		if codeConflict(err) {
+			return CreateInventoryRoot409JSONResponse(r), nil
+		}
 		return CreateInventoryRoot400JSONResponse(r), nil
 	}
 	if err != nil {
@@ -194,6 +200,21 @@ func (s *Server) GetInventoryTree(ctx context.Context, req GetInventoryTreeReque
 		return nil, err
 	}
 	return GetInventoryTree200JSONResponse(inventoryTreeToAPI(t)), nil
+}
+
+func (s *Server) GetInventoryTreeBySlug(ctx context.Context, req GetInventoryTreeBySlugRequestObject) (GetInventoryTreeBySlugResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return GetInventoryTreeBySlug404Response{}, nil
+	}
+	t, err := s.inventory.TreeBySlug(ctx, tid, req.Slug, true)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return GetInventoryTreeBySlug404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetInventoryTreeBySlug200JSONResponse(inventoryTreeToAPI(t)), nil
 }
 
 func (s *Server) SaveInventoryTraits(ctx context.Context, req SaveInventoryTraitsRequestObject) (SaveInventoryTraitsResponseObject, error) {
@@ -295,11 +316,14 @@ func (s *Server) DuplicateInventoryNode(ctx context.Context, req DuplicateInvent
 	if req.Body == nil {
 		return DuplicateInventoryNode400JSONResponse(msgNoBody), nil
 	}
-	n, err := s.inventory.Duplicate(ctx, tid, inventoryActor(ctx), req.Id, req.Body.Name)
+	n, err := s.inventory.Duplicate(ctx, tid, inventoryActor(ctx), req.Id, req.Body.Name, strOr(req.Body.Slug))
 	if errors.Is(err, inventory.ErrNotFound) {
 		return DuplicateInventoryNode404Response{}, nil
 	}
 	if r, ok := inventoryRefusal(err); ok {
+		if codeConflict(err) {
+			return DuplicateInventoryNode409JSONResponse(r), nil
+		}
 		return DuplicateInventoryNode400JSONResponse(r), nil
 	}
 	if err != nil {
@@ -317,7 +341,7 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 		return UpdateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	b := req.Body
-	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
+	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Slug: b.Slug, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
 	if b.ClearGeom != nil {
 		in.ClearGeom = *b.ClearGeom
 	}
@@ -364,7 +388,7 @@ func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequest
 		return ImportInventory400JSONResponse{Message: msgNoBody.Message}, nil
 	}
 	b := req.Body
-	in := inventory.ImportInput{RootID: b.RootId, RootName: strOr(b.RootName),
+	in := inventory.ImportInput{RootID: b.RootId, RootName: strOr(b.RootName), RootSlug: strOr(b.RootSlug),
 		TraitDefs: make([]inventory.TraitDefInput, 0, len(b.TraitDefs)), Units: make([]inventory.ImportUnit, 0, len(b.Units))}
 	for _, d := range b.TraitDefs {
 		td := inventory.TraitDefInput{Key: d.Key, Label: d.Label, FieldType: string(d.FieldType)}
@@ -390,6 +414,9 @@ func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequest
 		return ImportInventory400JSONResponse{Message: ie.Error(), RowErrors: &rows}, nil
 	}
 	if r, ok := inventoryRefusal(err); ok {
+		if errors.Is(err, inventory.ErrSlugTaken) {
+			return ImportInventory409JSONResponse{Message: r.Message, Field: r.Field}, nil
+		}
 		return ImportInventory400JSONResponse{Message: r.Message, Field: r.Field}, nil
 	}
 	if err != nil {
@@ -416,6 +443,30 @@ func (s *Server) ListAvailableInventory(ctx context.Context, req ListAvailableIn
 			PermitTypeId: tr.PermitTypeID, PermitTypeName: tr.PermitTypeName, Slug: tr.Slug,
 			TraitDefs: traitDefsToAPI(tr.TraitDefs), Nodes: inventoryNodesToAPI(tr.Nodes),
 		})
+	}
+	return out, nil
+}
+
+func (s *Server) GetPublicInventory(ctx context.Context, req GetPublicInventoryRequestObject) (GetPublicInventoryResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return GetPublicInventory404Response{}, nil
+	}
+	tree, err := s.inventory.PublicBySlug(ctx, t.ID, req.Slug)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return GetPublicInventory404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := GetPublicInventory200JSONResponse{
+		Root:        PublicInventoryRoot{Id: tree.Root.ID, Name: tree.Root.Name, Slug: tree.Root.Slug},
+		TraitDefs:   traitDefsToAPI(tree.TraitDefs),
+		Nodes:       inventoryNodesToAPI(tree.Nodes),
+		PermitTypes: make([]PublicInventoryPermitType, 0, len(tree.PermitTypes)),
+	}
+	for _, pt := range tree.PermitTypes {
+		out.PermitTypes = append(out.PermitTypes, PublicInventoryPermitType{Id: pt.ID, Name: pt.Name, Slug: pt.Slug, NodeIds: pt.NodeIDs})
 	}
 	return out, nil
 }

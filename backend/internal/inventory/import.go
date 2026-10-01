@@ -39,6 +39,7 @@ type ImportUnit struct {
 type ImportInput struct {
 	RootID    *uuid.UUID
 	RootName  string
+	RootSlug  string // with RootName only; "" = derive from the name
 	TraitDefs []TraitDefInput
 	Units     []ImportUnit
 }
@@ -117,6 +118,13 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 			return ImportResult{}, err
 		}
 	}
+	rootSlugIn, err := optionalSlug("rootSlug", in.RootSlug)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	if rootSlugIn != "" && in.RootID != nil {
+		return ImportResult{}, invalid("rootSlug", "Give a link only for a new inventory.")
+	}
 	if _, err := cleanTraitDefs(in.TraitDefs, false); err != nil {
 		return ImportResult{}, err
 	}
@@ -126,8 +134,8 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 	}
 
 	var res ImportResult
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rootID, rootLabel, err := importRoot(ctx, q, tid, in.RootID, rootName)
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rootID, rootLabel, newSlug, err := importRoot(ctx, q, tid, in.RootID, rootName, rootSlugIn)
 		if err != nil {
 			return err
 		}
@@ -312,7 +320,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 		}
 		res.Created, res.Updated = len(ins.Ids), len(upd.Ids)
 		return audit(ctx, q, tid, actor, "inventory.import", map[string]any{
-			"rootId": rootID, "rootName": rootLabel, "newRoot": in.RootID == nil, "created": res.Created, "updated": res.Updated,
+			"rootId": rootID, "rootName": rootLabel, "newRoot": in.RootID == nil, "rootSlug": newSlug, "created": res.Created, "updated": res.Updated,
 			"groupsCreated": res.GroupsCreated, "traitDefsAdded": added,
 		})
 	})
@@ -394,31 +402,35 @@ func pointGeoJSON(p []float64) (string, error) {
 		strconv.FormatFloat(lat, 'f', -1, 64) + "]}", nil
 }
 
-// importRoot locks the existing root (and returns its name), or creates the new one last among the roots (under the
-// municipality's root-order lock).
-func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid.UUID, name string) (uuid.UUID, string, error) {
+// importRoot locks the existing root and returns its name (the slug is "" then), or creates
+// the new root last among the roots (under the root-order lock) and returns its name and slug.
+func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid.UUID, name, slugIn string) (uuid.UUID, string, string, error) {
 	if rootID != nil {
 		if err := lockRoots(ctx, q, *rootID); errors.Is(err, ErrNotFound) {
-			return uuid.Nil, "", invalid("rootId", "That inventory does not exist.")
+			return uuid.Nil, "", "", invalid("rootId", "That inventory does not exist.")
 		} else if err != nil {
-			return uuid.Nil, "", err
+			return uuid.Nil, "", "", err
 		}
 		root, err := getNode(ctx, q, *rootID)
-		return *rootID, root.Name, err
+		return *rootID, root.Name, "", err
 	}
 	if err := q.LockInventoryRootOrder(ctx, tid); err != nil {
-		return uuid.Nil, "", err
+		return uuid.Nil, "", "", err
+	}
+	sl, err := rootSlug(ctx, q, "rootSlug", slugIn, name)
+	if err != nil {
+		return uuid.Nil, "", "", err
 	}
 	pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{})
 	if err != nil {
-		return uuid.Nil, "", err
+		return uuid.Nil, "", "", err
 	}
 	id := uuid.New()
 	err = q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 		ID: id, TenantID: tid, RootID: id, Path: []uuid.UUID{id}, Kind: KindGroup,
-		Name: name, Position: pos + 1, Active: true, Traits: []byte("{}"),
+		Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"),
 	})
-	return id, name, err
+	return id, name, sl, mapSlugViolation(err, "rootSlug", sl)
 }
 
 // mergeTraitDefs merges the import's trait definitions into the root's schema and saves it

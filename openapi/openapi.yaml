@@ -1936,15 +1936,37 @@ paths:
     post:
       operationId: createInventoryRoot
       summary: Start a new inventory tree (admin)
+      description: >-
+        An omitted slug is derived from the name; on a collision the server appends -2, -3, ….
+        A supplied slug that is malformed → 400 (field slug); one that another tree uses → 409
+        (field slug).
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                slug: { type: string, description: "optional URL slug (lowercase letters, digits and single hyphens, at most 80 characters)" }
       responses:
         "200": { description: the new root, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryRoot" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
+        "409": { description: the slug is used by another tree, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/inventory/by-slug/{slug}:
+    get:
+      operationId: getInventoryTreeBySlug
+      summary: One inventory tree, found by its root's slug (admin)
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: the tree, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryTree" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no tree with that slug here }
   /admin/inventory/import:
     post:
       operationId: importInventory
@@ -1962,6 +1984,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
+        "409": { description: the new tree's slug is used by another tree (field rootSlug), content: { application/json: { schema: { $ref: "#/components/schemas/InventoryImportError" } } } }
   /admin/inventory/{rootId}:
     get:
       operationId: getInventoryTree
@@ -2027,13 +2050,21 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, description: "the copy's name" } } } } }
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: "the copy's name" }
+                slug: { type: string, description: "a copy of a root only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision)." }
       responses:
         "200": { description: the copy, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryNode" } } } }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+        "409": { description: the slug is used by another tree, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/inventory/nodes/{id}:
     patch:
       operationId: updateInventoryNode
@@ -2046,7 +2077,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
-        "409": { description: "the code is used by another unit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "the code is used by another unit, or the slug by another tree", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteInventoryNode
       summary: Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
@@ -2068,6 +2099,19 @@ paths:
       responses:
         "200": { description: available inventory, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AvailableInventory" } } } } }
         "404": { description: platform context }
+  /inventory/by-slug/{slug}:
+    get:
+      operationId: getPublicInventory
+      summary: One inventory tree's public page, found by its slug (public; tenant required; auth optional)
+      description: >-
+        The parts of the tree that active permit types sell: active nodes only, with open counts
+        over those units. Never carries a holder. Each permit type lists the node ids it links
+        to in this tree. 404 when the slug is unknown, the tree is retired, or no active permit
+        type sells from it.
+      parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: the tree, content: { application/json: { schema: { $ref: "#/components/schemas/PublicInventory" } } } }
+        "404": { description: not found, or platform context }
 
 components:
   schemas:
@@ -2729,13 +2773,14 @@ components:
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
-      required: [id, rootId, kind, name, code, position, active, traits, openCount, totalCount]
+      required: [id, rootId, kind, name, code, slug, position, active, traits, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
         rootId: { type: string, format: uuid }
         kind: { type: string, enum: [group, unit] }
         name: { type: string }
+        slug: { type: string, description: "a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it." }
         code: { type: string, description: "the town's code for a unit (the sticker number, e.g. \"097\"); '' for a group or a unit with no code. The server always sends it." }
         position: { type: integer }
         active: { type: boolean }
@@ -2749,10 +2794,11 @@ components:
     InventoryRoot:
       type: object
       description: The top of one inventory tree, with its counts.
-      required: [id, name, active, openCount, totalCount]
+      required: [id, name, slug, active, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        slug: { type: string, description: "the tree's URL slug (kayak-racks)" }
         active: { type: boolean }
         openCount: { type: integer }
         totalCount: { type: integer }
@@ -2829,6 +2875,7 @@ components:
       properties:
         rootId: { type: string, format: uuid }
         rootName: { type: string }
+        rootSlug: { type: string, description: "with rootName only: the new tree's slug. Omit it to derive one from the name (-2, -3, … on a collision)." }
         traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDefInput" }, description: "merged into the root's schema: a missing key is added, an existing key keeps its type, new choices are appended" }
         units: { type: array, items: { $ref: "#/components/schemas/InventoryImportUnit" } }
     InventoryImportResult:
@@ -2862,6 +2909,7 @@ components:
       properties:
         name: { type: string }
         code: { type: string, description: "units only: a new code; '' removes the code" }
+        slug: { type: string, description: "roots only: a new URL slug. Renaming a root never changes its slug." }
         position: { type: integer }
         geom: { type: object, additionalProperties: true, nullable: true, description: "a new GeoJSON shape" }
         clearGeom: { type: boolean, description: "true removes the shape" }
@@ -2878,6 +2926,31 @@ components:
         slug: { type: string }
         traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDef" } }
         nodes: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } }
+    PublicInventory:
+      type: object
+      description: One inventory tree's public page. Never a holder.
+      required: [root, traitDefs, nodes, permitTypes]
+      properties:
+        root: { $ref: "#/components/schemas/PublicInventoryRoot" }
+        traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDef" } }
+        nodes: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } }
+        permitTypes: { type: array, items: { $ref: "#/components/schemas/PublicInventoryPermitType" } }
+    PublicInventoryRoot:
+      type: object
+      required: [id, name, slug]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+    PublicInventoryPermitType:
+      type: object
+      description: An active permit type that sells from the tree. It sells every active unit under its nodeIds.
+      required: [id, name, slug, nodeIds]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        nodeIds: { type: array, items: { type: string, format: uuid } }
     AvailableInventoryTree:
       type: object
       description: The inventory tree a permit type sells, with its trait schema.

@@ -9,6 +9,7 @@ const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Parti
   kind,
   name: id,
   code: "",
+  slug: "",
   position: 0,
   active: true,
   traits: {},

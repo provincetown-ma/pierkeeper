@@ -137,6 +137,123 @@ func (s *Service) Tree(ctx context.Context, tid, rootID uuid.UUID, forAdmin bool
 	return t, err
 }
 
+// TreeBySlug returns the tree whose root has the slug (ErrNotFound when none here).
+// forAdmin keeps the holder on taken units.
+func (s *Service) TreeBySlug(ctx context.Context, tid uuid.UUID, slug string, forAdmin bool) (Tree, error) {
+	var t Tree
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		root, err := q.GetInventoryRootBySlug(ctx, strings.ToLower(strings.TrimSpace(slug)))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		t, err = treeTx(ctx, q, root.ID, forAdmin)
+		return err
+	})
+	return t, err
+}
+
+// PublicType is an active permit type that sells from a public tree, with the nodes of that
+// tree it links to.
+type PublicType struct {
+	ID      uuid.UUID
+	Name    string
+	Slug    string
+	NodeIDs []uuid.UUID
+}
+
+// PublicTree is one tree's public page: the parts that active permit types sell (active
+// nodes only, counts over those units, never a holder) and those types.
+type PublicTree struct {
+	Root        Node
+	TraitDefs   []TraitDef
+	Nodes       []Node
+	PermitTypes []PublicType
+}
+
+// PublicBySlug returns the public page of the tree whose root has the slug. It gives
+// ErrNotFound when no root has the slug, the root is retired, or no active permit type sells
+// an active node of the tree.
+func (s *Service) PublicBySlug(ctx context.Context, tid uuid.UUID, slug string) (PublicTree, error) {
+	var out PublicTree
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		root, err := q.GetInventoryRootBySlug(ctx, strings.ToLower(strings.TrimSpace(slug)))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !root.Active {
+			return ErrNotFound
+		}
+		types, err := q.ListInventoryPermitTypes(ctx, pgtype.UUID{})
+		if err != nil {
+			return err
+		}
+		snap, err := LoadSnapshot(ctx, q)
+		if err != nil {
+			return err
+		}
+		tree, ok := snap.forRoot(root.ID, types)
+		if !ok {
+			return ErrNotFound
+		}
+		out = tree
+		return nil
+	})
+	return out, err
+}
+
+// forRoot cuts one tree's public page from the snapshot: the union of the given types' links
+// into the root, active nodes only. ok=false when no type sells an active node of the root.
+func (s *Snapshot) forRoot(rootID uuid.UUID, types []gen.ListInventoryPermitTypesRow) (PublicTree, bool) {
+	inRoot := map[uuid.UUID]*Node{}
+	for i := range s.nodes {
+		if s.nodes[i].RootID == rootID {
+			inRoot[s.nodes[i].ID] = &s.nodes[i]
+		}
+	}
+	// A linked node counts only when it and every ancestor are active.
+	var union []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	pts := []PublicType{}
+	for _, ty := range types {
+		ids := []uuid.UUID{}
+		for _, id := range s.links[ty.ID] {
+			if n, ok := inRoot[id]; ok && effectivelyActive(inRoot, n) {
+				ids = append(ids, id)
+				if !seen[id] {
+					seen[id] = true
+					union = append(union, id)
+				}
+			}
+		}
+		if len(ids) > 0 {
+			pts = append(pts, PublicType{ID: ty.ID, Name: ty.Name, Slug: ty.Slug, NodeIDs: ids})
+		}
+	}
+	if len(pts) == 0 {
+		return PublicTree{}, false
+	}
+	nodes := Prune(s.nodes, union, true) // copies, so RollUp does not touch the snapshot
+	RollUp(nodes)
+	tree := PublicTree{Nodes: nodes, PermitTypes: pts, TraitDefs: []TraitDef{}}
+	for _, n := range nodes {
+		if n.ID == rootID {
+			tree.Root = n
+		}
+	}
+	for _, d := range s.defs {
+		if d.RootID == rootID {
+			tree.TraitDefs = append(tree.TraitDefs, d)
+		}
+	}
+	return tree, true
+}
+
 func treeTx(ctx context.Context, q *gen.Queries, rootID uuid.UUID, forAdmin bool) (Tree, error) {
 	nodes, err := loadNodes(ctx, q, &rootID, forAdmin)
 	if err != nil {
@@ -245,7 +362,7 @@ func loadNodes(ctx context.Context, q *gen.Queries, rootID *uuid.UUID, withHolde
 	for _, r := range rows {
 		n := Node{
 			ID: r.ID, RootID: r.RootID, ParentID: uuidPtr(r.ParentID), Path: r.Path, Kind: r.Kind,
-			Name: r.Name, Code: r.Code, Position: int(r.Position), Active: r.Active, GeomJSON: r.GeomJson,
+			Name: r.Name, Code: r.Code, Slug: r.Slug, Position: int(r.Position), Active: r.Active, GeomJSON: r.GeomJson,
 			Traits: decodeTraits(r.Traits), Taken: r.PermitID.Valid, MarkerPoint: pointOf(r.MarkerJson),
 		}
 		if withHolder && r.PermitID.Valid {
