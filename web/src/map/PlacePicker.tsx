@@ -6,8 +6,18 @@ import type { MapData } from "./useMapData";
 import { circlePolygon } from "../lib/circle";
 
 // A place on the harbor that can be chosen: a mooring, a dock spot, a kayak-rack slot — anything
-// with a specific location.
-export type Place = { id: string; label: string; lng: number; lat: number; available: boolean };
+// with a specific location. A place with `polygon` also draws its area (green when available,
+// gray otherwise). A place with `count` shows its marker as a small pill with that text (for
+// example "3/4" for a group of places) instead of a dot.
+export type Place = {
+  id: string;
+  label: string;
+  lng: number;
+  lat: number;
+  available: boolean;
+  count?: string;
+  polygon?: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+};
 
 // PlacePicker is the ONE embedded map for choosing where something goes. Two ways to choose,
 // either or both:
@@ -55,6 +65,11 @@ export function PlacePicker({
   onNewRef.current = onNewPoint;
   const allowNewRef = useRef(allowNew);
   allowNewRef.current = allowNew;
+  // The click on an area selects its place. The handler is added once, when the area layer
+  // first exists, and reads the live places through a ref.
+  const placesRef = useRef(places);
+  placesRef.current = places;
+  const areaClickRef = useRef(false);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -80,6 +95,7 @@ export function PlacePicker({
       mapRef.current = null;
       markersRef.current = [];
       pinRef.current = null;
+      areaClickRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -88,6 +104,32 @@ export function PlacePicker({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
+    const areas = {
+      type: "FeatureCollection",
+      features: places
+        .filter((p) => p.polygon)
+        .map((p) => ({
+          type: "Feature",
+          geometry: p.polygon,
+          properties: { id: p.id, available: p.available, chosen: p.id === selectedId },
+        })),
+    } as GeoJSON.FeatureCollection;
+    const areaSrc = map.getSource("place-areas") as maplibregl.GeoJSONSource | undefined;
+    if (areaSrc) areaSrc.setData(areas);
+    else map.addSource("place-areas", { type: "geojson", data: areas });
+    const areaColor = ["case", ["get", "chosen"], brand, ["get", "available"], "#16a34a", "#94a3b8"];
+    if (!map.getLayer("place-areas-fill")) {
+      map.addLayer({ id: "place-areas-fill", type: "fill", source: "place-areas", paint: { "fill-color": areaColor as never, "fill-opacity": 0.2 } });
+      map.addLayer({ id: "place-areas-line", type: "line", source: "place-areas", paint: { "line-color": areaColor as never, "line-width": 2 } });
+    }
+    if (!areaClickRef.current) {
+      areaClickRef.current = true;
+      map.on("click", "place-areas-fill", (e) => {
+        const id = e.features?.[0]?.properties?.id as string | undefined;
+        const p = placesRef.current.find((x) => x.id === id);
+        if (p?.available) onSelectRef.current?.(p.id);
+      });
+    }
     for (const m of markersRef.current) m.remove();
     markersRef.current = places.map((p) => {
       const chosen = p.id === selectedId;
@@ -95,7 +137,14 @@ export function PlacePicker({
       el.type = "button";
       el.title = p.available ? p.label : `${p.label} (taken)`;
       el.setAttribute("aria-label", el.title);
-      el.style.cssText = `width:${chosen ? 22 : 16}px;height:${chosen ? 22 : 16}px;border-radius:9999px;border:2px solid white;box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:${p.available ? "pointer" : "not-allowed"};background:${chosen ? brand : p.available ? "#16a34a" : "#94a3b8"}`;
+      const bg = chosen ? brand : p.available ? "#16a34a" : "#94a3b8";
+      const cursor = p.available ? "pointer" : "not-allowed";
+      if (p.count != null) {
+        el.textContent = p.count;
+        el.style.cssText = `padding:1px 6px;border-radius:9999px;border:2px solid white;box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:${cursor};background:${bg};color:white;font:600 11px/16px system-ui,sans-serif;white-space:nowrap`;
+      } else {
+        el.style.cssText = `width:${chosen ? 22 : 16}px;height:${chosen ? 22 : 16}px;border-radius:9999px;border:2px solid white;box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:${cursor};background:${bg}`;
+      }
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         if (p.available) onSelectRef.current?.(p.id);
