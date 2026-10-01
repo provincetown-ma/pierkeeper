@@ -121,10 +121,13 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 		return ImportResult{}, err
 	}
 	rows, rowErrs := checkImportRows(in.Units)
+	if rowErrs.Total > 0 {
+		return ImportResult{}, rowErrs // the cheap problems first: no lock, no write
+	}
 
 	var res ImportResult
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rootID, err := importRoot(ctx, q, tid, in.RootID, rootName)
+		rootID, rootLabel, err := importRoot(ctx, q, tid, in.RootID, rootName)
 		if err != nil {
 			return err
 		}
@@ -140,7 +143,11 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 		if err != nil {
 			return err
 		}
-		groups := map[string]uuid.UUID{}
+		type group struct {
+			id     uuid.UUID
+			active bool
+		}
+		groups := map[string]group{}
 		maxPos := map[uuid.UUID]int32{}
 		nodes := make(map[uuid.UUID]gen.ListInventorySubtreeRow, len(sub))
 		for _, n := range sub {
@@ -153,8 +160,9 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 				maxPos[parent] = n.Position
 			}
 			if parent == rootID && n.Kind == KindGroup {
-				if _, seen := groups[n.Name]; !seen {
-					groups[n.Name] = n.ID
+				// Two groups with one name: the first active one wins, else the first one.
+				if g, seen := groups[n.Name]; !seen || (!g.active && n.Active) {
+					groups[n.Name] = group{id: n.ID, active: n.Active}
 				}
 			}
 		}
@@ -206,6 +214,12 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 				existing[i] = &n
 				values = decodeTraits(n.Traits)
 			}
+			// A retired group sells nothing: no new unit goes in, and no unit moves in.
+			if g, named := groups[r.group]; r.group != "" && named && !g.active &&
+				(existing[i] == nil || uuid.UUID(existing[i].ParentID.Bytes) != g.id) {
+				rowErrs.add(i, r.code, "group", fmt.Sprintf("%s is retired. Restore it or use another group name.", r.group))
+				continue
+			}
 			for k, v := range r.traits {
 				values[k] = v
 			}
@@ -221,8 +235,8 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 
 		// The groups: found by name, else created last under the root, in file order.
 		groupID := func(name string) (uuid.UUID, error) {
-			if id, ok := groups[name]; ok {
-				return id, nil
+			if g, ok := groups[name]; ok {
+				return g.id, nil
 			}
 			id := uuid.New()
 			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
@@ -232,7 +246,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 			}); err != nil {
 				return uuid.Nil, err
 			}
-			groups[name] = id
+			groups[name] = group{id: id, active: true}
 			res.GroupsCreated++
 			return id, nil
 		}
@@ -298,7 +312,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 		}
 		res.Created, res.Updated = len(ins.Ids), len(upd.Ids)
 		return audit(ctx, q, tid, actor, "inventory.import", map[string]any{
-			"rootId": rootID, "rootName": rootName, "created": res.Created, "updated": res.Updated,
+			"rootId": rootID, "rootName": rootLabel, "newRoot": in.RootID == nil, "created": res.Created, "updated": res.Updated,
 			"groupsCreated": res.GroupsCreated, "traitDefsAdded": added,
 		})
 	})
@@ -380,30 +394,31 @@ func pointGeoJSON(p []float64) (string, error) {
 		strconv.FormatFloat(lat, 'f', -1, 64) + "]}", nil
 }
 
-// importRoot locks the existing root, or creates the new one last among the roots (under the
+// importRoot locks the existing root (and returns its name), or creates the new one last among the roots (under the
 // municipality's root-order lock).
-func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid.UUID, name string) (uuid.UUID, error) {
+func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid.UUID, name string) (uuid.UUID, string, error) {
 	if rootID != nil {
 		if err := lockRoots(ctx, q, *rootID); errors.Is(err, ErrNotFound) {
-			return uuid.Nil, invalid("rootId", "That inventory does not exist.")
+			return uuid.Nil, "", invalid("rootId", "That inventory does not exist.")
 		} else if err != nil {
-			return uuid.Nil, err
+			return uuid.Nil, "", err
 		}
-		return *rootID, nil
+		root, err := getNode(ctx, q, *rootID)
+		return *rootID, root.Name, err
 	}
 	if err := q.LockInventoryRootOrder(ctx, tid); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, "", err
 	}
 	pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{})
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, "", err
 	}
 	id := uuid.New()
 	err = q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 		ID: id, TenantID: tid, RootID: id, Path: []uuid.UUID{id}, Kind: KindGroup,
 		Name: name, Position: pos + 1, Active: true, Traits: []byte("{}"),
 	})
-	return id, err
+	return id, name, err
 }
 
 // mergeTraitDefs merges the import's trait definitions into the root's schema and saves it
@@ -422,6 +437,7 @@ func mergeTraitDefs(ctx context.Context, q *gen.Queries, tid, rootID uuid.UUID, 
 	changed := false
 	added := []string{}
 	for _, d := range in {
+		d.Options = cleanOptions(d.Options)
 		i, ok := at[d.Key]
 		if !ok {
 			if d.FieldType == "select" && len(d.Options) == 0 {
@@ -451,4 +467,16 @@ func mergeTraitDefs(ctx context.Context, q *gen.Queries, tid, rootID uuid.UUID, 
 		}
 	}
 	return defs, added, nil
+}
+
+// cleanOptions trims select choices and drops empty and repeated ones, in order.
+func cleanOptions(opts []string) []string {
+	out := make([]string, 0, len(opts))
+	for _, o := range opts {
+		o = strings.TrimSpace(o)
+		if o != "" && !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
 }

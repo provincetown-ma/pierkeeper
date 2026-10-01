@@ -2369,8 +2369,11 @@ inventory; they keep their own model (see "Geospatial / maps").
   only these place columns). ONE `WithTenantTx`: a new root under `LockInventoryRootOrder`, an
   existing one under its root lock. Trait defs MERGE into the root's schema (`mergeTraitDefs`: a
   new key is added, an existing key keeps its label and type — a different type → 400 `field:
-  traitDefs` — and new select choices are appended). Each group is found by its trimmed name
-  among the root's direct child groups, else created last. Each unit is found by `code` in the
+  traitDefs` — and new select choices are appended; choices are trimmed, empty and repeated
+  ones dropped, and a NEW select key with no choice left is refused). Each group is found by its trimmed name
+  among the root's direct child groups (an active one first), else created last. **A retired
+  group takes no new unit and no moved unit** → row error `field: group` "Ryder St. is
+  retired. Restore it or use another group name." (its own units still update). Each unit is found by `code` in the
   municipality (`ListInventoryNodesByCodes`): new → created last in its group (or straight under
   the root when no group), `name = code`; under THIS root → traits merged (the file's non-empty
   values win), point set when given, moved when a different group is named (no group named = it
@@ -2382,9 +2385,11 @@ inventory; they keep their own model (see "Geospatial / maps").
   problem (no code, a code twice in the request, a code of another inventory, a bad group name,
   a bad point, a trait value that does not fit the merged schema) → **400 `InventoryImportError`
   = `{message, field?, rowErrors: [{index, code, field, message}]}`** (at most 100 rows listed,
-  the message counts them all), nothing written. Request-level refusals (`rootId`/`rootName`,
+  the message counts them all), nothing written. The cheap row problems (code, duplicate,
+  group name, point) are returned BEFORE the transaction: no lock, no root, no trait defs. Request-level refusals (`rootId`/`rootName`,
   `units`, `traitDefs`) use the same body with `field`. Success → `{rootId, created, updated,
-  groupsCreated}` and one `admin_audit_log` row `inventory.import` with the counts.
+  groupsCreated}` and one `admin_audit_log` row `inventory.import` with the counts, the root's real name and
+  `newRoot`.
   `cleanTraitDefs`/`writeTraitDefs` (in `mutate.go`) are shared with `SaveTraitDefs`.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a

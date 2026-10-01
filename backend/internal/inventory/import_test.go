@@ -61,3 +61,10 @@ func TestPointGeoJSON(t *testing.T) {
 		t.Fatalf("edge point: %q %v", g, err)
 	}
 }
+
+func TestCleanOptions(t *testing.T) {
+	got := cleanOptions([]string{" Top ", "", "Top", "  ", "Bottom"})
+	if len(got) != 2 || got[0] != "Top" || got[1] != "Bottom" {
+		t.Fatalf("clean options: %q", got)
+	}
+}

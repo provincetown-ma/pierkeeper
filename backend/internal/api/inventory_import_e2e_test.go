@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type importRowErr struct {
@@ -100,14 +102,32 @@ func TestInventoryImportE2E(t *testing.T) {
 		t.Fatalf("unit 005 point: %v %v %v", lng, lat, err)
 	}
 
-	// 2. Re-import: 001 changes level, 002 moves to Ryder St., 003 gets a new choice, 021 is new.
+	// The same code in another municipality does not block a new unit here.
+	var gtid string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glou-import','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
+		t.Fatalf("seed gloucester: %v", err)
+	}
+	gRoot, gUnit := uuid.NewString(), uuid.NewString()
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position)
+		VALUES ($1::uuid, $2, NULL, $1::uuid, ARRAY[$1::uuid], 'group', 'Gloucester racks', 0),
+		       ($3::uuid, $2, $1::uuid, $1::uuid, ARRAY[$1::uuid, $3::uuid], 'unit', '021', 0)`, gRoot, gtid, gUnit); err != nil {
+		t.Fatalf("seed gloucester inventory: %v", err)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE inventory_nodes SET code='021' WHERE id=$1`, gUnit); err != nil {
+		t.Fatalf("gloucester code: %v", err)
+	}
+
+	// 2. Re-import: 001 changes level, 002 moves to Ryder St., 003 gets a new choice, 004 names
+	// no group (it stays), 005 sends an empty level (its level stays), 021 is new.
 	again := sheet()
 	again[0] = unit(1, "Washington Ave", "Bottom")
 	again[1] = unit(2, "Ryder St.", levels[2])
 	again[2] = unit(3, "Washington Ave", "Floor")
+	again[3] = unit(4, "", levels[0])
+	again[4] = unit(5, "Washington Ave", "")
 	again = append(again, unit(21, "Ryder St.", "Top"))
 	decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj(
-		"rootId", res.RootId, "traitDefs", []any{levelDef("Top", "Floor")}, "units", again)), 200, &res)
+		"rootId", res.RootId, "traitDefs", []any{levelDef(" Top", "Floor", "", "Floor ")}, "units", again)), 200, &res)
 	if res.Created != 1 || res.Updated != 20 || res.GroupsCreated != 0 {
 		t.Fatalf("re-import: %+v", res)
 	}
@@ -125,12 +145,63 @@ func TestInventoryImportE2E(t *testing.T) {
 		byCode["003"].Traits["level"] != "Floor" || *byCode["021"].ParentId != groupID["Ryder St."] {
 		t.Fatalf("re-import values: 001=%v 002=%v 003=%v", byCode["001"].Traits, *byCode["002"].ParentId, byCode["003"].Traits)
 	}
+	if *byCode["004"].ParentId != groupID["Washington Ave"] || byCode["005"].Traits["level"] != levels[1] {
+		t.Fatalf("no group / empty value: 004 parent %v, 005 traits %v", *byCode["004"].ParentId, byCode["005"].Traits)
+	}
+	// Path and position: 002 moved last into Ryder St. (after 011–020), then 021 was added.
+	pathPos := func(code string) (string, int) {
+		var path string
+		var pos int
+		if err := e.superPool.QueryRow(ctx, `SELECT array_to_string(path, ','), position FROM inventory_nodes WHERE tenant_id=$1 AND code=$2`,
+			e.tenantID, code).Scan(&path, &pos); err != nil {
+			t.Fatalf("path of %s: %v", code, err)
+		}
+		return path, pos
+	}
+	for code, wantPos := range map[string]int{"002": 10, "021": 11, "011": 0} {
+		path, pos := pathPos(code)
+		if want := res.RootId + "," + groupID["Ryder St."] + "," + byCode[code].Id; path != want || pos != wantPos {
+			t.Fatalf("%s: path %s pos %d, want %s pos %d", code, path, pos, want, wantPos)
+		}
+	}
+	var gCode string
+	if err := e.superPool.QueryRow(ctx, `SELECT code FROM inventory_nodes WHERE id=$1`, gUnit).Scan(&gCode); err != nil || gCode != "021" {
+		t.Fatalf("gloucester unit: %q %v", gCode, err)
+	}
 	var opts []string
 	if err := e.superPool.QueryRow(ctx, `SELECT ARRAY(SELECT jsonb_array_elements_text(options)) FROM inventory_trait_defs WHERE root_id=$1 AND key='level'`,
 		res.RootId).Scan(&opts); err != nil || len(opts) != 5 || opts[4] != "Floor" {
 		t.Fatalf("level options: %v %v", opts, err)
 	}
 	kayakRoot := res.RootId
+
+	// 2b. A retired group takes no new unit and no moved unit; its own units still update.
+	if r := admin.patch("/api/v1/admin/inventory/nodes/"+groupID["Ryder St."], obj("active", false)); r.StatusCode != 200 {
+		t.Fatalf("retire Ryder St.: %d", r.StatusCode)
+	}
+	var ie importErr
+	decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj(
+		"rootId", kayakRoot, "traitDefs", []any{}, "units", []any{
+			obj("code", "030", "group", "Ryder St."), obj("code", "001", "group", "Ryder St."), obj("code", "011", "group", "Ryder St."),
+		})), 400, &ie)
+	if len(ie.RowErrors) != 2 || ie.RowErrors[0].Index != 0 || ie.RowErrors[1].Index != 1 || ie.RowErrors[0].Field != "group" ||
+		ie.RowErrors[0].Message != "Ryder St. is retired. Restore it or use another group name." {
+		t.Fatalf("retired group: %+v", ie)
+	}
+	if r := admin.patch("/api/v1/admin/inventory/nodes/"+groupID["Ryder St."], obj("active", true)); r.StatusCode != 200 {
+		t.Fatalf("restore Ryder St.: %d", r.StatusCode)
+	}
+
+	// 2c. A refused import with a new root leaves no root and no trait defs.
+	ie = importErr{}
+	decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj(
+		"rootName", "Ghost racks", "traitDefs", []any{obj("key", "ghost", "label", "Ghost", "fieldType", "select", "options", []string{"a"})},
+		"units", []any{obj("code", "G1", "traits", obj("ghost", "b"))})), 400, &ie)
+	var ghosts int
+	if err := e.superPool.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM inventory_nodes WHERE name='Ghost racks')
+		+ (SELECT COUNT(*) FROM inventory_trait_defs WHERE key='ghost')`).Scan(&ghosts); err != nil || ghosts != 0 || len(ie.RowErrors) != 1 {
+		t.Fatalf("refused new root left %d rows (%v) %+v", ghosts, err, ie)
+	}
 
 	// 3. A code of another inventory refuses the whole import; nothing is written.
 	decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj(
@@ -143,7 +214,7 @@ func TestInventoryImportE2E(t *testing.T) {
 		return n
 	}
 	before := countNodes()
-	var ie importErr
+	ie = importErr{}
 	decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj(
 		"rootId", kayakRoot, "traitDefs", []any{}, "units", []any{
 			obj("code", "099", "group", "New group"), obj("code", "D1"),
@@ -224,7 +295,12 @@ func TestInventoryImportE2E(t *testing.T) {
 		t.Fatalf("resident import: %d, want 403", r.StatusCode)
 	}
 
-	// 9. Audit: one row per successful import, with the counts.
+	// 9. Audit: one row per successful import, with the counts and the root's real name.
+	var reName string
+	if err := e.superPool.QueryRow(ctx, `SELECT detail->>'rootName' FROM admin_audit_log WHERE tenant_id=$1 AND action='inventory.import'
+		AND detail->>'rootId'=$2 AND NOT (detail->>'newRoot')::bool LIMIT 1`, e.tenantID, kayakRoot).Scan(&reName); err != nil || reName != "Kayak racks" {
+		t.Fatalf("audit root name: %q %v", reName, err)
+	}
 	var n, created int
 	if err := e.superPool.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MAX((detail->>'created')::int), 0) FROM admin_audit_log
 		WHERE tenant_id=$1 AND action='inventory.import' AND actor_email=$2`, e.tenantID, e.adminEmail).Scan(&n, &created); err != nil || n != 5 || created != 2000 {
