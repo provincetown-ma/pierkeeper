@@ -204,11 +204,39 @@ func TestInventoryE2E(t *testing.T) {
 	if strings.Contains(raw, `"holder"`) || strings.Contains(raw, "K-1") {
 		t.Fatal("the public read carries a holder")
 	}
-	{ // only one type, by id
+	{ // ?permitTypeId=: a known inventory type gives only that type; any other id gives []
 		var one []invAvailable
 		decodeStatus(t, e.client(t, ptown).get("/api/v1/inventory/available?permitTypeId="+typeB), 200, &one)
 		if len(one) != 1 || one[0].PermitTypeId != typeB {
 			t.Fatalf("filtered available: %+v", one)
+		}
+		var plain struct{ Id string }
+		decodeStatus(t, admin.post("/api/v1/admin/permit-types", obj(
+			"name", "Parking", "slug", "parking", "priceCents", 0, "glCodeId", gl, "active", true,
+			"billingPeriod", "seasonal", "spatialMode", "none")), 200, &plain)
+		for _, id := range []string{plain.Id, uuid.NewString()} {
+			var none []invAvailable
+			decodeStatus(t, e.client(t, ptown).get("/api/v1/inventory/available?permitTypeId="+id), 200, &none)
+			if len(none) != 0 {
+				t.Fatalf("available for %s: %+v, want []", id, none)
+			}
+		}
+	}
+	{ // a bad shape is a 400 on the geom field, on create and on update
+		for name, g := range map[string]map[string]any{
+			"2-point polygon":    {"type": "Polygon", "coordinates": [][][]float64{{{-70.18, 42.05}, {-70.17, 42.05}}}},
+			"bowtie polygon":     {"type": "Polygon", "coordinates": [][][]float64{{{0, 0}, {1, 1}, {1, 0}, {0, 1}, {0, 0}}}},
+			"1-coordinate point": {"type": "Point", "coordinates": []float64{-70.18}},
+		} {
+			var er struct{ Message, Field string }
+			decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes", obj("parentId", root.Id, "kind", "unit", "name", "Bad", "geom", g)), 400, &er)
+			if er.Field != "geom" {
+				t.Fatalf("create with a %s: %+v", name, er)
+			}
+			decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+units[5].Id, obj("geom", g)), 400, &er)
+			if er.Field != "geom" {
+				t.Fatalf("update with a %s: %+v", name, er)
+			}
 		}
 	}
 	{ // the Apply read carries the same tree with unit statuses

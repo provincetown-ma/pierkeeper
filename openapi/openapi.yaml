@@ -1932,6 +1932,7 @@ paths:
         "200": { description: roots, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InventoryRoot" } } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
     post:
       operationId: createInventoryRoot
       summary: Start a new inventory tree (admin)
@@ -1943,6 +1944,7 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
   /admin/inventory/{rootId}:
     get:
       operationId: getInventoryTree
@@ -1987,6 +1989,7 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
   /admin/inventory/nodes/bulk:
     post:
       operationId: bulkCreateInventoryUnits
@@ -1997,6 +2000,7 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+        "404": { description: platform context (no municipality) }
   /admin/inventory/nodes/{id}/duplicate:
     post:
       operationId: duplicateInventoryNode
@@ -2770,7 +2774,7 @@ components:
       required: [parentId, prefix, start, count]
       properties:
         parentId: { type: string, format: uuid }
-        prefix: { type: string, description: "name prefix, e.g. \"Slot \"" }
+        prefix: { type: string, description: "name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: \"Slot\" gives \"Slot 1\", \"A-\" gives \"A-1\"." }
         start: { type: integer, description: "the first number" }
         count: { type: integer, description: "how many units (1 to 500)" }
         traits: { type: object, additionalProperties: true }

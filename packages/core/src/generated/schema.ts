@@ -3403,7 +3403,7 @@ export interface components {
         InventoryBulkInput: {
             /** Format: uuid */
             parentId: string;
-            /** @description name prefix, e.g. "Slot " */
+            /** @description name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". */
             prefix: string;
             /** @description the first number */
             start: number;
@@ -11738,6 +11738,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     createInventoryRoot: {
@@ -11782,6 +11789,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11944,6 +11958,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description platform context (no municipality) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     bulkCreateInventoryUnits: {
@@ -11986,6 +12007,13 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description platform context (no municipality) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

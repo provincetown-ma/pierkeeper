@@ -2873,7 +2873,7 @@ type InventoryBulkInput struct {
 	Count    int                `json:"count"`
 	ParentId openapi_types.UUID `json:"parentId"`
 
-	// Prefix name prefix, e.g. "Slot "
+	// Prefix name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1".
 	Prefix string `json:"prefix"`
 
 	// Start the first number
@@ -12748,6 +12748,14 @@ func (response ListInventoryRoots403Response) VisitListInventoryRootsResponse(w 
 	return nil
 }
 
+type ListInventoryRoots404Response struct {
+}
+
+func (response ListInventoryRoots404Response) VisitListInventoryRootsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type CreateInventoryRootRequestObject struct {
 	Body *CreateInventoryRootJSONRequestBody
 }
@@ -12797,6 +12805,14 @@ type CreateInventoryRoot403Response struct {
 
 func (response CreateInventoryRoot403Response) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type CreateInventoryRoot404Response struct {
+}
+
+func (response CreateInventoryRoot404Response) VisitCreateInventoryRootResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -12852,6 +12868,14 @@ func (response CreateInventoryNode403Response) VisitCreateInventoryNodeResponse(
 	return nil
 }
 
+type CreateInventoryNode404Response struct {
+}
+
+func (response CreateInventoryNode404Response) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type BulkCreateInventoryUnitsRequestObject struct {
 	Body *BulkCreateInventoryUnitsJSONRequestBody
 }
@@ -12901,6 +12925,14 @@ type BulkCreateInventoryUnits403Response struct {
 
 func (response BulkCreateInventoryUnits403Response) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type BulkCreateInventoryUnits404Response struct {
+}
+
+func (response BulkCreateInventoryUnits404Response) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 

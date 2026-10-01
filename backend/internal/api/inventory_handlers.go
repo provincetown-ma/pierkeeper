@@ -15,10 +15,14 @@ import (
 
 // The inventory tree: the admin builder (/admin/inventory/...) and the public "What's
 // available" read (/inventory/available). The public read never carries a holder.
+//
+// With no municipality (the apex), every admin inventory handler answers 404, like the
+// depth-survey, sonar and broadcast reads.
 
 const msgInventoryInUse = "This place has permits or applications, or a permit type sells from it. Retire it instead."
 
-var msgOwnSite = ErrorResponse{Message: "Open this page on the municipality's own site."}
+// msgNoBody answers a request without a JSON body (the generated wrapper normally refuses it first).
+var msgNoBody = ErrorResponse{Message: "Send the details as JSON."}
 
 // inventoryActor is the admin who makes a change, for the audit log.
 func inventoryActor(ctx context.Context) inventory.Actor {
@@ -129,7 +133,7 @@ func traitsArg(p *map[string]interface{}) map[string]any {
 func (s *Server) ListInventoryRoots(ctx context.Context, _ ListInventoryRootsRequestObject) (ListInventoryRootsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
-		return ListInventoryRoots200JSONResponse{}, nil
+		return ListInventoryRoots404Response{}, nil
 	}
 	roots, err := s.inventory.ListRoots(ctx, tid)
 	if err != nil {
@@ -144,8 +148,11 @@ func (s *Server) ListInventoryRoots(ctx context.Context, _ ListInventoryRootsReq
 
 func (s *Server) CreateInventoryRoot(ctx context.Context, req CreateInventoryRootRequestObject) (CreateInventoryRootResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
-		return CreateInventoryRoot400JSONResponse(msgOwnSite), nil
+	if !ok {
+		return CreateInventoryRoot404Response{}, nil
+	}
+	if req.Body == nil {
+		return CreateInventoryRoot400JSONResponse(msgNoBody), nil
 	}
 	n, err := s.inventory.CreateRoot(ctx, tid, inventoryActor(ctx), req.Body.Name)
 	if r, ok := inventoryRefusal(err); ok {
@@ -174,8 +181,11 @@ func (s *Server) GetInventoryTree(ctx context.Context, req GetInventoryTreeReque
 
 func (s *Server) SaveInventoryTraits(ctx context.Context, req SaveInventoryTraitsRequestObject) (SaveInventoryTraitsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
+	if !ok {
 		return SaveInventoryTraits404Response{}, nil
+	}
+	if req.Body == nil {
+		return SaveInventoryTraits400JSONResponse(msgNoBody), nil
 	}
 	defs := make([]inventory.TraitDefInput, 0, len(req.Body.TraitDefs))
 	for _, d := range req.Body.TraitDefs {
@@ -203,8 +213,11 @@ func (s *Server) SaveInventoryTraits(ctx context.Context, req SaveInventoryTrait
 
 func (s *Server) CreateInventoryNode(ctx context.Context, req CreateInventoryNodeRequestObject) (CreateInventoryNodeResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
-		return CreateInventoryNode400JSONResponse(msgOwnSite), nil
+	if !ok {
+		return CreateInventoryNode404Response{}, nil
+	}
+	if req.Body == nil {
+		return CreateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	in := inventory.NodeInput{ParentID: req.Body.ParentId, Kind: string(req.Body.Kind), Name: req.Body.Name, Traits: traitsArg(req.Body.Traits)}
 	if req.Body.Geom != nil {
@@ -222,8 +235,11 @@ func (s *Server) CreateInventoryNode(ctx context.Context, req CreateInventoryNod
 
 func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInventoryUnitsRequestObject) (BulkCreateInventoryUnitsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
-		return BulkCreateInventoryUnits400JSONResponse(msgOwnSite), nil
+	if !ok {
+		return BulkCreateInventoryUnits404Response{}, nil
+	}
+	if req.Body == nil {
+		return BulkCreateInventoryUnits400JSONResponse(msgNoBody), nil
 	}
 	nodes, err := s.inventory.BulkCreateUnits(ctx, tid, inventoryActor(ctx), inventory.BulkInput{
 		ParentID: req.Body.ParentId, Prefix: req.Body.Prefix, Start: req.Body.Start, Count: req.Body.Count,
@@ -240,8 +256,11 @@ func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInv
 
 func (s *Server) DuplicateInventoryNode(ctx context.Context, req DuplicateInventoryNodeRequestObject) (DuplicateInventoryNodeResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
+	if !ok {
 		return DuplicateInventoryNode404Response{}, nil
+	}
+	if req.Body == nil {
+		return DuplicateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	n, err := s.inventory.Duplicate(ctx, tid, inventoryActor(ctx), req.Id, req.Body.Name)
 	if errors.Is(err, inventory.ErrNotFound) {
@@ -258,8 +277,11 @@ func (s *Server) DuplicateInventoryNode(ctx context.Context, req DuplicateInvent
 
 func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNodeRequestObject) (UpdateInventoryNodeResponseObject, error) {
 	tid, ok := adminTenant(ctx)
-	if !ok || req.Body == nil {
+	if !ok {
 		return UpdateInventoryNode404Response{}, nil
+	}
+	if req.Body == nil {
+		return UpdateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	b := req.Body
 	in := inventory.UpdateInput{Name: b.Name, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
