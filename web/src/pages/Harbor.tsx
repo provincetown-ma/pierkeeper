@@ -66,7 +66,10 @@ export default function Harbor() {
   // opens that type's form; with several it asks which permit first.
   function pickInventory(typeIds: string[], at: { levelId?: string; unitId?: string }) {
     const known = typeIds.filter((id) => c.types.some((t) => t.id === id));
-    if (known.length === 0) return;
+    if (known.length === 0) {
+      flash.info("Loading permits… try again in a moment.");
+      return;
+    }
     if (known.length === 1) {
       openInventory(known[0], at);
       return;
@@ -129,8 +132,9 @@ export default function Harbor() {
           }
           onCandidateMove={(lng, lat) => void c.placeNew(lng, lat)}
           depthProbe={depthProbe}
-          onInventoryGroupClick={(nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId })}
-          onInventoryUnitClick={onInventoryUnitClick}
+          // While a mooring is being placed, a click places it: the inventory layers do not answer.
+          onInventoryGroupClick={placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId })}
+          onInventoryUnitClick={placing ? undefined : onInventoryUnitClick}
         />
       ) : null}
 

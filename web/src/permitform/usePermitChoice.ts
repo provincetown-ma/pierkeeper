@@ -177,19 +177,34 @@ export function usePermitChoice({
 
   // choose sets the type and, for an inventory type, the unit and the level the browser opens
   // on, after the form has loaded (a click on the harbor map). A unit is chosen only when the
-  // type sells it and it is open. It returns false when the type is unknown or cannot be chosen.
+  // type sells it and it is open; with no open unit given, no unit stays chosen. It returns
+  // false when the type is unknown or cannot be chosen. The browser opens again (focus.seq)
+  // only when the type, the level or the unit changes, so a second click on the same group
+  // keeps the person's filter.
   function choose(id: string, opts: { unitId?: string; levelId?: string } = {}): boolean {
     const t = types.find((x) => x.id === id);
     if (!t) return false;
     const closed = mode === "admin" ? t.soldOut : t.state === "closed";
     if (closed) return false;
-    if (id !== typeId) chooseType(id);
-    else setUnitLinkStale(false);
     const nodes = t.spatialMode === "inventory" ? (t.inventory?.nodes ?? []) : [];
     const unit = opts.unitId ? nodes.find((n) => n.id === opts.unitId) : undefined;
-    if (unit && unitOpen(unit)) setUnitId(unit.id);
-    const levelId = opts.levelId ?? unit?.parentId ?? null;
-    setFocus((f) => ({ levelId: levelId && nodes.some((n) => n.id === levelId) ? levelId : null, seq: f.seq + 1 }));
+    const nextUnit = unit && unitOpen(unit) ? unit.id : "";
+    const wanted = opts.levelId ?? unit?.parentId ?? null;
+    const nextLevel = wanted && nodes.some((n) => n.id === wanted) ? wanted : null;
+    const typeChanged = id !== typeId;
+    if (typeChanged) {
+      chooseType(id);
+      // A mooring placed for the old type does not belong to the new one.
+      setMooringId("");
+      setNewPoint(null);
+      setPlacement(null);
+    } else {
+      setUnitLinkStale(false);
+    }
+    setUnitId(nextUnit);
+    if (typeChanged || nextUnit !== unitId || nextLevel !== focus.levelId) {
+      setFocus((f) => ({ levelId: nextLevel, seq: f.seq + 1 }));
+    }
     return true;
   }
 

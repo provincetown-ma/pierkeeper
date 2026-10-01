@@ -131,8 +131,9 @@ export function MapView({
     });
     map.on("click", (ev) => {
       // The "Available" layer comes first: a unit dot, else a group marker, opens the apply
-      // form there (in apply mode too: the person may switch to that permit).
-      const invLayers = presentLayers(map, ["inventory-units-pt", "inventory-groups-pt"]);
+      // form there. While a mooring is being placed (onPick set), the placement wins and the
+      // inventory layers are ignored.
+      const invLayers = onPickRef.current ? [] : presentLayers(map, INVENTORY_CLICK_LAYERS);
       const inv = invLayers.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: invLayers }) : [];
       const unitHit = inv.find((h) => h.layer.id === "inventory-units-pt");
       const groupHit = inv.find((h) => h.layer.id === "inventory-groups-pt");
@@ -189,6 +190,17 @@ export function MapView({
       // Placing the pin by tap also reads the depth there (touch has no hover to drive it).
       probeDepthRef.current?.(ev.lngLat.lng, ev.lngLat.lat);
     });
+    // A pointer over an inventory dot or group marker says it can be clicked. MapLibre checks
+    // the layers when the event fires, so this works for layers added later. While placing a
+    // mooring the crosshair stays.
+    for (const id of INVENTORY_CLICK_LAYERS) {
+      map.on("mouseenter", id, () => {
+        if (!onPickRef.current) map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", id, () => {
+        map.getCanvas().style.cursor = onPickRef.current ? "crosshair" : "";
+      });
+    }
     // Live depth-on-hover: throttle pointer moves, probe the server, store latest-wins.
     const probeDepth = trailingThrottle((lng: number, lat: number) => {
       const probe = depthProbeRef.current;
@@ -374,6 +386,9 @@ function candidateColor(valid: boolean | undefined, brand: string): string {
   if (valid === false) return "#dc2626";
   return brand;
 }
+
+// The inventory layers a click (and the pointer cursor) responds to.
+const INVENTORY_CLICK_LAYERS = ["inventory-units-pt", "inventory-groups-pt"];
 
 function presentLayers(map: maplibregl.Map, ids: string[]): string[] {
   return ids.filter((id) => map.getLayer(id));
