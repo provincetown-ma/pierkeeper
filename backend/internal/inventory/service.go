@@ -162,57 +162,87 @@ func treeTx(ctx context.Context, q *gen.Queries, rootID uuid.UUID, forAdmin bool
 }
 
 // Available returns, for each active inventory permit type (or only the one asked for),
-// the part of the tree it sells. A resident reads it; it never carries a holder.
+// the part of the tree it sells. A resident reads it; it never carries a holder. The nodes,
+// trait defs and links are read once for the whole request.
 func (s *Service) Available(ctx context.Context, tid uuid.UUID, permitTypeID *uuid.UUID) ([]TypeTree, error) {
 	out := []TypeTree{}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		types, err := q.ListInventoryPermitTypes(ctx, uuidArg(permitTypeID))
+		if err != nil || len(types) == 0 {
+			return err
+		}
+		snap, err := LoadSnapshot(ctx, q)
 		if err != nil {
 			return err
 		}
 		for _, ty := range types {
-			tree, err := AvailableForType(ctx, q, ty.ID)
-			if err != nil {
-				return err
-			}
-			out = append(out, TypeTree{PermitTypeID: ty.ID, PermitTypeName: ty.Name, Slug: ty.Slug, AvailableTree: tree})
+			out = append(out, TypeTree{PermitTypeID: ty.ID, PermitTypeName: ty.Name, Slug: ty.Slug, AvailableTree: snap.ForType(ty.ID)})
 		}
 		return nil
 	})
 	return out, err
 }
 
-// AvailableForType builds the AvailableTree of one permit type with the caller's queries,
-// inside the caller's tenant tx. The permits package calls it for the Apply read.
-func AvailableForType(ctx context.Context, q *gen.Queries, typeID uuid.UUID) (AvailableTree, error) {
-	linked, err := q.ListInventoryLinksForType(ctx, typeID)
+// Snapshot is the whole inventory of a municipality read once (nodes without holders, every
+// trait def, every permit-type link). ForType cuts one type's AvailableTree from it in Go, so
+// a read that covers many types runs the queries once.
+type Snapshot struct {
+	nodes []Node
+	defs  []TraitDef
+	links map[uuid.UUID][]uuid.UUID // permit type → linked node ids
+}
+
+// LoadSnapshot reads the snapshot with the caller's queries, inside the caller's tenant tx.
+func LoadSnapshot(ctx context.Context, q *gen.Queries) (*Snapshot, error) {
+	nodes, err := loadNodes(ctx, q, nil, false)
 	if err != nil {
-		return AvailableTree{}, err
+		return nil, err
 	}
+	defs, err := loadTraitDefs(ctx, q, nil)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListPermitTypeInventoryLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	links := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		links[r.PermitTypeID] = append(links[r.PermitTypeID], r.NodeID)
+	}
+	return &Snapshot{nodes: nodes, defs: defs, links: links}, nil
+}
+
+// ForType is the part of the snapshot one permit type sells: its linked subtrees (active
+// only) with counts over its own units, and the trait defs of the roots present.
+func (s *Snapshot) ForType(typeID uuid.UUID) AvailableTree {
 	tree := AvailableTree{TraitDefs: []TraitDef{}, Nodes: []Node{}}
+	linked := s.links[typeID]
 	if len(linked) == 0 {
-		return tree, nil
+		return tree
 	}
-	all, err := loadNodes(ctx, q, nil, false)
-	if err != nil {
-		return AvailableTree{}, err
-	}
-	tree.Nodes = Prune(all, linked, true)
+	tree.Nodes = Prune(s.nodes, linked, true) // copies, so RollUp does not touch the snapshot
 	RollUp(tree.Nodes)
 	roots := map[uuid.UUID]bool{}
 	for _, n := range tree.Nodes {
 		roots[n.RootID] = true
 	}
-	defs, err := loadTraitDefs(ctx, q, nil)
-	if err != nil {
-		return AvailableTree{}, err
-	}
-	for _, d := range defs {
+	for _, d := range s.defs {
 		if roots[d.RootID] {
 			tree.TraitDefs = append(tree.TraitDefs, d)
 		}
 	}
-	return tree, nil
+	return tree
+}
+
+// AvailableForType builds one permit type's AvailableTree with the caller's queries. A read
+// of many types should load one Snapshot and call ForType instead.
+func AvailableForType(ctx context.Context, q *gen.Queries, typeID uuid.UUID) (AvailableTree, error) {
+	snap, err := LoadSnapshot(ctx, q)
+	if err != nil {
+		return AvailableTree{}, err
+	}
+	return snap.ForType(typeID), nil
 }
 
 // loadNodes reads every node (of one root, when given). withHolder keeps the holder detail.

@@ -25,3 +25,10 @@ func IsConstraint(err error, name string) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.ConstraintName == name
 }
+
+// IsPgError reports whether err came from the PostgreSQL server (any SQLSTATE), as opposed
+// to a network or context error.
+func IsPgError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr)
+}

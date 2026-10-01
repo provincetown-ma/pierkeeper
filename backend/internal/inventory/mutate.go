@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,10 +19,17 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
-// MaxBulkUnits is the most units one bulk add creates.
-const MaxBulkUnits = 500
+// Input limits.
+const (
+	MaxBulkUnits   = 500 // the most units one bulk add creates
+	MaxNameLen     = 200 // characters in a node name
+	MaxPrefixLen   = 100 // characters in a bulk name prefix
+	MaxTraitText   = 200 // characters in a text trait value
+	maxLockRetries = 5
+)
 
 // NodeInput is a new group or unit under a parent group.
 type NodeInput struct {
@@ -30,7 +40,8 @@ type NodeInput struct {
 	Traits   map[string]any
 }
 
-// BulkInput adds Count units named Prefix+Start, Prefix+(Start+1), … under a group.
+// BulkInput adds Count units under a group. The prefix is trimmed; when it ends in a letter
+// or a digit, a space separates it from the number ("Slot" → "Slot 1", "A-" → "A-1").
 type BulkInput struct {
 	ParentID uuid.UUID
 	Prefix   string
@@ -62,12 +73,12 @@ var traitKeyRe = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 // CreateRoot adds a new top-level group (a new tree).
 func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, name string) (Node, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return Node{}, invalid("name", "Enter a name.")
+	name, err := cleanName("name", name)
+	if err != nil {
+		return Node{}, err
 	}
 	var out Node
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{})
 		if err != nil {
 			return err
@@ -90,22 +101,23 @@ func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, na
 
 // CreateNode adds one group or unit under a parent group, last among its siblings.
 func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in NodeInput) (Node, error) {
-	in.Name = strings.TrimSpace(in.Name)
 	if in.Kind != KindGroup && in.Kind != KindUnit {
 		return Node{}, invalid("kind", "Choose a group or a unit.")
 	}
-	if in.Name == "" {
-		return Node{}, invalid("name", "Enter a name.")
-	}
-	if err := checkGeom(in.GeomJSON); err != nil {
+	name, err := cleanName("name", in.Name)
+	if err != nil {
 		return Node{}, err
 	}
 	if in.Kind == KindGroup && len(in.Traits) > 0 {
 		return Node{}, invalid("traits", "Only units carry traits.")
 	}
 	var out Node
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		parent, err := loadParent(ctx, q, in.ParentID)
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		parent, err := lockParent(ctx, q, in.ParentID)
+		if err != nil {
+			return err
+		}
+		geom, err := normalizeGeom(ctx, q, in.GeomJSON)
 		if err != nil {
 			return err
 		}
@@ -120,13 +132,13 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 		id := uuid.New()
 		if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 			ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
-			Path: append(slices.Clone(parent.Path), id), Kind: in.Kind, Name: in.Name,
-			Position: pos + 1, Active: true, Geom: in.GeomJSON, Traits: traits,
+			Path: append(slices.Clone(parent.Path), id), Kind: in.Kind, Name: name,
+			Position: pos + 1, Active: true, Geom: geom, Traits: traits,
 		}); err != nil {
 			return err
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.create", map[string]any{
-			"id": id, "parentId": in.ParentID, "kind": in.Kind, "name": in.Name, "traits": in.Traits, "hasGeom": in.GeomJSON != "",
+			"id": id, "parentId": in.ParentID, "kind": in.Kind, "name": name, "traits": in.Traits, "hasGeom": geom != "",
 		}); err != nil {
 			return err
 		}
@@ -136,17 +148,33 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 	return out, err
 }
 
+// bulkName is the name of one bulk unit: the trimmed prefix, a space when the prefix ends in
+// a letter or a digit, then the number.
+func bulkName(prefix string, n int) string {
+	if prefix == "" {
+		return strconv.Itoa(n)
+	}
+	last, _ := utf8.DecodeLastRuneInString(prefix)
+	if unicode.IsLetter(last) || unicode.IsDigit(last) {
+		return prefix + " " + strconv.Itoa(n)
+	}
+	return prefix + strconv.Itoa(n)
+}
+
 // BulkCreateUnits adds Count units under a group, numbered from Start.
 func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Actor, in BulkInput) ([]Node, error) {
-	if in.Count < 1 || in.Count > MaxBulkUnits {
+	in.Prefix = strings.TrimSpace(in.Prefix)
+	switch {
+	case in.Count < 1 || in.Count > MaxBulkUnits:
 		return nil, invalid("count", fmt.Sprintf("Add between 1 and %d units at a time.", MaxBulkUnits))
-	}
-	if in.Start < 0 {
+	case in.Start < 0:
 		return nil, invalid("start", "Start at 0 or more.")
+	case utf8.RuneCountInString(in.Prefix) > MaxPrefixLen:
+		return nil, invalid("prefix", fmt.Sprintf("Use a prefix of %d characters or fewer.", MaxPrefixLen))
 	}
 	var out []Node
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		parent, err := loadParent(ctx, q, in.ParentID)
+		parent, err := lockParent(ctx, q, in.ParentID)
 		if err != nil {
 			return err
 		}
@@ -164,7 +192,7 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 				ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
 				Path: append(slices.Clone(parent.Path), id), Kind: KindUnit,
-				Name:     in.Prefix + strconv.Itoa(in.Start+i),
+				Name:     bulkName(in.Prefix, in.Start+i),
 				Position: pos + 1 + int32(i), Active: true, Traits: traits,
 			}); err != nil {
 				return err
@@ -186,16 +214,13 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 // retired flags, but no permits. The copy goes right after the source among its siblings.
 // A copy of a root is a new tree with a copy of the trait schema.
 func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nodeID uuid.UUID, newName string) (Node, error) {
-	newName = strings.TrimSpace(newName)
-	if newName == "" {
-		return Node{}, invalid("name", "Enter a name for the copy.")
+	newName, err := cleanName("name", newName)
+	if err != nil {
+		return Node{}, err
 	}
 	var out Node
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		src, err := q.GetInventoryNode(ctx, nodeID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		src, err := lockNode(ctx, q, nodeID)
 		if err != nil {
 			return err
 		}
@@ -263,45 +288,42 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 // UpdateNode renames, reorders, reshapes, retires/restores, changes traits, or moves a node.
 // Retiring a group retires everything under it (the sell queries check every ancestor), and
 // restoring it brings back what was not retired on its own. A permit on a retired unit stays
-// valid.
+// valid. An explicit position moves the siblings at and after it down one.
 func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id uuid.UUID, in UpdateInput) (Node, error) {
 	if in.Name != nil {
-		n := strings.TrimSpace(*in.Name)
-		if n == "" {
-			return Node{}, invalid("name", "Enter a name.")
+		n, err := cleanName("name", *in.Name)
+		if err != nil {
+			return Node{}, err
 		}
 		in.Name = &n
 	}
-	if in.GeomJSON != nil && !in.ClearGeom {
-		if *in.GeomJSON == "" {
-			in.GeomJSON = nil
-		} else if err := checkGeom(*in.GeomJSON); err != nil {
-			return Node{}, err
-		}
+	if in.Position != nil && *in.Position < 0 {
+		return Node{}, invalid("position", "Use a position of 0 or more.")
+	}
+	if in.GeomJSON != nil && (in.ClearGeom || *in.GeomJSON == "") {
+		in.GeomJSON = nil
 	}
 	var out Node
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		cur, err := q.GetInventoryNode(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+		cur, np, err := lockForUpdate(ctx, q, id, in.ParentID)
 		if err != nil {
 			return err
 		}
-		rootID := cur.RootID
-		position := in.Position
-
-		// A move: checked first, because the traits below are checked against the new root.
-		if in.ParentID != nil && (!cur.ParentID.Valid || uuid.UUID(cur.ParentID.Bytes) != *in.ParentID) {
-			if !cur.ParentID.Valid {
-				return invalid("parentId", "A top-level place cannot move. Move the places inside it instead.")
-			}
-			np, err := q.GetInventoryNode(ctx, *in.ParentID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return invalid("parentId", "The new parent place does not exist.")
-			}
+		var geom *string
+		if in.GeomJSON != nil {
+			g, err := normalizeGeom(ctx, q, *in.GeomJSON)
 			if err != nil {
 				return err
+			}
+			geom = &g
+		}
+		rootID := cur.RootID
+		parentID := cur.ParentID // the parent the node has after this update
+
+		// A move: checked first, because the traits below are checked against the new root.
+		if np != nil {
+			if !cur.ParentID.Valid {
+				return invalid("parentId", "A top-level place cannot move. Move the places inside it instead.")
 			}
 			if np.Kind != KindGroup {
 				return invalid("parentId", "Units cannot contain other places.")
@@ -314,19 +336,27 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 					return err
 				}
 			}
+			npID := pgtype.UUID{Bytes: np.ID, Valid: true}
+			if in.Position == nil {
+				// The node is not yet a child of the new parent, so this max is the true end.
+				max, err := q.MaxInventoryChildPosition(ctx, npID)
+				if err != nil {
+					return err
+				}
+				p := int(max) + 1
+				in.Position = &p
+			} else if err := q.ShiftInventorySiblings(ctx, gen.ShiftInventorySiblingsParams{ParentID: npID, FromPosition: int32(*in.Position)}); err != nil {
+				return err
+			}
 			if err := q.MoveInventorySubtree(ctx, gen.MoveInventorySubtreeParams{
 				NewParentPath: np.Path, NodeID: cur.ID, NewRootID: np.RootID, NewParentID: np.ID,
 			}); err != nil {
 				return err
 			}
-			rootID = np.RootID
-			if position == nil {
-				max, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{Bytes: np.ID, Valid: true})
-				if err != nil {
-					return err
-				}
-				p := int(max) + 1
-				position = &p
+			rootID, parentID = np.RootID, npID
+		} else if in.Position != nil {
+			if err := q.ShiftInventorySiblings(ctx, gen.ShiftInventorySiblingsParams{ParentID: parentID, FromPosition: int32(*in.Position)}); err != nil {
+				return err
 			}
 		}
 
@@ -340,27 +370,27 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			}
 		}
 		if in.Active != nil && *in.Active && !cur.Active {
-			parentRetired, err := hasRetiredAncestor(ctx, q, id)
+			retired, err := q.InventoryHasRetiredAncestor(ctx, id)
 			if err != nil {
 				return err
 			}
-			if parentRetired {
+			if retired {
 				return invalid("active", "Restore its parent first.")
 			}
 		}
 		var pos *int32
-		if position != nil {
-			p := int32(*position)
+		if in.Position != nil {
+			p := int32(*in.Position)
 			pos = &p
 		}
 		if err := q.UpdateInventoryNode(ctx, gen.UpdateInventoryNodeParams{
 			ID: id, Name: in.Name, Position: pos, Active: in.Active, Traits: traits,
-			ClearGeom: in.ClearGeom, Geom: in.GeomJSON,
+			ClearGeom: in.ClearGeom, Geom: geom,
 		}); err != nil {
 			return err
 		}
 		detail := map[string]any{"id": id, "name": in.Name, "position": in.Position, "active": in.Active,
-			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": in.GeomJSON != nil}
+			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil}
 		if err := audit(ctx, q, tid, actor, "inventory.node.update", detail); err != nil {
 			return err
 		}
@@ -374,10 +404,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 // application names a unit in it, or a permit type links to a node in it.
 func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		cur, err := q.GetInventoryNode(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
+		cur, err := lockNode(ctx, q, id)
 		if err != nil {
 			return err
 		}
@@ -389,6 +416,9 @@ func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			return ErrInUse
 		}
 		n, err := q.DeleteInventorySubtree(ctx, id)
+		if pgerr.IsForeignKeyViolation(err) {
+			return ErrInUse // a reference the check above does not know about
+		}
 		if err != nil {
 			return err
 		}
@@ -398,7 +428,7 @@ func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 
 // SaveTraitDefs replaces a root's trait schema. Keys are lowercase letters, digits and "_".
 // Removing a key that a unit still carries refuses with ErrTraitInUse; a schema that an
-// existing unit value does not fit refuses with a 400.
+// existing unit value does not fit refuses with a 400 that names the unit and the trait.
 func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor, rootID uuid.UUID, defs []TraitDefInput) (Tree, error) {
 	seen := map[string]bool{}
 	for i := range defs {
@@ -411,6 +441,8 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 			return Tree{}, invalid("traitDefs", fmt.Sprintf("The key %q is used twice.", d.Key))
 		case d.Label == "":
 			return Tree{}, invalid("traitDefs", fmt.Sprintf("Enter a label for the trait %q.", d.Key))
+		case utf8.RuneCountInString(d.Label) > MaxNameLen:
+			return Tree{}, invalid("traitDefs", fmt.Sprintf("Use a label of %d characters or fewer.", MaxNameLen))
 		case !slices.Contains([]string{"text", "number", "select", "boolean"}, d.FieldType):
 			return Tree{}, invalid("traitDefs", fmt.Sprintf("Choose a type for the trait %q.", d.Label))
 		case d.FieldType == "select" && len(d.Options) == 0:
@@ -423,12 +455,8 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 	}
 	var out Tree
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		root, err := q.GetInventoryNode(ctx, rootID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && root.ParentID.Valid) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
+		if err := lockRoots(ctx, q, rootID); err != nil {
+			return err // ErrNotFound: not a root here
 		}
 		old, err := loadTraitDefs(ctx, q, &rootID)
 		if err != nil {
@@ -447,24 +475,30 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 					Message: fmt.Sprintf("Units still use the trait %q. Clear it from them first.", o.Label)}
 			}
 		}
+		next := make([]TraitDef, 0, len(defs))
+		for i, d := range defs {
+			next = append(next, TraitDef{RootID: rootID, Key: d.Key, Label: d.Label, FieldType: d.FieldType, Options: nonNil(d.Options), Position: i})
+		}
+		// The units' values must still fit (a changed type or a dropped choice).
+		sub, err := q.ListInventorySubtree(ctx, rootID)
+		if err != nil {
+			return err
+		}
+		for _, n := range sub {
+			if msg := traitMismatch(n.Name, next, decodeTraits(n.Traits)); msg != "" {
+				return invalid("traitDefs", msg+" Change it first.")
+			}
+		}
 		if err := q.DeleteInventoryTraitDefs(ctx, rootID); err != nil {
 			return err
 		}
-		for i, d := range defs {
-			opts, _ := json.Marshal(nonNil(d.Options))
+		for _, d := range next {
+			opts, _ := json.Marshal(d.Options)
 			if err := q.InsertInventoryTraitDef(ctx, gen.InsertInventoryTraitDefParams{
-				TenantID: tid, RootID: rootID, Key: d.Key, Label: d.Label, FieldType: d.FieldType, Options: opts, Position: int32(i),
+				TenantID: tid, RootID: rootID, Key: d.Key, Label: d.Label, FieldType: d.FieldType, Options: opts, Position: int32(d.Position),
 			}); err != nil {
 				return err
 			}
-		}
-		// The units' values must still fit (a changed type or a dropped choice).
-		if err := checkSubtreeTraits(ctx, q, rootID, rootID, nil); err != nil {
-			var fe *FieldError
-			if errors.As(err, &fe) {
-				return invalid("traitDefs", "Some units have values that do not fit the new traits. Change them first.")
-			}
-			return err
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.traits.save", map[string]any{"rootId": rootID, "traitDefs": defs}); err != nil {
 			return err
@@ -475,12 +509,47 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 	return out, err
 }
 
-// --- helpers -------------------------------------------------------------------------
+// --- locking -------------------------------------------------------------------------
 
-// loadParent reads the parent of a new node; it must exist and be a group.
-func loadParent(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
-	p, err := q.GetInventoryNode(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
+// lockRoots takes the row lock on each root, in uuid order so that two transactions that lock
+// the same two roots cannot deadlock. A missing root gives ErrNotFound.
+func lockRoots(ctx context.Context, q *gen.Queries, roots ...uuid.UUID) error {
+	ids := slices.Clone(roots)
+	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
+	ids = slices.Compact(ids)
+	for _, id := range ids {
+		if _, err := q.LockInventoryRoot(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lockNode locks the tree that holds a node, then reads the node again. A concurrent move to
+// another tree can change the root between the read and the lock; then it tries again.
+func lockNode(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
+	for i := 0; i < maxLockRetries; i++ {
+		n, err := getNode(ctx, q, id)
+		if err != nil {
+			return n, err
+		}
+		if err := lockRoots(ctx, q, n.RootID); err != nil {
+			return n, err
+		}
+		again, err := getNode(ctx, q, id)
+		if err != nil || again.RootID == n.RootID {
+			return again, err
+		}
+	}
+	return gen.GetInventoryNodeRow{}, errors.New("inventory: the tree kept changing; try again")
+}
+
+// lockParent locks the tree of a new node's parent. The parent must exist and be a group.
+func lockParent(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
+	p, err := lockNode(ctx, q, id)
+	if errors.Is(err, ErrNotFound) {
 		return p, invalid("parentId", "The parent place does not exist.")
 	}
 	if err != nil {
@@ -490,6 +559,72 @@ func loadParent(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInven
 		return p, invalid("parentId", "Units cannot contain other places.")
 	}
 	return p, nil
+}
+
+// lockForUpdate locks the node's tree, and for a move also the new parent's tree, then reads
+// both again. np is nil when the update is not a move (no parent given, or the same parent).
+func lockForUpdate(ctx context.Context, q *gen.Queries, id uuid.UUID, newParent *uuid.UUID) (gen.GetInventoryNodeRow, *gen.GetInventoryNodeRow, error) {
+	if newParent == nil {
+		cur, err := lockNode(ctx, q, id)
+		return cur, nil, err
+	}
+	for i := 0; i < maxLockRetries; i++ {
+		cur, err := getNode(ctx, q, id)
+		if err != nil {
+			return cur, nil, err
+		}
+		np, err := getNode(ctx, q, *newParent)
+		if errors.Is(err, ErrNotFound) {
+			return cur, nil, invalid("parentId", "The new parent place does not exist.")
+		}
+		if err != nil {
+			return cur, nil, err
+		}
+		if err := lockRoots(ctx, q, cur.RootID, np.RootID); err != nil {
+			return cur, nil, err
+		}
+		cur2, err := getNode(ctx, q, id)
+		if err != nil {
+			return cur2, nil, err
+		}
+		np2, err := getNode(ctx, q, *newParent)
+		if errors.Is(err, ErrNotFound) {
+			return cur2, nil, invalid("parentId", "The new parent place does not exist.")
+		}
+		if err != nil {
+			return cur2, nil, err
+		}
+		if cur2.RootID != cur.RootID || np2.RootID != np.RootID {
+			continue // a concurrent move changed a tree; lock again
+		}
+		if cur2.ParentID.Valid && uuid.UUID(cur2.ParentID.Bytes) == np2.ID {
+			return cur2, nil, nil // already there: not a move
+		}
+		return cur2, &np2, nil
+	}
+	return gen.GetInventoryNodeRow{}, nil, errors.New("inventory: the tree kept changing; try again")
+}
+
+func getNode(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
+	n, err := q.GetInventoryNode(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return n, ErrNotFound
+	}
+	return n, err
+}
+
+// --- validation ----------------------------------------------------------------------
+
+// cleanName trims a name and refuses one that is blank or too long.
+func cleanName(field, s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", invalid(field, "Enter a name.")
+	}
+	if utf8.RuneCountInString(s) > MaxNameLen {
+		return "", invalid(field, fmt.Sprintf("Use a name of %d characters or fewer.", MaxNameLen))
+	}
+	return s, nil
 }
 
 // checkTraits validates trait values against a root's schema and returns them as JSON.
@@ -507,27 +642,120 @@ func checkTraits(ctx context.Context, q *gen.Queries, rootID uuid.UUID, values m
 	return json.Marshal(values)
 }
 
-// validateTraits refuses an unknown key or a value of the wrong type. No trait is required.
-func validateTraits(defs []TraitDef, values map[string]any) error {
-	known := map[string]bool{}
-	fds := make([]fields.FieldDef, 0, len(defs))
-	for _, d := range defs {
-		known[d.Key] = true
-		fds = append(fds, fields.FieldDef{ID: d.Key, Type: d.FieldType, Options: d.Options})
+// The ways a trait value can fail its definition.
+const (
+	traitOK = iota
+	traitNotChoice
+	traitNotNumber
+	traitNotBool
+	traitNotText
+	traitTooLong
+)
+
+// traitProblem checks one value against its definition. An empty value is always fine (no
+// trait is required).
+func traitProblem(d TraitDef, v any) int {
+	if v == nil {
+		return traitOK
 	}
-	for k := range values {
-		if !known[k] {
+	if s, ok := v.(string); ok && s == "" {
+		return traitOK
+	}
+	if d.FieldType == "text" {
+		s, ok := v.(string)
+		switch {
+		case !ok:
+			return traitNotText
+		case utf8.RuneCountInString(s) > MaxTraitText:
+			return traitTooLong
+		}
+		return traitOK
+	}
+	err := fields.ValidateFieldValues([]fields.FieldDef{{ID: d.Key, Type: d.FieldType, Options: d.Options}}, map[string]any{d.Key: v})
+	if err == nil {
+		return traitOK
+	}
+	switch d.FieldType {
+	case "select":
+		return traitNotChoice
+	case "number":
+		return traitNotNumber
+	default:
+		return traitNotBool
+	}
+}
+
+// validateTraits refuses an unknown key or a value that does not fit its trait.
+func validateTraits(defs []TraitDef, values map[string]any) error {
+	byKey := make(map[string]TraitDef, len(defs))
+	for _, d := range defs {
+		byKey[d.Key] = d
+	}
+	for _, k := range sortedKeys(values) {
+		d, ok := byKey[k]
+		if !ok {
 			return invalid("traits", fmt.Sprintf("Unknown trait: %s.", k))
 		}
-	}
-	if err := fields.ValidateFieldValues(fds, values); err != nil {
-		return invalid("traits", fmtTraitError(err))
+		switch traitProblem(d, values[k]) {
+		case traitNotChoice:
+			return invalid("traits", fmt.Sprintf("%s must be one of: %s.", d.Label, strings.Join(d.Options, ", ")))
+		case traitNotNumber:
+			return invalid("traits", fmt.Sprintf("%s must be a number.", d.Label))
+		case traitNotBool:
+			return invalid("traits", fmt.Sprintf("%s must be yes or no.", d.Label))
+		case traitNotText:
+			return invalid("traits", fmt.Sprintf("%s must be text.", d.Label))
+		case traitTooLong:
+			return invalid("traits", fmt.Sprintf("%s can have at most %d characters.", d.Label, MaxTraitText))
+		}
 	}
 	return nil
 }
 
-// checkSubtreeTraits checks every unit under nodeID against rootID's schema. override, when
-// set, replaces the values of nodeID itself (a move that also sets its traits).
+// traitMismatch says why a node's stored values do not fit a trait schema, naming the node
+// and the trait ("Slot 3 has Level = \"top\", which is no longer a choice."). "" = they fit.
+func traitMismatch(name string, defs []TraitDef, values map[string]any) string {
+	byKey := make(map[string]TraitDef, len(defs))
+	for _, d := range defs {
+		byKey[d.Key] = d
+	}
+	for _, k := range sortedKeys(values) {
+		d, ok := byKey[k]
+		if !ok {
+			return fmt.Sprintf("%s has a value for %q, which is not a trait there.", name, k)
+		}
+		val, _ := json.Marshal(values[k])
+		why := ""
+		switch traitProblem(d, values[k]) {
+		case traitNotChoice:
+			why = "which is no longer a choice"
+		case traitNotNumber:
+			why = "which is not a number"
+		case traitNotBool:
+			why = "which is not yes or no"
+		case traitNotText:
+			why = "which is not text"
+		case traitTooLong:
+			why = fmt.Sprintf("which is longer than %d characters", MaxTraitText)
+		}
+		if why != "" {
+			return fmt.Sprintf("%s has %s = %s, %s.", name, d.Label, val, why)
+		}
+	}
+	return ""
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// checkSubtreeTraits checks every node under nodeID against rootID's schema (a move to
+// another tree). override, when set, replaces the values of nodeID itself.
 func checkSubtreeTraits(ctx context.Context, q *gen.Queries, nodeID, rootID uuid.UUID, override *map[string]any) error {
 	defs, err := loadTraitDefs(ctx, q, &rootID)
 	if err != nil {
@@ -542,30 +770,80 @@ func checkSubtreeTraits(ctx context.Context, q *gen.Queries, nodeID, rootID uuid
 		if n.ID == nodeID && override != nil {
 			values = *override
 		}
-		if err := validateTraits(defs, values); err != nil {
-			return invalid("parentId", fmt.Sprintf("The traits of %q do not fit the new place. Change them first.", n.Name))
+		if msg := traitMismatch(n.Name, defs, values); msg != "" {
+			return invalid("parentId", msg+" The traits must fit the new place first.")
 		}
 	}
 	return nil
 }
 
-// hasRetiredAncestor reports whether any ancestor of the node (not the node) is retired.
-func hasRetiredAncestor(ctx context.Context, q *gen.Queries, id uuid.UUID) (bool, error) {
-	cur, err := q.GetInventoryNode(ctx, id)
-	if err != nil {
-		return false, err
+// checkGeom is the cheap first check: a GeoJSON Point, Polygon or MultiPolygon with
+// coordinates. hasCRS reports an embedded crs member. normalizeGeom does the full check in
+// the database.
+func checkGeom(geojson string) (hasCRS bool, err error) {
+	var g struct {
+		Type        string          `json:"type"`
+		Coordinates json.RawMessage `json:"coordinates"`
+		CRS         json.RawMessage `json:"crs"`
 	}
-	for _, a := range cur.Path[:len(cur.Path)-1] {
-		n, err := q.GetInventoryNode(ctx, a)
-		if err != nil {
-			return false, err
-		}
-		if !n.Active {
-			return true, nil
-		}
+	if err := json.Unmarshal([]byte(geojson), &g); err != nil {
+		return false, invalid("geom", "The shape is not valid GeoJSON.")
 	}
-	return false, nil
+	var coords []any
+	if !slices.Contains([]string{"Point", "Polygon", "MultiPolygon"}, g.Type) ||
+		json.Unmarshal(g.Coordinates, &coords) != nil || len(coords) == 0 {
+		return false, invalid("geom", "The shape must be a point or a polygon.")
+	}
+	return len(g.CRS) > 0 && string(g.CRS) != "null", nil
 }
+
+// normalizeGeom checks a shape in the database and returns it as GeoJSON in lng/lat (SRID
+// 4326) to store. "" stays "". It must parse as a Point, Polygon or MultiPolygon, be valid
+// (no self-crossing ring) and not empty, and lie within lng -180..180, lat -90..90. A shape
+// in another SRID is reprojected, never relabeled. The check runs in a savepoint, so a shape
+// that does not parse is refused without ending the transaction.
+func normalizeGeom(ctx context.Context, q *gen.Queries, geojson string) (string, error) {
+	if geojson == "" {
+		return "", nil
+	}
+	hasCRS, err := checkGeom(geojson)
+	if err != nil {
+		return "", err
+	}
+	if err := q.SavepointGeomCheck(ctx); err != nil {
+		return "", err
+	}
+	row, err := q.CheckGeoJSON(ctx, geojson)
+	if err != nil {
+		if pgerr.IsPgError(err) {
+			if rb := q.RollbackGeomCheck(ctx); rb != nil {
+				return "", rb
+			}
+			_ = q.ReleaseGeomCheck(ctx)
+			return "", invalid("geom", "The shape could not be read. Draw it again.")
+		}
+		return "", err
+	}
+	if err := q.ReleaseGeomCheck(ctx); err != nil {
+		return "", err
+	}
+	switch {
+	case !slices.Contains([]string{"POINT", "POLYGON", "MULTIPOLYGON"}, row.GeomType):
+		return "", invalid("geom", "The shape must be a point or a polygon.")
+	case hasCRS && row.SourceSrid == 0:
+		// PostGIS reads an unknown crs as SRID 0; storing it as lng/lat would relabel it.
+		return "", invalid("geom", "The shape names a coordinate system that the map does not know. Export it in lng/lat (EPSG:4326).")
+	case row.IsEmpty:
+		return "", invalid("geom", "The shape is empty. Draw it again.")
+	case !row.IsValid:
+		return "", invalid("geom", "The shape is not valid: its edges cross or it has too few corners. Draw it again.")
+	case row.Xmin < -180 || row.Xmax > 180 || row.Ymin < -90 || row.Ymax > 90:
+		return "", invalid("geom", "The shape is outside the map (longitude -180 to 180, latitude -90 to 90).")
+	}
+	return row.Geojson4326, nil
+}
+
+// --- helpers -------------------------------------------------------------------------
 
 // pick reads the given nodes of one root with their counts, in the order of ids.
 func pick(ctx context.Context, q *gen.Queries, rootID uuid.UUID, ids []uuid.UUID) ([]Node, error) {
@@ -583,26 +861,6 @@ func pick(ctx context.Context, q *gen.Queries, rootID uuid.UUID, ids []uuid.UUID
 		out = append(out, by[id])
 	}
 	return out, nil
-}
-
-// checkGeom accepts "" (no shape) or a GeoJSON Point, Polygon or MultiPolygon.
-func checkGeom(geojson string) error {
-	if geojson == "" {
-		return nil
-	}
-	var g struct {
-		Type        string          `json:"type"`
-		Coordinates json.RawMessage `json:"coordinates"`
-	}
-	if err := json.Unmarshal([]byte(geojson), &g); err != nil {
-		return invalid("geom", "The shape is not valid GeoJSON.")
-	}
-	var coords []any
-	if !slices.Contains([]string{"Point", "Polygon", "MultiPolygon"}, g.Type) ||
-		json.Unmarshal(g.Coordinates, &coords) != nil || len(coords) == 0 {
-		return invalid("geom", "The shape must be a point or a polygon.")
-	}
-	return nil
 }
 
 func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, detail any) error {

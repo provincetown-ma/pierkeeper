@@ -278,18 +278,21 @@ type applyTypeCore struct {
 
 // assembleApplyPermitType builds ONE ApplyPermitType: it computes the type's live
 // availability (computeCapacity/availabilityState) and, for an inventory type, the tree it
-// sells. Runs inside the caller's tenant tx (RLS).
-func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field) (ApplyPermitType, error) {
+// sells. inv is the inventory read once for the whole request; nil reads it for this type.
+// Runs inside the caller's tenant tx (RLS).
+func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field, inv *inventory.Snapshot) (ApplyPermitType, error) {
 	snap, err := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
 	if err != nil {
 		return ApplyPermitType{}, err
 	}
 	var tree *inventory.AvailableTree
 	if r.SpatialMode == SpatialModeInventory {
-		t, err := inventory.AvailableForType(ctx, q, r.ID)
-		if err != nil {
-			return ApplyPermitType{}, err
+		if inv == nil {
+			if inv, err = inventory.LoadSnapshot(ctx, q); err != nil {
+				return ApplyPermitType{}, err
+			}
 		}
+		t := inv.ForType(r.ID)
 		tree = &t
 	}
 	if fields == nil {
@@ -333,6 +336,16 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
+		// One inventory read for every inventory type on the page.
+		var inv *inventory.Snapshot
+		for _, r := range rows {
+			if r.Active && r.SpatialMode == SpatialModeInventory {
+				if inv, e = inventory.LoadSnapshot(ctx, q); e != nil {
+					return e
+				}
+				break
+			}
+		}
 		for _, r := range rows {
 			if !r.Active {
 				continue
@@ -343,7 +356,7 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 				RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
 				MinimumChargeCents: r.MinimumChargeCents,
-			}, byField[r.ID])
+			}, byField[r.ID], inv)
 			if e != nil {
 				return e
 			}
@@ -403,7 +416,7 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 			RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
 			MinimumChargeCents: r.MinimumChargeCents,
-		}, myFields)
+		}, myFields, nil)
 		if e != nil {
 			return e
 		}

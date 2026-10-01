@@ -12,6 +12,52 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const checkGeoJSON = `-- name: CheckGeoJSON :one
+WITH src AS (SELECT ST_GeomFromGeoJSON($1::text) AS g),
+     norm AS (SELECT g, CASE WHEN ST_SRID(g) IN (0, 4326) THEN ST_SetSRID(g, 4326)
+                             ELSE ST_Transform(g, 4326) END AS g4326 FROM src)
+SELECT COALESCE(GeometryType(g4326), '')::text AS geom_type,
+       COALESCE(ST_IsValid(g4326), false)::boolean AS is_valid,
+       COALESCE(ST_IsEmpty(g4326), true)::boolean AS is_empty,
+       ST_SRID(g)::int AS source_srid,
+       COALESCE(ST_XMin(g4326), 0)::float8 AS xmin, COALESCE(ST_XMax(g4326), 0)::float8 AS xmax,
+       COALESCE(ST_YMin(g4326), 0)::float8 AS ymin, COALESCE(ST_YMax(g4326), 0)::float8 AS ymax,
+       COALESCE(ST_AsGeoJSON(g4326), '')::text AS geojson_4326
+FROM norm
+`
+
+type CheckGeoJSONRow struct {
+	GeomType    string  `json:"geom_type"`
+	IsValid     bool    `json:"is_valid"`
+	IsEmpty     bool    `json:"is_empty"`
+	SourceSrid  int32   `json:"source_srid"`
+	Xmin        float64 `json:"xmin"`
+	Xmax        float64 `json:"xmax"`
+	Ymin        float64 `json:"ymin"`
+	Ymax        float64 `json:"ymax"`
+	Geojson4326 string  `json:"geojson_4326"`
+}
+
+// Parses a GeoJSON shape and reports what the service checks: its type, validity, emptiness,
+// source SRID, and its bounds in lng/lat. A shape in another SRID (an embedded crs member) is
+// reprojected to 4326, never relabeled. geojson_4326 is the shape to store.
+func (q *Queries) CheckGeoJSON(ctx context.Context, geojson string) (CheckGeoJSONRow, error) {
+	row := q.db.QueryRow(ctx, checkGeoJSON, geojson)
+	var i CheckGeoJSONRow
+	err := row.Scan(
+		&i.GeomType,
+		&i.IsValid,
+		&i.IsEmpty,
+		&i.SourceSrid,
+		&i.Xmin,
+		&i.Xmax,
+		&i.Ymin,
+		&i.Ymax,
+		&i.Geojson4326,
+	)
+	return i, err
+}
+
 const countTakenUnitsForType = `-- name: CountTakenUnitsForType :one
 SELECT COUNT(DISTINCT u.id) FROM inventory_nodes u
 JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
@@ -193,6 +239,20 @@ func (q *Queries) InsertPermitTypeInventoryLink(ctx context.Context, arg InsertP
 	return err
 }
 
+const inventoryHasRetiredAncestor = `-- name: InventoryHasRetiredAncestor :one
+SELECT EXISTS (
+  SELECT 1 FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path) AND a.id <> n.id
+  WHERE n.id = $1 AND NOT a.active)::boolean
+`
+
+// True when any ancestor of the node (not the node itself) is retired.
+func (q *Queries) InventoryHasRetiredAncestor(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, inventoryHasRetiredAncestor, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const inventorySubtreeInUse = `-- name: InventorySubtreeInUse :one
 SELECT (EXISTS (SELECT 1 FROM permits pm JOIN inventory_nodes n ON n.id = pm.inventory_unit_id
                 WHERE n.path @> ARRAY[$1::uuid])
@@ -294,7 +354,7 @@ const listInventoryNodes = `-- name: ListInventoryNodes :many
 SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
-         COALESCE(ST_PointOnSurface(n.geom),
+         COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
                   (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
                    WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
        n.traits,
@@ -533,6 +593,19 @@ func (q *Queries) ListPermitTypeInventoryLinks(ctx context.Context) ([]ListPermi
 	return items, nil
 }
 
+const lockInventoryRoot = `-- name: LockInventoryRoot :one
+SELECT id FROM inventory_nodes WHERE id = $1 AND parent_id IS NULL FOR UPDATE
+`
+
+// Every structural change to a tree takes this row lock first, so changes to one tree run
+// one at a time (no lost position, no cycle from two crossing moves).
+func (q *Queries) LockInventoryRoot(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockInventoryRoot, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const maxInventoryChildPosition = `-- name: MaxInventoryChildPosition :one
 SELECT COALESCE(MAX(position), -1)::int FROM inventory_nodes
 WHERE parent_id IS NOT DISTINCT FROM $1::uuid
@@ -612,6 +685,35 @@ func (q *Queries) PermitTypeHasInventoryLinks(ctx context.Context, permitTypeID 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const releaseGeomCheck = `-- name: ReleaseGeomCheck :exec
+RELEASE SAVEPOINT inventory_geom_check
+`
+
+func (q *Queries) ReleaseGeomCheck(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, releaseGeomCheck)
+	return err
+}
+
+const rollbackGeomCheck = `-- name: RollbackGeomCheck :exec
+ROLLBACK TO SAVEPOINT inventory_geom_check
+`
+
+func (q *Queries) RollbackGeomCheck(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, rollbackGeomCheck)
+	return err
+}
+
+const savepointGeomCheck = `-- name: SavepointGeomCheck :exec
+SAVEPOINT inventory_geom_check
+`
+
+// CheckGeoJSON can fail to parse; the service runs it inside this savepoint so a bad shape
+// does not end the whole transaction.
+func (q *Queries) SavepointGeomCheck(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, savepointGeomCheck)
+	return err
 }
 
 const shiftInventorySiblings = `-- name: ShiftInventorySiblings :exec

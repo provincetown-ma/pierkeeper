@@ -74,7 +74,7 @@ WHERE u.id = $1;
 SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
-         COALESCE(ST_PointOnSurface(n.geom),
+         COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
                   (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
                    WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
        n.traits,
@@ -186,3 +186,41 @@ SELECT id, name, slug FROM permit_types
 WHERE active AND spatial_mode = 'inventory'
   AND (sqlc.narg(id)::uuid IS NULL OR id = sqlc.narg(id)::uuid)
 ORDER BY name, id;
+
+-- name: LockInventoryRoot :one
+-- Every structural change to a tree takes this row lock first, so changes to one tree run
+-- one at a time (no lost position, no cycle from two crossing moves).
+SELECT id FROM inventory_nodes WHERE id = $1 AND parent_id IS NULL FOR UPDATE;
+
+-- name: InventoryHasRetiredAncestor :one
+-- True when any ancestor of the node (not the node itself) is retired.
+SELECT EXISTS (
+  SELECT 1 FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path) AND a.id <> n.id
+  WHERE n.id = $1 AND NOT a.active)::boolean;
+
+-- name: SavepointGeomCheck :exec
+-- CheckGeoJSON can fail to parse; the service runs it inside this savepoint so a bad shape
+-- does not end the whole transaction.
+SAVEPOINT inventory_geom_check;
+
+-- name: RollbackGeomCheck :exec
+ROLLBACK TO SAVEPOINT inventory_geom_check;
+
+-- name: ReleaseGeomCheck :exec
+RELEASE SAVEPOINT inventory_geom_check;
+
+-- name: CheckGeoJSON :one
+-- Parses a GeoJSON shape and reports what the service checks: its type, validity, emptiness,
+-- source SRID, and its bounds in lng/lat. A shape in another SRID (an embedded crs member) is
+-- reprojected to 4326, never relabeled. geojson_4326 is the shape to store.
+WITH src AS (SELECT ST_GeomFromGeoJSON(sqlc.arg(geojson)::text) AS g),
+     norm AS (SELECT g, CASE WHEN ST_SRID(g) IN (0, 4326) THEN ST_SetSRID(g, 4326)
+                             ELSE ST_Transform(g, 4326) END AS g4326 FROM src)
+SELECT COALESCE(GeometryType(g4326), '')::text AS geom_type,
+       COALESCE(ST_IsValid(g4326), false)::boolean AS is_valid,
+       COALESCE(ST_IsEmpty(g4326), true)::boolean AS is_empty,
+       ST_SRID(g)::int AS source_srid,
+       COALESCE(ST_XMin(g4326), 0)::float8 AS xmin, COALESCE(ST_XMax(g4326), 0)::float8 AS xmax,
+       COALESCE(ST_YMin(g4326), 0)::float8 AS ymin, COALESCE(ST_YMax(g4326), 0)::float8 AS ymax,
+       COALESCE(ST_AsGeoJSON(g4326), '')::text AS geojson_4326
+FROM norm;

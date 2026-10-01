@@ -65,3 +65,9 @@ func TestIsConstraint(t *testing.T) {
 		t.Fatal("wrong/plain errors must not match")
 	}
 }
+
+func TestIsPgError(t *testing.T) {
+	if !IsPgError(&pgconn.PgError{Code: "XX000"}) || IsPgError(errors.New("x")) || IsPgError(nil) {
+		t.Fatal("IsPgError: want true only for a server error")
+	}
+}
