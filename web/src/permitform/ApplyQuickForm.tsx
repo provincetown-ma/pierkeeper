@@ -117,6 +117,8 @@ export function ApplyQuickForm({
       setErrorField(serverField(error) ?? null);
       setErrorMessage(msg);
       flash.error(msg);
+      // A spot taken a moment ago: read the types again so it shows as taken.
+      if (serverField(error) === "inventoryUnitId") void c.reloadTypes();
       return;
     }
     // A signed-in person lands on the record, to see the cost and finish anything outstanding.

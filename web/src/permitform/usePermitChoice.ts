@@ -53,6 +53,8 @@ export function usePermitChoice({
 
   const [typeId, setTypeId] = useState("");
   const [unitId, setUnitId] = useState("");
+  // The ?unit= link named a spot that is not open (or not in the type's tree).
+  const [unitLinkStale, setUnitLinkStale] = useState(false);
   const [mooringId, setMooringId] = useState(presetMooringId ?? "");
   const [mooringMode, setMooringMode] = useState<"existing" | "new">("existing");
   const [newPoint, setNewPoint] = useState<{ lng: number; lat: number } | null>(null);
@@ -101,7 +103,10 @@ export function usePermitChoice({
         setTypeId(preset.id);
         // The unit in the link is chosen only when the type sells it and it is still open.
         const unit = (preset.inventory?.nodes ?? []).find((n) => n.id === initialUnitId);
-        if (preset.spatialMode === "inventory" && unit && unitOpen(unit)) setUnitId(unit.id);
+        if (preset.spatialMode === "inventory" && initialUnitId) {
+          if (unit && unitOpen(unit)) setUnitId(unit.id);
+          else setUnitLinkStale(true);
+        }
       }
       setLoaded(true);
     });
@@ -141,6 +146,7 @@ export function usePermitChoice({
   // unit named by its path ("Town Beach › Rack 1 › Slot 2").
   const inventoryNodes = type?.spatialMode === "inventory" ? (type.inventory?.nodes ?? []) : [];
   const openUnitCount = inventoryNodes.filter(unitOpen).length;
+  const chosenUnit = inventoryNodes.find((n) => n.id === unitId);
   const unitLabel = unitId && inventoryNodes.some((n) => n.id === unitId) ? pathLabel(inventoryNodes, unitId) : "";
   // A person may join a waitlist without a unit (the unit is assigned at grant); the
   // harbormaster issues now, so they always choose one.
@@ -148,6 +154,13 @@ export function usePermitChoice({
   // The new mooring's swing circle: the server's radius when it gave one, else the boat's length
   // plus the harbor's allowance (a preview; the server sizes and checks it for real).
   const radiusM = placement?.radiusM ?? (loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null);
+
+  // reloadTypes reads the permit types again, for example after the server says a spot was
+  // just taken, so the browser shows it as taken.
+  async function reloadTypes() {
+    const { data } = await api.GET("/apply/permit-types");
+    if (data) setTypes(data);
+  }
 
   function chooseType(id: string) {
     setTypeId(id);
@@ -176,6 +189,7 @@ export function usePermitChoice({
       if (mooringMode === "new" && placement && !placement.valid) return "Move the mooring to an allowed spot.";
     }
     if (unitRequired && !unitId) return "Choose a spot.";
+    if (unitId && chosenUnit && !unitOpen(chosenUnit)) return "Choose another spot.";
     for (const f of applicantFields) {
       if (!requiredAtSubmit(f.requirement) || f.type === "boolean" || f.type === "document") continue;
       const v = answers[f.id!];
@@ -237,6 +251,8 @@ export function usePermitChoice({
     unitId,
     setUnitId,
     inventoryNodes,
+    unitLinkStale,
+    reloadTypes,
     openUnitCount,
     unitLabel,
     mooringMode,

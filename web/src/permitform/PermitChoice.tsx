@@ -140,25 +140,28 @@ export function PermitChoice({
           {t.spatialMode === "inventory" && (
             <div className={`space-y-2 ${compact ? "" : "sm:col-span-2"}`}>
               <span className="block text-sm text-slate-600">Spot</span>
-              {c.openUnitCount === 0 && (c.mode === "admin" || t.state !== "waitlist") ? (
-                <p className="text-xs text-amber-700">No spots are free right now.</p>
-              ) : (
-                <div
-                  aria-label="Spot"
-                  role="group"
-                  className={errorField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
-                >
-                  <InventoryBrowser
-                    mode={c.mode === "admin" ? "admin" : "apply"}
-                    nodes={c.inventoryNodes}
-                    traitDefs={t.inventory?.traitDefs ?? []}
-                    selectedUnitId={c.unitId || undefined}
-                    onSelectUnit={c.setUnitId}
-                    mapData={c.mapData}
-                    brand={brand}
-                  />
-                </div>
+              {c.unitLinkStale && !c.unitId && (
+                <p role="note" className="text-xs text-amber-700">That spot is no longer available. Choose another.</p>
               )}
+              {c.openUnitCount === 0 && (c.mode === "admin" || t.state !== "waitlist") && (
+                <p className="text-xs text-amber-700">No spots are free right now.</p>
+              )}
+              {/* The browser stays drawn when nothing is open, so the taken spots still show. */}
+              <div
+                aria-label="Spot"
+                role="group"
+                className={errorField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
+              >
+                <InventoryBrowser
+                  mode={c.mode === "admin" ? "admin" : "apply"}
+                  nodes={c.inventoryNodes}
+                  traitDefs={t.inventory?.traitDefs ?? []}
+                  selectedUnitId={c.unitId || undefined}
+                  onSelectUnit={c.setUnitId}
+                  mapData={c.mapData}
+                  brand={brand}
+                />
+              </div>
               {c.unitLabel ? (
                 <p className="text-sm text-slate-700" aria-label="Chosen spot">
                   Chosen: <span className="font-medium">{c.unitLabel}</span>

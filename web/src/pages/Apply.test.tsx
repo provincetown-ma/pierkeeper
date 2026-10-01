@@ -158,10 +158,15 @@ describe("Apply", () => {
   });
 
   it("shows the server's refusal of a spot taken a moment ago beside the spot picker", async () => {
+    // After the refusal the apply read says Slot 2 is taken.
+    let taken = false;
+    const takenSlots = { ...slots, inventory: { ...slots.inventory, nodes: slots.inventory.nodes.map((n) => (n.id === "s2" ? { ...n, status: "taken" as const } : n)) } };
     server.use(
-      http.post("*/api/v1/applications", () =>
-        HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 }),
-      ),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed, taken ? takenSlots : slots])),
+      http.post("*/api/v1/applications", () => {
+        taken = true;
+        return HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 });
+      }),
     );
     const { user } = renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s2", path: "/apply/:slug" });
     await screen.findByLabelText("Chosen spot");
@@ -169,11 +174,35 @@ describe("Apply", () => {
     const spot = screen.getByRole("group", { name: "Spot" });
     expect(await within(spot.parentElement!).findByRole("alert")).toHaveTextContent("That spot was just taken. Choose another.");
     expect(spot.className).toContain("ring-red-400");
+    // The types are read again: Slot 2 now shows as taken, and the mark stays.
+    await waitFor(() => {
+      const slot2 = screen.getAllByRole("listitem").find((r) => within(r).queryByText("Slot 2"))!;
+      expect(within(slot2).getByText("Taken")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("radio", { name: "Slot 2" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Spot" }).className).toContain("ring-red-400");
+    expect(screen.getByText("Choose another spot.")).toBeInTheDocument();
 
     // Choosing another spot clears the mark.
     await user.click(screen.getByRole("button", { name: "Town Beach" }));
     await user.click(screen.getByRole("button", { name: /Rack 2/ }));
     await user.click(screen.getByRole("radio", { name: "Slot 3" }));
     expect(screen.getByRole("group", { name: "Spot" }).className).not.toContain("ring-red-400");
+  });
+
+  it("says when the spot in the link is no longer available", async () => {
+    renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s1", path: "/apply/:slug" });
+    expect(await screen.findByText("That spot is no longer available. Choose another.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Chosen spot")).toBeNull();
+    expect(screen.getByText("Choose a spot.")).toBeInTheDocument();
+  });
+
+  it("says the same when the link names a spot not in the permit's tree", async () => {
+    const { user } = renderWithProviders(<Apply />, { route: "/apply/kayak?unit=nope", path: "/apply/:slug" });
+    expect(await screen.findByText("That spot is no longer available. Choose another.")).toBeInTheDocument();
+    // Choosing a spot removes the note.
+    await user.click(screen.getByRole("button", { name: /Rack 2/ }));
+    await user.click(screen.getByRole("radio", { name: "Slot 3" }));
+    expect(screen.queryByText("That spot is no longer available. Choose another.")).toBeNull();
   });
 });

@@ -168,6 +168,8 @@ export default function IssuePermitPage() {
       setErrorField(serverField(error) ?? null);
       setErrorMessage(msg);
       flash.error(msg);
+      // A spot taken a moment ago: read the types again so it shows as taken.
+      if (serverField(error) === "inventoryUnitId") void c.reloadTypes();
       return;
     }
     const who = customer ? customer.displayName || customer.email : name.trim() || email.trim();

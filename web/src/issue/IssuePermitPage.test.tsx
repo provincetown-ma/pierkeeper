@@ -200,10 +200,15 @@ describe("IssuePermitPage", () => {
 
   it("marks the spot when the server says it was just taken", async () => {
     const { user } = mount("/admin/issue?customer=u-jane");
+    // After the refusal the apply read says Slot 2 is taken.
+    let taken = false;
+    const takenSlots = { ...slots, inventory: { ...slots.inventory, nodes: slots.inventory.nodes.map((n) => (n.id === "s2" ? { ...n, status: "taken" } : n)) } };
     server.use(
-      http.post("*/api/v1/admin/permits/issue", () =>
-        HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 }),
-      ),
+      http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, mooring, taken ? takenSlots : slots])),
+      http.post("*/api/v1/admin/permits/issue", () => {
+        taken = true;
+        return HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 });
+      }),
     );
     await screen.findByText("Jane Boater");
     await user.click(screen.getByRole("radio", { name: "Kayak slot" }));
@@ -213,5 +218,12 @@ describe("IssuePermitPage", () => {
     const spot = screen.getByRole("group", { name: "Spot" });
     expect(await within(spot.parentElement!).findByRole("alert")).toHaveTextContent("That spot was just taken. Choose another.");
     expect(spot.className).toContain("ring-red-400");
+    // The types are read again: Slot 2 now shows as taken, and the mark stays.
+    await waitFor(() => {
+      const slot2 = within(screen.getByRole("group", { name: "Spot" })).getAllByRole("listitem").find((r) => within(r).queryByText("Slot 2"))!;
+      expect(within(slot2).getByText("Taken")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("group", { name: "Spot" }).className).toContain("ring-red-400");
+    expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
   });
 });
