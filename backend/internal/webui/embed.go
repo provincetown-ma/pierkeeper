@@ -123,6 +123,8 @@ var routeTable = []route{
 	{[]string{"admin", "vessel-types", ":slug"}, "Vessel types", "Harbor administration — {M}."},
 	{[]string{"admin", "profile-fields"}, "Applicant info", "Harbor administration — {M}."},
 	{[]string{"admin", "finances"}, "Finances", "Harbor administration — {M}."},
+	{[]string{"admin", "inventory"}, "Inventory", "Harbor administration — {M}."},
+	{[]string{"admin", "inventory", ":rootId"}, "Inventory", "Harbor administration — {M}."},
 	{[]string{"invoices", ":id"}, "Invoice", "Permits, moorings & payments — {M}."},
 	{[]string{"admin", "invoices", ":id"}, "Invoice", "Harbor administration — {M}."},
 	{[]string{"checkout", "return"}, "Payment", "Permits, moorings & payments — {M}."},

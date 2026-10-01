@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import type { InventoryNode, InventoryTree } from "@harbor/core";
+import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { formatDay } from "../lib/format";
+import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { DynamicField } from "../ui/DynamicField";
+import { SaveButton } from "../ui/SaveButton";
+import { retiredByAncestor, traitField, traitsForSave } from "./admin";
+import { pathTo } from "./tree";
+import { InventoryShapeEditor } from "./InventoryShapeEditor";
+
+// InventoryNodePanel is the right half of the inventory builder: the selected node's name,
+// its traits (units only), its map shape, who holds it, and which permit types sell it.
+// Name and traits save in place (convention #18); the shape saves on its own.
+export function InventoryNodePanel({
+  node,
+  tree,
+  brand,
+  onSelect,
+  onChanged,
+}: {
+  node: InventoryNode;
+  tree: InventoryTree;
+  brand: string;
+  onSelect: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const flash = useFlash();
+  const fe = useFormErrors();
+  const defs = useMemo(() => [...tree.traitDefs].sort((a, b) => a.position - b.position), [tree.traitDefs]);
+  const isUnit = node.kind === "unit";
+
+  // The last accepted values; the form is dirty when it differs from them.
+  const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}));
+  const [saved, setSaved] = useState({ name: node.name, traits: savedTraits });
+  const [name, setName] = useState(node.name);
+  const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
+  const [busy, setBusy] = useState(false);
+
+  // A different node, or fresh data from the server, resets the form.
+  const { clearAll } = fe;
+  useEffect(() => {
+    setSaved({ name: node.name, traits: savedTraits });
+    setName(node.name);
+    setValues(node.traits ?? {});
+    clearAll();
+    // savedTraits stands for node.traits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.id, node.name, savedTraits]);
+
+  const traits = traitsForSave(defs, values);
+  const nameDirty = name.trim() !== saved.name;
+  const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    fe.clearAll();
+    if (!name.trim()) {
+      fe.setFieldError("name", "Give it a name.");
+      return;
+    }
+    const body: { name?: string; traits?: Record<string, unknown> } = {};
+    if (nameDirty) body.name = name.trim();
+    if (traitsDirty) body.traits = traits;
+    setBusy(true);
+    await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: node.id } }, body }), {
+      flash,
+      success: "Saved.",
+      onSuccess: () => {
+        setSaved({ name: name.trim(), traits: JSON.stringify(traits) });
+        onChanged();
+      },
+      onError: (_status, err) => {
+        const f = serverField(err);
+        if (f === "name" || f === "traits") fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
+        return false;
+      },
+    });
+    setBusy(false);
+  }
+
+  const path = pathTo(tree.nodes, node.id);
+  const pathIds = new Set(path.map((n) => n.id));
+  const linked = tree.linkedTypes.filter((l) => pathIds.has(l.nodeId));
+  const nameOf = (id: string) => tree.nodes.find((n) => n.id === id)?.name ?? "";
+  const retired = !node.active || retiredByAncestor(tree.nodes, node.id);
+  const holder = node.holder;
+
+  return (
+    <div className="rounded-xl border bg-white p-4 space-y-4">
+      <nav aria-label="Breadcrumb" className="text-sm text-slate-500">
+        {path.map((p, i) => (
+          <span key={p.id}>
+            {i > 0 && <span className="mx-1 text-slate-300">/</span>}
+            {p.id === node.id ? (
+              <span className="text-slate-800">{p.name}</span>
+            ) : (
+              <button type="button" className="hover:underline" onClick={() => onSelect(p.id)}>
+                {p.name}
+              </button>
+            )}
+          </span>
+        ))}
+      </nav>
+
+      <div className="flex flex-wrap gap-2 text-xs">
+        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{isUnit ? "Unit" : "Group"}</span>
+        {retired && (
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">
+            {node.active ? "Retired with a group above it" : "Retired"}
+          </span>
+        )}
+        {isUnit ? (
+          <span className="text-slate-500">{node.status === "taken" ? "Taken" : "Open"}</span>
+        ) : (
+          <span className="text-slate-500">
+            {node.openCount} of {node.totalCount} open
+          </span>
+        )}
+      </div>
+
+      {holder && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+          Held by <span className="font-medium">{holder.name}</span> ·{" "}
+          <Link to={`/admin/permits/${holder.permitNumber || holder.permitId}`} className="underline" style={{ color: brand }}>
+            {holder.permitNumber ? `Permit ${holder.permitNumber}` : "Permit (number pending)"}
+          </Link>
+          {holder.periodEnd && <span className="text-slate-600"> · ends {formatDay(holder.periodEnd)}</span>}
+        </div>
+      )}
+
+      <form onSubmit={save} aria-label="Details" className="space-y-3 text-sm">
+        <label className="block">
+          <span className="block text-slate-600 mb-1">Name</span>
+          <input
+            id="inv-node-name"
+            className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
+            value={name}
+            onChange={(e) => {
+              fe.clearField("name");
+              setName(e.target.value);
+            }}
+          />
+          <FieldError msg={fe.errors.name} />
+        </label>
+        {isUnit && (
+          <fieldset className="space-y-2">
+            <legend className="font-medium text-slate-700">Traits</legend>
+            {defs.length === 0 ? (
+              <p className="text-xs text-slate-500">This tree has no traits yet. Add them on the Traits tab.</p>
+            ) : (
+              defs.map((d) => (
+                <DynamicField
+                  key={d.key}
+                  idPrefix="inv-trait"
+                  field={traitField(d)}
+                  value={values[d.key] ?? (d.fieldType === "boolean" ? false : "")}
+                  onChange={(v) => {
+                    fe.clearField("traits");
+                    setValues((cur) => ({ ...cur, [d.key]: v }));
+                  }}
+                />
+              ))
+            )}
+            <FieldError msg={fe.errors.traits} />
+          </fieldset>
+        )}
+        <SaveButton dirty={nameDirty || traitsDirty} busy={busy} size="sm" />
+      </form>
+
+      <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} />
+
+      <section aria-label="Sold by" className="text-sm">
+        <div className="font-medium text-slate-700">Sold by</div>
+        {linked.length === 0 ? (
+          <p className="text-xs text-slate-500">No permit type sells this yet. Link it in Permit types.</p>
+        ) : (
+          <ul className="list-disc pl-5 text-slate-600">
+            {linked.map((l) => (
+              <li key={`${l.permitTypeId}-${l.nodeId}`}>
+                {l.permitTypeName}
+                {l.nodeId !== node.id && <span className="text-slate-400"> (through {nameOf(l.nodeId)})</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

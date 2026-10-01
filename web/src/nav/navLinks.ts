@@ -55,6 +55,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
       { to: "/admin/harbor", label: "Harbor settings" },
       { to: "/admin/finances", label: "Finances" },
       { to: "/admin/permit-types", label: "Permit types" },
+      { to: "/admin/inventory", label: "Inventory" },
       { to: "/admin/vessel-types", label: "Vessel types" },
       { to: "/admin/profile-fields", label: "Applicant fields" },
     ],
