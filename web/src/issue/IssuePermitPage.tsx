@@ -133,6 +133,7 @@ export default function IssuePermitPage() {
     e.preventDefault();
     if (busy) return;
     setErrorField(null);
+    setErrorMessage(null);
     const sel = c.selection();
     const body: IssueRequest = {
       permitTypeId: sel.permitTypeId,

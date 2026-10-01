@@ -53,12 +53,24 @@ const slots = {
   },
 };
 
+// A second inventory permit, with its own tree.
+const docks = {
+  ...slots,
+  id: "t5",
+  name: "Dock slip",
+  slug: "dock-slip",
+  inventory: {
+    traitDefs: [],
+    nodes: [node({ id: "pier", rootId: "pier", kind: "group", name: "Pier" }), node({ id: "d1", parentId: "pier", rootId: "pier", name: "Slip 1", status: "open" })],
+  },
+};
+
 let posted: Record<string, unknown> | null = null;
 
 beforeEach(() => {
   posted = null;
   server.use(
-    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed, slots])),
+    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed, slots, docks])),
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
     http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
     http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
@@ -203,6 +215,14 @@ describe("Apply", () => {
     // Choosing a spot removes the note.
     await user.click(screen.getByRole("button", { name: /Rack 2/ }));
     await user.click(screen.getByRole("radio", { name: "Slot 3" }));
+    expect(screen.queryByText("That spot is no longer available. Choose another.")).toBeNull();
+  });
+
+  it("drops the stale-link note when the person switches to another permit", async () => {
+    const { user } = renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s1", path: "/apply/:slug" });
+    expect(await screen.findByText("That spot is no longer available. Choose another.")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /Dock slip/ }));
+    expect(await screen.findByRole("radio", { name: "Slip 1" })).toBeInTheDocument();
     expect(screen.queryByText("That spot is no longer available. Choose another.")).toBeNull();
   });
 });

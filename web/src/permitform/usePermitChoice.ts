@@ -167,6 +167,8 @@ export function usePermitChoice({
     setAnswers({});
     setHmAnswers({});
     setUnitId("");
+    // The note about a stale ?unit= link belongs to the linked type only.
+    setUnitLinkStale(false);
   }
 
   async function placeNew(lng: number, lat: number) {
