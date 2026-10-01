@@ -124,6 +124,7 @@ var routeTable = []route{
 	{[]string{"admin", "profile-fields"}, "Applicant info", "Harbor administration — {M}."},
 	{[]string{"admin", "finances"}, "Finances", "Harbor administration — {M}."},
 	{[]string{"admin", "inventory"}, "Inventory", "Harbor administration — {M}."},
+	{[]string{"admin", "inventory", "import"}, "Import places", "Harbor administration — {M}."}, // before :rootId (first match wins)
 	{[]string{"admin", "inventory", ":rootId"}, "Inventory", "Harbor administration — {M}."},
 	{[]string{"invoices", ":id"}, "Invoice", "Permits, moorings & payments — {M}."},
 	{[]string{"admin", "invoices", ":id"}, "Invoice", "Harbor administration — {M}."},

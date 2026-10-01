@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { unitOpen } from "./tree";
+import { unitOpen, unitTitle } from "./tree";
 
 // traitText shows one trait value in words: booleans as Yes/No, others as written.
 function traitText(v: unknown): string {
@@ -74,7 +74,7 @@ export function BrowserList({
               />
             )}
             <label htmlFor={onSelectUnit && open ? radioId : undefined} className="font-medium text-slate-800">
-              {n.name}
+              {unitTitle(n)}
             </label>
             {chips.map((t) => (
               <span key={t} className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{t}</span>

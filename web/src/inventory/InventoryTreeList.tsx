@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { InventoryNode } from "@harbor/core";
-import { buildTree, type TreeNode } from "./tree";
+import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
+import { buildTree, unitTitle, type TreeNode } from "./tree";
 import { retiredByAncestor } from "./admin";
 import { InventoryNodeActions } from "./InventoryNodeActions";
 
@@ -9,6 +9,7 @@ import { InventoryNodeActions } from "./InventoryNodeActions";
 export function InventoryTreeList({
   nodes,
   rootId,
+  traitDefs,
   selectedId,
   brand,
   onSelect,
@@ -17,6 +18,7 @@ export function InventoryTreeList({
 }: {
   nodes: InventoryNode[];
   rootId: string;
+  traitDefs?: InventoryTraitDef[];
   selectedId: string;
   brand: string;
   onSelect: (id: string) => void;
@@ -71,8 +73,9 @@ export function InventoryTreeList({
               className={`truncate ${n.kind === "group" ? "font-medium" : ""} ${retired ? "text-slate-400 line-through" : "text-slate-800"}`}
               style={selected && !retired ? { color: brand } : undefined}
             >
-              {n.name}
+              {unitTitle(n)}
             </span>
+            {unitTitle(n) !== n.name && <span className="shrink-0 truncate text-xs text-slate-400">{n.name}</span>}
             <span className="shrink-0 text-xs text-slate-500">{detail}</span>
             {!n.active && <span className="shrink-0 rounded bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
           </button>
@@ -92,6 +95,7 @@ export function InventoryTreeList({
               node={n}
               nodes={nodes}
               isRoot={n.id === rootId}
+              traitDefs={traitDefs}
               onClose={() => setMenuFor(null)}
               onChanged={onChanged}
               onDeleted={onDeleted}

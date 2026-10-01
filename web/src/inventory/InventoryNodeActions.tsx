@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import type { InventoryNode } from "@harbor/core";
+import type { InventoryBulkRow, InventoryNode, InventoryTraitDef } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -7,10 +7,15 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { formatDay } from "../lib/format";
 import { ActionMenu, type ActionMenuOption } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
-import { heldUnitsUnder, moveTargets, topRetiredAncestor } from "./admin";
+import { codeAfter, heldUnitsUnder, moveTargets, nextCode, topRetiredAncestor } from "./admin";
 import { pathLabel } from "./tree";
 
 type Step = "menu" | "addGroup" | "addUnits" | "duplicate" | "move" | "retire" | "delete";
+
+// UnitRow is one row of the "Add units" form, as the person types it.
+type UnitRow = { prefix: string; start: string; count: string; codeStart: string; traits: Record<string, string> };
+
+const MAX_UNITS = 500;
 
 // InventoryNodeActions is the action menu of one tree row: Add group · Add units · Duplicate ·
 // Move to… · Retire/Restore · Delete. A choice that needs input opens a small form in place.
@@ -19,6 +24,7 @@ export function InventoryNodeActions({
   node,
   nodes,
   isRoot,
+  traitDefs = [],
   onClose,
   onChanged,
   onDeleted,
@@ -26,6 +32,8 @@ export function InventoryNodeActions({
   node: InventoryNode;
   nodes: InventoryNode[];
   isRoot: boolean;
+  // The trait defs of the tree. "Add units" offers the select traits for each row.
+  traitDefs?: InventoryTraitDef[];
   onClose: () => void;
   // onChanged reloads the tree; selectId is a node to select after the reload.
   onChanged: (selectId?: string) => void;
@@ -36,9 +44,7 @@ export function InventoryNodeActions({
   const [step, setStep] = useState<Step>("menu");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
-  const [prefix, setPrefix] = useState("Slot ");
-  const [start, setStart] = useState("1");
-  const [count, setCount] = useState("10");
+  const [rows, setRows] = useState<UnitRow[]>([]);
   const [parentId, setParentId] = useState("");
 
   const id = node.id;
@@ -52,8 +58,13 @@ export function InventoryNodeActions({
       onSuccess: after,
       onError: (_status, err) => {
         const f = serverField(err);
-        if (step === "addUnits" && (f === "start" || f === "count" || f === "prefix")) {
-          fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
+        if (step === "addUnits" && f && ["start", "count", "prefix", "codeStart", "code", "traits"].includes(f)) {
+          // A message "Row 2: …" names the row; otherwise it is the first row.
+          const msg = serverMessage(err) ?? "Check this value.";
+          const m = /^Row (\d+):\s*/.exec(msg);
+          const row = m ? Number(m[1]) - 1 : 0;
+          const key = f === "code" ? "codeStart" : f;
+          fe.setFieldError(`${key}-${row}`, m ? msg.slice(m[0].length) : msg);
           return true;
         }
         return false;
@@ -92,6 +103,7 @@ export function InventoryNodeActions({
     }
     if (next === "duplicate") setName(`${node.name} copy`);
     if (next === "addGroup") setName("");
+    if (next === "addUnits") setRows([{ prefix: "Slot ", start: "1", count: "10", codeStart: nextCode(nodes), traits: {} }]);
     setStep(next);
   }
 
@@ -185,18 +197,28 @@ export function InventoryNodeActions({
       );
     } else if (step === "addUnits") {
       fe.clearAll();
-      const s = Number(start);
-      const c = Number(count);
       const errs: Record<string, string> = {};
-      if (start.trim() === "" || !Number.isInteger(s) || s < 0) errs.start = "Start at 0 or more.";
-      if (count.trim() === "" || !Number.isInteger(c) || c < 1 || c > 500) errs.count = "Add between 1 and 500 units at a time.";
+      const body: InventoryBulkRow[] = rows.map((r, i) => {
+        const s = Number(r.start);
+        const c = Number(r.count);
+        if (r.start.trim() === "" || !Number.isInteger(s) || s < 0) errs[`start-${i}`] = "Start at 0 or more.";
+        if (r.count.trim() === "" || !Number.isInteger(c) || c < 1 || c > MAX_UNITS) errs[`count-${i}`] = "Add between 1 and 500 units at a time.";
+        if (r.codeStart.trim() !== "" && !/^\d+$/.test(r.codeStart.trim())) errs[`codeStart-${i}`] = "Use digits only, like 097.";
+        const traits = Object.fromEntries(Object.entries(r.traits).filter(([, v]) => v !== ""));
+        const row: InventoryBulkRow = { prefix: r.prefix, start: s, count: c };
+        if (r.codeStart.trim() !== "") row.codeStart = r.codeStart.trim();
+        if (Object.keys(traits).length > 0) row.traits = traits;
+        return row;
+      });
+      const total = body.reduce((t, r) => t + (Number.isInteger(r.count) ? r.count : 0), 0);
+      if (Object.keys(errs).length === 0 && total > MAX_UNITS) errs[`count-${rows.length - 1}`] = `Add at most 500 units at a time. These rows add ${total}.`;
       if (Object.keys(errs).length > 0) {
         fe.setErrors(errs);
         return;
       }
       await run(
-        () => api.POST("/admin/inventory/nodes/bulk", { body: { parentId: id, prefix, start: s, count: c } }),
-        `${c} unit${c === 1 ? "" : "s"} added.`,
+        () => api.POST("/admin/inventory/nodes/bulk", { body: { parentId: id, rows: body } }),
+        `${total} unit${total === 1 ? "" : "s"} added.`,
         () => {
           onClose();
           onChanged();
@@ -242,26 +264,87 @@ export function InventoryNodeActions({
       </label>
     );
   } else if (step === "addUnits") {
+    const selects = traitDefs.filter((d) => d.fieldType === "select").sort((a, b) => a.position - b.position);
+    const setRow = (i: number, patch: Partial<UnitRow>) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    const box = (key: string) => `${input} ${fieldBorder(fe.errors[key])}`;
+    // addRow starts a new row after the last one: the next codes and the next numbers.
+    const addRow = () =>
+      setRows((cur) => {
+        const last = cur[cur.length - 1];
+        const lastCount = Number(last.count) || 0;
+        return [
+          ...cur,
+          {
+            prefix: last.prefix,
+            start: "1",
+            count: last.count,
+            codeStart: last.codeStart.trim() !== "" ? codeAfter(last.codeStart, lastCount) : "",
+            traits: {},
+          },
+        ];
+      });
     fields = (
-      <div className="grid grid-cols-3 gap-2">
-        <label className="block">
-          <span className="block text-slate-600 mb-1">Name prefix</span>
-          <input autoFocus className={`${input} ${fieldBorder(fe.errors.prefix)}`} value={prefix} onChange={(e) => { fe.clearField("prefix"); setPrefix(e.target.value); }} />
-          <FieldError msg={fe.errors.prefix} />
-        </label>
-        <label className="block">
-          <span className="block text-slate-600 mb-1">First number</span>
-          <input type="number" min={0} className={`${input} ${fieldBorder(fe.errors.start)}`} value={start} onChange={(e) => { fe.clearField("start"); setStart(e.target.value); }} />
-          <FieldError msg={fe.errors.start} />
-        </label>
-        <label className="block">
-          <span className="block text-slate-600 mb-1">How many</span>
-          <input type="number" min={1} max={500} className={`${input} ${fieldBorder(fe.errors.count)}`} value={count} onChange={(e) => { fe.clearField("count"); setCount(e.target.value); }} />
-          <FieldError msg={fe.errors.count} />
-        </label>
-        <p className="col-span-3 text-xs text-slate-500">
-          For example "{prefix.trim() || "Slot"} {start || 1}" to "{prefix.trim() || "Slot"} {(Number(start) || 1) + Math.max(Number(count) || 1, 1) - 1}".
-        </p>
+      <div className="space-y-3">
+        {rows.map((r, i) => {
+          const p = r.prefix.trim() || "Slot";
+          const first = Number(r.start) || 0;
+          const last = first + Math.max(Number(r.count) || 1, 1) - 1;
+          const lastCode = r.codeStart.trim() !== "" ? codeAfter(r.codeStart, Math.max(Number(r.count) || 1, 1) - 1) : "";
+          return (
+            <fieldset key={i} className="rounded border border-slate-200 bg-white p-2">
+              <legend className="px-1 text-xs font-medium text-slate-600">Row {i + 1}</legend>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <label className="block">
+                  <span className="block text-slate-600 mb-1">Name prefix</span>
+                  <input autoFocus={i === 0} className={box(`prefix-${i}`)} value={r.prefix} onChange={(e) => { fe.clearField(`prefix-${i}`); setRow(i, { prefix: e.target.value }); }} />
+                  <FieldError msg={fe.errors[`prefix-${i}`]} />
+                </label>
+                <label className="block">
+                  <span className="block text-slate-600 mb-1">First number</span>
+                  <input type="number" min={0} className={box(`start-${i}`)} value={r.start} onChange={(e) => { fe.clearField(`start-${i}`); setRow(i, { start: e.target.value }); }} />
+                  <FieldError msg={fe.errors[`start-${i}`]} />
+                </label>
+                <label className="block">
+                  <span className="block text-slate-600 mb-1">How many</span>
+                  <input type="number" min={1} max={MAX_UNITS} className={box(`count-${i}`)} value={r.count} onChange={(e) => { fe.clearField(`count-${i}`); setRow(i, { count: e.target.value }); }} />
+                  <FieldError msg={fe.errors[`count-${i}`]} />
+                </label>
+                <label className="block">
+                  <span className="block text-slate-600 mb-1">First code</span>
+                  <input inputMode="numeric" placeholder="none" className={box(`codeStart-${i}`)} value={r.codeStart} onChange={(e) => { fe.clearField(`codeStart-${i}`); setRow(i, { codeStart: e.target.value }); }} />
+                  <FieldError msg={fe.errors[`codeStart-${i}`]} />
+                </label>
+                {selects.map((d) => (
+                  <label key={d.key} className="block">
+                    <span className="block text-slate-600 mb-1">{d.label}</span>
+                    <select className={plain} value={r.traits[d.key] ?? ""} onChange={(e) => setRow(i, { traits: { ...r.traits, [d.key]: e.target.value } })}>
+                      <option value="">—</option>
+                      {(d.options ?? []).map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <FieldError msg={fe.errors[`traits-${i}`]} />
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span>
+                  "{p} {first}" to "{p} {last}"{lastCode !== "" && ` · codes ${r.codeStart.trim()} to ${lastCode}`}
+                </span>
+                {rows.length > 1 && (
+                  <button type="button" className="text-slate-500 hover:text-red-600" aria-label={`Remove row ${i + 1}`} onClick={() => { fe.clearAll(); setRows((cur) => cur.filter((_, j) => j !== i)); }}>
+                    Remove
+                  </button>
+                )}
+              </div>
+            </fieldset>
+          );
+        })}
+        <button type="button" className="text-sm underline text-slate-700" onClick={addRow}>
+          + Add another row
+        </button>
       </div>
     );
   } else if (step === "move") {

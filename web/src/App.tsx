@@ -32,6 +32,7 @@ import AdminProfileFields from "./pages/AdminProfileFields";
 import AdminFinances from "./pages/AdminFinances";
 import AdminInventory from "./pages/AdminInventory";
 import AdminInventoryTree from "./pages/AdminInventoryTree";
+import AdminInventoryImport from "./pages/AdminInventoryImport";
 import InvoicePage from "./invoice/InvoicePage";
 import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
@@ -220,6 +221,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminInventory />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/inventory/import"
+            element={
+              <RequireAdmin>
+                <AdminInventoryImport />
               </RequireAdmin>
             }
           />

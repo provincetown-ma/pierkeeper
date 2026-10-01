@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { heldUnitsUnder, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
+import { codeAfter, heldUnitsUnder, nextCode, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
 
 const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Partial<InventoryNode> = {}): InventoryNode => ({
   id,
@@ -67,5 +67,19 @@ describe("inventory admin helpers", () => {
     // A false box whose saved value was unset is left out, so ticking and clearing it is no change.
     expect(traitsForSave(defs, { len: 14, roof: false }, { len: 14 })).toEqual({ len: 14 });
     expect(traitsForSave(defs, { roof: true }, {})).toEqual({ roof: true });
+  });
+});
+
+describe("nextCode / codeAfter", () => {
+  it("gives the code after the highest numeric code and keeps the width", () => {
+    expect(nextCode([{ code: "240" }, { code: "7" }, { code: "A12" }, { code: "" }])).toBe("241");
+    expect(nextCode([{ code: "0097" }, { code: "0012" }])).toBe("0098");
+    expect(nextCode([{ code: "N. Floating 3" }, { code: "" }])).toBe("");
+    expect(nextCode([])).toBe("");
+  });
+  it("steps a code forward", () => {
+    expect(codeAfter("0097", 3)).toBe("0100");
+    expect(codeAfter("99", 1)).toBe("100");
+    expect(codeAfter("A1", 1)).toBe("");
   });
 });

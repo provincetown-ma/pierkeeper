@@ -9,7 +9,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { DynamicField } from "../ui/DynamicField";
 import { SaveButton } from "../ui/SaveButton";
 import { retiredByAncestor, traitField, traitsForSave } from "./admin";
-import { pathTo } from "./tree";
+import { pathTo, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
 
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
@@ -35,25 +35,29 @@ export function InventoryNodePanel({
 
   // The last accepted values; the form is dirty when it differs from them.
   const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}, node.traits ?? {}));
-  const [saved, setSaved] = useState({ name: node.name, traits: savedTraits });
+  const nodeCode = node.code ?? "";
+  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, traits: savedTraits });
   const [name, setName] = useState(node.name);
+  const [code, setCode] = useState(nodeCode);
   const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
   const [busy, setBusy] = useState(false);
 
   // A different node, or fresh data from the server, resets the form.
   const { clearAll } = fe;
   useEffect(() => {
-    setSaved({ name: node.name, traits: savedTraits });
+    setSaved({ name: node.name, code: nodeCode, traits: savedTraits });
     setName(node.name);
+    setCode(nodeCode);
     setValues(node.traits ?? {});
     clearAll();
     // savedTraits stands for node.traits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id, node.name, savedTraits]);
+  }, [node.id, node.name, nodeCode, savedTraits]);
 
   const traits = traitsForSave(defs, values, node.traits ?? {});
   const nameDirty = name.trim() !== saved.name;
   const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
+  const codeDirty = isUnit && code.trim() !== saved.code;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -62,20 +66,25 @@ export function InventoryNodePanel({
       fe.setFieldError("name", "Give it a name.");
       return;
     }
-    const body: { name?: string; traits?: Record<string, unknown> } = {};
+    const body: { name?: string; code?: string; traits?: Record<string, unknown> } = {};
     if (nameDirty) body.name = name.trim();
+    // An empty code removes the code.
+    if (codeDirty) body.code = code.trim();
     if (traitsDirty) body.traits = traits;
     setBusy(true);
     await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: node.id } }, body }), {
       flash,
       success: "Saved.",
       onSuccess: () => {
-        setSaved({ name: name.trim(), traits: JSON.stringify(traits) });
+        setSaved({ name: name.trim(), code: isUnit ? code.trim() : saved.code, traits: JSON.stringify(traits) });
         onChanged();
       },
       onError: (_status, err) => {
         const f = serverField(err);
-        if (f === "name" || f === "traits") fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
+        if (f === "name" || f === "traits" || f === "code") {
+          fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
+          return true;
+        }
         return false;
       },
     });
@@ -91,15 +100,16 @@ export function InventoryNodePanel({
 
   return (
     <div className="rounded-xl border bg-white p-4 space-y-4">
+      <h2 className="text-lg font-semibold text-slate-800">{unitTitle(node)}</h2>
       <nav aria-label="Breadcrumb" className="text-sm text-slate-500">
         {path.map((p, i) => (
           <span key={p.id}>
             {i > 0 && <span className="mx-1 text-slate-300">/</span>}
             {p.id === node.id ? (
-              <span className="text-slate-800">{p.name}</span>
+              <span className="text-slate-800">{unitTitle(p)}</span>
             ) : (
               <button type="button" className="hover:underline" onClick={() => onSelect(p.id)}>
-                {p.name}
+                {unitTitle(p)}
               </button>
             )}
           </span>
@@ -147,6 +157,22 @@ export function InventoryNodePanel({
           <FieldError msg={fe.errors.name} />
         </label>
         {isUnit && (
+          <label className="block">
+            <span className="block text-slate-600 mb-1">Code</span>
+            <input
+              id="inv-node-code"
+              className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.code)}`}
+              value={code}
+              placeholder="The town's code, for example 097"
+              onChange={(e) => {
+                fe.clearField("code");
+                setCode(e.target.value);
+              }}
+            />
+            <FieldError msg={fe.errors.code} />
+          </label>
+        )}
+        {isUnit && (
           <fieldset className="space-y-2">
             <legend className="font-medium text-slate-700">Traits</legend>
             {defs.length === 0 ? (
@@ -168,7 +194,7 @@ export function InventoryNodePanel({
             <FieldError msg={fe.errors.traits} />
           </fieldset>
         )}
-        <SaveButton dirty={nameDirty || traitsDirty} busy={busy} size="sm" />
+        <SaveButton dirty={nameDirty || codeDirty || traitsDirty} busy={busy} size="sm" />
       </form>
 
       <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} />

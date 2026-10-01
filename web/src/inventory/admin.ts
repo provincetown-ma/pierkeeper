@@ -114,3 +114,23 @@ export function topRetiredAncestor(nodes: InventoryNode[], id: string): Inventor
     .slice(0, -1)
     .find((n) => !n.active);
 }
+
+// nextCode returns the code after the highest numeric code in the list, with the same width:
+// "240" → "241", "0097" → "0098". A code with a letter is not numeric. No numeric code → "".
+export function nextCode(nodes: Pick<InventoryNode, "code">[]): string {
+  let best: string | null = null;
+  for (const n of nodes) {
+    const c = (n.code ?? "").trim();
+    if (!/^\d+$/.test(c)) continue;
+    if (best === null || BigInt(c) > BigInt(best) || (BigInt(c) === BigInt(best) && c.length > best.length)) best = c;
+  }
+  return best === null ? "" : codeAfter(best, 1);
+}
+
+// codeAfter returns the code `steps` numbers after a digits-only code, with the same width
+// ("0097", 3 → "0100"). A code that is not digits only gives "".
+export function codeAfter(code: string, steps: number): string {
+  const c = code.trim();
+  if (!/^\d+$/.test(c) || !Number.isInteger(steps) || steps < 0) return "";
+  return (BigInt(c) + BigInt(steps)).toString().padStart(c.length, "0");
+}

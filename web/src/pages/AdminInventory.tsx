@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { InventoryRoot } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -95,9 +95,14 @@ export default function AdminInventory() {
             </div>
           </form>
         ) : (
-          <Button type="button" onClick={() => setCreating(true)}>
-            New inventory
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => setCreating(true)}>
+              New inventory
+            </Button>
+            <Link to="/admin/inventory/import" className="rounded-lg border px-4 py-2 text-slate-600 hover:bg-slate-50">
+              Import places
+            </Link>
+          </div>
         )}
       </div>
 

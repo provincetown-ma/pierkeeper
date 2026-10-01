@@ -2391,6 +2391,32 @@ inventory; they keep their own model (see "Geospatial / maps").
   groupsCreated}` and one `admin_audit_log` row `inventory.import` with the counts, the root's real name and
   `newRoot`.
   `cleanTraitDefs`/`writeTraitDefs` (in `mutate.go`) are shared with `SaveTraitDefs`.
+- **Import wizard (web, `/admin/inventory/import`, "Import places",
+  `pages/AdminInventoryImport.tsx`; an "Import places" link on `/admin/inventory`).** One page,
+  four numbered sections that appear once a file is loaded: **Upload** (CSV) → **Rows** (header
+  row, auto-found under title rows; an optional "column = value" filter with the distinct values)
+  → **Columns** (an existing inventory or a new name, the code column + "take the code before
+  ' - '", the group: none / a column / the code without its number, the GPS column, and trait
+  rows: name, type, and "the whole cell" or "find one of these choices" — the admin types the
+  choices, nothing is preset) → **Preview** (unit and group counts, the first units, and the
+  problems: duplicate codes BLOCK the Import button; possible typos (a group of one), rows left
+  out, no trait found, GPS not read; with an existing inventory, how many codes it will update).
+  Lines are the SPREADSHEET's line numbers. A 400 with `rowErrors` lists each with its line
+  (`ImportPreview.unitRows` maps a unit index back to its data row); success shows the counts and
+  a link to the tree. The first guesses come from `guessMapping` (`importParse.ts`: the first
+  column whose cells mostly look like "001 - …", and columns named Type, Location and GPS).
+  `buildImport` drops a trait that has no value in any row (the server refuses a select trait with
+  no choices). The request type is the generated `InventoryImportRequest`. No `<form>` on the page.
+- **Add units (web) is rows.** `InventoryNodeActions` → "Add units" shows one fieldset per row
+  (Name prefix · First number · How many · First code · one select per SELECT trait of the
+  tree) and "+ Add another row"; it always sends `rows`. The first code is pre-filled with the
+  code after the highest digits-only code in the tree (`nextCode` in `inventory/admin.ts`, width
+  kept); a new row starts after the last row's codes (`codeAfter`). A server message "Row N: …"
+  shows under that row's field (`code` → the First code field). **Codes in the builder:** the tree
+  list, `BrowserList` (so `/available` and Apply), the panel heading and breadcrumb, and
+  `pathLabel` (so Apply's "Chosen" line) name a unit by `unitTitle` (the code, else the name).
+  The node panel has a **Code** input for units, saved with the same `SaveButton` (`""` removes
+  it); a 409 shows under the field.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
   trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
@@ -2439,7 +2465,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   overlapping nodes, exact-unit apply + grant, cross-type double sale → 409, the waitlisted auto-assign in tree order), `permit_renewal_e2e_test.go`
   (a revoked permit does not renew: 409, stays revoked), the moved
   capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
-  `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,Apply,AdminPermitTypes}.test.tsx`,
+  `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,AdminInventoryImport,Apply,AdminPermitTypes,Harbor.inventory}.test.tsx`, `inventory/importParse.test.ts`,
   `issue/IssuePermitPage.test.tsx`.
 
 ## Vessels (built — Phase 1a + 1b + 2)

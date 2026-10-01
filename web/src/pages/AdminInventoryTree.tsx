@@ -111,6 +111,7 @@ export default function AdminInventoryTree() {
             <InventoryTreeList
               nodes={tree.nodes}
               rootId={tree.root.id}
+              traitDefs={tree.traitDefs}
               selectedId={selected.id}
               brand={brand}
               onSelect={(id) => setParam("node", id)}

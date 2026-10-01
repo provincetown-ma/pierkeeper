@@ -195,7 +195,7 @@ describe("AdminInventoryTree (the builder)", () => {
     const reads = treeReads;
     await user.click(within(form).getByRole("button", { name: "Add" }));
 
-    await waitFor(() => expect(body).toEqual({ parentId: RACK1, prefix: "Slot ", start: 1, count: 12 }));
+    await waitFor(() => expect(body).toEqual({ parentId: RACK1, rows: [{ prefix: "Slot ", start: 1, count: 12 }] }));
     await waitFor(() => expect(treeReads).toBeGreaterThan(reads));
   });
 
@@ -486,5 +486,99 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const rows = within(screen.getByRole("list", { name: "Trait list" })).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(within(rows[1]).getByText("Give the trait a name.")).toBeInTheDocument();
+  });
+
+  it("adds two rows of units with codes in one request; the first code follows the highest code", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json([]);
+      }),
+    );
+    serveTree({ 3: { code: "0239" }, 4: { code: "0007" } });
+    const { user } = renderTree();
+    const tree = await screen.findByRole("list", { name: "Inventory tree" });
+    // A unit with a code shows its code.
+    expect(within(tree).getByText("0239")).toBeInTheDocument();
+
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
+    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    const row1 = within(form).getByRole("group", { name: "Row 1" });
+    expect(within(row1).getByLabelText("First code")).toHaveValue("0240");
+    await user.clear(within(row1).getByLabelText("How many"));
+    await user.type(within(row1).getByLabelText("How many"), "4");
+    await user.selectOptions(within(row1).getByLabelText("Level"), "Top");
+
+    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    expect(within(row2).getByLabelText("First code")).toHaveValue("0244");
+    await user.clear(within(row2).getByLabelText("Name prefix"));
+    await user.type(within(row2).getByLabelText("Name prefix"), "Low ");
+    await user.clear(within(row2).getByLabelText("How many"));
+    await user.type(within(row2).getByLabelText("How many"), "2");
+    await user.selectOptions(within(row2).getByLabelText("Level"), "Ground");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+
+    await waitFor(() =>
+      expect(body).toEqual({
+        parentId: RACK1,
+        rows: [
+          { prefix: "Slot ", start: 1, count: 4, codeStart: "0240", traits: { level: "Top" } },
+          { prefix: "Low ", start: 1, count: 2, codeStart: "0244", traits: { level: "Ground" } },
+        ],
+      }),
+    );
+  });
+
+  it("shows a server refusal on the row it names", async () => {
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", () =>
+        HttpResponse.json({ message: "Row 2: Code 0244 is already used by Slot 9.", field: "code" }, { status: 409 }),
+      ),
+    );
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
+    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    expect(await within(row2).findByText("Code 0244 is already used by Slot 9.")).toBeInTheDocument();
+  });
+
+  it("edits a unit's code; a code in use shows under the field", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
+        const b = (await request.json()) as { code?: string };
+        bodies.push(b);
+        if (b.code === "097") return HttpResponse.json({ message: "Code 097 is already used by Slot 2.", field: "code" }, { status: 409 });
+        return HttpResponse.json(node({ id: SLOT1, parentId: RACK1, kind: "unit", name: "Slot 1", code: b.code }));
+      }),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
+    const details = await screen.findByRole("form", { name: "Details" });
+    const code = within(details).getByLabelText("Code");
+    const save = within(details).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    await user.type(code, "097");
+    await user.click(save);
+    expect(await within(details).findByText("Code 097 is already used by Slot 2.")).toBeInTheDocument();
+
+    await user.clear(code);
+    await user.type(code, "098");
+    expect(within(details).queryByText("Code 097 is already used by Slot 2.")).not.toBeInTheDocument();
+    await user.click(within(details).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies).toEqual([{ code: "097" }, { code: "098" }]));
+  });
+
+  it("does not offer a code on a group", async () => {
+    renderTree(`/admin/inventory/${ROOT}?node=${RACK1}`);
+    const details = await screen.findByRole("form", { name: "Details" });
+    expect(within(details).queryByLabelText("Code")).not.toBeInTheDocument();
   });
 });

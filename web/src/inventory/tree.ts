@@ -37,17 +37,18 @@ export function pathTo(nodes: InventoryNode[], id: string): InventoryNode[] {
   return out;
 }
 
-// pathLabel names a node by its path: "Town Beach › Rack 3 › Slot 7".
+// pathLabel names a node by its path: "Town Beach › Rack 3 › Slot 7". A unit with a code
+// shows its code: "Town Beach › Rack 3 › 097".
 export function pathLabel(nodes: InventoryNode[], id: string): string {
   return pathTo(nodes, id)
-    .map((n) => n.name)
+    .map(unitTitle)
     .join(" › ");
 }
 
 // unitTitle names a unit the way the town does: its code ("097") when it has one, else its
 // name. A group has no code, so it gives the name.
 export function unitTitle(n: Pick<InventoryNode, "name" | "code">): string {
-  const code = n.code.trim();
+  const code = (n.code ?? "").trim();
   return code !== "" ? code : n.name;
 }
 

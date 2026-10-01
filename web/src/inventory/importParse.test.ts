@@ -8,6 +8,7 @@ import {
   distinctValues,
   extractCode,
   groupFromCode,
+  guessMapping,
   hasLeadingCode,
   matchChoice,
   parseCsv,
@@ -209,6 +210,7 @@ describe("buildImport", () => {
     expect(request.units[1].point).toEqual([-70.1908, 42.04354]);
     expect(request.units[2].point).toBeUndefined();
     expect(preview.badGps).toEqual([{ row: 14, code: "S. Fixed 0.5", cell: "not a place" }]);
+    expect(preview.unitRows).toEqual([12, 13, 14]);
   });
 
   it("flags duplicate codes and puts units without a group under the root", () => {
@@ -245,5 +247,43 @@ describe("buildImport", () => {
     for (const v of personValues) expect(body).not.toContain(v);
     expect(body).not.toMatch(/example\.invalid|Fake|Phony|555-/);
     for (const u of request.units) expect(Object.keys(u).every((k) => ["code", "group", "traits", "point"].includes(k))).toBe(true);
+  });
+
+  it("drops a trait with no value in any row", () => {
+    const rows = [["A 1", ""], ["A 2", ""]];
+    const { request } = buildImport(rows, {
+      root: { rootName: "R" },
+      codeCol: 0,
+      leadingCode: false,
+      group: { kind: "none" },
+      traits: [
+        { label: "Use", fieldType: "select", source: { kind: "column", col: 1 } },
+        { label: "Level", fieldType: "select", source: { kind: "choices", col: 0, choices: ["Top"] } },
+      ],
+    });
+    expect(request.traitDefs).toEqual([]);
+    expect(request.units.every((u) => u.traits === undefined)).toBe(true);
+  });
+});
+
+describe("guessMapping", () => {
+  it("guesses the code, type, location and GPS columns of the fixture", () => {
+    const { header, data } = sheet();
+    expect(guessMapping(header, data)).toEqual({
+      codeCol: 0,
+      leadingCode: true,
+      filterCol: header.indexOf("Type"),
+      group: { kind: "column", col: header.indexOf("Location") },
+      gpsCol: header.indexOf("GPS"),
+    });
+  });
+  it("falls back to the first column and groups from the code", () => {
+    expect(guessMapping(["Space", "Notes"], [["N. Floating 3", ""]])).toEqual({
+      codeCol: 0,
+      leadingCode: false,
+      filterCol: null,
+      group: { kind: "fromCode" },
+      gpsCol: null,
+    });
   });
 });

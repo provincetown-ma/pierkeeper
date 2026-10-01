@@ -112,6 +112,7 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/admin/vessel-types/powerboat", "Vessel types", true},
 		{"/admin/inventory", "Inventory", true},
 		{"/admin/inventory/abc-123", "Inventory", true},
+		{"/admin/inventory/import", "Import places", true},
 		{"/", "", false},     // root excluded
 		{"/nope", "", false}, // unknown
 	}

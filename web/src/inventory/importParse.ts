@@ -1,27 +1,16 @@
 import Papa from "papaparse";
+import type { InventoryImportRequest, InventoryImportUnit as ImportUnit, InventoryTraitDefInput } from "@harbor/core";
 import { traitKey } from "./admin";
 
 // Pure parsing for the "Import places" wizard. All parsing happens in the browser, and the
 // request carries ONLY place data: the code, the group, the traits and the point. No person
 // column (name, email, phone, balance) is ever read into the request.
 
-// The request body of POST /admin/inventory/import. It mirrors the server contract in
-// docs/superpowers/specs/2026-10-01-inventory-import-design.md §2 "Server". A later task
-// replaces it with the generated type from @harbor/core.
-export type ImportFieldType = "text" | "number" | "select" | "boolean";
-export type ImportTraitDef = { key: string; label: string; fieldType: ImportFieldType; options: string[] };
-export type ImportUnit = {
-  code: string;
-  group?: string;
-  traits?: Record<string, string | number | boolean>;
-  point?: [number, number];
-};
-export type InventoryImportRequest = {
-  rootId?: string;
-  rootName?: string;
-  traitDefs: ImportTraitDef[];
-  units: ImportUnit[];
-};
+// The request body of POST /admin/inventory/import comes from the generated contract.
+export type { InventoryImportRequest, InventoryImportUnit as ImportUnit } from "@harbor/core";
+export type ImportFieldType = InventoryTraitDefInput["fieldType"];
+// ImportTraitDef is a trait def while it is built: options is always a list.
+export type ImportTraitDef = InventoryTraitDefInput & { options: string[] };
 
 // Where a trait takes its value: a whole column, or the longest of a list of choices found
 // in a column ("Middle Upper" wins over "Middle").
@@ -55,6 +44,8 @@ export type ImportPreview = {
   badGps: BadGpsRow[];
   duplicateCodes: string[];
   singletonGroups: string[];
+  // unitRows[i] is the data row of request.units[i]; a server row error names a unit index.
+  unitRows: number[];
 };
 
 // parseCsv reads CSV text with a real parser: quoted fields, embedded commas, CRLF. Every
@@ -212,6 +203,7 @@ export function buildImport(
     badGps: [],
     duplicateCodes: [],
     singletonGroups: [],
+    unitRows: [],
   };
   const groupCounts = new Map<string, number>();
   const codeCounts = new Map<string, number>();
@@ -266,6 +258,7 @@ export function buildImport(
 
     codeCounts.set(code, (codeCounts.get(code) ?? 0) + 1);
     units.push(unit);
+    preview.unitRows.push(row);
   });
 
   preview.total = units.length;
@@ -273,9 +266,45 @@ export function buildImport(
   preview.singletonGroups = preview.groups.filter((g) => g.count === 1).map((g) => g.name);
   preview.duplicateCodes = [...codeCounts].filter(([, n]) => n > 1).map(([c]) => c);
 
+  // A trait with no value in any unit is left out: the server refuses a select trait with
+  // no choices, and an unused trait adds nothing.
+  const used = new Set(units.flatMap((u) => Object.keys(u.traits ?? {})));
+  const traitDefs = defs.filter((d) => used.has(d.key));
   const request: InventoryImportRequest =
     "rootId" in mapping.root
-      ? { rootId: mapping.root.rootId, traitDefs: defs, units }
-      : { rootName: mapping.root.rootName.trim(), traitDefs: defs, units };
+      ? { rootId: mapping.root.rootId, traitDefs, units }
+      : { rootName: mapping.root.rootName.trim(), traitDefs, units };
   return { request, preview };
+}
+
+// ImportGuess is the wizard's first guess for a sheet. The admin can change every part.
+export type ImportGuess = {
+  codeCol: number;
+  leadingCode: boolean;
+  filterCol: number | null; // a "Type" column
+  group: GroupSource; // a "Location" column, else from the code
+  gpsCol: number | null; // a "GPS" column
+};
+
+// guessMapping reads the header and the data rows. The code column is the first column whose
+// filled cells mostly look like "001 - Harbor Rd Top" (then the leading-code option is on);
+// with no such column it is the first column. Columns are found by name, ignoring case.
+export function guessMapping(header: string[], rows: string[][]): ImportGuess {
+  const named = (name: string) => {
+    const i = header.findIndex((h) => h.trim().toLowerCase() === name);
+    return i < 0 ? null : i;
+  };
+  let codeCol = -1;
+  for (let c = 0; c < header.length && codeCol < 0; c++) {
+    const filled = rows.map((r) => (r[c] ?? "").trim()).filter((v) => v !== "");
+    if (filled.length > 0 && filled.filter(hasLeadingCode).length * 2 > filled.length) codeCol = c;
+  }
+  const location = named("location");
+  return {
+    codeCol: codeCol < 0 ? 0 : codeCol,
+    leadingCode: codeCol >= 0,
+    filterCol: named("type"),
+    group: location !== null ? { kind: "column", col: location } : { kind: "fromCode" },
+    gpsCol: named("gps"),
+  };
 }

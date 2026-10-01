@@ -113,8 +113,8 @@ describe("Harbor map: picking inventory", () => {
     expect(await screen.findByRole("radio", { name: /Kayak rack/, checked: true })).toBeInTheDocument();
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByText("Rack 1")).toBeInTheDocument();
-    // The units of Rack 1 are listed; Rack 2's are not.
-    expect(screen.getByRole("radio", { name: "Slot 2" })).not.toBeChecked();
+    // The units of Rack 1 are listed by code; Rack 2's are not.
+    expect(screen.getByRole("radio", { name: "098" })).not.toBeChecked();
     expect(screen.queryByRole("radio", { name: "Slot 3" })).not.toBeInTheDocument();
     await formSettled();
   });
@@ -124,8 +124,8 @@ describe("Harbor map: picking inventory", () => {
     renderWithProviders(<Harbor />);
     await waitForInventory();
     act(() => map.props!.onInventoryUnitClick!("s2", ["t1"], "open"));
-    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › Slot 2");
-    expect(screen.getByRole("radio", { name: "Slot 2" })).toBeChecked();
+    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › 098");
+    expect(screen.getByRole("radio", { name: "098" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled();
     await formSettled();
   });
@@ -150,7 +150,7 @@ describe("Harbor map: picking inventory", () => {
     await user.click(within(ask).getByRole("button", { name: "Dinghy rack" }));
     expect(screen.queryByRole("group", { name: "Which permit?" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Dinghy rack/ })).toHaveAttribute("aria-checked", "true");
-    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › Slot 2");
+    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › 098");
     await formSettled();
   });
 
@@ -159,7 +159,7 @@ describe("Harbor map: picking inventory", () => {
     renderWithProviders(<Harbor />);
     await waitForInventory();
     act(() => map.props!.onInventoryUnitClick!("s2", ["t1"], "open"));
-    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Slot 2");
+    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("098");
     act(() => map.props!.onInventoryGroupClick!("r2", ["t1"]));
     expect(await screen.findByRole("radio", { name: "Slot 3" })).not.toBeChecked();
     expect(screen.queryByLabelText("Chosen spot")).not.toBeInTheDocument();
