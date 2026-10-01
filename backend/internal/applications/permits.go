@@ -88,12 +88,12 @@ func pgDate(t time.Time) pgtype.Date {
 
 // grantPermit inserts the granted permit instance for an application being granted.
 // It runs inside the grant transaction (q is the tx-scoped Queries) so the insert is
-// atomic with the status flip + mooring/spot side-effects. permitNumber comes from the
+// atomic with the status flip + mooring/unit side-effects. permitNumber comes from the
 // HM's grant decision (opts) and is the same number snapshotted onto the mooring (if any).
-// mooringID is non-nil for spatial_mode='mooring'. spotID is the permit_spot to occupy for
-// spatial_mode='spots'; nil → fall back to the application's own permit_spot_id (the spot it
-// picked at submit). A waitlisted inventory application with no chosen unit is auto-assigned
-// an open unit at grant, passed here as unitID. conditional marks the permit as granted
+// mooringID is non-nil for spatial_mode='mooring'. unitID is the inventory unit to occupy for
+// spatial_mode='inventory'; nil → fall back to the application's own inventory_unit_id (the
+// unit it picked at submit). A waitlisted inventory application with no chosen unit is
+// auto-assigned an open unit at grant, passed here as unitID. conditional marks the permit as granted
 // while the holder's required applicant profile was incomplete (it auto-clears on completion).
 // fieldValues holds the merged jsonb (applicant values + the HM-assigned values filled at
 // grant) to stamp onto the granted permit's field_values. expirationMode +

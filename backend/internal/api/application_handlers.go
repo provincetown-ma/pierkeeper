@@ -105,11 +105,15 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	case errors.Is(err, applications.ErrSoldOut):
 		return Apply409JSONResponse{Message: "This permit is sold out. It has no waitlist.", Field: fieldPtr("permitTypeId")}, nil
 	case errors.Is(err, applications.ErrUnitNotSold):
-		return Apply400JSONResponse{Message: "Choose an open spot that this permit sells.", Field: fieldPtr("inventoryUnitId")}, nil
+		return Apply400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400JSONResponse{Message: "Choose an active permit type.", Field: fieldPtr("permitTypeId")}, nil
 	case errors.Is(err, applications.ErrBadRequest):
-		return Apply400JSONResponse{Message: "Check the application: a required detail is missing or not valid."}, nil
+		msg := "Check the application: a required detail is missing or not valid."
+		if d := badRequestDetail(err); d != "" {
+			msg = d
+		}
+		return Apply400JSONResponse{Message: msg}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -1030,8 +1034,12 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 		return AcceptProposal422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
 	case errors.Is(err, applications.ErrNotOwner):
 		return AcceptProposal403Response{}, nil
+	case errors.Is(err, applications.ErrSpotUnavailable):
+		return AcceptProposal409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
+	case errors.Is(err, applications.ErrUnitNotSold):
+		return AcceptProposal400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
-		return AcceptProposal409Response{}, nil
+		return AcceptProposal409JSONResponse{Message: "This proposal can't be accepted now. Reload the page."}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -1088,8 +1096,16 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	switch {
 	case errors.As(err, &inv):
 		return GrantApplication422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrPermitNumberRequired):
-		return GrantApplication400Response{}, nil
+	case errors.Is(err, applications.ErrUnitNotSold):
+		return GrantApplication400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
+	case errors.Is(err, applications.ErrPermitNumberRequired):
+		return GrantApplication400JSONResponse{Message: "Enter the permit number.", Field: fieldPtr("permitNumber")}, nil
+	case errors.Is(err, applications.ErrBadRequest):
+		msg := "Check the harbormaster's fields: a required value is missing or not valid."
+		if d := badRequestDetail(err); d != "" {
+			msg = d
+		}
+		return GrantApplication400JSONResponse{Message: msg}, nil
 	// Four different refusals land on 409. Name the one that happened: a bare status forced
 	// the web to guess, and it guessed "incomplete profile" for a permit-number collision,
 	// which sent a harbormaster to check a profile that was already complete.
@@ -1117,3 +1133,16 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 // spotTakenMessage is the one refusal for a unit that already holds an active permit. Apply,
 // grant and issue all return it with field inventoryUnitId.
 const spotTakenMessage = "That spot was just taken. Choose another."
+
+// unitNotSoldMessage is the refusal for a unit the permit type does not sell (or no longer
+// sells: the unit or a group above it was retired, or unlinked from the type).
+const unitNotSoldMessage = "Choose an open spot that this permit sells."
+
+// badRequestDetail returns the detail that the service wraps around ErrBadRequest, in words
+// for a person, or "" when there is none (for example, the missing profile labels).
+func badRequestDetail(err error) string {
+	if msg := err.Error(); strings.Contains(msg, "missing required") {
+		return "Some required details are missing: " + msg[strings.Index(msg, "missing required"):] + "."
+	}
+	return ""
+}

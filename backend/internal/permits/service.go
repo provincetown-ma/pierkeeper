@@ -629,16 +629,14 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 			return q.DeletePermitTypeInventoryLinks(ctx, id)
 		}
 		// An inventory type with no new ids keeps its links, but it must have at least one.
-		links, e := q.ListPermitTypeInventoryLinks(ctx)
+		has, e := q.PermitTypeHasInventoryLinks(ctx, id)
 		if e != nil {
 			return e
 		}
-		for _, l := range links {
-			if l.PermitTypeID == id {
-				return nil
-			}
+		if !has {
+			return ErrInventoryRequired
 		}
-		return ErrInventoryRequired
+		return nil
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return ErrDuplicateSlug
@@ -805,11 +803,20 @@ func writeInventoryLinks(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUI
 	if mode != SpatialModeInventory {
 		return q.DeletePermitTypeInventoryLinks(ctx, ptID)
 	}
-	if len(ids) == 0 {
+	// Remove duplicate ids once, up front.
+	seen := map[uuid.UUID]bool{}
+	unique := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
 		return ErrInventoryRequired
 	}
-	seen := map[uuid.UUID]bool{}
-	for _, id := range ids {
+	for _, id := range unique {
+		// A link may point at any node: active or not, a group or a unit.
 		ok, err := q.NodeExists(ctx, id)
 		if err != nil {
 			return err
@@ -821,11 +828,7 @@ func writeInventoryLinks(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUI
 	if err := q.DeletePermitTypeInventoryLinks(ctx, ptID); err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
+	for _, id := range unique {
 		if err := q.InsertPermitTypeInventoryLink(ctx, gen.InsertPermitTypeInventoryLinkParams{
 			TenantID: tid, PermitTypeID: ptID, NodeID: id,
 		}); err != nil {

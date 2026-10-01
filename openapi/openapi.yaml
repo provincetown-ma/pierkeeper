@@ -1251,7 +1251,7 @@ paths:
   /admin/permits/run-expiration-sweep:
     post:
       operationId: runExpirationSweep
-      summary: HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+      summary: HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings and inventory units)
       responses:
         "200": { description: swept, content: { application/json: { schema: { type: object, required: [processed], properties: { processed: { type: integer, description: "number of permits inspected by the sweep" } } } } } }
         "401": { description: unauth }
@@ -1717,7 +1717,8 @@ paths:
         "204": { description: accepted }
         "401": { description: not authenticated }
         "403": { description: not the applicant }
-        "409": { description: not in a proposed state }
+        "400": { description: "the unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "not in a proposed state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: proposed location no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
   /applications/{id}/decline:
     post:
@@ -1738,7 +1739,8 @@ paths:
         "204": { description: accepted }
         "401": { description: not authenticated }
         "403": { description: not the applicant }
-        "409": { description: not in an offered state }
+        "400": { description: "the offered unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "not in an offered state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: placement no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
   /applications/{id}/decline-offer:
     post:
@@ -1853,7 +1855,7 @@ paths:
       requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/AssignRequest" } } } }
       responses:
         "204": { description: ok }
-        "400": { description: invalid HM-assigned field values }
+        "400": { description: "invalid HM-assigned field values, a missing permit number, or a unit this permit no longer sells", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409":
           description: >-
             refused. FOUR different things land here — illegal transition, spot taken,

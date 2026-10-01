@@ -12,7 +12,11 @@ DELETE FROM permit_type_inventory WHERE permit_type_id = $1;
 -- name: InsertPermitTypeInventoryLink :exec
 INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3);
 
+-- name: PermitTypeHasInventoryLinks :one
+SELECT EXISTS(SELECT 1 FROM permit_type_inventory WHERE permit_type_id = $1)::boolean;
+
 -- name: NodeExists :one
+-- A link may point at any node: active or not, a group or a unit.
 SELECT EXISTS(SELECT 1 FROM inventory_nodes WHERE id = $1)::boolean;
 
 -- name: UnitSoldByType :one

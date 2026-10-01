@@ -124,8 +124,20 @@ const nodeExists = `-- name: NodeExists :one
 SELECT EXISTS(SELECT 1 FROM inventory_nodes WHERE id = $1)::boolean
 `
 
+// A link may point at any node: active or not, a group or a unit.
 func (q *Queries) NodeExists(ctx context.Context, id uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, nodeExists, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const permitTypeHasInventoryLinks = `-- name: PermitTypeHasInventoryLinks :one
+SELECT EXISTS(SELECT 1 FROM permit_type_inventory WHERE permit_type_id = $1)::boolean
+`
+
+func (q *Queries) PermitTypeHasInventoryLinks(ctx context.Context, permitTypeID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, permitTypeHasInventoryLinks, permitTypeID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

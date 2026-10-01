@@ -38,9 +38,9 @@ const (
 //     reserved as 'expired_reserved'; the permit stays 'active'.
 //   - today > graceEnd    : lapsed (not renewed). Expire the permit, then free the spot:
 //     a mooring permit hands the freed mooring to the next waitlisted applicant (offer it +
-//     mooring → applied_for) or, if none, hides the mooring ('expired'); a spots/none/area
+//     mooring → applied_for) or, if none, hides the mooring ('expired'); an inventory/none/area
 //     permit offers the freed capacity to the top waitlisted applicant (existing
-//     offerTopWaitlisted path — the spot is auto-assigned at grant).
+//     offerTopWaitlisted path — the unit is auto-assigned at grant).
 //
 // Post-commit it emails any applicant who was offered a freed mooring/spot. It returns the
 // number of dated active permits the sweep inspected (the manual-sweep endpoint surfaces this).
@@ -158,8 +158,8 @@ func (s *Service) reserveExpiringMooring(ctx context.Context, q *gen.Queries, mo
 //   - mooring permit (mooring_id set): offerFreedMooring hands the EXACT freed mooring to the
 //     next waitlisted applicant (mooring → applied_for, app gets offered_mooring_id); if the
 //     waitlist is empty the mooring is hidden ('expired').
-//   - spots/none/area: offer the freed capacity to the top waitlisted applicant via the
-//     existing offerTopWaitlisted (the spot is auto-assigned at grant — no mooring change).
+//   - inventory/none/area: offer the freed capacity to the top waitlisted applicant via the
+//     existing offerTopWaitlisted (the unit is auto-assigned at grant — no mooring change).
 func (s *Service) freeSpotForExpiredPermit(ctx context.Context, q *gen.Queries, tenantID uuid.UUID, p gen.ListExpiringPermitsRow) (email, typeName string, appID uuid.UUID, offered bool, err error) {
 	if p.SpatialMode == spatialMooring && p.MooringID.Valid {
 		mid := uuid.UUID(p.MooringID.Bytes)
@@ -175,7 +175,7 @@ func (s *Service) freeSpotForExpiredPermit(ctx context.Context, q *gen.Queries, 
 		}
 		return em, tn, aid, ok, nil
 	}
-	// spots / none / area: offer the freed capacity to the top waitlisted applicant (system).
+	// inventory / none / area: offer the freed capacity to the top waitlisted applicant (system).
 	return s.offerTopWaitlisted(ctx, q, tenantID, p.PermitTypeID, nil, "system")
 }
 

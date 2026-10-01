@@ -80,7 +80,7 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	case errors.Is(err, applications.ErrSpotUnavailable):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}), nil
 	case errors.Is(err, applications.ErrUnitNotSold):
-		return IssuePermit400JSONResponse(ErrorResponse{Message: "Choose an open spot that this permit sells.", Field: fieldPtr("inventoryUnitId")}), nil
+		return IssuePermit400JSONResponse(ErrorResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}), nil
 	case errors.Is(err, applications.ErrMooringUnavailable):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}), nil
 	case errors.As(err, &placement):
@@ -95,8 +95,8 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 
 // issueBadRequest names what is missing, most likely first.
 func issueBadRequest(err error, in applications.IssueInput) string {
-	if msg := err.Error(); strings.Contains(msg, "missing required") {
-		return "Some required details are missing: " + msg[strings.Index(msg, "missing required"):] + "."
+	if d := badRequestDetail(err); d != "" {
+		return d
 	}
 	if in.Payment == "paid" && in.Method == "" {
 		return "Choose how the customer paid: cash, check or other."

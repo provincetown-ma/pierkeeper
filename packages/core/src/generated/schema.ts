@@ -1507,7 +1507,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots) */
+        /** HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings and inventory units) */
         post: operations["runExpirationSweep"];
         delete?: never;
         options?: never;
@@ -10507,6 +10507,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description the unit is no longer sold by this permit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description not authenticated */
             401: {
                 headers: {
@@ -10521,12 +10530,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not in a proposed state */
+            /** @description not in a proposed state, or the unit was just taken */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description proposed location no longer valid */
             422: {
@@ -10598,6 +10609,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description the offered unit is no longer sold by this permit */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description not authenticated */
             401: {
                 headers: {
@@ -10612,12 +10632,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not in an offered state */
+            /** @description not in an offered state, or the unit was just taken */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description placement no longer valid */
             422: {
@@ -11149,12 +11171,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description invalid HM-assigned field values */
+            /** @description invalid HM-assigned field values, a missing permit number, or a unit this permit no longer sells */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description forbidden */
             403: {

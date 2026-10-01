@@ -4792,7 +4792,7 @@ type ServerInterface interface {
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(w http.ResponseWriter, r *http.Request)
-	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings and inventory units)
 	// (POST /admin/permits/run-expiration-sweep)
 	RunExpirationSweep(w http.ResponseWriter, r *http.Request)
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it
@@ -5506,7 +5506,7 @@ func (_ Unimplemented) GetPendingPermitNumberCount(w http.ResponseWriter, r *htt
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings and inventory units)
 // (POST /admin/permits/run-expiration-sweep)
 func (_ Unimplemented) RunExpirationSweep(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -10826,12 +10826,18 @@ func (response GrantApplication204Response) VisitGrantApplicationResponse(w http
 	return nil
 }
 
-type GrantApplication400Response struct {
-}
+type GrantApplication400JSONResponse ErrorResponse
 
-func (response GrantApplication400Response) VisitGrantApplicationResponse(w http.ResponseWriter) error {
+func (response GrantApplication400JSONResponse) VisitGrantApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GrantApplication403Response struct {
@@ -15592,6 +15598,20 @@ func (response AcceptProposal204Response) VisitAcceptProposalResponse(w http.Res
 	return nil
 }
 
+type AcceptProposal400JSONResponse ErrorResponse
+
+func (response AcceptProposal400JSONResponse) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AcceptProposal401Response struct {
 }
 
@@ -15608,12 +15628,18 @@ func (response AcceptProposal403Response) VisitAcceptProposalResponse(w http.Res
 	return nil
 }
 
-type AcceptProposal409Response struct {
-}
+type AcceptProposal409JSONResponse ErrorResponse
 
-func (response AcceptProposal409Response) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+func (response AcceptProposal409JSONResponse) VisitAcceptProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AcceptProposal422JSONResponse ValidationResult
@@ -15646,6 +15672,20 @@ func (response AcceptOffer204Response) VisitAcceptOfferResponse(w http.ResponseW
 	return nil
 }
 
+type AcceptOffer400JSONResponse ErrorResponse
+
+func (response AcceptOffer400JSONResponse) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AcceptOffer401Response struct {
 }
 
@@ -15662,12 +15702,18 @@ func (response AcceptOffer403Response) VisitAcceptOfferResponse(w http.ResponseW
 	return nil
 }
 
-type AcceptOffer409Response struct {
-}
+type AcceptOffer409JSONResponse ErrorResponse
 
-func (response AcceptOffer409Response) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+func (response AcceptOffer409JSONResponse) VisitAcceptOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AcceptOffer422JSONResponse ValidationResult
@@ -17834,7 +17880,7 @@ type StrictServerInterface interface {
 	// Count of active permits awaiting an HM permit number (admin badge)
 	// (GET /admin/permits/pending-count)
 	GetPendingPermitNumberCount(ctx context.Context, request GetPendingPermitNumberCountRequestObject) (GetPendingPermitNumberCountResponseObject, error)
-	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings/spots)
+	// HM manually runs the permit expiration sweep for this tenant (grace → expired, frees + hands off moorings and inventory units)
 	// (POST /admin/permits/run-expiration-sweep)
 	RunExpirationSweep(ctx context.Context, request RunExpirationSweepRequestObject) (RunExpirationSweepResponseObject, error)
 	// HM assigns a permit number to a numberless (pending) permit, finalizing it

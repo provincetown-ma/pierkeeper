@@ -92,8 +92,12 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 		return AcceptOffer422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
 	case errors.Is(err, applications.ErrNotOwner):
 		return AcceptOffer403Response{}, nil
+	case errors.Is(err, applications.ErrSpotUnavailable):
+		return AcceptOffer409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
+	case errors.Is(err, applications.ErrUnitNotSold):
+		return AcceptOffer400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
-		return AcceptOffer409Response{}, nil
+		return AcceptOffer409JSONResponse{Message: "This offer can't be accepted now. Reload the page."}, nil
 	case err != nil:
 		return nil, err
 	}

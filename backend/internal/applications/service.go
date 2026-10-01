@@ -1151,7 +1151,19 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				// unit (none was open at submit): assign the first open unit here; none open →
 				// ErrInvalidPlacement (422). An application that picked a unit at submit keeps it.
 				targetUnit := app.InventoryUnitID
-				if !app.InventoryUnitID.Valid {
+				if app.InventoryUnitID.Valid {
+					// The unit chosen at submit may have been retired, or unlinked from the type,
+					// since then. Check again that the type still sells it.
+					sold, e := q.UnitSoldByType(ctx, gen.UnitSoldByTypeParams{
+						PermitTypeID: app.PermitTypeID, UnitID: uuid.UUID(app.InventoryUnitID.Bytes),
+					})
+					if e != nil {
+						return e
+					}
+					if !sold {
+						return ErrUnitNotSold
+					}
+				} else {
 					next, e := q.NextAvailableUnit(ctx, app.PermitTypeID)
 					if errors.Is(e, pgx.ErrNoRows) {
 						return ErrInvalidPlacement{Reasons: []string{"no_available_spot"}}
