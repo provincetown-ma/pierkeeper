@@ -108,15 +108,6 @@ func (q *Queries) CreatePermitType(ctx context.Context, arg CreatePermitTypePara
 	return id, err
 }
 
-const deletePermitSpots = `-- name: DeletePermitSpots :exec
-DELETE FROM permit_spots WHERE permit_type_id = $1
-`
-
-func (q *Queries) DeletePermitSpots(ctx context.Context, permitTypeID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePermitSpots, permitTypeID)
-	return err
-}
-
 const deletePermitType = `-- name: DeletePermitType :exec
 DELETE FROM permit_types WHERE id = $1
 `
@@ -207,28 +198,6 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 	return i, err
 }
 
-const insertPermitSpot = `-- name: InsertPermitSpot :exec
-INSERT INTO permit_spots (tenant_id, permit_type_id, label, geom)
-VALUES ($1, $2, $3, ST_SetSRID(ST_GeomFromGeoJSON($4), 4326))
-`
-
-type InsertPermitSpotParams struct {
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	PermitTypeID uuid.UUID   `json:"permit_type_id"`
-	Label        string      `json:"label"`
-	Geom         interface{} `json:"geom"`
-}
-
-func (q *Queries) InsertPermitSpot(ctx context.Context, arg InsertPermitSpotParams) error {
-	_, err := q.db.Exec(ctx, insertPermitSpot,
-		arg.TenantID,
-		arg.PermitTypeID,
-		arg.Label,
-		arg.Geom,
-	)
-	return err
-}
-
 const insertPermitTypeField = `-- name: InsertPermitTypeField :exec
 INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -259,43 +228,6 @@ func (q *Queries) InsertPermitTypeField(ctx context.Context, arg InsertPermitTyp
 		arg.Position,
 	)
 	return err
-}
-
-const listPermitSpots = `-- name: ListPermitSpots :many
-SELECT id, permit_type_id, label, ST_AsGeoJSON(geom)::text AS geom_json
-FROM permit_spots ORDER BY permit_type_id, created_at
-`
-
-type ListPermitSpotsRow struct {
-	ID           uuid.UUID `json:"id"`
-	PermitTypeID uuid.UUID `json:"permit_type_id"`
-	Label        string    `json:"label"`
-	GeomJson     string    `json:"geom_json"`
-}
-
-func (q *Queries) ListPermitSpots(ctx context.Context) ([]ListPermitSpotsRow, error) {
-	rows, err := q.db.Query(ctx, listPermitSpots)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPermitSpotsRow
-	for rows.Next() {
-		var i ListPermitSpotsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.PermitTypeID,
-			&i.Label,
-			&i.GeomJson,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listPermitTypeFields = `-- name: ListPermitTypeFields :many
@@ -387,8 +319,8 @@ type ListPermitTypesRow struct {
 
 // Permit-type catalog (tenant-scoped; run inside WithTenantTx so RLS applies).
 // A permit type = the core row (price + GL code + frequency + spatial mode) plus a set
-// of typed fields and, for spatial_mode='spots', a set of placed spots. Create/update
-// replace the fields/spots set atomically in one transaction.
+// of typed fields. A type in spatial_mode='inventory' links to inventory nodes
+// (permit_type_inventory, see inventory.sql). Create/update replace the fields atomically.
 // gl_code is resolved from the registry (inner join keeps it NOT NULL, and the alias keeps
 // the generated field name GlCode stable for consumers).
 func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, error) {
@@ -434,26 +366,6 @@ func (q *Queries) ListPermitTypes(ctx context.Context) ([]ListPermitTypesRow, er
 		return nil, err
 	}
 	return items, nil
-}
-
-const nextAvailableSpot = `-- name: NextAvailableSpot :one
-SELECT permit_spots.id FROM permit_spots
-WHERE permit_spots.permit_type_id = $1
-  AND NOT EXISTS (
-    SELECT 1 FROM permits
-    WHERE permits.permit_spot_id = permit_spots.id AND permits.status = 'active'
-  )
-ORDER BY permit_spots.created_at
-LIMIT 1
-`
-
-// The oldest spot of a type with no active permit — used to auto-assign a spot when
-// granting a waitlisted spots-application that has no chosen spot. pgx.ErrNoRows → none free.
-func (q *Queries) NextAvailableSpot(ctx context.Context, permitTypeID uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, nextAvailableSpot, permitTypeID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
 }
 
 const updatePermitType = `-- name: UpdatePermitType :exec

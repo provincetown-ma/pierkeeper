@@ -1135,7 +1135,7 @@ export interface paths {
         };
         /**
          * The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
-         * @description Returns every active permit type with its custom fields and, for spatial_mode=spots types, only the spots that are currently available (no active permit).
+         * @description Returns every active permit type with its custom fields and, for spatial_mode=inventory types, the inventory tree the type sells.
          */
         get: operations["listApplyPermitTypes"];
         put?: never;
@@ -1155,7 +1155,7 @@ export interface paths {
         };
         /**
          * One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
-         * @description Returns the active permit type with the given slug — its custom fields and, for spatial_mode=spots types, only the currently-available spots. 404 when the slug is unknown, the type is inactive, or there is no tenant (platform context).
+         * @description Returns the active permit type with the given slug — its custom fields and, for spatial_mode=inventory types, the inventory tree the type sells. 404 when the slug is unknown, the type is inactive, or there is no tenant (platform context).
          */
         get: operations["getApplyPermitTypeBySlug"];
         put?: never;
@@ -3152,14 +3152,63 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
         };
-        PermitSpot: {
+        /** @description One trait (a typed property) that the units under an inventory root carry. */
+        InventoryTraitDef: {
             /** Format: uuid */
-            id?: string;
+            rootId: string;
+            key: string;
             label: string;
-            /** @description GeoJSON Point */
-            geom: {
+            /** @enum {string} */
+            fieldType: "text" | "number" | "select" | "boolean";
+            options: string[];
+            position: number;
+        };
+        /** @description Who holds the permit on a unit. Admin reads only. */
+        InventoryHolder: {
+            /** Format: uuid */
+            permitId: string;
+            permitNumber: string;
+            name: string;
+            /** Format: date */
+            periodEnd?: string | null;
+        };
+        /** @description A node of the inventory tree. A group holds other nodes; only a unit holds a permit. */
+        InventoryNode: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            parentId?: string | null;
+            /** Format: uuid */
+            rootId: string;
+            /** @enum {string} */
+            kind: "group" | "unit";
+            name: string;
+            position: number;
+            active: boolean;
+            /** @description GeoJSON geometry (a point or a polygon) */
+            geom?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description [lng, lat] where a map draws this node's marker */
+            markerPoint?: number[] | null;
+            traits: {
                 [key: string]: unknown;
             };
+            /**
+             * @description units only: open = no active permit
+             * @enum {string|null}
+             */
+            status?: "open" | "taken" | null;
+            /** @description open units at or under this node */
+            openCount: number;
+            /** @description active units at or under this node */
+            totalCount: number;
+            holder?: components["schemas"]["InventoryHolder"] | null;
+        };
+        /** @description The inventory tree a permit type sells, with its trait schema. */
+        AvailableInventoryTree: {
+            traitDefs: components["schemas"]["InventoryTraitDef"][];
+            nodes: components["schemas"]["InventoryNode"][];
         };
         PermitType: {
             /** Format: uuid */
@@ -3181,7 +3230,7 @@ export interface components {
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
             /** @enum {string} */
-            spatialMode: "none" | "area" | "spots" | "mooring";
+            spatialMode: "none" | "area" | "inventory" | "mooring";
             /** @description GeoJSON for spatialMode=area */
             areaGeom?: {
                 [key: string]: unknown;
@@ -3203,7 +3252,7 @@ export interface components {
              */
             waitlistMode: "none" | "always" | "when_full";
             /**
-             * @description unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+             * @description unlimited | fixed (a capacity number) | inventory (one per unit, spatialMode=inventory)
              * @enum {string}
              */
             capacityMode: "unlimited" | "fixed" | "inventory";
@@ -3222,16 +3271,17 @@ export interface components {
             renewable: boolean;
             /** @description days after expiry a holder may still renew before losing the spot (used by later slices; >= 0) */
             renewalGraceDays: number;
-            /** @description active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited) */
+            /** @description active permits for this type (fixed) / units with an active permit (inventory) / informational active-permit count (unlimited) */
             sold: number;
-            /** @description the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited) */
+            /** @description the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited) */
             capacityTotal?: number | null;
             /** @description applications for this type currently in line (waitlisted or offered) */
             waitlistCount: number;
             fields: components["schemas"]["PermitField"][];
-            spots: components["schemas"]["PermitSpot"][];
+            /** @description the inventory nodes this type sells from (spatialMode=inventory) */
+            inventoryNodeIds: string[];
         };
-        /** @description A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability. */
+        /** @description A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability. */
         ApplyPermitType: {
             /** Format: uuid */
             id: string;
@@ -3271,16 +3321,8 @@ export interface components {
              */
             state: "open" | "waitlist" | "closed";
             fields: components["schemas"]["PermitField"][];
-            /** @description AVAILABLE spots only (no active permit) */
-            spots: {
-                /** Format: uuid */
-                id: string;
-                label: string;
-                /** @description where the spot is (GeoJSON Point), for a map */
-                geom?: {
-                    [key: string]: unknown;
-                } | null;
-            }[];
+            /** @description spatialMode=inventory only: the tree this type sells */
+            inventory?: components["schemas"]["AvailableInventoryTree"] | null;
         };
         PermitTypeInput: {
             name: string;
@@ -3297,7 +3339,7 @@ export interface components {
             /** @enum {string} */
             billingPeriod: "one_time" | "daily" | "weekly" | "monthly" | "seasonal" | "annual";
             /** @enum {string} */
-            spatialMode: "none" | "area" | "spots" | "mooring";
+            spatialMode: "none" | "area" | "inventory" | "mooring";
             areaGeom?: {
                 [key: string]: unknown;
             } | null;
@@ -3338,7 +3380,8 @@ export interface components {
             /** @description days after expiry a holder may still renew (>= 0; default 0) */
             renewalGraceDays?: number;
             fields?: components["schemas"]["PermitField"][];
-            spots?: components["schemas"]["PermitSpot"][];
+            /** @description spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links. */
+            inventoryNodeIds?: string[];
         };
         ApplyRequest: {
             /** @description point | claim_existing (mooring permit type only) */
@@ -3354,9 +3397,9 @@ export interface components {
             };
             /**
              * Format: uuid
-             * @description selected spot for a spatial_mode=spots permit type
+             * @description the chosen unit for a spatial_mode=inventory permit type
              */
-            permitSpotId?: string | null;
+            inventoryUnitId?: string | null;
             /** @description GeoJSON Point (point) */
             point?: {
                 [key: string]: unknown;
@@ -3634,8 +3677,11 @@ export interface components {
             hmFieldValues?: {
                 [key: string]: unknown;
             };
-            /** Format: uuid */
-            permitSpotId?: string;
+            /**
+             * Format: uuid
+             * @description an inventory type: the chosen unit
+             */
+            inventoryUnitId?: string;
             /**
              * Format: uuid
              * @description a mooring type: an existing available mooring
@@ -7942,7 +7988,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description platform context */
             404: {
@@ -7951,12 +7999,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description spot/mooring not available */
+            /** @description the unit or mooring is taken, or the permit type is sold out (capacity full, no waitlist) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description invalid placement */
             422: {

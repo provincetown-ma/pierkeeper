@@ -43,7 +43,7 @@ SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active'
 `
 
 // "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
-// matching SpotHasActivePermit semantics.)
+// matching UnitHasActivePermit semantics.)
 func (q *Queries) CountActivePermitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countActivePermitsForType, permitTypeID)
 	var count int64
@@ -89,32 +89,6 @@ func (q *Queries) CountPermitsForType(ctx context.Context, permitTypeID uuid.UUI
 	return count, err
 }
 
-const countSpotsForType = `-- name: CountSpotsForType :one
-SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1
-`
-
-// Total inventory for capacity_mode='inventory': number of defined spots for the type.
-func (q *Queries) CountSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countSpotsForType, permitTypeID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countTakenSpotsForType = `-- name: CountTakenSpotsForType :one
-SELECT COUNT(*) FROM permit_spots ps
-WHERE ps.permit_type_id = $1
-  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active')
-`
-
-// "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
-func (q *Queries) CountTakenSpotsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countTakenSpotsForType, permitTypeID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countWaitlistedForType = `-- name: CountWaitlistedForType :one
 SELECT COUNT(*) FROM permit_applications
 WHERE permit_type_id = $1 AND status IN ('waitlisted','offered')
@@ -133,7 +107,7 @@ const createPermit = `-- name: CreatePermit :one
 
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, permit_spot_id, conditional)
+                     mooring_id, inventory_unit_id, conditional)
 VALUES ($1, $2, $7, $3, $4, $5,
         $8, $9, $6,
         $10, $11, $12)
@@ -141,25 +115,25 @@ RETURNING id
 `
 
 type CreatePermitParams struct {
-	TenantID      uuid.UUID   `json:"tenant_id"`
-	PermitTypeID  uuid.UUID   `json:"permit_type_id"`
-	HolderUserID  uuid.UUID   `json:"holder_user_id"`
-	PermitNumber  string      `json:"permit_number"`
-	Status        string      `json:"status"`
-	FieldValues   []byte      `json:"field_values"`
-	ApplicationID pgtype.UUID `json:"application_id"`
-	PeriodStart   pgtype.Date `json:"period_start"`
-	PeriodEnd     pgtype.Date `json:"period_end"`
-	MooringID     pgtype.UUID `json:"mooring_id"`
-	PermitSpotID  pgtype.UUID `json:"permit_spot_id"`
-	Conditional   bool        `json:"conditional"`
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	PermitTypeID    uuid.UUID   `json:"permit_type_id"`
+	HolderUserID    uuid.UUID   `json:"holder_user_id"`
+	PermitNumber    string      `json:"permit_number"`
+	Status          string      `json:"status"`
+	FieldValues     []byte      `json:"field_values"`
+	ApplicationID   pgtype.UUID `json:"application_id"`
+	PeriodStart     pgtype.Date `json:"period_start"`
+	PeriodEnd       pgtype.Date `json:"period_end"`
+	MooringID       pgtype.UUID `json:"mooring_id"`
+	InventoryUnitID pgtype.UUID `json:"inventory_unit_id"`
+	Conditional     bool        `json:"conditional"`
 }
 
 // Granted permit instances (tenant-scoped; run inside WithTenantTx so RLS applies).
 // A permit is the granted outcome of a permit application: it records the holder,
 // the permit type, the permit number, an active/expired/revoked lifecycle status,
 // an optional validity period, and the spatial target it occupies (a mooring for the
-// built-in 'mooring' spatial_mode, or a permit_spot for 'spots'). Written by
+// built-in 'mooring' spatial_mode, or an inventory unit for 'inventory'). Written by
 // internal/applications when an application is granted; read for holder/admin views.
 func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createPermit,
@@ -173,7 +147,7 @@ func (q *Queries) CreatePermit(ctx context.Context, arg CreatePermitParams) (uui
 		arg.PeriodStart,
 		arg.PeriodEnd,
 		arg.MooringID,
-		arg.PermitSpotID,
+		arg.InventoryUnitID,
 		arg.Conditional,
 	)
 	var id uuid.UUID
@@ -204,14 +178,18 @@ func (q *Queries) GetGrantApprover(ctx context.Context, applicationID uuid.UUID)
 const getPermitForHolder = `-- name: GetPermitForHolder :one
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 WHERE pm.id = $1 AND pm.holder_user_id = $2
 `
@@ -233,7 +211,7 @@ type GetPermitForHolderRow struct {
 	PeriodEnd        pgtype.Date        `json:"period_end"`
 	FieldValues      []byte             `json:"field_values"`
 	MooringID        pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID     pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID  pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional      bool               `json:"conditional"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName   string             `json:"permit_type_name"`
@@ -241,7 +219,7 @@ type GetPermitForHolderRow struct {
 	BillingPeriod    string             `json:"billing_period"`
 	Renewable        bool               `json:"renewable"`
 	RenewalGraceDays int32              `json:"renewal_grace_days"`
-	PermitSpotLabel  string             `json:"permit_spot_label"`
+	UnitLabel        string             `json:"unit_label"`
 	VesselName       *string            `json:"vessel_name"`
 	VesselType       *string            `json:"vessel_type"`
 	VesselLoaFt      *float64           `json:"vessel_loa_ft"`
@@ -266,7 +244,7 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 		&i.PeriodEnd,
 		&i.FieldValues,
 		&i.MooringID,
-		&i.PermitSpotID,
+		&i.InventoryUnitID,
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
@@ -274,7 +252,7 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 		&i.BillingPeriod,
 		&i.Renewable,
 		&i.RenewalGraceDays,
-		&i.PermitSpotLabel,
+		&i.UnitLabel,
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,
@@ -405,13 +383,13 @@ func (q *Queries) GetPermitTypeWaitlistAutoOffer(ctx context.Context, id uuid.UU
 
 const getPermitViewByApplicationID = `-- name: GetPermitViewByApplicationID :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -422,7 +400,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -442,7 +424,7 @@ type GetPermitViewByApplicationIDRow struct {
 	PeriodEnd              pgtype.Date        `json:"period_end"`
 	FieldValues            []byte             `json:"field_values"`
 	MooringID              pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID           pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional            bool               `json:"conditional"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName         string             `json:"permit_type_name"`
@@ -454,7 +436,7 @@ type GetPermitViewByApplicationIDRow struct {
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
 	HolderName             *string            `json:"holder_name"`
-	PermitSpotLabel        string             `json:"permit_spot_label"`
+	UnitLabel              string             `json:"unit_label"`
 	MooringLabel           string             `json:"mooring_label"`
 	MooringPointJson       string             `json:"mooring_point_json"`
 	VesselName             *string            `json:"vessel_name"`
@@ -484,7 +466,7 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.PeriodEnd,
 		&i.FieldValues,
 		&i.MooringID,
-		&i.PermitSpotID,
+		&i.InventoryUnitID,
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
@@ -496,7 +478,7 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
-		&i.PermitSpotLabel,
+		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
 		&i.VesselName,
@@ -514,13 +496,13 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 
 const getPermitViewByID = `-- name: GetPermitViewByID :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -531,7 +513,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -549,7 +535,7 @@ type GetPermitViewByIDRow struct {
 	PeriodEnd              pgtype.Date        `json:"period_end"`
 	FieldValues            []byte             `json:"field_values"`
 	MooringID              pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID           pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional            bool               `json:"conditional"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName         string             `json:"permit_type_name"`
@@ -561,7 +547,7 @@ type GetPermitViewByIDRow struct {
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
 	HolderName             *string            `json:"holder_name"`
-	PermitSpotLabel        string             `json:"permit_spot_label"`
+	UnitLabel              string             `json:"unit_label"`
 	MooringLabel           string             `json:"mooring_label"`
 	MooringPointJson       string             `json:"mooring_point_json"`
 	VesselName             *string            `json:"vessel_name"`
@@ -592,7 +578,7 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.PeriodEnd,
 		&i.FieldValues,
 		&i.MooringID,
-		&i.PermitSpotID,
+		&i.InventoryUnitID,
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
@@ -604,7 +590,7 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
-		&i.PermitSpotLabel,
+		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
 		&i.VesselName,
@@ -622,13 +608,13 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 
 const getPermitViewByNumber = `-- name: GetPermitViewByNumber :one
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -639,7 +625,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -657,7 +647,7 @@ type GetPermitViewByNumberRow struct {
 	PeriodEnd              pgtype.Date        `json:"period_end"`
 	FieldValues            []byte             `json:"field_values"`
 	MooringID              pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID           pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional            bool               `json:"conditional"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName         string             `json:"permit_type_name"`
@@ -669,7 +659,7 @@ type GetPermitViewByNumberRow struct {
 	RenewalGraceDays       int32              `json:"renewal_grace_days"`
 	HolderEmail            *string            `json:"holder_email"`
 	HolderName             *string            `json:"holder_name"`
-	PermitSpotLabel        string             `json:"permit_spot_label"`
+	UnitLabel              string             `json:"unit_label"`
 	MooringLabel           string             `json:"mooring_label"`
 	MooringPointJson       string             `json:"mooring_point_json"`
 	VesselName             *string            `json:"vessel_name"`
@@ -698,7 +688,7 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.PeriodEnd,
 		&i.FieldValues,
 		&i.MooringID,
-		&i.PermitSpotID,
+		&i.InventoryUnitID,
 		&i.Conditional,
 		&i.CreatedAt,
 		&i.PermitTypeName,
@@ -710,7 +700,7 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.RenewalGraceDays,
 		&i.HolderEmail,
 		&i.HolderName,
-		&i.PermitSpotLabel,
+		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
 		&i.VesselName,
@@ -744,12 +734,16 @@ func (q *Queries) LastPermitNumberForType(ctx context.Context, permitTypeID uuid
 const listPermitsByHolder = `-- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label
+       COALESCE(ul.label, '')::text AS unit_label
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 WHERE pm.holder_user_id = $1
 ORDER BY pm.created_at DESC
 `
@@ -766,11 +760,11 @@ type ListPermitsByHolderRow struct {
 	PeriodEnd       pgtype.Date        `json:"period_end"`
 	FieldValues     []byte             `json:"field_values"`
 	MooringID       pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional     bool               `json:"conditional"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName  string             `json:"permit_type_name"`
-	PermitSpotLabel string             `json:"permit_spot_label"`
+	UnitLabel       string             `json:"unit_label"`
 }
 
 func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUID) ([]ListPermitsByHolderRow, error) {
@@ -794,11 +788,11 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.PeriodEnd,
 			&i.FieldValues,
 			&i.MooringID,
-			&i.PermitSpotID,
+			&i.InventoryUnitID,
 			&i.Conditional,
 			&i.CreatedAt,
 			&i.PermitTypeName,
-			&i.PermitSpotLabel,
+			&i.UnitLabel,
 		); err != nil {
 			return nil, err
 		}
@@ -813,13 +807,17 @@ func (q *Queries) ListPermitsByHolder(ctx context.Context, holderUserID uuid.UUI
 const listPermitsForTenant = `-- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        u.email AS holder_email, i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE ($1::uuid IS NULL OR pm.holder_user_id = $1)
@@ -838,11 +836,11 @@ type ListPermitsForTenantRow struct {
 	PeriodEnd       pgtype.Date        `json:"period_end"`
 	FieldValues     []byte             `json:"field_values"`
 	MooringID       pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID    pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
 	Conditional     bool               `json:"conditional"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	PermitTypeName  string             `json:"permit_type_name"`
-	PermitSpotLabel string             `json:"permit_spot_label"`
+	UnitLabel       string             `json:"unit_label"`
 	HolderEmail     *string            `json:"holder_email"`
 	HolderName      *string            `json:"holder_name"`
 }
@@ -869,11 +867,11 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context, holderUserID pgtype.
 			&i.PeriodEnd,
 			&i.FieldValues,
 			&i.MooringID,
-			&i.PermitSpotID,
+			&i.InventoryUnitID,
 			&i.Conditional,
 			&i.CreatedAt,
 			&i.PermitTypeName,
-			&i.PermitSpotLabel,
+			&i.UnitLabel,
 			&i.HolderEmail,
 			&i.HolderName,
 		); err != nil {
@@ -947,15 +945,4 @@ type SetMooringPermitNumberParams struct {
 func (q *Queries) SetMooringPermitNumber(ctx context.Context, arg SetMooringPermitNumberParams) error {
 	_, err := q.db.Exec(ctx, setMooringPermitNumber, arg.ID, arg.PermitNumber)
 	return err
-}
-
-const spotHasActivePermit = `-- name: SpotHasActivePermit :one
-SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean
-`
-
-func (q *Queries) SpotHasActivePermit(ctx context.Context, permitSpotID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, spotHasActivePermit, permitSpotID)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }

@@ -32,7 +32,7 @@ const kayak = {
   requiresVessel: false, pricingMode: "flat", minimumChargeCents: 0, waitlistMode: "none", capacityMode: "unlimited",
   soldOut: false, state: "open",
   fields: [{ id: "f-color", label: "Sticker color", type: "text", requirement: "optional", hmAssigned: true }],
-  spots: [],
+  inventory: null,
 };
 const mooring = {
   ...kayak, id: "t-moor", name: "Mooring", slug: "mooring", spatialMode: "mooring", requiresVessel: true, fields: [],

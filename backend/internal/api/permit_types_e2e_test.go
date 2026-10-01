@@ -27,7 +27,7 @@ func glCodeID(t *testing.T, c *client, code string) string {
 }
 
 // TestPermitTypeBuilderE2E exercises the permit-type builder: create with typed fields
-// + placed spots, read them back, update (replace) the sets, validation failures, and
+// + inventory links, read them back, update (replace) the sets, validation failures, and
 // the admin guard.
 func TestPermitTypeBuilderE2E(t *testing.T) {
 	e := setupMapAPI(t)
@@ -39,24 +39,18 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
-
-	// --- create a "Kayak rack" permit type: monthly, two fields, two spots ---
+	// --- create a "Kayak rack" permit type: monthly, two fields, sells one inventory root ---
+	root, _ := seedInventory(t, e.superPool, e.tenantID, "Rack A", 2)
 	body := obj(
 		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
-		"billingPeriod", "monthly", "spatialMode", "spots", "waitlistFeeCents", 5000,
+		"billingPeriod", "monthly", "spatialMode", "inventory", "waitlistFeeCents", 5000,
 		"waitlistMode", "when_full", "capacityMode", "fixed", "capacity", 10, "waitlistAutoOffer", true,
 		"expirationMode", "interval", "expirationIntervalMonths", 24, "renewable", true, "renewalGraceDays", 30,
 		"fields", []any{
 			obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit"),
 			obj("label", "Size", "type", "select", "requirement", "optional", "options", []string{"S", "M", "L"}),
 		},
-		"spots", []any{
-			obj("label", "Rack A - Slot 1", "geom", point(-70.181, 42.051)),
-			obj("label", "Rack A - Slot 2", "geom", point(-70.182, 42.051)),
-		},
+		"inventoryNodeIds", []string{root.String()},
 	)
 	var created struct {
 		Id                       string `json:"id"`
@@ -77,12 +71,10 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 			Requirement string   `json:"requirement"`
 			Options     []string `json:"options"`
 		} `json:"fields"`
-		Spots []struct {
-			Label string `json:"label"`
-		} `json:"spots"`
+		InventoryNodeIds []string `json:"inventoryNodeIds"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", body), &created)
-	if created.Id == "" || created.BillingPeriod != "monthly" || created.SpatialMode != "spots" {
+	if created.Id == "" || created.BillingPeriod != "monthly" || created.SpatialMode != "inventory" {
 		t.Fatalf("create permit type: %+v", created)
 	}
 	if created.WaitlistFeeCents != 5000 {
@@ -100,18 +92,17 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if created.Fields[1].Type != "select" || len(created.Fields[1].Options) != 3 {
 		t.Fatalf("select options not returned: %+v", created.Fields[1])
 	}
-	if len(created.Spots) != 2 {
-		t.Fatalf("spots not returned: %+v", created.Spots)
+	if len(created.InventoryNodeIds) != 1 || created.InventoryNodeIds[0] != root.String() {
+		t.Fatalf("inventory links not returned: %+v", created.InventoryNodeIds)
 	}
 
-	// --- update: switch to a single field, drop spots by changing mode to none ---
+	// --- update: switch to a single field, drop the links by changing mode to none ---
 	upd := obj(
 		"name", "Kayak rack", "priceCents", 15000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
 		"billingPeriod", "seasonal", "spatialMode", "none", "waitlistFeeCents", 7500,
 		"waitlistMode", "none", "capacityMode", "unlimited", "capacity", 0, "waitlistAutoOffer", false,
 		"expirationMode", "calendar_year_end", "expirationIntervalMonths", 0, "renewable", false, "renewalGraceDays", 0,
 		"fields", []any{obj("label", "Notes", "type", "text")},
-		"spots", []any{},
 	)
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+created.Id, upd); r.StatusCode != 200 {
 		t.Fatalf("update permit type: %d", r.StatusCode)
@@ -131,7 +122,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		Renewable                bool   `json:"renewable"`
 		RenewalGraceDays         int    `json:"renewalGraceDays"`
 		Fields                   []any  `json:"fields"`
-		Spots                    []any  `json:"spots"`
+		InventoryNodeIds         []any  `json:"inventoryNodeIds"`
 	}
 	decode(t, admin.get("/api/v1/admin/permit-types"), &list)
 	// Besides the built-in Mooring type (spatial_mode='mooring'), only the Kayak rack we built.
@@ -150,7 +141,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		Renewable                bool   `json:"renewable"`
 		RenewalGraceDays         int    `json:"renewalGraceDays"`
 		Fields                   []any  `json:"fields"`
-		Spots                    []any  `json:"spots"`
+		InventoryNodeIds         []any  `json:"inventoryNodeIds"`
 	}
 	for _, p := range list {
 		if p.SpatialMode != "mooring" {
@@ -173,8 +164,8 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if pt.ExpirationMode != "calendar_year_end" || pt.ExpirationIntervalMonths != 0 || pt.Renewable || pt.RenewalGraceDays != 0 {
 		t.Fatalf("update expiration/renewal policy not applied: %+v", pt)
 	}
-	if len(pt.Fields) != 1 || len(pt.Spots) != 0 {
-		t.Fatalf("field/spot replace wrong: fields=%d spots=%d", len(pt.Fields), len(pt.Spots))
+	if len(pt.Fields) != 1 || pt.InventoryNodeIds == nil || len(pt.InventoryNodeIds) != 0 {
+		t.Fatalf("field/link replace wrong: fields=%d links=%v", len(pt.Fields), pt.InventoryNodeIds)
 	}
 
 	// --- validation failures -> 400 ---
@@ -201,10 +192,10 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 		"waitlistMode", "when_full", "capacityMode", "unlimited")); c != 400 {
 		t.Fatalf("when_full+unlimited expected 400, got %d", c)
 	}
-	// inventory capacity only makes sense for a spots type.
+	// inventory capacity only makes sense for an inventory type.
 	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
 		"capacityMode", "inventory")); c != 400 {
-		t.Fatalf("inventory on non-spots type expected 400, got %d", c)
+		t.Fatalf("inventory capacity on a non-inventory type expected 400, got %d", c)
 	}
 	// fixed capacity must be >= 1.
 	if c := bad(obj("name", "X", "priceCents", 100, "glCodeId", glCodeID(t, admin, "G"), "billingPeriod", "one_time", "spatialMode", "none",
@@ -360,21 +351,18 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 }
 
 // TestPermitTypeBySlugAdminE2E exercises GET /admin/permit-types/by-slug/{slug}: a known slug
-// returns the full aggregate (name/slug/fields/spots match), an unknown slug → 404, and a
+// returns the full aggregate (name/slug/fields/inventory links match), an unknown slug → 404, and a
 // non-admin (authenticated tenant user) → 403.
 func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
-
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 
+	root, _ := seedInventory(t, e.superPool, e.tenantID, "Kayak rack", 2)
 	type ptAgg struct {
 		Id     string `json:"id"`
 		Name   string `json:"name"`
@@ -382,20 +370,15 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 		Fields []struct {
 			Label string `json:"label"`
 		} `json:"fields"`
-		Spots []struct {
-			Label string `json:"label"`
-		} `json:"spots"`
+		InventoryNodeIds []string `json:"inventoryNodeIds"`
 	}
 
 	var created ptAgg
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
-		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
+		"active", true, "billingPeriod", "monthly", "spatialMode", "inventory",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
-		"spots", []any{
-			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
-			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
-		},
+		"inventoryNodeIds", []string{root.String()},
 	)), &created)
 	if created.Id == "" {
 		t.Fatalf("create: %+v", created)
@@ -414,8 +397,8 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
 		t.Fatalf("by-slug fields wrong: %+v", got.Fields)
 	}
-	if len(got.Spots) != 2 {
-		t.Fatalf("by-slug spots wrong: %+v", got.Spots)
+	if len(got.InventoryNodeIds) != 1 || got.InventoryNodeIds[0] != root.String() {
+		t.Fatalf("by-slug inventory links wrong: %+v", got.InventoryNodeIds)
 	}
 
 	// --- unknown slug → 404 ---
@@ -493,5 +476,115 @@ func TestMooringTypeBuilderE2E(t *testing.T) {
 	// --- deleting the built-in mooring type → 409 ---
 	if c := admin.del("/api/v1/admin/permit-types/" + mooring.Id).StatusCode; c != 409 {
 		t.Fatalf("delete mooring type expected 409, got %d", c)
+	}
+}
+
+// TestPermitTypeInventoryLinksE2E covers the links between a permit type and its inventory:
+// an inventory type with no node → 400 naming inventoryNodeIds; an unknown node → 400; and
+// saving a type twice keeps a granted permit linked to its unit. The old builder deleted and
+// recreated the spots on every save, which cut a permit off from its spot.
+func TestPermitTypeInventoryLinksE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "provincetown.localhost"
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	gl := glCodeID(t, admin, "4200-KAYAK")
+	base := func(extra ...any) map[string]any {
+		return obj(append([]any{
+			"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 0, "glCodeId", gl, "active", true,
+			"billingPeriod", "seasonal", "spatialMode", "inventory", "capacityMode", "inventory",
+		}, extra...)...)
+	}
+
+	// --- no node ids → 400 with field inventoryNodeIds ---
+	for name, body := range map[string]map[string]any{
+		"omitted": base(),
+		"empty":   base("inventoryNodeIds", []string{}),
+	} {
+		var er struct{ Message, Field string }
+		decodeStatus(t, admin.post("/api/v1/admin/permit-types", body), 400, &er)
+		if er.Field != "inventoryNodeIds" || er.Message == "" {
+			t.Fatalf("%s node ids: %+v", name, er)
+		}
+	}
+	// --- an unknown node → 400 ---
+	{
+		var er struct{ Message, Field string }
+		decodeStatus(t, admin.post("/api/v1/admin/permit-types", base("inventoryNodeIds", []string{uuid.NewString()})), 400, &er)
+		if er.Field != "inventoryNodeIds" {
+			t.Fatalf("unknown node: %+v", er)
+		}
+	}
+
+	// --- grant a permit on unit 1, then save the type twice ---
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Town Beach", 2)
+	var pt struct {
+		Id string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", base("inventoryNodeIds", []string{root.String()})), &pt)
+	if pt.Id == "" {
+		t.Fatal("create inventory type failed")
+	}
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "links@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, user)
+	var app struct{ Id string }
+	decode(t, user.post("/api/v1/applications", obj("permitTypeId", pt.Id, "inventoryUnitId", units[0].String())), &app)
+	if app.Id == "" {
+		t.Fatal("apply failed")
+	}
+	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/grant", obj("permitNumber", "K-1")); r.StatusCode != 204 {
+		t.Fatalf("grant: %d", r.StatusCode)
+	}
+	for i := 0; i < 2; i++ {
+		if r := putJSON(admin, "/api/v1/admin/permit-types/"+pt.Id, base("inventoryNodeIds", []string{root.String()})); r.StatusCode != 200 {
+			t.Fatalf("save #%d: %d", i+1, r.StatusCode)
+		}
+	}
+	// A save that omits the ids keeps the links.
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+pt.Id, base()); r.StatusCode != 200 {
+		t.Fatalf("save without ids: %d", r.StatusCode)
+	}
+
+	var permits []struct {
+		PermitNumber string  `json:"permitNumber"`
+		SpotLabel    *string `json:"spotLabel"`
+	}
+	decode(t, admin.get("/api/v1/admin/permits"), &permits)
+	var found bool
+	for _, p := range permits {
+		if p.PermitNumber == "K-1" {
+			found = true
+			if p.SpotLabel == nil || *p.SpotLabel != "Town Beach › Spot 1" {
+				t.Fatalf("permit lost its unit after saving the type: %+v", p.SpotLabel)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("permit K-1 missing from /admin/permits")
+	}
+	var types []struct {
+		Id               string   `json:"id"`
+		Sold             int      `json:"sold"`
+		CapacityTotal    *int     `json:"capacityTotal"`
+		InventoryNodeIds []string `json:"inventoryNodeIds"`
+	}
+	decode(t, admin.get("/api/v1/admin/permit-types"), &types)
+	for _, ty := range types {
+		if ty.Id == pt.Id {
+			if ty.Sold != 1 || ty.CapacityTotal == nil || *ty.CapacityTotal != 2 || len(ty.InventoryNodeIds) != 1 {
+				t.Fatalf("after two saves the unit should still count taken: %+v", ty)
+			}
+		}
+	}
+	// The unit is still taken: a second application for it → 409.
+	if r := user.post("/api/v1/applications", obj("permitTypeId", pt.Id, "inventoryUnitId", units[0].String())); r.StatusCode != 409 {
+		t.Fatalf("apply for the taken unit after saves expected 409, got %d", r.StatusCode)
 	}
 }

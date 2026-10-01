@@ -161,7 +161,7 @@ type grantedRow struct {
 	PeriodEnd              pgtype.Date
 	FieldValues            []byte
 	MooringID              pgtype.UUID
-	PermitSpotID           pgtype.UUID
+	InventoryUnitID        pgtype.UUID
 	Conditional            bool
 	CreatedAt              pgtype.Timestamptz
 	PermitTypeName         string
@@ -173,7 +173,7 @@ type grantedRow struct {
 	RenewalGraceDays       int32
 	HolderEmail            *string
 	HolderName             *string
-	PermitSpotLabel        string
+	UnitLabel              string
 	MooringLabel           string
 	MooringPointJson       string
 	VesselName             *string
@@ -331,13 +331,13 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 	return nil
 }
 
-// grantedLocation resolves a granted permit's location: its mooring, else its spot, else none.
+// grantedLocation resolves a granted permit's location: its mooring, else its inventory unit, else none.
 func grantedLocation(r grantedRow) *PermitLocation {
 	if r.MooringID.Valid {
 		return &PermitLocation{Kind: "mooring", Label: r.MooringLabel, Point: r.MooringPointJson}
 	}
-	if r.PermitSpotID.Valid {
-		return &PermitLocation{Kind: "spot", Label: r.PermitSpotLabel}
+	if r.InventoryUnitID.Valid {
+		return &PermitLocation{Kind: "spot", Label: r.UnitLabel}
 	}
 	return &PermitLocation{Kind: "none"}
 }
@@ -356,7 +356,7 @@ func fillApplication(a gen.GetApplicationForAdminRow, viewerUserID uuid.UUID, is
 	var loc *PermitLocation
 	if point != "" {
 		loc = &PermitLocation{Kind: "mooring", Point: point}
-	} else if a.PermitSpotID.Valid {
+	} else if a.InventoryUnitID.Valid {
 		loc = &PermitLocation{Kind: "spot"}
 	} else {
 		loc = &PermitLocation{Kind: "none"}

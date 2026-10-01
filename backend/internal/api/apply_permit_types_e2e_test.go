@@ -3,16 +3,13 @@ package api_test
 import "testing"
 
 // TestApplyPermitTypesE2E exercises the public boater Apply read (GET /apply/permit-types):
-// an admin builds an ACTIVE spots-mode type (one field, two spots) and an INACTIVE type;
-// a permit is granted for one of the active type's spots; then an ANONYMOUS tenant client
+// an admin builds an ACTIVE inventory type (one field, two units) and an INACTIVE type;
+// a permit is granted for one of the active type's units; then an ANONYMOUS tenant client
 // reads /apply/permit-types and must see the active type (with its field + only the one
 // still-available spot) and NOT the inactive type.
 func TestApplyPermitTypesE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -20,35 +17,27 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 
-	type spot struct {
-		ID    string `json:"id"`
-		Label string `json:"label"`
-	}
 	type permitType struct {
 		ID     string `json:"id"`
 		Fields []struct {
 			ID    string `json:"id"`
 			Label string `json:"label"`
 		} `json:"fields"`
-		Spots []spot `json:"spots"`
 	}
 
-	// --- ACTIVE spots-mode type: one field, two spots ---
+	// --- ACTIVE inventory type: one field, two units ---
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Kayak rack", 2)
 	var active permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
-		"billingPeriod", "monthly", "spatialMode", "spots",
+		"billingPeriod", "monthly", "spatialMode", "inventory", "capacityMode", "inventory",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
-		"spots", []any{
-			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
-			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
-		},
+		"inventoryNodeIds", []string{root.String()},
 	)), &active)
-	if active.ID == "" || len(active.Fields) != 1 || len(active.Spots) != 2 {
+	if active.ID == "" || len(active.Fields) != 1 {
 		t.Fatalf("active type create: %+v", active)
 	}
-	takenSpotID := active.Spots[0].ID
-	openSpotID := active.Spots[1].ID
+	takenSpotID := units[0].String()
 
 	// --- INACTIVE type (must be excluded from the apply read) ---
 	var inactive permitType
@@ -69,7 +58,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	completeProfile(t, user)
 	var appRes struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
-		"permitTypeId", active.ID, "permitSpotId", takenSpotID,
+		"permitTypeId", active.ID, "inventoryUnitId", takenSpotID,
 		"fieldValues", obj(active.Fields[0].ID, "blue"),
 	)), &appRes)
 	if appRes.Status != "submitted" || appRes.Id == "" {
@@ -91,7 +80,11 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 			ID    string `json:"id"`
 			Label string `json:"label"`
 		} `json:"fields"`
-		Spots []spot `json:"spots"`
+		Available *int `json:"available"`
+		SoldOut   bool `json:"soldOut"`
+		Inventory *struct {
+			Nodes []any `json:"nodes"`
+		} `json:"inventory"`
 	}
 	anon := e.client(t, ptown) // no login: auth-optional public read
 	var types []applyType
@@ -105,22 +98,20 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	if _, ok := byID[inactive.ID]; ok {
 		t.Fatalf("inactive type must be excluded from /apply/permit-types: %+v", types)
 	}
-	// The active type is present with its field and only the one available spot.
+	// The active type is present with its field and one open unit.
 	got, ok := byID[active.ID]
 	if !ok {
 		t.Fatalf("active type missing from /apply/permit-types: %+v", types)
 	}
-	if got.SpatialMode != "spots" || got.Name != "Kayak rack" {
+	if got.SpatialMode != "inventory" || got.Name != "Kayak rack" {
 		t.Fatalf("active type shape wrong: %+v", got)
 	}
 	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
 		t.Fatalf("active type fields wrong: %+v", got.Fields)
 	}
-	if len(got.Spots) != 1 {
-		t.Fatalf("expected only 1 available spot, got %d: %+v", len(got.Spots), got.Spots)
-	}
-	if got.Spots[0].ID != openSpotID || got.Spots[0].Label != "Slot 2" {
-		t.Fatalf("available spot wrong: got %+v, want Slot 2 (%s)", got.Spots[0], openSpotID)
+	// The unit-level tree assertions come with the inventory read (Task 3); here the counts.
+	if got.Available == nil || *got.Available != 1 || got.SoldOut || got.Inventory == nil {
+		t.Fatalf("expected 1 open unit and an inventory tree, got %+v", got)
 	}
 
 	// The built-in Mooring type (active, spatial_mode='mooring') is also present.
@@ -143,14 +134,11 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 
 // TestApplyPermitTypeBySlugE2E exercises GET /apply/permit-types/by-slug/{slug}: an ACTIVE
 // type → 200 with the ApplyPermitType (slug present, availability fields, only-available
-// spots); flipping the type INACTIVE → 404; an unknown slug → 404; and the apex (no tenant)
+// units); flipping the type INACTIVE → 404; an unknown slug → 404; and the apex (no tenant)
 // → 404.
 func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -158,35 +146,27 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
 
-	type spot struct {
-		ID    string `json:"id"`
-		Label string `json:"label"`
-	}
 	type permitType struct {
 		ID     string `json:"id"`
 		Fields []struct {
 			ID    string `json:"id"`
 			Label string `json:"label"`
 		} `json:"fields"`
-		Spots []spot `json:"spots"`
 	}
 
-	// --- ACTIVE spots-mode type with a known slug: one field, two spots ---
+	// --- ACTIVE inventory type with a known slug: one field, two units ---
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Kayak rack", 2)
 	var active permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
-		"active", true, "billingPeriod", "monthly", "spatialMode", "spots",
+		"active", true, "billingPeriod", "monthly", "spatialMode", "inventory", "capacityMode", "inventory",
 		"fields", []any{obj("label", "Vessel color", "type", "text", "requirement", "required_to_submit")},
-		"spots", []any{
-			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
-			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
-		},
+		"inventoryNodeIds", []string{root.String()},
 	)), &active)
-	if active.ID == "" || len(active.Spots) != 2 {
+	if active.ID == "" {
 		t.Fatalf("active type create: %+v", active)
 	}
-	takenSpotID := active.Spots[0].ID
-	openSpotID := active.Spots[1].ID
+	takenSpotID := units[0].String()
 
 	// --- grant a permit for Slot 1 so it becomes unavailable ---
 	user := e.client(t, ptown)
@@ -197,7 +177,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	completeProfile(t, user)
 	var appRes struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
-		"permitTypeId", active.ID, "permitSpotId", takenSpotID,
+		"permitTypeId", active.ID, "inventoryUnitId", takenSpotID,
 		"fieldValues", obj(active.Fields[0].ID, "blue"),
 	)), &appRes)
 	if appRes.Id == "" {
@@ -223,7 +203,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 			ID    string `json:"id"`
 			Label string `json:"label"`
 		} `json:"fields"`
-		Spots []spot `json:"spots"`
+		Available *int `json:"available"`
 	}
 	anon := e.client(t, ptown) // no login: auth-optional public read
 	var got applyType
@@ -232,7 +212,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 		t.Fatalf("apply by-slug expected 200, got %d", r.StatusCode)
 	}
 	decode(t, r, &got)
-	if got.ID != active.ID || got.Slug != "kayak-rack" || got.SpatialMode != "spots" {
+	if got.ID != active.ID || got.Slug != "kayak-rack" || got.SpatialMode != "inventory" {
 		t.Fatalf("apply by-slug shape wrong: %+v", got)
 	}
 	if got.State == "" { // availability fields present
@@ -241,15 +221,15 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	if len(got.Fields) != 1 || got.Fields[0].Label != "Vessel color" {
 		t.Fatalf("apply by-slug fields wrong: %+v", got.Fields)
 	}
-	if len(got.Spots) != 1 || got.Spots[0].ID != openSpotID || got.Spots[0].Label != "Slot 2" {
-		t.Fatalf("apply by-slug should show only the open spot: %+v", got.Spots)
+	if got.Available == nil || *got.Available != 1 || got.SoldOut {
+		t.Fatalf("apply by-slug should count one open unit: %+v", got)
 	}
 
 	// --- flip the type INACTIVE → 404 ---
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+active.ID, obj(
 		"name", "Kayak rack", "slug", "kayak-rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"),
 		"active", false, "billingPeriod", "monthly", "spatialMode", "none",
-		"fields", []any{}, "spots", []any{},
+		"fields", []any{},
 	)); r.StatusCode != 200 {
 		t.Fatalf("deactivate: %d", r.StatusCode)
 	}

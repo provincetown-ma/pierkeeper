@@ -985,8 +985,8 @@ paths:
       operationId: listApplyPermitTypes
       summary: The tenant's active permit types for the boater Apply page (public; tenant required; auth optional)
       description: >-
-        Returns every active permit type with its custom fields and, for spatial_mode=spots types,
-        only the spots that are currently available (no active permit).
+        Returns every active permit type with its custom fields and, for spatial_mode=inventory
+        types, the inventory tree the type sells.
       responses:
         "200": { description: active permit types, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApplyPermitType" } } } } }
         "404": { description: platform context }
@@ -996,7 +996,7 @@ paths:
       summary: One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
       description: >-
         Returns the active permit type with the given slug — its custom fields and, for
-        spatial_mode=spots types, only the currently-available spots. 404 when the slug is
+        spatial_mode=inventory types, the inventory tree the type sells. 404 when the slug is
         unknown, the type is inactive, or there is no tenant (platform context).
       parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
       responses:
@@ -1014,9 +1014,9 @@ paths:
             schema: { $ref: "#/components/schemas/ApplyRequest" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/ApplyResult" } } } }
-        "409": { description: spot/mooring not available, or the permit type is sold out (capacity full, no waitlist) }
+        "409": { description: "the unit or mooring is taken, or the permit type is sold out (capacity full, no waitlist)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
-        "400": { description: bad request }
+        "400": { description: bad request, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: platform context }
   /applications/mine:
     get:
@@ -2559,16 +2559,55 @@ components:
         expiryDate: { type: string, nullable: true, description: "ISO date (YYYY-MM-DD) the document expires, or null" }
         finalizedAt: { type: string, format: date-time, nullable: true, description: "set once the document is part of an approved permit's record — then it can't be deleted" }
         createdAt: { type: string, format: date-time }
-    PermitSpot:
+    InventoryTraitDef:
       type: object
-      required: [label, geom]
+      description: One trait (a typed property) that the units under an inventory root carry.
+      required: [rootId, key, label, fieldType, options, position]
+      properties:
+        rootId: { type: string, format: uuid }
+        key: { type: string }
+        label: { type: string }
+        fieldType: { type: string, enum: [text, number, select, boolean] }
+        options: { type: array, items: { type: string } }
+        position: { type: integer }
+    InventoryHolder:
+      type: object
+      description: Who holds the permit on a unit. Admin reads only.
+      required: [permitId, permitNumber, name]
+      properties:
+        permitId: { type: string, format: uuid }
+        permitNumber: { type: string }
+        name: { type: string }
+        periodEnd: { type: string, format: date, nullable: true }
+    InventoryNode:
+      type: object
+      description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
+      required: [id, rootId, kind, name, position, active, traits, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
-        label: { type: string }
-        geom: { type: object, additionalProperties: true, description: "GeoJSON Point" }
+        parentId: { type: string, format: uuid, nullable: true }
+        rootId: { type: string, format: uuid }
+        kind: { type: string, enum: [group, unit] }
+        name: { type: string }
+        position: { type: integer }
+        active: { type: boolean }
+        geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
+        markerPoint: { type: array, items: { type: number }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
+        traits: { type: object, additionalProperties: true }
+        status: { type: string, enum: [open, taken], nullable: true, description: "units only: open = no active permit" }
+        openCount: { type: integer, description: "open units at or under this node" }
+        totalCount: { type: integer, description: "active units at or under this node" }
+        holder: { allOf: [{ $ref: "#/components/schemas/InventoryHolder" }], nullable: true }
+    AvailableInventoryTree:
+      type: object
+      description: The inventory tree a permit type sells, with its trait schema.
+      required: [traitDefs, nodes]
+      properties:
+        traitDefs: { type: array, items: { $ref: "#/components/schemas/InventoryTraitDef" } }
+        nodes: { type: array, items: { $ref: "#/components/schemas/InventoryNode" } }
     PermitType:
       type: object
-      required: [id, name, slug, priceCents, glCode, glCodeId, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, spots]
+      required: [id, name, slug, priceCents, glCode, glCodeId, active, billingPeriod, spatialMode, waitlistMode, capacityMode, capacity, waitlistAutoOffer, expirationMode, expirationIntervalMonths, renewable, renewalGraceDays, sold, waitlistCount, fields, inventoryNodeIds]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2579,7 +2618,7 @@ components:
         glCodeId: { type: string, format: uuid, description: "the GL registry entry this type bills to" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
-        spatialMode: { type: string, enum: [none, area, spots, mooring] }
+        spatialMode: { type: string, enum: [none, area, inventory, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON for spatialMode=area" }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
         requiresVessel:
@@ -2601,22 +2640,22 @@ components:
             Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by
             flat types, whose price IS the fee.
         waitlistMode: { type: string, enum: [none, always, when_full], description: "waitlist policy: never, always queue, or only when capacity is full" }
-        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)" }
+        capacityMode: { type: string, enum: [unlimited, fixed, inventory], description: "unlimited | fixed (a capacity number) | inventory (one per unit, spatialMode=inventory)" }
         capacity: { type: integer, description: "max active permits for capacityMode=fixed (>= 0)" }
         waitlistAutoOffer: { type: boolean, description: "when a spot opens, automatically offer it to the next in line" }
         expirationMode: { type: string, enum: [billing_period, none, interval, calendar_year_end], description: "how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year" }
         expirationIntervalMonths: { type: integer, description: "months after the grant date a permit expires when expirationMode=interval (>= 1)" }
         renewable: { type: boolean, description: "whether a permit of this type can be renewed (the renewal action is a later slice)" }
         renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew before losing the spot (used by later slices; >= 0)" }
-        sold: { type: integer, description: "active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)" }
-        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)" }
+        sold: { type: integer, description: "active permits for this type (fixed) / units with an active permit (inventory) / informational active-permit count (unlimited)" }
+        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited)" }
         waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
-        spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
+        inventoryNodeIds: { type: array, items: { type: string, format: uuid }, description: "the inventory nodes this type sells from (spatialMode=inventory)" }
     ApplyPermitType:
       type: object
-      description: A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
-      required: [id, name, slug, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields, spots]
+      description: A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability.
+      required: [id, name, slug, spatialMode, billingPeriod, priceCents, waitlistMode, capacityMode, soldOut, state, fields]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2634,16 +2673,7 @@ components:
         soldOut: { type: boolean, description: "true iff at capacity (sold = active permits only)" }
         state: { type: string, enum: [open, waitlist, closed], description: "open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
-        spots:
-          type: array
-          description: AVAILABLE spots only (no active permit)
-          items:
-            type: object
-            required: [id, label]
-            properties:
-              id: { type: string, format: uuid }
-              label: { type: string }
-              geom: { type: object, additionalProperties: true, nullable: true, description: "where the spot is (GeoJSON Point), for a map" }
+        inventory: { allOf: [{ $ref: "#/components/schemas/AvailableInventoryTree" }], nullable: true, description: "spatialMode=inventory only: the tree this type sells" }
     PermitTypeInput:
       type: object
       required: [name, priceCents, glCodeId, billingPeriod, spatialMode]
@@ -2655,7 +2685,7 @@ components:
         glCodeId: { type: string, format: uuid, description: "a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)" }
         active: { type: boolean }
         billingPeriod: { type: string, enum: [one_time, daily, weekly, monthly, seasonal, annual] }
-        spatialMode: { type: string, enum: [none, area, spots, mooring] }
+        spatialMode: { type: string, enum: [none, area, inventory, mooring] }
         areaGeom: { type: object, additionalProperties: true, nullable: true }
         waitlistFeeCents: { type: integer, description: "fee in cents charged when an application auto-joins this type's waitlist (0 = none)" }
         requiresVessel:
@@ -2685,14 +2715,14 @@ components:
         renewable: { type: boolean, description: "whether permits of this type can renew (default false)" }
         renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew (>= 0; default 0)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
-        spots: { type: array, items: { $ref: "#/components/schemas/PermitSpot" } }
+        inventoryNodeIds: { type: array, items: { type: string, format: uuid }, description: "spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links." }
     ApplyRequest:
       type: object
       properties:
         kind: { type: string, description: "point | claim_existing (mooring permit type only)" }
         permitTypeId: { type: string, format: uuid, description: "the permit type to apply for; omit for the built-in Mooring type (back-compat)" }
         fieldValues: { type: object, additionalProperties: true, description: "values for the permit type's custom fields, keyed by field id" }
-        permitSpotId: { type: string, format: uuid, nullable: true, description: "selected spot for a spatial_mode=spots permit type" }
+        inventoryUnitId: { type: string, format: uuid, nullable: true, description: "the chosen unit for a spatial_mode=inventory permit type" }
         point: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point (point)" }
         mooringId: { type: string, format: uuid, nullable: true }
         vesselId: { type: string, format: uuid, nullable: true, description: "The applicant's chosen vessel (mooring permit type); sizes the swing circle + links the vessel." }
@@ -2867,7 +2897,7 @@ components:
         permitTypeId: { type: string, format: uuid }
         fieldValues: { type: object, additionalProperties: true, description: "the applicant's answers, keyed by field id" }
         hmFieldValues: { type: object, additionalProperties: true, description: "the harbormaster-assigned fields, keyed by field id" }
-        permitSpotId: { type: string, format: uuid }
+        inventoryUnitId: { type: string, format: uuid, description: "an inventory type: the chosen unit" }
         mooringId: { type: string, format: uuid, description: "a mooring type: an existing available mooring" }
         point: { type: object, additionalProperties: true, nullable: true, description: "a mooring type: a NEW mooring at this GeoJSON Point (placed on the map), validated like an application" }
         vesselId: { type: string, format: uuid, description: "one of the customer's saved vessels" }

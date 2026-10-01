@@ -42,7 +42,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		in.Kind = *b.Kind
 	}
 	in.PermitTypeID = (*uuid.UUID)(b.PermitTypeId)
-	in.PermitSpotID = (*uuid.UUID)(b.PermitSpotId)
+	in.InventoryUnitID = (*uuid.UUID)(b.InventoryUnitId)
 	in.VesselID = (*uuid.UUID)(b.VesselId)
 	if b.FieldValues != nil {
 		in.FieldValues = *b.FieldValues
@@ -98,10 +98,18 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	switch {
 	case errors.As(err, &inv):
 		return Apply422JSONResponse{Valid: false, Reasons: inv.Reasons}, nil
-	case errors.Is(err, applications.ErrMooringUnavailable), errors.Is(err, applications.ErrSpotUnavailable), errors.Is(err, applications.ErrSoldOut):
-		return Apply409Response{}, nil
-	case errors.Is(err, applications.ErrBadRequest), errors.Is(err, applications.ErrInvalidPermitType):
-		return Apply400Response{}, nil
+	case errors.Is(err, applications.ErrSpotUnavailable):
+		return Apply409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
+	case errors.Is(err, applications.ErrMooringUnavailable):
+		return Apply409JSONResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}, nil
+	case errors.Is(err, applications.ErrSoldOut):
+		return Apply409JSONResponse{Message: "This permit is sold out. It has no waitlist.", Field: fieldPtr("permitTypeId")}, nil
+	case errors.Is(err, applications.ErrUnitNotSold):
+		return Apply400JSONResponse{Message: "Choose an open spot that this permit sells.", Field: fieldPtr("inventoryUnitId")}, nil
+	case errors.Is(err, applications.ErrInvalidPermitType):
+		return Apply400JSONResponse{Message: "Choose an active permit type.", Field: fieldPtr("permitTypeId")}, nil
+	case errors.Is(err, applications.ErrBadRequest):
+		return Apply400JSONResponse{Message: "Check the application: a required detail is missing or not valid."}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -1095,9 +1103,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			Message: "The applicant's profile is missing something required before this permit can be approved. Open the application to fill it in, or grant conditionally.",
 		}, nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
-		return GrantApplication409JSONResponse{
-			Message: "That spot has just been taken by another permit. Open the application to choose another.",
-		}, nil
+		return GrantApplication409JSONResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrIllegalTransition):
 		return GrantApplication409JSONResponse{
 			Message: "This application can't be granted from its current status — it may have been decided already. Reload the queue.",
@@ -1107,3 +1113,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 	}
 	return GrantApplication204Response{}, nil
 }
+
+// spotTakenMessage is the one refusal for a unit that already holds an active permit. Apply,
+// grant and issue all return it with field inventoryUnitId.
+const spotTakenMessage = "That spot was just taken. Choose another."

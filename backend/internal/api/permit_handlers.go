@@ -37,7 +37,7 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 		CapacityTotal:            p.CapacityTotal,
 		WaitlistCount:            p.WaitlistCount,
 		Fields:                   make([]PermitField, 0, len(p.Fields)),
-		Spots:                    make([]PermitSpot, 0, len(p.Spots)),
+		InventoryNodeIds:         append([]openapi_types.UUID{}, p.InventoryNodeIDs...),
 	}
 	if p.AreaGeomJSON != "" {
 		m := geomToMap(p.AreaGeomJSON)
@@ -45,10 +45,6 @@ func permitTypeToAPI(p permits.PermitType) PermitType {
 	}
 	for _, f := range p.Fields {
 		out.Fields = append(out.Fields, permitFieldToAPI(f))
-	}
-	for _, sp := range p.Spots {
-		id := sp.ID
-		out.Spots = append(out.Spots, PermitSpot{Id: &id, Label: sp.Label, Geom: geomToMap(sp.GeomJSON)})
 	}
 	return out
 }
@@ -122,13 +118,13 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 	}
 	autoOffer := b.WaitlistAutoOffer != nil && *b.WaitlistAutoOffer
 
-	// Cross-field rules: when_full needs a real capacity; inventory needs spots; fixed
+	// Cross-field rules: when_full needs a real capacity; inventory needs the inventory mode; fixed
 	// needs a positive capacity.
 	if waitlistMode == "when_full" && capacityMode != "fixed" && capacityMode != "inventory" {
 		return permits.CreateInput{}, &inputError{Message: "“Only when full” needs a capacity — choose a fixed number or per-spot inventory.", Field: "capacityMode"}
 	}
-	if capacityMode == "inventory" && string(b.SpatialMode) != "spots" {
-		return permits.CreateInput{}, &inputError{Message: "Per-spot inventory only works with the “spots” spatial mode.", Field: "capacityMode"}
+	if capacityMode == "inventory" && string(b.SpatialMode) != permits.SpatialModeInventory {
+		return permits.CreateInput{}, &inputError{Message: "Per-spot inventory only works when the permit sells places from inventory.", Field: "capacityMode"}
 	}
 	if capacityMode == "fixed" && capacity < 1 {
 		return permits.CreateInput{}, &inputError{Message: "A fixed capacity must be at least 1.", Field: "capacity"}
@@ -215,15 +211,12 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 		}
 	}
 
-	spots := []permits.SpotInput{}
+	var nodeIDs []uuid.UUID
+	if b.InventoryNodeIds != nil {
+		nodeIDs = append([]uuid.UUID{}, *b.InventoryNodeIds...)
+	}
 	var area *string
 	switch string(b.SpatialMode) {
-	case "spots":
-		if b.Spots != nil {
-			for _, sp := range *b.Spots {
-				spots = append(spots, permits.SpotInput{Label: sp.Label, GeomJSON: marshalGeom(sp.Geom)})
-			}
-		}
 	case "area":
 		if b.AreaGeom == nil {
 			return permits.CreateInput{}, &inputError{Message: "Area mode needs a designated area drawn on the map.", Field: "areaGeom"}
@@ -246,7 +239,7 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 		ExpirationMode: expirationMode, ExpirationIntervalMonths: expirationIntervalMonths,
 		Renewable: renewable, RenewalGraceDays: renewalGraceDays,
 		RequiresVessel: requiresVessel, PricingMode: pricingMode, MinimumChargeCents: minimumCharge,
-		AreaGeomJSON: area, Fields: fields, Spots: spots,
+		AreaGeomJSON: area, Fields: fields, InventoryNodeIDs: nodeIDs,
 	}, nil
 }
 
@@ -266,7 +259,7 @@ func (s *Server) permitByID(ctx context.Context, tid, id uuid.UUID) (PermitType,
 // ---- handlers ----
 
 // ListApplyPermitTypes is the public boater Apply read: active permit types with their
-// fields and only the currently-available spots. Tenant-scoped (404 in platform context),
+// fields and, for inventory types, the tree they sell. Tenant-scoped (404 in platform context),
 // auth optional.
 func (s *Server) ListApplyPermitTypes(ctx context.Context, _ ListApplyPermitTypesRequestObject) (ListApplyPermitTypesResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
@@ -321,17 +314,9 @@ func applyPermitTypeToAPI(p permits.ApplyPermitType) ApplyPermitType {
 	for _, f := range p.Fields {
 		out.Fields = append(out.Fields, permitFieldToAPI(f))
 	}
-	for _, sp := range p.Spots {
-		spot := struct {
-			Geom  *map[string]interface{} `json:"geom,omitempty"`
-			Id    openapi_types.UUID      `json:"id"`
-			Label string                  `json:"label"`
-		}{Id: sp.ID, Label: sp.Label}
-		if sp.GeomJSON != "" {
-			g := geomToMap(sp.GeomJSON)
-			spot.Geom = &g
-		}
-		out.Spots = append(out.Spots, spot)
+	if p.Inventory != nil {
+		// Task 3 of the inventory slice maps the real tree here. Until then it is empty.
+		out.Inventory = &AvailableInventoryTree{TraitDefs: []InventoryTraitDef{}, Nodes: []InventoryNode{}}
 	}
 	return out
 }
@@ -402,6 +387,16 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 			Message: "That GL code isn't in this municipality's registry.",
 			Field:   fieldPtr("glCode"),
 		}, nil
+	case errors.Is(err, permits.ErrInventoryRequired):
+		return CreatePermitType400JSONResponse{
+			Message: "Choose at least one place from inventory that this permit sells.",
+			Field:   fieldPtr("inventoryNodeIds"),
+		}, nil
+	case errors.Is(err, permits.ErrInventoryNodeUnknown):
+		return CreatePermitType400JSONResponse{
+			Message: "One of the chosen places is not in this municipality's inventory.",
+			Field:   fieldPtr("inventoryNodeIds"),
+		}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return CreatePermitType409Response{}, nil
 	case err != nil:
@@ -424,7 +419,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		return UpdatePermitType400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
 	}
 	// The builder always sends the full permit type, so update every field + replace
-	// the field/spot sets (core columns still go through COALESCE in the query).
+	// the field set (core columns still go through COALESCE in the query).
 	name, desc, gl, price := in.Name, in.Description, in.GLCodeID, in.PriceCents
 	active, bp, sm := in.Active, in.BillingPeriod, in.SpatialMode
 	waitlistFee := in.WaitlistFeeCents
@@ -436,7 +431,13 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	// columns untouched and the type stayed flat. The built-in mooring type is only ever
 	// edited, never created, so a mooring permit could never be priced per foot at all.
 	requiresVessel, pricingMode, minimumCharge := in.RequiresVessel, in.PricingMode, in.MinimumChargeCents
-	fields, spots := in.Fields, in.Spots
+	fields := in.Fields
+	// Inventory links: replaced when the body names them, else left unchanged.
+	var nodeIDs *[]uuid.UUID
+	if req.Body.InventoryNodeIds != nil {
+		ids := in.InventoryNodeIDs
+		nodeIDs = &ids
+	}
 	// Carry the slug through only when the client sent one — omitting it leaves the slug
 	// unchanged (a rename without a slug keeps the existing slug).
 	var slug *string
@@ -449,7 +450,7 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		RequiresVessel: &requiresVessel, PricingMode: &pricingMode, MinimumChargeCents: &minimumCharge,
-		Fields: &fields, Spots: &spots,
+		Fields: &fields, InventoryNodeIDs: nodeIDs,
 	})
 	switch {
 	case errors.Is(err, permits.ErrInvalidSlug):
@@ -461,6 +462,16 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		return UpdatePermitType400JSONResponse{
 			Message: "That GL code isn't in this municipality's registry.",
 			Field:   fieldPtr("glCode"),
+		}, nil
+	case errors.Is(err, permits.ErrInventoryRequired):
+		return UpdatePermitType400JSONResponse{
+			Message: "Choose at least one place from inventory that this permit sells.",
+			Field:   fieldPtr("inventoryNodeIds"),
+		}, nil
+	case errors.Is(err, permits.ErrInventoryNodeUnknown):
+		return UpdatePermitType400JSONResponse{
+			Message: "One of the chosen places is not in this municipality's inventory.",
+			Field:   fieldPtr("inventoryNodeIds"),
 		}, nil
 	case errors.Is(err, permits.ErrDuplicateSlug):
 		return UpdatePermitType409Response{}, nil

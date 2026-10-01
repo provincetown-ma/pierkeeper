@@ -30,20 +30,20 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		return IssuePermit400JSONResponse(ErrorResponse{Message: "Choose a customer, or enter the new customer's email.", Field: fieldPtr("email")}), nil
 	}
 	in := applications.IssueInput{
-		CustomerUserID: b.CustomerUserId,
-		Email:          deref(b.Email),
-		Name:           deref(b.Name),
-		Phone:          deref(b.Phone),
-		PermitTypeID:   b.PermitTypeId,
-		PermitSpotID:   b.PermitSpotId,
-		MooringID:      b.MooringId,
-		VesselID:       b.VesselId,
-		VesselName:     deref(b.VesselName),
-		VesselType:     deref(b.VesselType),
-		VesselLoaFt:    f64(b.VesselLoaFt),
-		PermitNumber:   b.PermitNumber,
-		Payment:        string(b.Payment),
-		Reference:      deref(b.Reference),
+		CustomerUserID:  b.CustomerUserId,
+		Email:           deref(b.Email),
+		Name:            deref(b.Name),
+		Phone:           deref(b.Phone),
+		PermitTypeID:    b.PermitTypeId,
+		InventoryUnitID: b.InventoryUnitId,
+		MooringID:       b.MooringId,
+		VesselID:        b.VesselId,
+		VesselName:      deref(b.VesselName),
+		VesselType:      deref(b.VesselType),
+		VesselLoaFt:     f64(b.VesselLoaFt),
+		PermitNumber:    b.PermitNumber,
+		Payment:         string(b.Payment),
+		Reference:       deref(b.Reference),
 	}
 	if b.FieldValues != nil {
 		in.FieldValues = *b.FieldValues
@@ -78,7 +78,9 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 	case errors.Is(err, applications.ErrSoldOut):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "This permit type is full. Revoke a permit or raise its capacity first.", Field: fieldPtr("permitTypeId")}), nil
 	case errors.Is(err, applications.ErrSpotUnavailable):
-		return IssuePermit409JSONResponse(ErrorResponse{Message: "That spot is taken. Choose another.", Field: fieldPtr("permitSpotId")}), nil
+		return IssuePermit409JSONResponse(ErrorResponse{Message: spotTakenMessage, Field: fieldPtr("inventoryUnitId")}), nil
+	case errors.Is(err, applications.ErrUnitNotSold):
+		return IssuePermit400JSONResponse(ErrorResponse{Message: "Choose an open spot that this permit sells.", Field: fieldPtr("inventoryUnitId")}), nil
 	case errors.Is(err, applications.ErrMooringUnavailable):
 		return IssuePermit409JSONResponse(ErrorResponse{Message: "That mooring is no longer available. Choose another.", Field: fieldPtr("mooringId")}), nil
 	case errors.As(err, &placement):

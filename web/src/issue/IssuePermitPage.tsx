@@ -138,7 +138,7 @@ export default function IssuePermitPage() {
       if (name.trim()) body.name = name.trim();
       if (phone.trim()) body.phone = phone.trim();
     }
-    if (sel.permitSpotId) body.permitSpotId = sel.permitSpotId;
+    if (sel.inventoryUnitId) body.inventoryUnitId = sel.inventoryUnitId;
     if (sel.mooringId) body.mooringId = sel.mooringId;
     if (sel.point) body.point = sel.point;
     if (sel.vesselId) body.vesselId = sel.vesselId;

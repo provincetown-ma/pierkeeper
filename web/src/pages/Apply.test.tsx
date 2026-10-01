@@ -23,7 +23,7 @@ const kayak = {
     { id: "f1", label: "Rack side", type: "text", requirement: "required_to_submit" },
     { id: "hm1", label: "Sticker color", type: "select", requirement: "required_to_submit", options: ["red"], hmAssigned: true },
   ],
-  spots: [],
+  inventory: null,
 };
 const dock = { ...kayak, id: "t2", name: "Dock space", slug: "dock-space", state: "waitlist", fields: [] };
 const closed = { ...kayak, id: "t3", name: "Dinghy dock", slug: "dinghy-dock", state: "closed", soldOut: true, fields: [] };

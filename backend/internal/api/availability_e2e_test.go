@@ -12,9 +12,6 @@ import (
 func TestAvailabilityE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -28,9 +25,6 @@ func TestAvailabilityE2E(t *testing.T) {
 	type permitType struct {
 		ID     string  `json:"id"`
 		Fields []field `json:"fields"`
-		Spots  []struct {
-			ID string `json:"id"`
-		} `json:"spots"`
 	}
 
 	mkNoneType := func(name, gl, waitlistMode, capacityMode string, capacity int) permitType {
@@ -87,24 +81,22 @@ func TestAvailabilityE2E(t *testing.T) {
 	// fixedOpen: grant 1 of 3 so it's open with available=2.
 	grant(applyNone(fixedOpen), "FXO-1")
 
-	// An inventory spots type: 2 spots, none granted (open), when_full policy.
+	// An inventory type: 2 units, none granted (open), when_full policy.
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Avail inventory", 2)
 	var spotsType permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Avail inventory", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9005-INV"), "active", true,
-		"billingPeriod", "seasonal", "spatialMode", "spots",
+		"billingPeriod", "seasonal", "spatialMode", "inventory",
 		"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
-		"spots", []any{
-			obj("label", "Slot 1", "geom", point(-70.181, 42.052)),
-			obj("label", "Slot 2", "geom", point(-70.182, 42.052)),
-		},
+		"inventoryNodeIds", []string{root.String()},
 	)), &spotsType)
-	if spotsType.ID == "" || len(spotsType.Spots) != 2 {
+	if spotsType.ID == "" {
 		t.Fatalf("inventory type create: %+v", spotsType)
 	}
-	// Grant one of the two spots → sold=1, total=2, open, available=1.
+	// Grant one of the two units → sold=1, total=2, open, available=1.
 	{
 		var res struct{ Id string }
-		decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "permitSpotId", spotsType.Spots[0].ID)), &res)
+		decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", units[0].String())), &res)
 		grant(res.Id, "INV-1")
 	}
 
@@ -145,7 +137,7 @@ func TestAvailabilityE2E(t *testing.T) {
 		if g := byID[unlimited.ID]; g.State != "open" || g.SoldOut || g.Available != nil {
 			t.Fatalf("unlimited type: %+v (want state=open soldOut=false available=null)", g)
 		}
-		// inventory (2 spots, 1 taken), when_full → open, available=1.
+		// inventory (2 units, 1 taken), when_full → open, available=1.
 		if g := byID[spotsType.ID]; g.State != "open" || g.SoldOut || g.Available == nil || *g.Available != 1 {
 			t.Fatalf("inventory type: %+v (want state=open soldOut=false available=1)", g)
 		}
@@ -178,7 +170,7 @@ func TestAvailabilityE2E(t *testing.T) {
 		if g := byID[unlimited.ID]; g.CapacityTotal != nil || g.Sold != 0 {
 			t.Fatalf("unlimited admin: %+v (want capacityTotal=null sold=0)", g)
 		}
-		// inventory: 2 spots, 1 taken → sold=1, capacityTotal=2.
+		// inventory: 2 units, 1 taken → sold=1, capacityTotal=2.
 		if g := byID[spotsType.ID]; g.Sold != 1 || g.CapacityTotal == nil || *g.CapacityTotal != 2 {
 			t.Fatalf("inventory admin: %+v (want sold=1 capacityTotal=2)", g)
 		}

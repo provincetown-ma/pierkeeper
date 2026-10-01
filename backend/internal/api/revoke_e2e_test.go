@@ -13,9 +13,6 @@ func TestRevokePermitE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
 	ctx := context.Background()
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -29,9 +26,6 @@ func TestRevokePermitE2E(t *testing.T) {
 	type permitType struct {
 		ID     string  `json:"id"`
 		Fields []field `json:"fields"`
-		Spots  []struct {
-			ID string `json:"id"`
-		} `json:"spots"`
 	}
 
 	user := e.client(t, ptown)
@@ -245,31 +239,29 @@ func TestRevokePermitE2E(t *testing.T) {
 
 	// --- granting a waitlisted spots-application with no chosen spot auto-assigns a spot. ---
 	t.Run("grant_waitlisted_spots_auto_assign", func(t *testing.T) {
+		root, units := seedInventory(t, e.superPool, e.tenantID, "Rack auto", 2)
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
 			"name", "Rack auto", "priceCents", 0, "glCodeId", glCodeID(t, admin, "9003-RACK"), "active", true,
-			"billingPeriod", "seasonal", "spatialMode", "spots",
+			"billingPeriod", "seasonal", "spatialMode", "inventory",
 			"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
-			"spots", []any{
-				obj("label", "Slot 1", "geom", point(-70.181, 42.052)),
-				obj("label", "Slot 2", "geom", point(-70.182, 42.052)),
-			},
+			"inventoryNodeIds", []string{root.String()},
 		)), &spotsType)
-		if spotsType.ID == "" || len(spotsType.Spots) != 2 {
+		if spotsType.ID == "" {
 			t.Fatalf("spots type create: %+v", spotsType)
 		}
 
 		applySpot := func(spotID string) string {
 			var res struct{ Id string }
-			decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "permitSpotId", spotID)), &res)
+			decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", spotID)), &res)
 			if res.Id == "" || dbStatus(res.Id) != "submitted" {
 				t.Fatalf("spot apply: %+v", res)
 			}
 			return res.Id
 		}
 		// Take both spots.
-		for i, sp := range spotsType.Spots {
-			id := applySpot(sp.ID)
+		for i, u := range units {
+			id := applySpot(u.String())
 			grant(id, "RACK-"+string(rune('A'+i)))
 		}
 
@@ -283,7 +275,7 @@ func TestRevokePermitE2E(t *testing.T) {
 		// Free a spot by revoking one of the two granted permits.
 		var freedPermitID, freedSpotID string
 		if err := e.superPool.QueryRow(ctx,
-			`SELECT id::text, permit_spot_id::text FROM permits WHERE permit_type_id=$1 AND status='active' ORDER BY created_at LIMIT 1`,
+			`SELECT id::text, inventory_unit_id::text FROM permits WHERE permit_type_id=$1 AND status='active' ORDER BY created_at LIMIT 1`,
 			spotsType.ID).Scan(&freedPermitID, &freedSpotID); err != nil {
 			t.Fatalf("query a granted spots permit: %v", err)
 		}
@@ -305,11 +297,11 @@ func TestRevokePermitE2E(t *testing.T) {
 		// The granted permit has a non-null spot — the freed one was auto-assigned.
 		var assignedSpot string
 		if err := e.superPool.QueryRow(ctx,
-			`SELECT permit_spot_id::text FROM permits WHERE application_id=$1`, wl.Id).Scan(&assignedSpot); err != nil {
+			`SELECT inventory_unit_id::text FROM permits WHERE application_id=$1`, wl.Id).Scan(&assignedSpot); err != nil {
 			t.Fatalf("query auto-assigned spot: %v", err)
 		}
 		if assignedSpot == "" {
-			t.Fatalf("granted waitlisted spots app has no permit_spot_id")
+			t.Fatalf("granted waitlisted spots app has no inventory_unit_id")
 		}
 		if assignedSpot != freedSpotID {
 			t.Fatalf("auto-assigned spot %q != freed spot %q", assignedSpot, freedSpotID)

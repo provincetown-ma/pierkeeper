@@ -20,7 +20,7 @@ const kayak = {
   requiresVessel: false,
   pricingMode: "flat",
   fields: [],
-  spots: [],
+  inventory: null,
 };
 
 beforeEach(() => {

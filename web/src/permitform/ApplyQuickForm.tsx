@@ -81,7 +81,7 @@ export function ApplyQuickForm({
 
     const sel = c.selection();
     const body: components["schemas"]["ApplyRequest"] = { permitTypeId: sel.permitTypeId, fieldValues: sel.fieldValues };
-    if (sel.permitSpotId) body.permitSpotId = sel.permitSpotId;
+    if (sel.inventoryUnitId) body.inventoryUnitId = sel.inventoryUnitId;
     if (t.spatialMode === "mooring") {
       if (sel.mooringId) {
         body.kind = "claim_existing";

@@ -70,7 +70,7 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
 				Conditional: r.Conditional,
 			},
 			PriceCents:       int(r.PriceCents),
@@ -108,7 +108,7 @@ func (s *Service) ListMyPermits(ctx context.Context, tenantID, userID uuid.UUID)
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
 				Conditional: r.Conditional,
 			})
 		}
@@ -133,7 +133,7 @@ func (s *Service) ListTenantPermits(ctx context.Context, tenantID uuid.UUID, hol
 				PermitNumber: r.PermitNumber, Status: r.Status,
 				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
 				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.PermitSpotLabel), MooringID: pgUUIDToStr(r.MooringID),
+				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
 				Conditional:  r.Conditional,
 				HolderUserID: r.HolderUserID, HolderEmail: email, HolderName: r.HolderName,
 				ApplicationID: pgUUIDPtr(r.ApplicationID),

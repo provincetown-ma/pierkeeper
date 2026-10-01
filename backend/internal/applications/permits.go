@@ -92,14 +92,14 @@ func pgDate(t time.Time) pgtype.Date {
 // HM's grant decision (opts) and is the same number snapshotted onto the mooring (if any).
 // mooringID is non-nil for spatial_mode='mooring'. spotID is the permit_spot to occupy for
 // spatial_mode='spots'; nil → fall back to the application's own permit_spot_id (the spot it
-// picked at submit). A waitlisted spots-application with no chosen spot is auto-assigned an
-// available spot at grant, passed here as spotID. conditional marks the permit as granted
+// picked at submit). A waitlisted inventory application with no chosen unit is auto-assigned
+// an open unit at grant, passed here as unitID. conditional marks the permit as granted
 // while the holder's required applicant profile was incomplete (it auto-clears on completion).
 // fieldValues holds the merged jsonb (applicant values + the HM-assigned values filled at
 // grant) to stamp onto the granted permit's field_values. expirationMode +
 // expirationIntervalMonths (with billingPeriod) drive the computed expiry (period_end) via
 // permitExpiry — the default 'billing_period' reproduces the legacy addPeriod behavior.
-func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, expirationMode string, expirationIntervalMonths int, permitNumber string, mooringID, spotID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
+func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID, app gen.GetApplicationForAdminRow, billingPeriod, expirationMode string, expirationIntervalMonths int, permitNumber string, mooringID, unitID *uuid.UUID, conditional bool, fieldValues []byte) (uuid.UUID, error) {
 	today := time.Now().UTC()
 	start := pgDate(today)
 	end := pgtype.Date{} // NULL unless the policy defines an expiry
@@ -107,29 +107,34 @@ func (s *Service) grantPermit(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		end = pgDate(e)
 	}
 
-	// Default the occupied spot to the application's own choice; an auto-assigned spot
-	// (spotID) overrides it on the waitlist-grant path.
-	permitSpot := app.PermitSpotID
-	if spotID != nil {
-		permitSpot = pgUUID(spotID)
+	// Default the occupied unit to the application's own choice; an auto-assigned unit
+	// (unitID) overrides it on the waitlist-grant path.
+	unit := app.InventoryUnitID
+	if unitID != nil {
+		unit = pgUUID(unitID)
 	}
 
 	id, err := q.CreatePermit(ctx, gen.CreatePermitParams{
-		TenantID:      tid,
-		PermitTypeID:  app.PermitTypeID,
-		ApplicationID: pgtype.UUID{Bytes: app.ID, Valid: true},
-		HolderUserID:  app.UserID,
-		PermitNumber:  permitNumber,
-		Status:        "active",
-		PeriodStart:   start,
-		PeriodEnd:     end,
-		FieldValues:   fieldValues,
-		MooringID:     pgUUID(mooringID),
-		PermitSpotID:  permitSpot,
-		Conditional:   conditional,
+		TenantID:        tid,
+		PermitTypeID:    app.PermitTypeID,
+		ApplicationID:   pgtype.UUID{Bytes: app.ID, Valid: true},
+		HolderUserID:    app.UserID,
+		PermitNumber:    permitNumber,
+		Status:          "active",
+		PeriodStart:     start,
+		PeriodEnd:       end,
+		FieldValues:     fieldValues,
+		MooringID:       pgUUID(mooringID),
+		InventoryUnitID: unit,
+		Conditional:     conditional,
 	})
 	// The per-tenant partial unique index on a non-blank permit_number (migration 0058) rejects
 	// a duplicate number → surface a clean 409 rather than a raw 500.
+	// The unique index permits_active_unit_key allows one active permit per unit: a race
+	// that passed the in-tx check still loses here → the same 409 as the check.
+	if err != nil && pgerr.IsConstraint(err, "permits_active_unit_key") {
+		return uuid.Nil, ErrSpotUnavailable
+	}
 	if err != nil && pgerr.IsUniqueViolation(err) {
 		return uuid.Nil, ErrPermitNumberTaken
 	}

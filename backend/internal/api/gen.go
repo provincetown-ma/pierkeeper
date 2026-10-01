@@ -649,6 +649,66 @@ func (e IngestJobStatus) Valid() bool {
 	}
 }
 
+// Defines values for InventoryNodeKind.
+const (
+	Group InventoryNodeKind = "group"
+	Unit  InventoryNodeKind = "unit"
+)
+
+// Valid indicates whether the value is a known member of the InventoryNodeKind enum.
+func (e InventoryNodeKind) Valid() bool {
+	switch e {
+	case Group:
+		return true
+	case Unit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryNodeStatus.
+const (
+	InventoryNodeStatusOpen  InventoryNodeStatus = "open"
+	InventoryNodeStatusTaken InventoryNodeStatus = "taken"
+)
+
+// Valid indicates whether the value is a known member of the InventoryNodeStatus enum.
+func (e InventoryNodeStatus) Valid() bool {
+	switch e {
+	case InventoryNodeStatusOpen:
+		return true
+	case InventoryNodeStatusTaken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryTraitDefFieldType.
+const (
+	InventoryTraitDefFieldTypeBoolean InventoryTraitDefFieldType = "boolean"
+	InventoryTraitDefFieldTypeNumber  InventoryTraitDefFieldType = "number"
+	InventoryTraitDefFieldTypeSelect  InventoryTraitDefFieldType = "select"
+	InventoryTraitDefFieldTypeText    InventoryTraitDefFieldType = "text"
+)
+
+// Valid indicates whether the value is a known member of the InventoryTraitDefFieldType enum.
+func (e InventoryTraitDefFieldType) Valid() bool {
+	switch e {
+	case InventoryTraitDefFieldTypeBoolean:
+		return true
+	case InventoryTraitDefFieldTypeNumber:
+		return true
+	case InventoryTraitDefFieldTypeSelect:
+		return true
+	case InventoryTraitDefFieldTypeText:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvoiceStatus.
 const (
 	InvoiceStatusOpen     InvoiceStatus = "open"
@@ -1065,10 +1125,10 @@ func (e PermitTypePricingMode) Valid() bool {
 
 // Defines values for PermitTypeSpatialMode.
 const (
-	PermitTypeSpatialModeArea    PermitTypeSpatialMode = "area"
-	PermitTypeSpatialModeMooring PermitTypeSpatialMode = "mooring"
-	PermitTypeSpatialModeNone    PermitTypeSpatialMode = "none"
-	PermitTypeSpatialModeSpots   PermitTypeSpatialMode = "spots"
+	PermitTypeSpatialModeArea      PermitTypeSpatialMode = "area"
+	PermitTypeSpatialModeInventory PermitTypeSpatialMode = "inventory"
+	PermitTypeSpatialModeMooring   PermitTypeSpatialMode = "mooring"
+	PermitTypeSpatialModeNone      PermitTypeSpatialMode = "none"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeSpatialMode enum.
@@ -1076,11 +1136,11 @@ func (e PermitTypeSpatialMode) Valid() bool {
 	switch e {
 	case PermitTypeSpatialModeArea:
 		return true
+	case PermitTypeSpatialModeInventory:
+		return true
 	case PermitTypeSpatialModeMooring:
 		return true
 	case PermitTypeSpatialModeNone:
-		return true
-	case PermitTypeSpatialModeSpots:
 		return true
 	default:
 		return false
@@ -1140,19 +1200,19 @@ func (e PermitTypeInputBillingPeriod) Valid() bool {
 
 // Defines values for PermitTypeInputCapacityMode.
 const (
-	Fixed     PermitTypeInputCapacityMode = "fixed"
-	Inventory PermitTypeInputCapacityMode = "inventory"
-	Unlimited PermitTypeInputCapacityMode = "unlimited"
+	PermitTypeInputCapacityModeFixed     PermitTypeInputCapacityMode = "fixed"
+	PermitTypeInputCapacityModeInventory PermitTypeInputCapacityMode = "inventory"
+	PermitTypeInputCapacityModeUnlimited PermitTypeInputCapacityMode = "unlimited"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputCapacityMode enum.
 func (e PermitTypeInputCapacityMode) Valid() bool {
 	switch e {
-	case Fixed:
+	case PermitTypeInputCapacityModeFixed:
 		return true
-	case Inventory:
+	case PermitTypeInputCapacityModeInventory:
 		return true
-	case Unlimited:
+	case PermitTypeInputCapacityModeUnlimited:
 		return true
 	default:
 		return false
@@ -1203,10 +1263,10 @@ func (e PermitTypeInputPricingMode) Valid() bool {
 
 // Defines values for PermitTypeInputSpatialMode.
 const (
-	PermitTypeInputSpatialModeArea    PermitTypeInputSpatialMode = "area"
-	PermitTypeInputSpatialModeMooring PermitTypeInputSpatialMode = "mooring"
-	PermitTypeInputSpatialModeNone    PermitTypeInputSpatialMode = "none"
-	PermitTypeInputSpatialModeSpots   PermitTypeInputSpatialMode = "spots"
+	PermitTypeInputSpatialModeArea      PermitTypeInputSpatialMode = "area"
+	PermitTypeInputSpatialModeInventory PermitTypeInputSpatialMode = "inventory"
+	PermitTypeInputSpatialModeMooring   PermitTypeInputSpatialMode = "mooring"
+	PermitTypeInputSpatialModeNone      PermitTypeInputSpatialMode = "none"
 )
 
 // Valid indicates whether the value is a known member of the PermitTypeInputSpatialMode enum.
@@ -1214,11 +1274,11 @@ func (e PermitTypeInputSpatialMode) Valid() bool {
 	switch e {
 	case PermitTypeInputSpatialModeArea:
 		return true
+	case PermitTypeInputSpatialModeInventory:
+		return true
 	case PermitTypeInputSpatialModeMooring:
 		return true
 	case PermitTypeInputSpatialModeNone:
-		return true
-	case PermitTypeInputSpatialModeSpots:
 		return true
 	default:
 		return false
@@ -1596,28 +1656,28 @@ func (e VesselTypeFieldInputShow) Valid() bool {
 
 // Defines values for VesselTypeFieldInputType.
 const (
-	VesselTypeFieldInputTypeBoolean  VesselTypeFieldInputType = "boolean"
-	VesselTypeFieldInputTypeDate     VesselTypeFieldInputType = "date"
-	VesselTypeFieldInputTypeDocument VesselTypeFieldInputType = "document"
-	VesselTypeFieldInputTypeNumber   VesselTypeFieldInputType = "number"
-	VesselTypeFieldInputTypeSelect   VesselTypeFieldInputType = "select"
-	VesselTypeFieldInputTypeText     VesselTypeFieldInputType = "text"
+	Boolean  VesselTypeFieldInputType = "boolean"
+	Date     VesselTypeFieldInputType = "date"
+	Document VesselTypeFieldInputType = "document"
+	Number   VesselTypeFieldInputType = "number"
+	Select   VesselTypeFieldInputType = "select"
+	Text     VesselTypeFieldInputType = "text"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeFieldInputType enum.
 func (e VesselTypeFieldInputType) Valid() bool {
 	switch e {
-	case VesselTypeFieldInputTypeBoolean:
+	case Boolean:
 		return true
-	case VesselTypeFieldInputTypeDate:
+	case Date:
 		return true
-	case VesselTypeFieldInputTypeDocument:
+	case Document:
 		return true
-	case VesselTypeFieldInputTypeNumber:
+	case Number:
 		return true
-	case VesselTypeFieldInputTypeSelect:
+	case Select:
 		return true
-	case VesselTypeFieldInputTypeText:
+	case Text:
 		return true
 	default:
 		return false
@@ -1647,19 +1707,19 @@ func (e VesselTypeInputInsuranceRequired) Valid() bool {
 
 // Defines values for VesselTypeInputInsuranceShow.
 const (
-	VesselTypeInputInsuranceShowAlways     VesselTypeInputInsuranceShow = "always"
-	VesselTypeInputInsuranceShowCommercial VesselTypeInputInsuranceShow = "commercial"
-	VesselTypeInputInsuranceShowNever      VesselTypeInputInsuranceShow = "never"
+	Always     VesselTypeInputInsuranceShow = "always"
+	Commercial VesselTypeInputInsuranceShow = "commercial"
+	Never      VesselTypeInputInsuranceShow = "never"
 )
 
 // Valid indicates whether the value is a known member of the VesselTypeInputInsuranceShow enum.
 func (e VesselTypeInputInsuranceShow) Valid() bool {
 	switch e {
-	case VesselTypeInputInsuranceShowAlways:
+	case Always:
 		return true
-	case VesselTypeInputInsuranceShowCommercial:
+	case Commercial:
 		return true
-	case VesselTypeInputInsuranceShowNever:
+	case Never:
 		return true
 	default:
 		return false
@@ -1668,22 +1728,22 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 
 // Defines values for ListInvoicesParamsStatus.
 const (
-	Open     ListInvoicesParamsStatus = "open"
-	Paid     ListInvoicesParamsStatus = "paid"
-	Refunded ListInvoicesParamsStatus = "refunded"
-	Void     ListInvoicesParamsStatus = "void"
+	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
+	ListInvoicesParamsStatusPaid     ListInvoicesParamsStatus = "paid"
+	ListInvoicesParamsStatusRefunded ListInvoicesParamsStatus = "refunded"
+	ListInvoicesParamsStatusVoid     ListInvoicesParamsStatus = "void"
 )
 
 // Valid indicates whether the value is a known member of the ListInvoicesParamsStatus enum.
 func (e ListInvoicesParamsStatus) Valid() bool {
 	switch e {
-	case Open:
+	case ListInvoicesParamsStatusOpen:
 		return true
-	case Paid:
+	case ListInvoicesParamsStatusPaid:
 		return true
-	case Refunded:
+	case ListInvoicesParamsStatusRefunded:
 		return true
-	case Void:
+	case ListInvoicesParamsStatusVoid:
 		return true
 	default:
 		return false
@@ -1984,7 +2044,7 @@ type ApplicationMessage struct {
 	Id        *openapi_types.UUID `json:"id,omitempty"`
 }
 
-// ApplyPermitType A permit type as the boater Apply page sees it — fields + only the available spots, plus live availability.
+// ApplyPermitType A permit type as the boater Apply page sees it — fields, the inventory it sells, plus live availability.
 type ApplyPermitType struct {
 	// Available remaining capacity (>= 0); null when capacityMode=unlimited (unbounded)
 	Available     *int   `json:"available,omitempty"`
@@ -1995,6 +2055,9 @@ type ApplyPermitType struct {
 	Description  *string                     `json:"description,omitempty"`
 	Fields       []PermitField               `json:"fields"`
 	Id           openapi_types.UUID          `json:"id"`
+
+	// Inventory spatialMode=inventory only: the tree this type sells
+	Inventory *AvailableInventoryTree `json:"inventory,omitempty"`
 
 	// MinimumChargeCents floor for per_foot pricing; 0 = no floor
 	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
@@ -2013,14 +2076,6 @@ type ApplyPermitType struct {
 	// SoldOut true iff at capacity (sold = active permits only)
 	SoldOut     bool   `json:"soldOut"`
 	SpatialMode string `json:"spatialMode"`
-
-	// Spots AVAILABLE spots only (no active permit)
-	Spots []struct {
-		// Geom where the spot is (GeoJSON Point), for a map
-		Geom  *map[string]interface{} `json:"geom,omitempty"`
-		Id    openapi_types.UUID      `json:"id"`
-		Label string                  `json:"label"`
-	} `json:"spots"`
 
 	// State open = accepting applications; waitlist = joins the waitlist; closed = full with no waitlist
 	State ApplyPermitTypeState `json:"state"`
@@ -2051,13 +2106,13 @@ type ApplyRequest struct {
 	// FieldValues values for the permit type's custom fields, keyed by field id
 	FieldValues *map[string]interface{} `json:"fieldValues,omitempty"`
 
+	// InventoryUnitId the chosen unit for a spatial_mode=inventory permit type
+	InventoryUnitId *openapi_types.UUID `json:"inventoryUnitId,omitempty"`
+
 	// Kind point | claim_existing (mooring permit type only)
 	Kind      *string             `json:"kind,omitempty"`
 	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
 	Note      *string             `json:"note,omitempty"`
-
-	// PermitSpotId selected spot for a spatial_mode=spots permit type
-	PermitSpotId *openapi_types.UUID `json:"permitSpotId,omitempty"`
 
 	// PermitTypeId the permit type to apply for; omit for the built-in Mooring type (back-compat)
 	PermitTypeId *openapi_types.UUID `json:"permitTypeId,omitempty"`
@@ -2169,6 +2224,12 @@ type AudienceRecipient struct {
 type AudienceRequest struct {
 	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
+}
+
+// AvailableInventoryTree The inventory tree a permit type sells, with its trait schema.
+type AvailableInventoryTree struct {
+	Nodes     []InventoryNode     `json:"nodes"`
+	TraitDefs []InventoryTraitDef `json:"traitDefs"`
 }
 
 // Broadcast defines model for Broadcast.
@@ -2755,6 +2816,61 @@ type InsurancePolicyInput struct {
 	Provider      *string `json:"provider,omitempty"`
 }
 
+// InventoryHolder Who holds the permit on a unit. Admin reads only.
+type InventoryHolder struct {
+	Name         string              `json:"name"`
+	PeriodEnd    *openapi_types.Date `json:"periodEnd,omitempty"`
+	PermitId     openapi_types.UUID  `json:"permitId"`
+	PermitNumber string              `json:"permitNumber"`
+}
+
+// InventoryNode A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
+type InventoryNode struct {
+	Active bool `json:"active"`
+
+	// Geom GeoJSON geometry (a point or a polygon)
+	Geom   *map[string]interface{} `json:"geom,omitempty"`
+	Holder *InventoryHolder        `json:"holder,omitempty"`
+	Id     openapi_types.UUID      `json:"id"`
+	Kind   InventoryNodeKind       `json:"kind"`
+
+	// MarkerPoint [lng, lat] where a map draws this node's marker
+	MarkerPoint *[]float32 `json:"markerPoint,omitempty"`
+	Name        string     `json:"name"`
+
+	// OpenCount open units at or under this node
+	OpenCount int                 `json:"openCount"`
+	ParentId  *openapi_types.UUID `json:"parentId,omitempty"`
+	Position  int                 `json:"position"`
+	RootId    openapi_types.UUID  `json:"rootId"`
+
+	// Status units only: open = no active permit
+	Status *InventoryNodeStatus `json:"status,omitempty"`
+
+	// TotalCount active units at or under this node
+	TotalCount int                    `json:"totalCount"`
+	Traits     map[string]interface{} `json:"traits"`
+}
+
+// InventoryNodeKind defines model for InventoryNode.Kind.
+type InventoryNodeKind string
+
+// InventoryNodeStatus units only: open = no active permit
+type InventoryNodeStatus string
+
+// InventoryTraitDef One trait (a typed property) that the units under an inventory root carry.
+type InventoryTraitDef struct {
+	FieldType InventoryTraitDefFieldType `json:"fieldType"`
+	Key       string                     `json:"key"`
+	Label     string                     `json:"label"`
+	Options   []string                   `json:"options"`
+	Position  int                        `json:"position"`
+	RootId    openapi_types.UUID         `json:"rootId"`
+}
+
+// InventoryTraitDefFieldType defines model for InventoryTraitDef.FieldType.
+type InventoryTraitDefFieldType string
+
 // Invoice defines model for Invoice.
 type Invoice struct {
 	// BalanceCents sum of owed lines
@@ -2880,7 +2996,10 @@ type IssueRequest struct {
 
 	// HmFieldValues the harbormaster-assigned fields, keyed by field id
 	HmFieldValues *map[string]interface{} `json:"hmFieldValues,omitempty"`
-	Method        *IssueRequestMethod     `json:"method,omitempty"`
+
+	// InventoryUnitId an inventory type: the chosen unit
+	InventoryUnitId *openapi_types.UUID `json:"inventoryUnitId,omitempty"`
+	Method          *IssueRequestMethod `json:"method,omitempty"`
 
 	// MooringId a mooring type: an existing available mooring
 	MooringId *openapi_types.UUID `json:"mooringId,omitempty"`
@@ -2889,7 +3008,6 @@ type IssueRequest struct {
 	// Payment paid = recorded now (method + reference); invoice = emailed to pay later; waive = no charge
 	Payment      IssueRequestPayment `json:"payment"`
 	PermitNumber string              `json:"permitNumber"`
-	PermitSpotId *openapi_types.UUID `json:"permitSpotId,omitempty"`
 	PermitTypeId openapi_types.UUID  `json:"permitTypeId"`
 	Phone        *string             `json:"phone,omitempty"`
 
@@ -3364,14 +3482,6 @@ type PermitLocation struct {
 	Point *string `json:"point,omitempty"`
 }
 
-// PermitSpot defines model for PermitSpot.
-type PermitSpot struct {
-	// Geom GeoJSON Point
-	Geom  map[string]interface{} `json:"geom"`
-	Id    *openapi_types.UUID    `json:"id,omitempty"`
-	Label string                 `json:"label"`
-}
-
 // PermitType defines model for PermitType.
 type PermitType struct {
 	Active bool `json:"active"`
@@ -3383,10 +3493,10 @@ type PermitType struct {
 	// Capacity max active permits for capacityMode=fixed (>= 0)
 	Capacity int `json:"capacity"`
 
-	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per unit, spatialMode=inventory)
 	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
 
-	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total spots (inventory), or null (unlimited)
+	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited)
 	CapacityTotal *int    `json:"capacityTotal,omitempty"`
 	Description   *string `json:"description,omitempty"`
 
@@ -3403,6 +3513,9 @@ type PermitType struct {
 	// GlCodeId the GL registry entry this type bills to
 	GlCodeId openapi_types.UUID `json:"glCodeId"`
 	Id       openapi_types.UUID `json:"id"`
+
+	// InventoryNodeIds the inventory nodes this type sells from (spatialMode=inventory)
+	InventoryNodeIds []openapi_types.UUID `json:"inventoryNodeIds"`
 
 	// MinimumChargeCents Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee.
 	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
@@ -3426,10 +3539,9 @@ type PermitType struct {
 	// Slug URL slug, unique per municipality (for deep linking)
 	Slug string `json:"slug"`
 
-	// Sold active permits for this type (fixed) / spots with an active permit (inventory) / informational active-permit count (unlimited)
+	// Sold active permits for this type (fixed) / units with an active permit (inventory) / informational active-permit count (unlimited)
 	Sold        int                   `json:"sold"`
 	SpatialMode PermitTypeSpatialMode `json:"spatialMode"`
-	Spots       []PermitSpot          `json:"spots"`
 
 	// WaitlistAutoOffer when a spot opens, automatically offer it to the next in line
 	WaitlistAutoOffer bool `json:"waitlistAutoOffer"`
@@ -3447,7 +3559,7 @@ type PermitType struct {
 // PermitTypeBillingPeriod defines model for PermitType.BillingPeriod.
 type PermitTypeBillingPeriod string
 
-// PermitTypeCapacityMode unlimited | fixed (a capacity number) | inventory (one per spot, spatialMode=spots)
+// PermitTypeCapacityMode unlimited | fixed (a capacity number) | inventory (one per unit, spatialMode=inventory)
 type PermitTypeCapacityMode string
 
 // PermitTypeExpirationMode how a granted permit's expiry is computed: from the billing period (default; unchanged behavior), never, grant date + interval months, or Dec 31 of the grant year
@@ -3485,6 +3597,9 @@ type PermitTypeInput struct {
 	// GlCodeId a gl_codes registry entry id (find-or-create via POST /admin/gl-codes)
 	GlCodeId openapi_types.UUID `json:"glCodeId"`
 
+	// InventoryNodeIds spatialMode=inventory: the nodes this type sells from (at least one). Omit to keep the current links.
+	InventoryNodeIds *[]openapi_types.UUID `json:"inventoryNodeIds,omitempty"`
+
 	// MinimumChargeCents Floor for per_foot pricing ("$8/ft, minimum $200"); 0 = no floor. Ignored by flat types, whose price IS the fee.
 	MinimumChargeCents *int   `json:"minimumChargeCents,omitempty"`
 	Name               string `json:"name"`
@@ -3505,7 +3620,6 @@ type PermitTypeInput struct {
 	// Slug optional URL slug; omit to derive from name. Lowercase alphanumeric words joined by single hyphens; unique per municipality.
 	Slug        *string                    `json:"slug,omitempty"`
 	SpatialMode PermitTypeInputSpatialMode `json:"spatialMode"`
-	Spots       *[]PermitSpot              `json:"spots,omitempty"`
 
 	// WaitlistAutoOffer auto-offer an opened spot to the next in line (default false)
 	WaitlistAutoOffer *bool `json:"waitlistAutoOffer,omitempty"`
@@ -15383,12 +15497,18 @@ func (response Apply200JSONResponse) VisitApplyResponse(w http.ResponseWriter) e
 	return err
 }
 
-type Apply400Response struct {
-}
+type Apply400JSONResponse ErrorResponse
 
-func (response Apply400Response) VisitApplyResponse(w http.ResponseWriter) error {
+func (response Apply400JSONResponse) VisitApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type Apply404Response struct {
@@ -15399,12 +15519,18 @@ func (response Apply404Response) VisitApplyResponse(w http.ResponseWriter) error
 	return nil
 }
 
-type Apply409Response struct {
-}
+type Apply409JSONResponse ErrorResponse
 
-func (response Apply409Response) VisitApplyResponse(w http.ResponseWriter) error {
+func (response Apply409JSONResponse) VisitApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type Apply422JSONResponse ValidationResult

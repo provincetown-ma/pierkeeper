@@ -15,7 +15,7 @@ import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
-import { PermitMapEditor, type EditorSpot } from "../map/PermitMapEditor";
+import { PermitMapEditor } from "../map/PermitMapEditor";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
 
@@ -26,7 +26,7 @@ type Geom = Record<string, unknown>;
 type FieldType = "text" | "number" | "date" | "select" | "boolean" | "document";
 type Requirement = "optional" | "required_to_submit" | "required_to_approve";
 type Field = { id?: string; label: string; type: FieldType; requirement: Requirement; options: string[]; config?: Record<string, unknown>; hmAssigned: boolean };
-type SpatialMode = "none" | "area" | "spots" | "mooring";
+type SpatialMode = "none" | "area" | "inventory" | "mooring";
 type WaitlistMode = "none" | "always" | "when_full";
 type CapacityMode = "unlimited" | "fixed" | "inventory";
 type ExpirationMode = "billing_period" | "none" | "interval" | "calendar_year_end";
@@ -66,7 +66,9 @@ type Draft = {
   renewable: boolean;
   renewalGraceDays: string;
   fields: Field[];
-  spots: EditorSpot[];
+  // The inventory nodes an inventory type sells from. Saved unchanged until the node
+  // picker arrives (inventory slice, Task 8).
+  inventoryNodeIds: string[];
 };
 
 // Months <-> the (number, unit) UI pair: prefer whole years when the months divide evenly.
@@ -92,7 +94,7 @@ function blankDraft(): Draft {
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
     expirationMode: "billing_period", expirationInterval: "1", expirationIntervalUnit: "years", renewable: false, renewalGraceDays: "0",
-    fields: [], spots: [],
+    fields: [], inventoryNodeIds: [],
   };
 }
 
@@ -116,7 +118,7 @@ function toDraft(p: PermitType): Draft {
     renewable: p.renewable,
     renewalGraceDays: (p.renewalGraceDays ?? 0).toString(),
     fields: p.fields.map((f) => ({ id: f.id, label: f.label, type: f.type, requirement: (f.requirement ?? "optional") as Requirement, options: f.options ?? [], config: f.config, hmAssigned: !!f.hmAssigned })),
-    spots: p.spots.map((s) => ({ label: s.label, geom: s.geom })),
+    inventoryNodeIds: p.inventoryNodeIds ?? [],
   };
 }
 
@@ -256,7 +258,7 @@ export default function AdminPermitTypes() {
     }
 
     // capacity & waitlist (mirror the server)
-    const capacityMode: CapacityMode = draft.capacityMode === "inventory" && draft.spatialMode !== "spots" ? "unlimited" : draft.capacityMode;
+    const capacityMode: CapacityMode = draft.capacityMode === "inventory" && draft.spatialMode !== "inventory" ? "unlimited" : draft.capacityMode;
     const capacityNum = Math.round(Number(draft.capacity));
     if (capacityMode === "fixed" && (Number.isNaN(capacityNum) || capacityNum < 1)) {
       errs.capacity = "Enter a number of 1 or more.";
@@ -342,7 +344,7 @@ export default function AdminPermitTypes() {
         options: f.type === "select" ? f.options.map((o) => o.trim()).filter(Boolean) : undefined,
         hmAssigned: f.hmAssigned,
       })),
-      spots: draft.spatialMode === "spots" ? draft.spots.map((s) => ({ label: s.label, geom: s.geom })) : undefined,
+      inventoryNodeIds: draft.spatialMode === "inventory" ? draft.inventoryNodeIds : undefined,
     };
     await apiCall(
       () =>
@@ -430,7 +432,7 @@ export default function AdminPermitTypes() {
                     </div>
                     <div className="text-xs text-slate-400">
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
-                      {p.spatialMode === "spots" ? ` · ${p.spots.length} spot${p.spots.length === 1 ? "" : "s"}` : p.spatialMode === "area" ? " · mapped area" : ""}
+                      {p.spatialMode === "inventory" ? " · sells from inventory" : p.spatialMode === "area" ? " · mapped area" : ""}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
                       <span className="font-medium text-slate-600">
@@ -644,7 +646,7 @@ export default function AdminPermitTypes() {
                   )}
                 </label>
                 <FieldError msg={fe.errors.capacity} />
-                {draft.spatialMode === "spots" && (
+                {draft.spatialMode === "inventory" && (
                   <label className="flex items-center gap-2">
                     <input type="radio" name="capacityMode" checked={draft.capacityMode === "inventory"} onChange={() => up({ capacityMode: "inventory" })} />
                     Limited to spots created
@@ -773,26 +775,27 @@ export default function AdminPermitTypes() {
                   Built-in mooring permit — moorings are placed on the harbor map (Manage harbor → moorings).
                   The location mode can't be changed.
                 </p>
+              ) : draft.spatialMode === "inventory" ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+                  Sells places from inventory.
+                </p>
               ) : (
               <>
               <div className="flex gap-4 text-sm mb-3">
-                {(["none", "area", "spots"] as SpatialMode[]).map((m) => (
+                {(["none", "area"] as SpatialMode[]).map((m) => (
                   <label key={m} className="flex items-center gap-1">
-                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, spots: [], capacityMode: m !== "spots" && draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
-                    {m === "none" ? "Anywhere in town" : m === "area" ? "One designated area" : "Individual spots"}
+                    <input type="radio" name="spatialMode" checked={draft.spatialMode === m} onChange={() => up({ spatialMode: m, areaGeom: null, capacityMode: draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode })} />
+                    {m === "none" ? "Anywhere in town" : "One designated area"}
                   </label>
                 ))}
               </div>
-              {draft.spatialMode !== "none" && (
+              {draft.spatialMode === "area" && (
                 <PermitMapEditor
                   key={`${draft.spatialMode}:${draft.id ?? "new"}`}
-                  mode={draft.spatialMode}
                   center={center}
                   brand={brand}
                   initialArea={draft.areaGeom}
-                  initialSpots={draft.spots}
                   onAreaChange={(geom) => up({ areaGeom: geom })}
-                  onSpotsChange={(spots) => up({ spots })}
                 />
               )}
               </>

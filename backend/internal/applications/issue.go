@@ -24,17 +24,17 @@ type IssueInput struct {
 	Name           string
 	Phone          string
 
-	PermitTypeID uuid.UUID
-	FieldValues  map[string]any // the applicant's answers, keyed by field id
-	HMValues     map[string]any // the harbormaster-assigned fields, keyed by field id
-	PermitSpotID *uuid.UUID     // a spots type
-	MooringID    *uuid.UUID     // a mooring type: an existing available mooring, or:
-	Point        *string        // a mooring type: a NEW mooring here (GeoJSON Point), validated like an application
-	VesselID     *uuid.UUID     // one of the customer's saved vessels, or:
-	VesselName   string
-	VesselType   string
-	VesselLoaFt  *float64
-	PermitNumber string
+	PermitTypeID    uuid.UUID
+	FieldValues     map[string]any // the applicant's answers, keyed by field id
+	HMValues        map[string]any // the harbormaster-assigned fields, keyed by field id
+	InventoryUnitID *uuid.UUID     // an inventory type: the chosen unit
+	MooringID       *uuid.UUID     // a mooring type: an existing available mooring, or:
+	Point           *string        // a mooring type: a NEW mooring here (GeoJSON Point), validated like an application
+	VesselID        *uuid.UUID     // one of the customer's saved vessels, or:
+	VesselName      string
+	VesselType      string
+	VesselLoaFt     *float64
+	PermitNumber    string
 
 	// Payment: "paid" (recorded now with Method + Reference), "invoice" (emailed, pay later),
 	// or "waive" (no charge: the fee's invoice is voided).
@@ -84,17 +84,17 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 	}
 
 	sub := SubmitInput{
-		PermitTypeID: &in.PermitTypeID,
-		FieldValues:  in.FieldValues,
-		PermitSpotID: in.PermitSpotID,
-		MooringID:    in.MooringID,
-		VesselID:     in.VesselID,
-		VesselName:   strings.TrimSpace(in.VesselName),
-		VesselType:   strings.TrimSpace(in.VesselType),
-		VesselLoaFt:  in.VesselLoaFt,
-		Host:         host,
-		IssuedBy:     &adminID,
-		Profile:      map[string]any{},
+		PermitTypeID:    &in.PermitTypeID,
+		FieldValues:     in.FieldValues,
+		InventoryUnitID: in.InventoryUnitID,
+		MooringID:       in.MooringID,
+		VesselID:        in.VesselID,
+		VesselName:      strings.TrimSpace(in.VesselName),
+		VesselType:      strings.TrimSpace(in.VesselType),
+		VesselLoaFt:     in.VesselLoaFt,
+		Host:            host,
+		IssuedBy:        &adminID,
+		Profile:         map[string]any{},
 	}
 	switch {
 	case in.MooringID != nil:

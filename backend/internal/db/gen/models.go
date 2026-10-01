@@ -268,6 +268,32 @@ type InsurancePolicy struct {
 	IdentityID    uuid.UUID          `json:"identity_id"`
 }
 
+type InventoryNode struct {
+	ID        uuid.UUID          `json:"id"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	ParentID  pgtype.UUID        `json:"parent_id"`
+	RootID    uuid.UUID          `json:"root_id"`
+	Path      []uuid.UUID        `json:"path"`
+	Kind      string             `json:"kind"`
+	Name      string             `json:"name"`
+	Position  int32              `json:"position"`
+	Active    bool               `json:"active"`
+	Geom      interface{}        `json:"geom"`
+	Traits    []byte             `json:"traits"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type InventoryTraitDef struct {
+	ID        uuid.UUID `json:"id"`
+	TenantID  uuid.UUID `json:"tenant_id"`
+	RootID    uuid.UUID `json:"root_id"`
+	Key       string    `json:"key"`
+	Label     string    `json:"label"`
+	FieldType string    `json:"field_type"`
+	Options   []byte    `json:"options"`
+	Position  int32     `json:"position"`
+}
+
 type Invoice struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
@@ -348,20 +374,20 @@ type PaymentRefund struct {
 }
 
 type Permit struct {
-	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	PermitTypeID  uuid.UUID          `json:"permit_type_id"`
-	ApplicationID pgtype.UUID        `json:"application_id"`
-	HolderUserID  uuid.UUID          `json:"holder_user_id"`
-	PermitNumber  string             `json:"permit_number"`
-	Status        string             `json:"status"`
-	PeriodStart   pgtype.Date        `json:"period_start"`
-	PeriodEnd     pgtype.Date        `json:"period_end"`
-	FieldValues   []byte             `json:"field_values"`
-	MooringID     pgtype.UUID        `json:"mooring_id"`
-	PermitSpotID  pgtype.UUID        `json:"permit_spot_id"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	Conditional   bool               `json:"conditional"`
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	PermitTypeID    uuid.UUID          `json:"permit_type_id"`
+	ApplicationID   pgtype.UUID        `json:"application_id"`
+	HolderUserID    uuid.UUID          `json:"holder_user_id"`
+	PermitNumber    string             `json:"permit_number"`
+	Status          string             `json:"status"`
+	PeriodStart     pgtype.Date        `json:"period_start"`
+	PeriodEnd       pgtype.Date        `json:"period_end"`
+	FieldValues     []byte             `json:"field_values"`
+	MooringID       pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID pgtype.UUID        `json:"inventory_unit_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Conditional     bool               `json:"conditional"`
 }
 
 type PermitApplication struct {
@@ -384,7 +410,7 @@ type PermitApplication struct {
 	ProposedPermitNumber string             `json:"proposed_permit_number"`
 	PermitTypeID         uuid.UUID          `json:"permit_type_id"`
 	FieldValues          []byte             `json:"field_values"`
-	PermitSpotID         pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID      pgtype.UUID        `json:"inventory_unit_id"`
 	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
 	VesselID             pgtype.UUID        `json:"vessel_id"`
 	VesselDraftFt        *float64           `json:"vessel_draft_ft"`
@@ -402,15 +428,6 @@ type PermitApplicationEvent struct {
 	ActorKind     string             `json:"actor_kind"`
 	Note          string             `json:"note"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-}
-
-type PermitSpot struct {
-	ID           uuid.UUID          `json:"id"`
-	TenantID     uuid.UUID          `json:"tenant_id"`
-	PermitTypeID uuid.UUID          `json:"permit_type_id"`
-	Label        string             `json:"label"`
-	Geom         interface{}        `json:"geom"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type PermitType struct {
@@ -454,6 +471,12 @@ type PermitTypeField struct {
 	Config       []byte             `json:"config"`
 }
 
+type PermitTypeInventory struct {
+	TenantID     uuid.UUID `json:"tenant_id"`
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+	NodeID       uuid.UUID `json:"node_id"`
+}
+
 type PlatformAuditLog struct {
 	ID           uuid.UUID          `json:"id"`
 	ActorAdminID pgtype.UUID        `json:"actor_admin_id"`
@@ -484,6 +507,14 @@ type RestrictedArea struct {
 	Name      string             `json:"name"`
 	Geom      interface{}        `json:"geom"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type Root struct {
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+	TenantID     uuid.UUID `json:"tenant_id"`
+	RootID       uuid.UUID `json:"root_id"`
+	Name         string    `json:"name"`
+	SpatialMode  string    `json:"spatial_mode"`
 }
 
 type Session struct {

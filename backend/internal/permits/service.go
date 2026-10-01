@@ -1,7 +1,7 @@
 // Package permits holds the permit-type catalog: what a municipality issues/charges for
 // (mooring permit, kayak rack, dock slip, fees). A permit type carries a price + GL code
 // (billing) plus a frequency, a typed custom-field schema, and an optional spatial
-// designation (one area, or individual spots). Tables are tenant-scoped (RLS), so
+// designation (one area, or the inventory units it sells). Tables are tenant-scoped (RLS), so
 // everything runs inside WithTenantTx. (Invoicing against these lands later as billing.)
 package permits
 
@@ -36,7 +36,15 @@ var (
 	// ErrGLCodeUnknown is returned when the supplied gl_code_id isn't in this
 	// municipality's GL registry (RLS makes a cross-tenant id invisible too) → 400.
 	ErrGLCodeUnknown = errors.New("unknown GL code")
+	// ErrInventoryRequired is returned when an inventory type links to no inventory node.
+	ErrInventoryRequired = errors.New("an inventory permit type needs at least one inventory node")
+	// ErrInventoryNodeUnknown is returned when a linked node id is not in this municipality's
+	// inventory (RLS makes a node of another municipality invisible too).
+	ErrInventoryNodeUnknown = errors.New("unknown inventory node")
 )
+
+// SpatialModeInventory is the mode of a type that sells units from the inventory tree.
+const SpatialModeInventory = "inventory"
 
 type Service struct{ store *db.Store }
 
@@ -54,14 +62,7 @@ type Field struct {
 	Position    int            `json:"position"`
 }
 
-// Spot is one placed, selectable location for a spatial_mode='spots' permit type.
-type Spot struct {
-	ID       uuid.UUID `json:"id"`
-	Label    string    `json:"label"`
-	GeomJSON string    `json:"geom"`
-}
-
-// PermitType is the full aggregate: core row + its fields + its spots.
+// PermitType is the full aggregate: core row + its fields + the inventory nodes it sells from.
 type PermitType struct {
 	ID               uuid.UUID `json:"id"`
 	Name             string    `json:"name"`
@@ -92,14 +93,15 @@ type PermitType struct {
 	Renewable                bool   `json:"renewable"`
 	RenewalGraceDays         int    `json:"renewalGraceDays"`
 	// Sold/CapacityTotal/WaitlistCount are computed (read-only) for the HM catalog view.
-	// Sold = active permits (fixed/unlimited) or taken spots (inventory). CapacityTotal is
-	// the effective "of N" denominator — capacity (fixed) / total spots (inventory) / nil
+	// Sold = active permits (fixed/unlimited) or taken units (inventory). CapacityTotal is
+	// the effective "of N" denominator — capacity (fixed) / total units (inventory) / nil
 	// (unlimited). WaitlistCount = applications in line (waitlisted or offered).
 	Sold          int     `json:"sold"`
 	CapacityTotal *int    `json:"capacityTotal"`
 	WaitlistCount int     `json:"waitlistCount"`
 	Fields        []Field `json:"fields"`
-	Spots         []Spot  `json:"spots"`
+	// InventoryNodeIDs are the inventory nodes this type sells from (never nil).
+	InventoryNodeIDs []uuid.UUID `json:"inventoryNodeIds"`
 }
 
 type FieldInput struct {
@@ -109,11 +111,6 @@ type FieldInput struct {
 	Options     []string
 	Config      map[string]any
 	HMAssigned  bool
-}
-
-type SpotInput struct {
-	Label    string
-	GeomJSON string
 }
 
 type CreateInput struct {
@@ -136,7 +133,7 @@ type CreateInput struct {
 	RenewalGraceDays           int
 	AreaGeomJSON               *string // nil = none
 	Fields                     []FieldInput
-	Spots                      []SpotInput
+	InventoryNodeIDs           []uuid.UUID // the nodes an inventory type sells from
 }
 
 type UpdateInput struct {
@@ -159,10 +156,10 @@ type UpdateInput struct {
 	RenewalGraceDays           *int
 	AreaGeomJSON               *string       // set when SpatialMode resolves to 'area'
 	Fields                     *[]FieldInput // non-nil = replace the whole set
-	Spots                      *[]SpotInput  // non-nil = replace the whole set
+	InventoryNodeIDs           *[]uuid.UUID  // non-nil = replace the links; nil = unchanged
 }
 
-// List returns every permit type with its fields and spots assembled.
+// List returns every permit type with its fields and inventory links assembled.
 func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error) {
 	var out []PermitType
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -174,7 +171,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 		if e != nil {
 			return e
 		}
-		spots, e := q.ListPermitSpots(ctx)
+		links, e := q.ListPermitTypeInventoryLinks(ctx)
 		if e != nil {
 			return e
 		}
@@ -185,9 +182,9 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
-		bySpot := map[uuid.UUID][]Spot{}
-		for _, sp := range spots {
-			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], Spot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
+		byType := map[uuid.UUID][]uuid.UUID{}
+		for _, l := range links {
+			byType[l.PermitTypeID] = append(byType[l.PermitTypeID], l.NodeID)
 		}
 		for _, r := range rows {
 			// Computed counts for the HM catalog view (N small count queries per type).
@@ -212,13 +209,13 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 				ExpirationMode: r.ExpirationMode, ExpirationIntervalMonths: int(r.ExpirationIntervalMonths),
 				Renewable: r.Renewable, RenewalGraceDays: int(r.RenewalGraceDays),
 				Sold: snap.Sold, CapacityTotal: snap.Total, WaitlistCount: int(waiting),
-				Fields: byField[r.ID], Spots: bySpot[r.ID],
+				Fields: byField[r.ID], InventoryNodeIDs: byType[r.ID],
 			}
 			if pt.Fields == nil {
 				pt.Fields = []Field{}
 			}
-			if pt.Spots == nil {
-				pt.Spots = []Spot{}
+			if pt.InventoryNodeIDs == nil {
+				pt.InventoryNodeIDs = []uuid.UUID{}
 			}
 			out = append(out, pt)
 		}
@@ -227,12 +224,11 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID) ([]PermitType, error)
 	return out, err
 }
 
-// ApplySpot is one currently-available spot (no active permit) for the boater Apply page.
-type ApplySpot struct {
-	ID    uuid.UUID `json:"id"`
-	Label string    `json:"label"`
-	// GeomJSON is the spot's GeoJSON Point, so a map can show where it is.
-	GeomJSON string `json:"-"`
+// AvailableTree is the inventory tree an inventory type sells, as the Apply page sees it.
+// Task 3 of the inventory slice fills it from the inventory package. For now it is empty.
+type AvailableTree struct {
+	TraitDefs []any `json:"traitDefs"`
+	Nodes     []any `json:"nodes"`
 }
 
 // SpatialModeMooring is the built-in reserved mode: a mooring is placed on the harbor
@@ -240,7 +236,7 @@ type ApplySpot struct {
 const SpatialModeMooring = "mooring"
 
 // ApplyPermitType is a permit type as the public Apply page sees it: the core facts + its
-// custom fields + only the spots that are still available.
+// custom fields + the inventory tree it sells (inventory types only).
 type ApplyPermitType struct {
 	ID            uuid.UUID `json:"id"`
 	Name          string    `json:"name"`
@@ -259,11 +255,11 @@ type ApplyPermitType struct {
 	State        string `json:"state"`
 	// RequiresVessel drives the Apply form's boat picker; PricingMode/MinimumChargeCents
 	// let it show what the permit will actually cost for the chosen boat.
-	RequiresVessel     bool        `json:"requiresVessel"`
-	PricingMode        string      `json:"pricingMode"`
-	MinimumChargeCents int         `json:"minimumChargeCents"`
-	Fields             []Field     `json:"fields"`
-	Spots              []ApplySpot `json:"spots"`
+	RequiresVessel     bool           `json:"requiresVessel"`
+	PricingMode        string         `json:"pricingMode"`
+	MinimumChargeCents int            `json:"minimumChargeCents"`
+	Fields             []Field        `json:"fields"`
+	Inventory          *AvailableTree `json:"inventory"` // nil for a type that is not inventory
 }
 
 // applyTypeCore is the subset of a permit-type core row the apply assembly needs, extracted
@@ -287,26 +283,16 @@ type applyTypeCore struct {
 }
 
 // assembleApplyPermitType builds ONE ApplyPermitType: it computes the type's live
-// availability (computeCapacity/availabilityState) and filters the passed-in spots down to
-// only the available ones (dropping any with an active granted permit via
-// SpotHasActivePermit). The caller passes this type's fields + its (unfiltered) spots. Runs
-// inside the caller's tenant tx (RLS).
-func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field, spots []ApplySpot) (ApplyPermitType, error) {
+// availability (computeCapacity/availabilityState) and, for an inventory type, the tree it
+// sells. Runs inside the caller's tenant tx (RLS).
+func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r applyTypeCore, fields []Field) (ApplyPermitType, error) {
 	snap, err := computeCapacity(ctx, q, r.ID, r.CapacityMode, int(r.Capacity))
 	if err != nil {
 		return ApplyPermitType{}, err
 	}
-	// Only available spots: a spot is taken if it has an active granted permit.
-	avail := []ApplySpot{}
-	for _, sp := range spots {
-		taken, e := q.SpotHasActivePermit(ctx, pgtype.UUID{Bytes: sp.ID, Valid: true})
-		if e != nil {
-			return ApplyPermitType{}, e
-		}
-		if taken {
-			continue
-		}
-		avail = append(avail, sp)
+	var tree *AvailableTree
+	if r.SpatialMode == SpatialModeInventory {
+		tree = &AvailableTree{TraitDefs: []any{}, Nodes: []any{}}
 	}
 	if fields == nil {
 		fields = []Field{}
@@ -324,13 +310,13 @@ func (s *Service) assembleApplyPermitType(ctx context.Context, q *gen.Queries, r
 		RequiresVessel:     r.RequiresVessel || r.SpatialMode == SpatialModeMooring,
 		PricingMode:        pricingModeOr(r.PricingMode),
 		MinimumChargeCents: int(r.MinimumChargeCents),
-		Fields:             fields, Spots: avail,
+		Fields:             fields, Inventory: tree,
 	}, nil
 }
 
 // ListApplyPermitTypes returns every ACTIVE permit type with its fields and, for
-// spatial_mode='spots' types, only the spots that are currently available (no active
-// permit). Used by the public boater Apply page. Runs inside one WithTenantTx (RLS).
+// spatial_mode='inventory' types, the tree it sells. Used by the public boater Apply page.
+// Runs inside one WithTenantTx (RLS).
 func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]ApplyPermitType, error) {
 	var out []ApplyPermitType
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
@@ -342,20 +328,12 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 		if e != nil {
 			return e
 		}
-		spots, e := q.ListPermitSpots(ctx)
-		if e != nil {
-			return e
-		}
 		byField := map[uuid.UUID][]Field{}
 		for _, f := range fields {
 			byField[f.PermitTypeID] = append(byField[f.PermitTypeID], Field{
 				ID: f.ID, Label: f.Label, Type: f.FieldType, Requirement: f.Requirement,
 				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
-		}
-		bySpot := map[uuid.UUID][]ApplySpot{}
-		for _, sp := range spots {
-			bySpot[sp.PermitTypeID] = append(bySpot[sp.PermitTypeID], ApplySpot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
 		}
 		for _, r := range rows {
 			if !r.Active {
@@ -367,7 +345,7 @@ func (s *Service) ListApplyPermitTypes(ctx context.Context, tid uuid.UUID) ([]Ap
 				WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 				RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
 				MinimumChargeCents: r.MinimumChargeCents,
-			}, byField[r.ID], bySpot[r.ID])
+			}, byField[r.ID])
 			if e != nil {
 				return e
 			}
@@ -392,7 +370,7 @@ func pricingModeOr(mode string) string {
 }
 
 // GetApplyPermitTypeBySlug returns the single ACTIVE permit type with the given slug as the
-// public Apply page sees it (fields + only-available spots + live availability). An unknown
+// public Apply page sees it (fields + its inventory tree + live availability). An unknown
 // slug or an inactive type → ErrPermitTypeNotFound. Runs inside one WithTenantTx (RLS).
 func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, slug string) (ApplyPermitType, error) {
 	var out ApplyPermitType
@@ -411,10 +389,6 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 		if e != nil {
 			return e
 		}
-		spots, e := q.ListPermitSpots(ctx)
-		if e != nil {
-			return e
-		}
 		var myFields []Field
 		for _, f := range fields {
 			if f.PermitTypeID != r.ID {
@@ -425,20 +399,13 @@ func (s *Service) GetApplyPermitTypeBySlug(ctx context.Context, tid uuid.UUID, s
 				Options: decodeOptions(f.Options), Config: decodeConfig(f.Config), HMAssigned: f.HmAssigned, Position: int(f.Position),
 			})
 		}
-		var mySpots []ApplySpot
-		for _, sp := range spots {
-			if sp.PermitTypeID != r.ID {
-				continue
-			}
-			mySpots = append(mySpots, ApplySpot{ID: sp.ID, Label: sp.Label, GeomJSON: sp.GeomJson})
-		}
 		pt, e := s.assembleApplyPermitType(ctx, q, applyTypeCore{
 			ID: r.ID, Name: r.Name, Slug: r.Slug, Description: r.Description, PriceCents: r.PriceCents,
 			BillingPeriod: r.BillingPeriod, SpatialMode: r.SpatialMode,
 			WaitlistMode: r.WaitlistMode, CapacityMode: r.CapacityMode, Capacity: r.Capacity,
 			RequiresVessel: r.RequiresVessel, PricingMode: r.PricingMode,
 			MinimumChargeCents: r.MinimumChargeCents,
-		}, myFields, mySpots)
+		}, myFields)
 		if e != nil {
 			return e
 		}
@@ -503,7 +470,7 @@ func (s *Service) SeedMooringType(ctx context.Context, tid uuid.UUID) error {
 	})
 }
 
-// Create writes the core row + fields + spots atomically and returns the id. The slug is
+// Create writes the core row + fields + inventory links atomically and returns the id. The slug is
 // either the (normalized, format-validated) client-supplied one or derived from the name;
 // a collision with an existing permit type in the same tenant → ErrDuplicateSlug.
 func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uuid.UUID, error) {
@@ -545,7 +512,7 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 		if e := writeFields(ctx, q, tid, newID, in.Fields); e != nil {
 			return e
 		}
-		return writeSpots(ctx, q, tid, newID, in.SpatialMode, in.Spots)
+		return writeInventoryLinks(ctx, q, tid, newID, in.SpatialMode, in.InventoryNodeIDs)
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return uuid.Nil, ErrDuplicateSlug
@@ -554,7 +521,8 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 }
 
 // Update partially updates the core row (COALESCE) and, when provided, replaces the
-// whole field/spot set. The area is kept consistent with the resolved spatial mode.
+// whole field set and the inventory links. The area is kept consistent with the resolved
+// spatial mode. Inventory nodes are never changed here: only the links are replaced.
 func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput) error {
 	var price *int32
 	if in.PriceCents != nil {
@@ -646,19 +614,31 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 				return e
 			}
 		}
-		if in.Spots != nil {
-			if e := q.DeletePermitSpots(ctx, id); e != nil {
-				return e
-			}
-			modeForSpots := "spots"
-			if in.SpatialMode != nil {
-				modeForSpots = *in.SpatialMode
-			}
-			if e := writeSpots(ctx, q, tid, id, modeForSpots, *in.Spots); e != nil {
-				return e
+		// Resolve the mode after the update, then keep the links in step with it.
+		info, e := q.GetPermitTypeGrantInfo(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil // unknown id: nothing to link (the caller's read reports it)
+		}
+		if e != nil {
+			return e
+		}
+		if in.InventoryNodeIDs != nil {
+			return writeInventoryLinks(ctx, q, tid, id, info.SpatialMode, *in.InventoryNodeIDs)
+		}
+		if info.SpatialMode != SpatialModeInventory {
+			return q.DeletePermitTypeInventoryLinks(ctx, id)
+		}
+		// An inventory type with no new ids keeps its links, but it must have at least one.
+		links, e := q.ListPermitTypeInventoryLinks(ctx)
+		if e != nil {
+			return e
+		}
+		for _, l := range links {
+			if l.PermitTypeID == id {
+				return nil
 			}
 		}
-		return nil
+		return ErrInventoryRequired
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return ErrDuplicateSlug
@@ -691,7 +671,7 @@ func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 		if np > 0 || na > 0 {
 			return ErrTypeInUse
 		}
-		return q.DeletePermitType(ctx, id) // fields + spots cascade
+		return q.DeletePermitType(ctx, id) // fields + inventory links cascade
 	})
 }
 
@@ -721,7 +701,7 @@ type capacitySnapshot struct {
 
 // computeCapacity runs the small count queries (under the caller's tenant tx, RLS-scoped) and
 // derives the snapshot for a permit type. unlimited → never full, unbounded available; fixed →
-// active permits vs capacity; inventory → taken spots vs total spots. N small count queries per
+// active permits vs capacity; inventory → taken units vs total units. N small count queries per
 // type is acceptable for catalog sizes (one pass over the active types in the list path).
 func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capacityMode string, capacity int) (capacitySnapshot, error) {
 	switch capacityMode {
@@ -737,11 +717,11 @@ func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capa
 		}
 		return capacitySnapshot{Sold: int(sold), Total: &total, Available: &avail, Full: int(sold) >= total}, nil
 	case capacityInventory:
-		total, e := q.CountSpotsForType(ctx, typeID)
+		total, e := q.CountUnitsForType(ctx, typeID)
 		if e != nil {
 			return capacitySnapshot{}, e
 		}
-		taken, e := q.CountTakenSpotsForType(ctx, typeID)
+		taken, e := q.CountTakenUnitsForType(ctx, typeID)
 		if e != nil {
 			return capacitySnapshot{}, e
 		}
@@ -817,14 +797,37 @@ func writeFields(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, field
 	return nil
 }
 
-// writeSpots inserts placed spots only for 'spots' mode (ignored otherwise).
-func writeSpots(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, mode string, spots []SpotInput) error {
-	if mode != "spots" {
-		return nil
+// writeInventoryLinks replaces the type's links to inventory nodes. An inventory type needs
+// at least one node, and every node must exist in this municipality (RLS-scoped). Any other
+// mode keeps no links. Only the links change: the nodes themselves are never touched, so a
+// permit on a unit stays linked to it when the type is saved again.
+func writeInventoryLinks(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUID, mode string, ids []uuid.UUID) error {
+	if mode != SpatialModeInventory {
+		return q.DeletePermitTypeInventoryLinks(ctx, ptID)
 	}
-	for _, sp := range spots {
-		if err := q.InsertPermitSpot(ctx, gen.InsertPermitSpotParams{
-			TenantID: tid, PermitTypeID: ptID, Label: sp.Label, Geom: sp.GeomJSON,
+	if len(ids) == 0 {
+		return ErrInventoryRequired
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		ok, err := q.NodeExists(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInventoryNodeUnknown
+		}
+	}
+	if err := q.DeletePermitTypeInventoryLinks(ctx, ptID); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if err := q.InsertPermitTypeInventoryLink(ctx, gen.InsertPermitTypeInventoryLinkParams{
+			TenantID: tid, PermitTypeID: ptID, NodeID: id,
 		}); err != nil {
 			return err
 		}

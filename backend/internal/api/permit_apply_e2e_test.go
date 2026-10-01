@@ -6,8 +6,8 @@ import (
 )
 
 // TestPermitApplyE2E exercises the generic (non-mooring) permit application path: an admin
-// builds a `none`-mode type with one required text field and a `spots`-mode type with two
-// spots; a registered tenant user then applies for each (field-value + spot validation),
+// builds a `none`-mode type with one required text field and an `inventory` type that sells
+// two units; a registered tenant user then applies for each (field-value + unit validation),
 // and the back-compat mooring flow (no permitTypeId) still works.
 func TestPermitApplyE2E(t *testing.T) {
 	e := setupMapAPI(t)
@@ -38,10 +38,6 @@ func TestPermitApplyE2E(t *testing.T) {
 	type permitType struct {
 		ID     string  `json:"id"`
 		Fields []field `json:"fields"`
-		Spots  []struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-		} `json:"spots"`
 	}
 
 	// --- none-mode type with one required text field ---
@@ -56,20 +52,18 @@ func TestPermitApplyE2E(t *testing.T) {
 	}
 	plateFieldID := noneType.Fields[0].ID
 
-	// --- spots-mode type with two spots ---
+	// --- inventory type that sells two units ---
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Kayak rack", 2)
 	var spotsType permitType
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
 		"name", "Kayak rack", "priceCents", 12000, "glCodeId", glCodeID(t, admin, "4200-KAYAK"), "active", true,
-		"billingPeriod", "monthly", "spatialMode", "spots",
-		"spots", []any{
-			obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
-			obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
-		},
+		"billingPeriod", "monthly", "spatialMode", "inventory",
+		"inventoryNodeIds", []string{root.String()},
 	)), &spotsType)
-	if spotsType.ID == "" || len(spotsType.Spots) != 2 {
-		t.Fatalf("spots type create: %+v", spotsType)
+	if spotsType.ID == "" {
+		t.Fatalf("inventory type create: %+v", spotsType)
 	}
-	spotID := spotsType.Spots[0].ID
+	spotID := units[0].String()
 
 	// --- registered tenant user applies ---
 	user := e.client(t, ptown)
@@ -101,15 +95,25 @@ func TestPermitApplyE2E(t *testing.T) {
 	var spotRes struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
 		"permitTypeId", spotsType.ID,
-		"permitSpotId", spotID,
+		"inventoryUnitId", spotID,
 	)), &spotRes)
 	if spotRes.Status != "submitted" || spotRes.Id == "" {
 		t.Fatalf("spots apply: %+v", spotRes)
 	}
 
-	// spots-mode without a spot -> 400
-	if r := user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID)); r.StatusCode != 400 {
-		t.Fatalf("spots apply without spot expected 400, got %d", r.StatusCode)
+	// inventory type without a unit -> 400 naming the field
+	{
+		r := user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID))
+		var er struct{ Message, Field string }
+		decodeStatus(t, r, 400, &er)
+		if er.Field != "inventoryUnitId" {
+			t.Fatalf("apply without unit: field = %q, want inventoryUnitId", er.Field)
+		}
+	}
+	// a unit the type does not sell -> 400
+	_, otherUnits := seedInventory(t, e.superPool, e.tenantID, "Other rack", 1)
+	if r := user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", otherUnits[0].String())); r.StatusCode != 400 {
+		t.Fatalf("apply for an unsold unit expected 400, got %d", r.StatusCode)
 	}
 
 	// invalid/unknown permit type -> 400
@@ -154,7 +158,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	var spotRes2 struct{ Id, Status string }
 	decode(t, user.post("/api/v1/applications", obj(
 		"permitTypeId", spotsType.ID,
-		"permitSpotId", spotID,
+		"inventoryUnitId", spotID,
 	)), &spotRes2)
 	if spotRes2.Status != "submitted" || spotRes2.Id == "" {
 		t.Fatalf("second spots apply: %+v", spotRes2)
@@ -170,7 +174,7 @@ func TestPermitApplyE2E(t *testing.T) {
 	}
 	var grantedSpot string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT permit_spot_id::text FROM permits WHERE application_id=$1`, spotRes.Id).Scan(&grantedSpot); err != nil {
+		`SELECT inventory_unit_id::text FROM permits WHERE application_id=$1`, spotRes.Id).Scan(&grantedSpot); err != nil {
 		t.Fatalf("permit lookup (spots): %v", err)
 	}
 	if grantedSpot != spotID {
@@ -178,8 +182,22 @@ func TestPermitApplyE2E(t *testing.T) {
 	}
 	// Granting the second → 409 (the spot now has an active permit). This is the
 	// authoritative atomic double-grant guard.
-	if r := admin.post("/api/v1/admin/applications/"+spotRes2.Id+"/grant", obj("permitNumber", "KAYAK-2")); r.StatusCode != 409 {
-		t.Fatalf("grant second spots app expected 409, got %d", r.StatusCode)
+	{
+		r := admin.post("/api/v1/admin/applications/"+spotRes2.Id+"/grant", obj("permitNumber", "KAYAK-2"))
+		var er struct{ Message, Field string }
+		decodeStatus(t, r, 409, &er)
+		if er.Field != "inventoryUnitId" || er.Message != "That spot was just taken. Choose another." {
+			t.Fatalf("grant second unit app: %+v", er)
+		}
+	}
+	// Applying for the taken unit now → 409 with the same refusal.
+	{
+		r := user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", spotID))
+		var er struct{ Message, Field string }
+		decodeStatus(t, r, 409, &er)
+		if er.Field != "inventoryUnitId" || er.Message != "That spot was just taken. Choose another." {
+			t.Fatalf("apply for a taken unit: %+v", er)
+		}
 	}
 
 	// --- B3: granted-permit reads (/permits/mine, /admin/permits) ---
@@ -214,8 +232,8 @@ func TestPermitApplyE2E(t *testing.T) {
 	if byNumber["KAYAK-1"].PermitTypeName != "Kayak rack" {
 		t.Fatalf("KAYAK-1 permitTypeName = %q, want Kayak rack", byNumber["KAYAK-1"].PermitTypeName)
 	}
-	if byNumber["KAYAK-1"].SpotLabel != "Slot 1" {
-		t.Fatalf("KAYAK-1 spotLabel = %q, want Slot 1", byNumber["KAYAK-1"].SpotLabel)
+	if byNumber["KAYAK-1"].SpotLabel != "Kayak rack › Spot 1" {
+		t.Fatalf("KAYAK-1 spotLabel = %q, want Kayak rack › Spot 1", byNumber["KAYAK-1"].SpotLabel)
 	}
 
 	// A DIFFERENT registered user (holder scoping) sees NONE of A's permits.
@@ -288,8 +306,8 @@ func TestPermitApplyE2E(t *testing.T) {
 	if detail.PeriodStart == nil || *detail.PeriodStart == "" {
 		t.Fatalf("permit detail periodStart should be set, got %v", detail.PeriodStart)
 	}
-	if detail.SpotLabel == nil || *detail.SpotLabel != "Slot 1" {
-		t.Fatalf("permit detail spotLabel = %v, want Slot 1", detail.SpotLabel)
+	if detail.SpotLabel == nil || *detail.SpotLabel != "Kayak rack › Spot 1" {
+		t.Fatalf("permit detail spotLabel = %v, want Kayak rack › Spot 1", detail.SpotLabel)
 	}
 
 	// A DIFFERENT user can't read A's permit by id → 404 (holder-scoped).

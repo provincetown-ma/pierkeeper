@@ -27,7 +27,7 @@ const aPermitType = {
   sold: 0,
   waitlistCount: 0,
   fields: [],
-  spots: [],
+  inventoryNodeIds: [],
 };
 
 // The page fetches GET /map on mount (for the editor center); answer it so MSW
@@ -83,6 +83,32 @@ describe("AdminPermitTypes", () => {
     // The editor opens: the form's Name field is populated with the type's name.
     await screen.findByRole("heading", { name: /edit permit type/i });
     expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Kayak rack");
+  });
+
+  it("shows an inventory type's note and saves its inventory links unchanged", async () => {
+    const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["node-1", "node-2"] };
+    let put: { spatialMode?: string; inventoryNodeIds?: string[]; capacityMode?: string } | undefined;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(rack)),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        put = (await request.json()) as typeof put;
+        return HttpResponse.json(rack);
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByText("Kayak rack"));
+    await screen.findByRole("heading", { name: /edit permit type/i });
+    expect(screen.getByText("Sells places from inventory.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(put?.spatialMode).toBe("inventory");
+    expect(put?.capacityMode).toBe("inventory");
+    expect(put?.inventoryNodeIds).toEqual(["node-1", "node-2"]);
   });
 
   it("returns to the list and flashes success when a permit type saves", async () => {
@@ -176,13 +202,13 @@ describe("AdminPermitTypes", () => {
     expect(screen.getByText(/Built-in · placed on the harbor map/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
 
-    // Open the builder: the spatial section is locked (no none/area/spots radios), with a note.
+    // Open the builder: the spatial section is locked (no none/area radios), with a note.
     await user.click(screen.getByText("Mooring permit"));
     await screen.findByRole("heading", { name: /edit permit type/i });
     expect(
       screen.getByText(/Built-in mooring permit — moorings are placed on the harbor map/i),
     ).toBeInTheDocument();
-    // The none/area/spots radios are NOT rendered for the locked mooring type.
+    // The none/area radios are NOT rendered for the locked mooring type.
     expect(screen.queryByText("Anywhere in town")).toBeNull();
     expect(screen.queryByText("Individual spots")).toBeNull();
     // But identity stays editable.

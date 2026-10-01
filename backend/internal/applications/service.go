@@ -27,11 +27,14 @@ var (
 	ErrBadRequest         = errors.New("bad request")
 	ErrInvalidPermitType  = errors.New("invalid or inactive permit type")
 	ErrMooringUnavailable = errors.New("mooring is not available")
-	ErrSpotUnavailable    = errors.New("spot is not available")
-	ErrNotOwner           = errors.New("not the applicant")
-	ErrIllegalTransition  = errors.New("illegal status transition")
-	ErrSoldOut            = errors.New("sold out — applications closed")
-	ErrNotFound           = errors.New("not found")
+	// ErrSpotUnavailable: the chosen inventory unit already holds an active permit (→ 409).
+	ErrSpotUnavailable = errors.New("that spot was just taken")
+	// ErrUnitNotSold: the chosen inventory unit is not an active unit this permit type sells (→ 400).
+	ErrUnitNotSold       = errors.New("that spot is not sold by this permit")
+	ErrNotOwner          = errors.New("not the applicant")
+	ErrIllegalTransition = errors.New("illegal status transition")
+	ErrSoldOut           = errors.New("sold out — applications closed")
+	ErrNotFound          = errors.New("not found")
 	// ErrPermitNumberRequired: a harbor master granting a permit must assign a permit number.
 	ErrPermitNumberRequired = errors.New("permit number is required to grant")
 	// ErrPermitNumberTaken: the requested permit number already belongs to another permit in
@@ -44,10 +47,10 @@ var (
 
 // Spatial modes a permit type can declare (mirrors permit_types.spatial_mode).
 const (
-	spatialNone    = "none"
-	spatialArea    = "area"
-	spatialSpots   = "spots"
-	spatialMooring = "mooring"
+	spatialNone      = "none"
+	spatialArea      = "area"
+	spatialInventory = "inventory"
+	spatialMooring   = "mooring"
 )
 
 // Waitlist policy a permit type can declare (mirrors permit_types.waitlist_mode).
@@ -66,7 +69,7 @@ const (
 
 // permitTypeFull reports whether a permit type is at capacity ("sold" = active permits only),
 // computed inside the caller's tx (q is tx-scoped). unlimited → never full; fixed → active
-// permits ≥ capacity; inventory → spots-with-active-permit ≥ total spots. A burst-apply race
+// permits ≥ capacity; inventory → units-with-active-permit ≥ total units. A burst-apply race
 // beyond capacity is an accepted, documented limitation (no reservation locking).
 func permitTypeFull(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capacityMode string, capacity int) (bool, error) {
 	switch capacityMode {
@@ -77,11 +80,11 @@ func permitTypeFull(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capac
 		}
 		return sold >= int64(capacity), nil
 	case capacityInventory:
-		total, e := q.CountSpotsForType(ctx, typeID)
+		total, e := q.CountUnitsForType(ctx, typeID)
 		if e != nil {
 			return false, e
 		}
-		taken, e := q.CountTakenSpotsForType(ctx, typeID)
+		taken, e := q.CountTakenUnitsForType(ctx, typeID)
 		if e != nil {
 			return false, e
 		}
@@ -137,7 +140,7 @@ type SubmitInput struct {
 	Kind             string
 	PermitTypeID     *uuid.UUID     // nil → built-in Mooring type (back-compat)
 	FieldValues      map[string]any // values for the type's custom fields, keyed by field id
-	PermitSpotID     *uuid.UUID     // selected spot for a spatial_mode='spots' type
+	InventoryUnitID  *uuid.UUID     // chosen unit for a spatial_mode='inventory' type
 	Point            *string        // GeoJSON Point text (point)
 	MooringID        *uuid.UUID
 	Note             string
@@ -551,29 +554,30 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			default:
 				return ErrBadRequest
 			}
-		case spatialSpots:
-			// A waitlisted spots-application has no available spot to choose (the type is full),
-			// so a nil permitSpotId is allowed here — the spot is assigned at grant. A non-waitlist
-			// application must still pick a valid, available spot.
-			if in.PermitSpotID == nil {
+		case spatialInventory:
+			// A waitlisted inventory application has no open unit to choose (the type is full),
+			// so a nil inventoryUnitId is allowed here: the unit is assigned at grant. A
+			// non-waitlist application must pick an open unit the type sells.
+			if in.InventoryUnitID == nil {
 				if !waitlistApp {
-					return ErrBadRequest
+					return ErrUnitNotSold
 				}
 			} else {
-				spot, e := q.GetPermitSpot(ctx, *in.PermitSpotID)
-				if errors.Is(e, pgx.ErrNoRows) || (e == nil && spot.PermitTypeID != permitTypeID) {
-					return ErrBadRequest
-				} else if e != nil {
+				sold, e := q.UnitSoldByType(ctx, gen.UnitSoldByTypeParams{PermitTypeID: permitTypeID, UnitID: *in.InventoryUnitID})
+				if e != nil {
 					return e
 				}
-				taken, e := q.SpotHasActivePermit(ctx, pgUUID(in.PermitSpotID))
+				if !sold {
+					return ErrUnitNotSold
+				}
+				taken, e := q.UnitHasActivePermit(ctx, pgUUID(in.InventoryUnitID))
 				if e != nil {
 					return e
 				}
 				if taken {
 					return ErrSpotUnavailable
 				}
-				params.PermitSpotID = pgUUID(in.PermitSpotID)
+				params.InventoryUnitID = pgUUID(in.InventoryUnitID)
 			}
 		case spatialNone, spatialArea:
 			// No spatial selection is stored; ignore any point/spot supplied.
@@ -1045,7 +1049,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			}
 
 			var mooringID *uuid.UUID
-			var spotID *uuid.UUID
+			var unitID *uuid.UUID
 			switch gi.SpatialMode {
 			case spatialMooring:
 				// Size the swing radius from the application's vessel LOA; nil → 0 (no radius
@@ -1142,25 +1146,25 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					mid := uuid.UUID(app.MooringID.Bytes)
 					mooringID = &mid
 				}
-			case spatialSpots:
-				// Resolve the spot to occupy. A waitlisted spots-application carries NO chosen
-				// spot (it had none free at submit) — auto-assign the oldest available spot here;
-				// none free → ErrInvalidPlacement (422). An application that picked a spot at
-				// submit keeps it (existing behavior).
-				targetSpot := app.PermitSpotID
-				if !app.PermitSpotID.Valid {
-					next, e := q.NextAvailableSpot(ctx, app.PermitTypeID)
+			case spatialInventory:
+				// Resolve the unit to occupy. A waitlisted inventory application carries NO chosen
+				// unit (none was open at submit): assign the first open unit here; none open →
+				// ErrInvalidPlacement (422). An application that picked a unit at submit keeps it.
+				targetUnit := app.InventoryUnitID
+				if !app.InventoryUnitID.Valid {
+					next, e := q.NextAvailableUnit(ctx, app.PermitTypeID)
 					if errors.Is(e, pgx.ErrNoRows) {
 						return ErrInvalidPlacement{Reasons: []string{"no_available_spot"}}
 					} else if e != nil {
 						return e
 					}
-					spotID = &next
-					targetSpot = pgUUID(&next)
+					unitID = &next
+					targetUnit = pgUUID(&next)
 				}
-				// Authoritative double-grant guard: re-check the resolved spot INSIDE this tx.
-				// Two pending applications for one spot → the first grant wins; the second 409s.
-				taken, e := q.SpotHasActivePermit(ctx, targetSpot)
+				// Double-grant guard: re-check the resolved unit INSIDE this tx. Two pending
+				// applications for one unit → the first grant wins; the second 409s. The unique
+				// index permits_active_unit_key is the backstop for a race.
+				taken, e := q.UnitHasActivePermit(ctx, targetUnit)
 				if e != nil {
 					return e
 				}
@@ -1229,7 +1233,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 
-			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, spotID, conditional, mergedFieldValues)
+			permitID, e := s.grantPermit(ctx, q, tenantID, app, gi.BillingPeriod, gi.ExpirationMode, int(gi.ExpirationIntervalMonths), permit, mooringID, unitID, conditional, mergedFieldValues)
 			if e != nil {
 				return e
 			}

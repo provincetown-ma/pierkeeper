@@ -178,6 +178,26 @@ func TestIssuePermitE2E(t *testing.T) {
 	refuse(obj("permitTypeId", pt.ID, "permitNumber", "IP-9", "payment", "invoice"), 400, "customer")
 	refuse(obj("email", "x@x.test", "permitTypeId", pt.ID, "permitNumber", "IP-9", "payment", "paid"), 400, "cash, check or other")
 
+	// --- an inventory unit: issued once, then the same unit → 409 naming inventoryUnitId ---
+	root, units := seedInventory(t, e.superPool, e.tenantID, "Dock", 1)
+	var inv struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Dock slip", "priceCents", 0, "glCodeId", glCodeID(t, admin, "7400-DOCK"), "active", true,
+		"billingPeriod", "annual", "spatialMode", "inventory", "inventoryNodeIds", []string{root.String()},
+	)), &inv)
+	issue(obj("customerUserId", walkIn.CustomerUserId, "permitTypeId", inv.ID, "inventoryUnitId", units[0].String(), "permitNumber", "D-1", "payment", "waive"))
+	{
+		r := admin.post("/api/v1/admin/permits/issue", obj("customerUserId", walkIn.CustomerUserId, "permitTypeId", inv.ID,
+			"inventoryUnitId", units[0].String(), "permitNumber", "D-2", "payment", "waive"))
+		var er struct{ Message, Field string }
+		decodeStatus(t, r, 409, &er)
+		if er.Field != "inventoryUnitId" || er.Message != "That spot was just taken. Choose another." {
+			t.Fatalf("issue on a taken unit: %+v", er)
+		}
+	}
+
 	// --- admin only ---
 	boater := e.client(t, ptown)
 	boater.ensureCSRF()

@@ -13,9 +13,6 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
 	ctx := context.Background()
-	point := func(lng, lat float64) map[string]any {
-		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
-	}
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -29,9 +26,6 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	type permitType struct {
 		ID     string  `json:"id"`
 		Fields []field `json:"fields"`
-		Spots  []struct {
-			ID string `json:"id"`
-		} `json:"spots"`
 	}
 
 	// mkNoneType builds a none-mode type with one required text field and the given
@@ -140,38 +134,36 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 		}
 	})
 
-	// --- inventory (spots type, 2 spots): grant both, then next waitlists (when_full). ---
+	// --- inventory (2 units): grant both, then next waitlists (when_full). ---
 	t.Run("inventory_spots_waitlists_when_full", func(t *testing.T) {
+		root, units := seedInventory(t, e.superPool, e.tenantID, "Rack spots", 2)
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
 			"name", "Rack spots", "priceCents", 0, "glCodeId", glCodeID(t, admin, "8004-RACK"), "active", true,
-			"billingPeriod", "seasonal", "spatialMode", "spots",
+			"billingPeriod", "seasonal", "spatialMode", "inventory",
 			"waitlistMode", "when_full", "capacityMode", "inventory", "capacity", 0,
-			"spots", []any{
-				obj("label", "Slot 1", "geom", point(-70.181, 42.051)),
-				obj("label", "Slot 2", "geom", point(-70.182, 42.051)),
-			},
+			"inventoryNodeIds", []string{root.String()},
 		)), &spotsType)
-		if spotsType.ID == "" || len(spotsType.Spots) != 2 {
+		if spotsType.ID == "" {
 			t.Fatalf("spots type create: %+v", spotsType)
 		}
 
 		// Apply for + grant each of the two spots (both become taken/active).
 		applySpot := func(spotID string) string {
 			var res struct{ Id string }
-			decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "permitSpotId", spotID)), &res)
+			decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", spotID)), &res)
 			if res.Id == "" || dbStatus(res.Id) != "submitted" {
 				t.Fatalf("spot apply: %+v", res)
 			}
 			return res.Id
 		}
-		for i, sp := range spotsType.Spots {
-			id := applySpot(sp.ID)
+		for i, u := range units {
+			id := applySpot(u.String())
 			grant(id, "RACK-"+string(rune('A'+i)))
 		}
 
 		// Both spots taken → inventory full → a NEW spots application waitlists. The full
-		// waitlisted spots-path allows a nil permitSpotId (no spot to choose; assigned at grant).
+		// waitlisted inventory path allows a nil inventoryUnitId (no unit to choose; assigned at grant).
 		var res struct{ Id string }
 		decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID)), &res)
 		if got := dbStatus(res.Id); got != "waitlisted" {
@@ -179,28 +171,29 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 		}
 		// And it has no spot pinned yet (assigned at grant later).
 		var spotNull bool
-		if err := e.superPool.QueryRow(ctx, `SELECT permit_spot_id IS NULL FROM permit_applications WHERE id=$1`, res.Id).Scan(&spotNull); err != nil {
+		if err := e.superPool.QueryRow(ctx, `SELECT inventory_unit_id IS NULL FROM permit_applications WHERE id=$1`, res.Id).Scan(&spotNull); err != nil {
 			t.Fatalf("query waitlisted spot: %v", err)
 		}
 		if !spotNull {
-			t.Fatalf("waitlisted spots app should have NULL permit_spot_id")
+			t.Fatalf("waitlisted inventory app should have NULL inventory_unit_id")
 		}
 	})
 
-	// --- inventory (spots type, 1 spot) + none: full → sold-out (409). ---
+	// --- inventory (1 unit) + none: full → sold-out (409). ---
 	t.Run("inventory_spots_sold_out_when_none", func(t *testing.T) {
+		root, units := seedInventory(t, e.superPool, e.tenantID, "Single rack", 1)
 		var spotsType permitType
 		decode(t, admin.post("/api/v1/admin/permit-types", obj(
 			"name", "Single rack", "priceCents", 0, "glCodeId", glCodeID(t, admin, "8005-ONE"), "active", true,
-			"billingPeriod", "seasonal", "spatialMode", "spots",
+			"billingPeriod", "seasonal", "spatialMode", "inventory",
 			"waitlistMode", "none", "capacityMode", "inventory", "capacity", 0,
-			"spots", []any{obj("label", "Only", "geom", point(-70.183, 42.051))},
+			"inventoryNodeIds", []string{root.String()},
 		)), &spotsType)
-		if spotsType.ID == "" || len(spotsType.Spots) != 1 {
+		if spotsType.ID == "" {
 			t.Fatalf("single-spot type create: %+v", spotsType)
 		}
 		var res struct{ Id string }
-		decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "permitSpotId", spotsType.Spots[0].ID)), &res)
+		decode(t, user.post("/api/v1/applications", obj("permitTypeId", spotsType.ID, "inventoryUnitId", units[0].String())), &res)
 		if got := dbStatus(res.Id); got != "submitted" {
 			t.Fatalf("first single-spot submit should be 'submitted', got %q", got)
 		}

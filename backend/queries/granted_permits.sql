@@ -2,27 +2,31 @@
 -- A permit is the granted outcome of a permit application: it records the holder,
 -- the permit type, the permit number, an active/expired/revoked lifecycle status,
 -- an optional validity period, and the spatial target it occupies (a mooring for the
--- built-in 'mooring' spatial_mode, or a permit_spot for 'spots'). Written by
+-- built-in 'mooring' spatial_mode, or an inventory unit for 'inventory'). Written by
 -- internal/applications when an application is granted; read for holder/admin views.
 
 -- name: CreatePermit :one
 INSERT INTO permits (tenant_id, permit_type_id, application_id, holder_user_id,
                      permit_number, status, period_start, period_end, field_values,
-                     mooring_id, permit_spot_id, conditional)
+                     mooring_id, inventory_unit_id, conditional)
 VALUES ($1, $2, sqlc.narg(application_id), $3, $4, $5,
         sqlc.narg(period_start), sqlc.narg(period_end), $6,
-        sqlc.narg(mooring_id), sqlc.narg(permit_spot_id), sqlc.arg(conditional))
+        sqlc.narg(mooring_id), sqlc.narg(inventory_unit_id), sqlc.arg(conditional))
 RETURNING id;
 
 -- name: ListPermitsByHolder :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label
+       COALESCE(ul.label, '')::text AS unit_label
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 WHERE pm.holder_user_id = $1
 ORDER BY pm.created_at DESC;
 
@@ -33,35 +37,40 @@ ORDER BY pm.created_at DESC;
 -- pgx.ErrNoRows when the id isn't the caller's permit (→ 404 in the service).
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.renewable, pt.renewal_grace_days,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 WHERE pm.id = $1 AND pm.holder_user_id = $2;
 
 -- name: ListPermitsForTenant :many
 SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user_id,
        pm.permit_number, pm.status, pm.period_start, pm.period_end, pm.field_values,
-       pm.mooring_id, pm.permit_spot_id, pm.conditional, pm.created_at,
+       pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        u.email AS holder_email, i.display_name AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 -- Optional: one customer's permits (the admin person page). NULL = every permit.
 WHERE (sqlc.narg(holder_user_id)::uuid IS NULL OR pm.holder_user_id = sqlc.narg(holder_user_id))
 ORDER BY pm.created_at DESC;
-
--- name: SpotHasActivePermit :one
-SELECT EXISTS(SELECT 1 FROM permits WHERE permit_spot_id = $1 AND status = 'active')::boolean;
 
 -- name: GetPermitForRenewal :one
 -- One permit, holder-scoped (RLS to the tenant + holder_user_id = me), with everything the
@@ -140,7 +149,7 @@ SELECT waitlist_auto_offer FROM permit_types WHERE id = $1;
 
 -- name: CountActivePermitsForType :one
 -- "Sold" count for capacity_mode='fixed': active permits of this type. (Active-only,
--- matching SpotHasActivePermit semantics.)
+-- matching UnitHasActivePermit semantics.)
 SELECT COUNT(*) FROM permits WHERE permit_type_id = $1 AND status = 'active';
 
 -- name: CountPermitsForType :one
@@ -151,16 +160,6 @@ SELECT COUNT(*) FROM permits WHERE permit_type_id = $1;
 -- name: CountApplicationsForType :one
 -- ALL applications of this type — the other RESTRICT FK that blocks deleting the type.
 SELECT COUNT(*) FROM permit_applications WHERE permit_type_id = $1;
-
--- name: CountSpotsForType :one
--- Total inventory for capacity_mode='inventory': number of defined spots for the type.
-SELECT COUNT(*) FROM permit_spots WHERE permit_type_id = $1;
-
--- name: CountTakenSpotsForType :one
--- "Sold" count for capacity_mode='inventory': spots of this type that have an active permit.
-SELECT COUNT(*) FROM permit_spots ps
-WHERE ps.permit_type_id = $1
-  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.permit_spot_id = ps.id AND pm.status = 'active');
 
 -- name: CountWaitlistedForType :one
 -- Number of applications for a permit type currently "in line" (waitlisted OR offered) —
@@ -174,13 +173,13 @@ WHERE permit_type_id = $1 AND status IN ('waitlisted','offered');
 -- boundary. LEFT JOINs the mooring (label + GeoJSON point) and the source application's vessel
 -- snapshot so the page renders location + boat without extra round-trips.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -191,7 +190,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -202,13 +205,13 @@ WHERE pm.id = $1;
 -- Same as GetPermitViewByID but resolves a non-blank permit number (the pretty /permits/{number}
 -- key). The partial unique index (migration 0058) guarantees at most one match per tenant.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -219,7 +222,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -231,13 +238,13 @@ WHERE pm.permit_number = $1 AND pm.permit_number <> '';
 -- for an already-granted application shows the GRANTED permit, not the application phase). One
 -- permit per application today; newest wins defensively.
 SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
-       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.permit_spot_id,
+       pm.period_start, pm.period_end, pm.field_values, pm.mooring_id, pm.inventory_unit_id,
        pm.conditional, pm.created_at,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
        u.email AS holder_email, i.display_name AS holder_name,
-       COALESCE(ps.label, '') AS permit_spot_label,
+       COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
@@ -248,7 +255,11 @@ FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
-LEFT JOIN permit_spots ps ON ps.id = pm.permit_spot_id
+LEFT JOIN LATERAL (
+  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
+  WHERE u2.id = pm.inventory_unit_id
+) ul ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id

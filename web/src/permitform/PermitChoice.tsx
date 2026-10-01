@@ -13,7 +13,7 @@ type Field = components["schemas"]["PermitField"];
 
 // PermitChoice is the ONE UI for choosing a permit, shared by the admin issue form and the boater
 // apply form (usePermitChoice holds the state): the type (one click), where it goes (an existing
-// mooring or spot on the map, or a new mooring placed on the map), the boat, and the answers.
+// mooring or inventory unit on the map, or a new mooring placed on the map), the boat, and the answers.
 // `children` adds the caller's own fields inside the grid (the admin's permit number). `compact`
 // fits it in the map's side box. `hostMap` means the page's own map places the mooring (the
 // harbor map), so no second map is drawn for it.
@@ -134,21 +134,21 @@ export function PermitChoice({
             </div>
           )}
 
-          {t.spatialMode === "spots" && (
+          {t.spatialMode === "inventory" && (
             <div className={`space-y-2 ${compact ? "" : "sm:col-span-2"}`}>
               <label className="block text-sm">
                 <span className="mb-1 block text-slate-600">Spot</span>
-                <select className={`${input} ${border("permitSpotId")}`} value={c.spotId} onChange={(e) => c.setSpotId(e.target.value)} aria-label="Spot">
+                <select className={`${input} ${border("inventoryUnitId")}`} value={c.unitId} onChange={(e) => c.setUnitId(e.target.value)} aria-label="Spot">
                   <option value="">{c.mode === "admin" ? "Assign the next free spot" : "Choose a spot"}</option>
-                  {(t.spots ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
+                  {c.openUnits.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name}</option>
                   ))}
                 </select>
               </label>
-              {c.mapData && c.spotPlaces.length > 0 && (
-                <PlacePicker mapData={c.mapData} brand={brand} places={c.spotPlaces} selectedId={c.spotId} onSelect={c.setSpotId} height={compact ? 200 : 260} />
+              {c.mapData && c.unitPlaces.length > 0 && (
+                <PlacePicker mapData={c.mapData} brand={brand} places={c.unitPlaces} selectedId={c.unitId} onSelect={c.setUnitId} height={compact ? 200 : 260} />
               )}
-              {(t.spots ?? []).length === 0 && t.state !== "waitlist" && <p className="text-xs text-amber-700">No spots are free right now.</p>}
+              {c.openUnits.length === 0 && t.state !== "waitlist" && <p className="text-xs text-amber-700">No spots are free right now.</p>}
             </div>
           )}
 

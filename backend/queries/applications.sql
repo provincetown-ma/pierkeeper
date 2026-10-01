@@ -33,8 +33,6 @@ WHERE pt.id = $1;
 SELECT id, label, field_type, requirement, options, config, hm_assigned FROM permit_type_fields
 WHERE permit_type_id = $1 ORDER BY position;
 
--- name: GetPermitSpot :one
-SELECT id, permit_type_id FROM permit_spots WHERE id = $1;
 
 -- name: NextApplicationNumber :one
 -- The next per-tenant monotonic application number (RLS-scoped inside WithTenantTx — counts
@@ -45,13 +43,13 @@ SELECT COALESCE(MAX(application_number), 0) + 1 FROM permit_applications;
 -- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_draft_ft, vessel_id,
-                                  field_values, permit_spot_id, status, waitlisted_at, application_number)
+                                  field_values, inventory_unit_id, status, waitlisted_at, application_number)
 VALUES ($1, $2, $3, $4,
         CASE WHEN sqlc.narg(point)::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(point)), 4326) END,
         sqlc.narg(mooring_field_id), sqlc.narg(mooring_id), $5,
         $6, $7, $8, sqlc.narg(vessel_loa_ft), sqlc.narg(vessel_draft_ft), sqlc.narg(vessel_id),
-        sqlc.arg(field_values), sqlc.narg(permit_spot_id), sqlc.arg(status), sqlc.narg(waitlisted_at), sqlc.arg(application_number))
+        sqlc.arg(field_values), sqlc.narg(inventory_unit_id), sqlc.arg(status), sqlc.narg(waitlisted_at), sqlc.arg(application_number))
 RETURNING id, status;
 
 -- name: GetApplication :one
@@ -133,7 +131,7 @@ UPDATE moorings SET status = 'available' WHERE id = $1 AND status = 'applied_for
 -- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
-       a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
+       a.permit_type_id, a.field_values, a.inventory_unit_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
@@ -241,7 +239,7 @@ DELETE FROM moorings WHERE id = $1 AND status = 'applied_for';
 -- spatial facts so the daily sweep can drive grace → expired transitions and free the spot.
 -- RLS scopes permits/permit_types to the tenant. Permits without an expiry (period_end NULL)
 -- never lapse and are excluded.
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.permit_spot_id,
+SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
        pt.renewable, pt.renewal_grace_days, pt.spatial_mode
 FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
 WHERE p.status = 'active' AND p.period_end IS NOT NULL;

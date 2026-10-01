@@ -128,7 +128,7 @@ func (q *Queries) CountOpenApplications(ctx context.Context) (int32, error) {
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, kind, requested_point, mooring_field_id, mooring_id, note,
                                   applicant_phone, vessel_name, vessel_type, vessel_loa_ft, vessel_draft_ft, vessel_id,
-                                  field_values, permit_spot_id, status, waitlisted_at, application_number)
+                                  field_values, inventory_unit_id, status, waitlisted_at, application_number)
 VALUES ($1, $2, $3, $4,
         CASE WHEN $9::text IS NULL THEN NULL
              ELSE ST_SetSRID(ST_GeomFromGeoJSON($9), 4326) END,
@@ -154,7 +154,7 @@ type CreateApplicationParams struct {
 	VesselDraftFt     *float64           `json:"vessel_draft_ft"`
 	VesselID          pgtype.UUID        `json:"vessel_id"`
 	FieldValues       []byte             `json:"field_values"`
-	PermitSpotID      pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID   pgtype.UUID        `json:"inventory_unit_id"`
 	Status            string             `json:"status"`
 	WaitlistedAt      pgtype.Timestamptz `json:"waitlisted_at"`
 	ApplicationNumber int32              `json:"application_number"`
@@ -182,7 +182,7 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.VesselDraftFt,
 		arg.VesselID,
 		arg.FieldValues,
-		arg.PermitSpotID,
+		arg.InventoryUnitID,
 		arg.Status,
 		arg.WaitlistedAt,
 		arg.ApplicationNumber,
@@ -362,7 +362,7 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicat
 const getApplicationForAdmin = `-- name: GetApplicationForAdmin :one
 SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.note,
        a.created_at, a.application_number, a.vessel_id, a.offered_mooring_id,
-       a.permit_type_id, a.field_values, a.permit_spot_id, pt.name AS permit_type_name,
+       a.permit_type_id, a.field_values, a.inventory_unit_id, pt.name AS permit_type_name,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json,
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
@@ -391,7 +391,7 @@ type GetApplicationForAdminRow struct {
 	OfferedMooringID         pgtype.UUID        `json:"offered_mooring_id"`
 	PermitTypeID             uuid.UUID          `json:"permit_type_id"`
 	FieldValues              []byte             `json:"field_values"`
-	PermitSpotID             pgtype.UUID        `json:"permit_spot_id"`
+	InventoryUnitID          pgtype.UUID        `json:"inventory_unit_id"`
 	PermitTypeName           string             `json:"permit_type_name"`
 	PointJson                string             `json:"point_json"`
 	ProposedPointJson        string             `json:"proposed_point_json"`
@@ -425,7 +425,7 @@ func (q *Queries) GetApplicationForAdmin(ctx context.Context, id uuid.UUID) (Get
 		&i.OfferedMooringID,
 		&i.PermitTypeID,
 		&i.FieldValues,
-		&i.PermitSpotID,
+		&i.InventoryUnitID,
 		&i.PermitTypeName,
 		&i.PointJson,
 		&i.ProposedPointJson,
@@ -490,22 +490,6 @@ func (q *Queries) GetMooringStatus(ctx context.Context, id uuid.UUID) (string, e
 	var status string
 	err := row.Scan(&status)
 	return status, err
-}
-
-const getPermitSpot = `-- name: GetPermitSpot :one
-SELECT id, permit_type_id FROM permit_spots WHERE id = $1
-`
-
-type GetPermitSpotRow struct {
-	ID           uuid.UUID `json:"id"`
-	PermitTypeID uuid.UUID `json:"permit_type_id"`
-}
-
-func (q *Queries) GetPermitSpot(ctx context.Context, id uuid.UUID) (GetPermitSpotRow, error) {
-	row := q.db.QueryRow(ctx, getPermitSpot, id)
-	var i GetPermitSpotRow
-	err := row.Scan(&i.ID, &i.PermitTypeID)
-	return i, err
 }
 
 const getPermitTypeGrantInfo = `-- name: GetPermitTypeGrantInfo :one
@@ -830,7 +814,7 @@ func (q *Queries) ListApplicationsForQueue(ctx context.Context, userID pgtype.UU
 
 const listExpiringPermits = `-- name: ListExpiringPermits :many
 
-SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.permit_spot_id,
+SELECT p.id, p.permit_type_id, p.period_end, p.mooring_id, p.inventory_unit_id,
        pt.renewable, pt.renewal_grace_days, pt.spatial_mode
 FROM permits p JOIN permit_types pt ON pt.id = p.permit_type_id
 WHERE p.status = 'active' AND p.period_end IS NOT NULL
@@ -841,7 +825,7 @@ type ListExpiringPermitsRow struct {
 	PermitTypeID     uuid.UUID   `json:"permit_type_id"`
 	PeriodEnd        pgtype.Date `json:"period_end"`
 	MooringID        pgtype.UUID `json:"mooring_id"`
-	PermitSpotID     pgtype.UUID `json:"permit_spot_id"`
+	InventoryUnitID  pgtype.UUID `json:"inventory_unit_id"`
 	Renewable        bool        `json:"renewable"`
 	RenewalGraceDays int32       `json:"renewal_grace_days"`
 	SpatialMode      string      `json:"spatial_mode"`
@@ -866,7 +850,7 @@ func (q *Queries) ListExpiringPermits(ctx context.Context) ([]ListExpiringPermit
 			&i.PermitTypeID,
 			&i.PeriodEnd,
 			&i.MooringID,
-			&i.PermitSpotID,
+			&i.InventoryUnitID,
 			&i.Renewable,
 			&i.RenewalGraceDays,
 			&i.SpatialMode,

@@ -19,7 +19,7 @@ export type PermitSelection = {
   permitTypeId: string;
   fieldValues: Record<string, unknown>;
   hmFieldValues: Record<string, unknown>;
-  permitSpotId?: string;
+  inventoryUnitId?: string;
   mooringId?: string; // an existing mooring
   point?: { [k: string]: unknown }; // a NEW mooring here
   vesselId?: string;
@@ -27,7 +27,7 @@ export type PermitSelection = {
 };
 
 // usePermitChoice is the ONE state for choosing a permit: what (the type), where (an existing
-// mooring or spot, or a new mooring placed on the map, checked live), the boat, and the answers.
+// mooring or inventory unit, or a new mooring placed on the map, checked live), the boat, and the answers.
 // The admin issue form and the boater apply form both use it, with PermitChoice for the UI.
 export function usePermitChoice({
   mode,
@@ -49,7 +49,7 @@ export function usePermitChoice({
   const [loaded, setLoaded] = useState(false);
 
   const [typeId, setTypeId] = useState("");
-  const [spotId, setSpotId] = useState("");
+  const [unitId, setUnitId] = useState("");
   const [mooringId, setMooringId] = useState(presetMooringId ?? "");
   const [mooringMode, setMooringMode] = useState<"existing" | "new">("existing");
   const [newPoint, setNewPoint] = useState<{ lng: number; lat: number } | null>(null);
@@ -129,12 +129,13 @@ export function usePermitChoice({
   const applicantFields = (type?.fields ?? []).filter((f) => f.id && !f.hmAssigned);
   const hmFields = (type?.fields ?? []).filter((f) => f.id && f.hmAssigned);
   const availableMoorings = moorings.filter((m) => m.available);
-  const spotPlaces: Place[] = (type?.spots ?? []).flatMap((sp) => {
-    const g = sp.geom as { type?: string; coordinates?: number[] } | undefined;
-    return g?.type === "Point" && g.coordinates?.length && sp.id
-      ? [{ id: sp.id, label: sp.label, lng: g.coordinates[0], lat: g.coordinates[1], available: true }]
-      : [];
-  });
+  // The open units an inventory type sells (the shared inventory browser replaces this list).
+  const openUnits = (type?.inventory?.nodes ?? []).filter((n) => n.kind === "unit" && n.status === "open");
+  const unitPlaces: Place[] = openUnits.flatMap((u) =>
+    u.markerPoint && u.markerPoint.length >= 2
+      ? [{ id: u.id, label: u.name, lng: u.markerPoint[0], lat: u.markerPoint[1], available: true }]
+      : [],
+  );
   // The new mooring's swing circle: the server's radius when it gave one, else the boat's length
   // plus the harbor's allowance (a preview; the server sizes and checks it for real).
   const radiusM = placement?.radiusM ?? (loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null);
@@ -143,7 +144,7 @@ export function usePermitChoice({
     setTypeId(id);
     setAnswers({});
     setHmAnswers({});
-    setSpotId("");
+    setUnitId("");
   }
 
   async function placeNew(lng: number, lat: number) {
@@ -190,7 +191,7 @@ export function usePermitChoice({
       return out;
     };
     const sel: PermitSelection = { permitTypeId: typeId, fieldValues: typed(applicantFields, answers), hmFieldValues: typed(hmFields, hmAnswers) };
-    if (type?.spatialMode === "spots" && spotId) sel.permitSpotId = spotId;
+    if (type?.spatialMode === "inventory" && unitId) sel.inventoryUnitId = unitId;
     if (type?.spatialMode === "mooring") {
       if (mooringMode === "existing" && mooringId) sel.mooringId = mooringId;
       if (mooringMode === "new" && newPoint) sel.point = geo({ type: "Point", coordinates: [newPoint.lng, newPoint.lat] });
@@ -203,7 +204,7 @@ export function usePermitChoice({
   }
 
   function resetPlace() {
-    setSpotId("");
+    setUnitId("");
     setMooringId("");
     setNewPoint(null);
     setPlacement(null);
@@ -223,9 +224,10 @@ export function usePermitChoice({
     type,
     typeId,
     chooseType,
-    spotId,
-    setSpotId,
-    spotPlaces,
+    unitId,
+    setUnitId,
+    openUnits,
+    unitPlaces,
     mooringMode,
     setMooringMode,
     mooringId,
