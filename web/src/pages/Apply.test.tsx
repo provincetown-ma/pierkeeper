@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import Apply from "./Apply";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import type { InventoryNode } from "@harbor/core";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
 
 // The person's apply page is the shared quick form (PermitChoice + who you are + the fee).
@@ -28,12 +29,36 @@ const kayak = {
 const dock = { ...kayak, id: "t2", name: "Dock space", slug: "dock-space", state: "waitlist", fields: [] };
 const closed = { ...kayak, id: "t3", name: "Dinghy dock", slug: "dinghy-dock", state: "closed", soldOut: true, fields: [] };
 
+function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
+  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+}
+// An inventory permit: Town Beach → Rack 1 (Slot 1 taken, Slot 2 open) and Rack 2 (Slot 3 open).
+const slots = {
+  ...kayak,
+  id: "t4",
+  name: "Kayak slot",
+  slug: "kayak",
+  spatialMode: "inventory",
+  fields: [],
+  inventory: {
+    traitDefs: [],
+    nodes: [
+      node({ id: "beach", kind: "group", name: "Town Beach" }),
+      node({ id: "r1", parentId: "beach", kind: "group", name: "Rack 1", position: 0 }),
+      node({ id: "r2", parentId: "beach", kind: "group", name: "Rack 2", position: 1 }),
+      node({ id: "s1", parentId: "r1", name: "Slot 1", position: 0, status: "taken" }),
+      node({ id: "s2", parentId: "r1", name: "Slot 2", position: 1, status: "open" }),
+      node({ id: "s3", parentId: "r2", name: "Slot 3", status: "open" }),
+    ],
+  },
+};
+
 let posted: Record<string, unknown> | null = null;
 
 beforeEach(() => {
   posted = null;
   server.use(
-    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed])),
+    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, dock, closed, slots])),
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
     http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
     http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
@@ -96,5 +121,59 @@ describe("Apply", () => {
     const done = await screen.findByRole("status", { name: "Application sent" });
     expect(done).toHaveTextContent("You're on the waitlist.");
     await waitFor(() => expect(posted).toMatchObject({ permitTypeId: "t2", applicant: { email: "sam@example.com" } }));
+  });
+
+  it("picks a spot from the inventory tree and sends it", async () => {
+    const { user } = renderWithProviders(<Apply />, {
+      routes: [
+        { path: "/apply", element: <Apply /> },
+        { path: "/permits/:key", element: <p>Record page</p> },
+      ],
+      route: "/apply",
+    });
+    await user.click(await screen.findByRole("radio", { name: /Kayak slot/ }));
+    expect(screen.getByText("Choose a spot.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeDisabled();
+
+    // The browser opens inside Town Beach; a taken slot cannot be chosen.
+    await user.click(screen.getByRole("button", { name: /Rack 1 · 1 of 2 open/ }));
+    const rows = screen.getAllByRole("listitem");
+    const slot1 = rows.find((r) => within(r).queryByText("Slot 1"))!;
+    expect(within(slot1).getByText("Taken")).toBeInTheDocument();
+    expect(within(slot1).queryByRole("radio")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Slot 2" }));
+    expect(screen.getByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › Slot 2");
+
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByText("Record page")).toBeInTheDocument();
+    expect(posted).toMatchObject({ permitTypeId: "t4", inventoryUnitId: "s2" });
+  });
+
+  it("opens with the spot from a What's available link chosen", async () => {
+    renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s2", path: "/apply/:slug" });
+    expect(await screen.findByLabelText("Chosen spot")).toHaveTextContent("Town Beach › Rack 1 › Slot 2");
+    expect(screen.getByRole("radio", { name: "Slot 2" })).toBeChecked();
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Town Beach › Rack 1");
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled();
+  });
+
+  it("shows the server's refusal of a spot taken a moment ago beside the spot picker", async () => {
+    server.use(
+      http.post("*/api/v1/applications", () =>
+        HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 }),
+      ),
+    );
+    const { user } = renderWithProviders(<Apply />, { route: "/apply/kayak?unit=s2", path: "/apply/:slug" });
+    await screen.findByLabelText("Chosen spot");
+    await user.click(screen.getByRole("button", { name: "Submit application" }));
+    const spot = screen.getByRole("group", { name: "Spot" });
+    expect(await within(spot.parentElement!).findByRole("alert")).toHaveTextContent("That spot was just taken. Choose another.");
+    expect(spot.className).toContain("ring-red-400");
+
+    // Choosing another spot clears the mark.
+    await user.click(screen.getByRole("button", { name: "Town Beach" }));
+    await user.click(screen.getByRole("button", { name: /Rack 2/ }));
+    await user.click(screen.getByRole("radio", { name: "Slot 3" }));
+    expect(screen.getByRole("group", { name: "Spot" }).className).not.toContain("ring-red-400");
   });
 });

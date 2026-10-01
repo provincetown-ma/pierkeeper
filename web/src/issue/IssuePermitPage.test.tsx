@@ -37,12 +37,27 @@ const kayak = {
 const mooring = {
   ...kayak, id: "t-moor", name: "Mooring", slug: "mooring", spatialMode: "mooring", requiresVessel: true, fields: [],
 };
+// An inventory permit: Rack 1 has Slot 1 (taken) and Slot 2 (open).
+const unit = (id: string, name: string, status: "open" | "taken", position: number) => ({
+  id, parentId: "r1", rootId: "r1", kind: "unit", name, position, active: true, traits: {}, openCount: 0, totalCount: 0, status,
+});
+const slots = {
+  ...kayak, id: "t-slot", name: "Kayak slot", slug: "kayak-slot", spatialMode: "inventory", fields: [],
+  inventory: {
+    traitDefs: [],
+    nodes: [
+      { id: "r1", parentId: null, rootId: "r1", kind: "group", name: "Rack 1", position: 0, active: true, traits: {}, openCount: 1, totalCount: 2 },
+      unit("s1", "Slot 1", "taken", 0),
+      unit("s2", "Slot 2", "open", 1),
+    ],
+  },
+};
 const jane = { id: "u-jane", email: "jane@x.test", displayName: "Jane Boater", role: "user", status: "active", emailVerified: true };
 
 function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) => void) {
   server.use(
     http.get("*/api/v1/admin/users", () => HttpResponse.json([jane])),
-    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, mooring])),
+    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, mooring, slots])),
     http.get("*/api/v1/map", () =>
       HttpResponse.json({
         settings: {},
@@ -162,5 +177,41 @@ describe("IssuePermitPage", () => {
     expect(await screen.findByText("That permit number is already used. Enter another.")).toBeInTheDocument();
     // Still on the form, to fix it.
     expect(screen.getByLabelText("Permit number")).toBeInTheDocument();
+  });
+
+  it("picks a spot from the inventory tree: a taken one cannot be chosen", async () => {
+    let body: Record<string, unknown> = {};
+    const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
+    await screen.findByText("Jane Boater");
+    await user.click(screen.getByRole("radio", { name: "Kayak slot" }));
+    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
+    expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
+
+    const spot = screen.getByRole("group", { name: "Spot" });
+    const slot1 = within(spot).getAllByRole("listitem").find((r) => within(r).queryByText("Slot 1"))!;
+    expect(within(slot1).getByText("Taken")).toBeInTheDocument();
+    expect(within(slot1).queryByRole("radio")).toBeNull();
+    await user.click(within(spot).getByRole("radio", { name: "Slot 2" }));
+    expect(screen.getByLabelText("Chosen spot")).toHaveTextContent("Rack 1 › Slot 2");
+
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    await waitFor(() => expect(body).toMatchObject({ customerUserId: "u-jane", permitTypeId: "t-slot", inventoryUnitId: "s2" }));
+  });
+
+  it("marks the spot when the server says it was just taken", async () => {
+    const { user } = mount("/admin/issue?customer=u-jane");
+    server.use(
+      http.post("*/api/v1/admin/permits/issue", () =>
+        HttpResponse.json({ message: "That spot was just taken. Choose another.", field: "inventoryUnitId" }, { status: 409 }),
+      ),
+    );
+    await screen.findByText("Jane Boater");
+    await user.click(screen.getByRole("radio", { name: "Kayak slot" }));
+    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
+    await user.click(screen.getByRole("radio", { name: "Slot 2" }));
+    await user.click(screen.getByRole("button", { name: /Issue permit/ }));
+    const spot = screen.getByRole("group", { name: "Spot" });
+    expect(await within(spot.parentElement!).findByRole("alert")).toHaveTextContent("That spot was just taken. Choose another.");
+    expect(spot.className).toContain("ring-red-400");
   });
 });

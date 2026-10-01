@@ -40,11 +40,21 @@ export function ApplyQuickForm({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<null | { waitlist: boolean }>(null);
   const [errorField, setErrorField] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fee, setFee] = useState<number | null>(null);
 
   const t = c.type;
   const waitlist = t?.state === "waitlist";
   const loaFt = c.loaFt;
+
+  // A refused spot stays marked until the person chooses another.
+  useEffect(() => {
+    if (errorField === "inventoryUnitId") {
+      setErrorField(null);
+      setErrorMessage(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.unitId]);
 
   // The estimated fee, priced by the server exactly as the grant bills it (a per-foot permit
   // needs the boat's length first).
@@ -63,6 +73,7 @@ export function ApplyQuickForm({
     if (busy || !t) return;
     fe.clearAll();
     setErrorField(null);
+    setErrorMessage(null);
     const gap = c.missing();
     if (gap) {
       flash.error(gap);
@@ -102,8 +113,10 @@ export function ApplyQuickForm({
     const { data, error } = await api.POST("/applications", { body });
     setBusy(false);
     if (error || !data) {
+      const msg = serverMessage(error) ?? "Couldn't send the application. Please try again.";
       setErrorField(serverField(error) ?? null);
-      flash.error(serverMessage(error) ?? "Couldn't send the application. Please try again.");
+      setErrorMessage(msg);
+      flash.error(msg);
       return;
     }
     // A signed-in person lands on the record, to see the cost and finish anything outstanding.
@@ -131,7 +144,7 @@ export function ApplyQuickForm({
   return (
     <form onSubmit={submit} className={compact ? "space-y-4" : "space-y-4"} noValidate>
       <FormStep n={1} title="What and where" compact={compact}>
-        <PermitChoice c={c} brand={brand} errorField={errorField} compact={compact} hostMap={hostMap} />
+        <PermitChoice c={c} brand={brand} errorField={errorField} errorMessage={errorMessage} compact={compact} hostMap={hostMap} />
       </FormStep>
 
       {t && (

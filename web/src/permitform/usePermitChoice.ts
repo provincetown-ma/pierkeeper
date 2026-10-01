@@ -5,6 +5,7 @@ import { geo, type Point } from "../lib/geojson";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import type { Place } from "../map/PlacePicker";
 import type { MapData } from "../map/useMapData";
+import { pathLabel, unitOpen } from "../inventory/tree";
 
 type ApplyType = components["schemas"]["ApplyPermitType"];
 type Vessel = components["schemas"]["Vessel"];
@@ -35,12 +36,14 @@ export function usePermitChoice({
   loggedIn = false,
   presetSlug,
   presetMooringId,
+  initialUnitId,
 }: {
   mode: ChoiceMode;
   customerId?: string | null;
   loggedIn?: boolean;
   presetSlug?: string | null;
   presetMooringId?: string | null;
+  initialUnitId?: string | null; // a deep link from What's available: /apply/{slug}?unit={id}
 }) {
   const [types, setTypes] = useState<ApplyType[]>([]);
   const [mapData, setMapData] = useState<MapData | null>(null);
@@ -94,7 +97,12 @@ export function usePermitChoice({
         : presetMooringId
           ? list.find((x) => x.spatialMode === "mooring")
           : undefined;
-      if (preset) setTypeId(preset.id);
+      if (preset) {
+        setTypeId(preset.id);
+        // The unit in the link is chosen only when the type sells it and it is still open.
+        const unit = (preset.inventory?.nodes ?? []).find((n) => n.id === initialUnitId);
+        if (preset.spatialMode === "inventory" && unit && unitOpen(unit)) setUnitId(unit.id);
+      }
       setLoaded(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,13 +137,14 @@ export function usePermitChoice({
   const applicantFields = (type?.fields ?? []).filter((f) => f.id && !f.hmAssigned);
   const hmFields = (type?.fields ?? []).filter((f) => f.id && f.hmAssigned);
   const availableMoorings = moorings.filter((m) => m.available);
-  // The open units an inventory type sells (the shared inventory browser replaces this list).
-  const openUnits = (type?.inventory?.nodes ?? []).filter((n) => n.kind === "unit" && n.status === "open");
-  const unitPlaces: Place[] = openUnits.flatMap((u) =>
-    u.markerPoint && u.markerPoint.length >= 2
-      ? [{ id: u.id, label: u.name, lng: u.markerPoint[0], lat: u.markerPoint[1], available: true }]
-      : [],
-  );
+  // The inventory tree an inventory type sells, how many units are open in it, and the chosen
+  // unit named by its path ("Town Beach › Rack 1 › Slot 2").
+  const inventoryNodes = type?.spatialMode === "inventory" ? (type.inventory?.nodes ?? []) : [];
+  const openUnitCount = inventoryNodes.filter(unitOpen).length;
+  const unitLabel = unitId && inventoryNodes.some((n) => n.id === unitId) ? pathLabel(inventoryNodes, unitId) : "";
+  // A person may join a waitlist without a unit (the unit is assigned at grant); the
+  // harbormaster issues now, so they always choose one.
+  const unitRequired = type?.spatialMode === "inventory" && (mode === "admin" || type.state !== "waitlist");
   // The new mooring's swing circle: the server's radius when it gave one, else the boat's length
   // plus the harbor's allowance (a preview; the server sizes and checks it for real).
   const radiusM = placement?.radiusM ?? (loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null);
@@ -166,6 +175,7 @@ export function usePermitChoice({
       if (mooringMode === "new" && !newPoint) return "Click the map where the new mooring goes.";
       if (mooringMode === "new" && placement && !placement.valid) return "Move the mooring to an allowed spot.";
     }
+    if (unitRequired && !unitId) return "Choose a spot.";
     for (const f of applicantFields) {
       if (!requiredAtSubmit(f.requirement) || f.type === "boolean" || f.type === "document") continue;
       const v = answers[f.id!];
@@ -226,8 +236,9 @@ export function usePermitChoice({
     chooseType,
     unitId,
     setUnitId,
-    openUnits,
-    unitPlaces,
+    inventoryNodes,
+    openUnitCount,
+    unitLabel,
     mooringMode,
     setMooringMode,
     mooringId,

@@ -6,6 +6,7 @@ import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField"
 import { Segmented } from "../ui/Segmented";
 import { PlacePicker } from "../map/PlacePicker";
 import { VesselPicker } from "../account/VesselPicker";
+import { InventoryBrowser } from "../inventory/InventoryBrowser";
 import { placementReasons } from "./placement";
 import type { PermitChoiceState } from "./usePermitChoice";
 
@@ -21,6 +22,7 @@ export function PermitChoice({
   c,
   brand,
   errorField,
+  errorMessage,
   compact = false,
   hostMap = false,
   children,
@@ -28,6 +30,7 @@ export function PermitChoice({
   c: PermitChoiceState;
   brand: string;
   errorField?: string | null;
+  errorMessage?: string | null; // the server's words for errorField, shown beside the place picker
   compact?: boolean;
   hostMap?: boolean;
   children?: ReactNode;
@@ -136,19 +139,36 @@ export function PermitChoice({
 
           {t.spatialMode === "inventory" && (
             <div className={`space-y-2 ${compact ? "" : "sm:col-span-2"}`}>
-              <label className="block text-sm">
-                <span className="mb-1 block text-slate-600">Spot</span>
-                <select className={`${input} ${border("inventoryUnitId")}`} value={c.unitId} onChange={(e) => c.setUnitId(e.target.value)} aria-label="Spot">
-                  <option value="">{c.mode === "admin" ? "Assign the next free spot" : "Choose a spot"}</option>
-                  {c.openUnits.map((u) => (
-                    <option key={u.id} value={u.id}>{u.name}</option>
-                  ))}
-                </select>
-              </label>
-              {c.mapData && c.unitPlaces.length > 0 && (
-                <PlacePicker mapData={c.mapData} brand={brand} places={c.unitPlaces} selectedId={c.unitId} onSelect={c.setUnitId} height={compact ? 200 : 260} />
+              <span className="block text-sm text-slate-600">Spot</span>
+              {c.openUnitCount === 0 && (c.mode === "admin" || t.state !== "waitlist") ? (
+                <p className="text-xs text-amber-700">No spots are free right now.</p>
+              ) : (
+                <div
+                  aria-label="Spot"
+                  role="group"
+                  className={errorField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
+                >
+                  <InventoryBrowser
+                    mode={c.mode === "admin" ? "admin" : "apply"}
+                    nodes={c.inventoryNodes}
+                    traitDefs={t.inventory?.traitDefs ?? []}
+                    selectedUnitId={c.unitId || undefined}
+                    onSelectUnit={c.setUnitId}
+                    mapData={c.mapData}
+                    brand={brand}
+                  />
+                </div>
               )}
-              {c.openUnits.length === 0 && t.state !== "waitlist" && <p className="text-xs text-amber-700">No spots are free right now.</p>}
+              {c.unitLabel ? (
+                <p className="text-sm text-slate-700" aria-label="Chosen spot">
+                  Chosen: <span className="font-medium">{c.unitLabel}</span>
+                </p>
+              ) : (
+                c.mode === "personal" && t.state === "waitlist" && <p className="text-xs text-slate-500">You may choose a spot, or leave it to the harbormaster when one opens.</p>
+              )}
+              {errorField === "inventoryUnitId" && errorMessage && (
+                <p role="alert" className="text-xs text-red-600">{errorMessage}</p>
+              )}
             </div>
           )}
 

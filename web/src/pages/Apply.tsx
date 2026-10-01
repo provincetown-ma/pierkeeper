@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { usePageTitle } from "../usePageTitle";
 import { useBrand } from "../auth/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -7,12 +7,15 @@ import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
 
 // Apply is the person's apply page: the same quick form as the harbor map's side box, in full.
-// /apply/:slug opens with that permit chosen (the builder's shareable link).
+// /apply/:slug opens with that permit chosen (the builder's shareable link); ?unit= also
+// chooses a spot of an inventory permit.
 export default function Apply() {
   const brand = useBrand();
   const { me, loading } = useAuth();
   const { slug } = useParams();
-  const c = usePermitChoice({ mode: "personal", loggedIn: !!me, presetSlug: slug });
+  const [params] = useSearchParams();
+  // /apply/{slug}?unit={id} (from What's available) opens with that spot chosen.
+  const c = usePermitChoice({ mode: "personal", loggedIn: !!me, presetSlug: slug, initialUnitId: params.get("unit") });
   usePageTitle(slug && c.type ? c.type.name : "Apply for a permit");
   const unknownSlug = !!slug && c.loaded && !c.types.some((t) => t.slug === slug);
 

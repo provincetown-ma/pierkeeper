@@ -56,6 +56,15 @@ export default function IssuePermitPage() {
 
   const [busy, setBusy] = useState(false);
   const [errorField, setErrorField] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // A refused spot stays marked until the harbormaster chooses another.
+  useEffect(() => {
+    if (errorField === "inventoryUnitId") {
+      setErrorField(null);
+      setErrorMessage(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.unitId]);
   const [result, setResult] = useState<{ res: IssueResult; who: string; type: string } | null>(null);
   const [quoteNonce, setQuoteNonce] = useState(0);
 
@@ -155,8 +164,10 @@ export default function IssuePermitPage() {
     const { data, error, response } = await api.POST("/admin/permits/issue", { body });
     setBusy(false);
     if (!response.ok || !data) {
+      const msg = serverMessage(error) ?? "Couldn't issue the permit. Please try again.";
       setErrorField(serverField(error) ?? null);
-      flash.error(serverMessage(error) ?? "Couldn't issue the permit. Please try again.");
+      setErrorMessage(msg);
+      flash.error(msg);
       return;
     }
     const who = customer ? customer.displayName || customer.email : name.trim() || email.trim();
@@ -258,7 +269,7 @@ export default function IssuePermitPage() {
         </FormStep>
 
         <FormStep n={2} title="Permit">
-          <PermitChoice c={c} brand={brand} errorField={errorField}>
+          <PermitChoice c={c} brand={brand} errorField={errorField} errorMessage={errorMessage}>
             <label className="text-sm">
               <span className="mb-1 block text-slate-600">Permit number</span>
               <input
