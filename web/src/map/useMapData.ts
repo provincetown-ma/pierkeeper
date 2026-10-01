@@ -37,6 +37,8 @@ export type MapData = {
   // Not part of /map: the harbor map page adds the "Available" layer (one point per top-level
   // inventory group, from /inventory/available — see inventory/mapLayer.ts).
   inventoryGroups?: unknown;
+  // The unit dots: one point per unit that has its own point (inventory/mapLayer.ts).
+  inventoryUnits?: unknown;
 };
 
 export function useMapData() {

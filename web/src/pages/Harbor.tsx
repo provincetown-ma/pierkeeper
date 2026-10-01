@@ -10,12 +10,15 @@ import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyl
 import { api } from "../auth/csrf";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
-import { inventoryGroupFeatures } from "../inventory/mapLayer";
+import { inventoryGroupFeatures, inventoryUnitFeatures } from "../inventory/mapLayer";
+import { unitTitle } from "../inventory/tree";
 
 // The tenant root: the harbor map under the top bar (nav/AppLayout), with a side box that holds
 // the apply form (the same quick form as /apply and the harbormaster's issue form). For a
 // mooring, the harbor map itself is the picker: click a green mooring to claim it, or click the
-// water to place a new one (the pin drags, and its swing circle turns green or red). The map is
+// water to place a new one (the pin drags, and its swing circle turns green or red). For
+// inventory (a kayak rack, a dinghy dock), a click on a group marker opens the form at that group,
+// and a click on an open unit dot opens it with that unit chosen. The map is
 // public (visitors land here). All navigation lives in the top bar.
 export default function Harbor() {
   usePageTitle("Harbor map");
@@ -28,13 +31,13 @@ export default function Harbor() {
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
   // The "Available" layer: what residents can apply for, read once. The map does not wait for
   // it: the layer (and its row in the layer panel) is added when the data arrives.
-  const [inventoryGroups, setInventoryGroups] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [inventory, setInventory] = useState<{ groups: GeoJSON.FeatureCollection; units: GeoJSON.FeatureCollection } | null>(null);
   useEffect(() => {
     let live = true;
     api
       .GET("/inventory/available", {})
       .then(({ data: list }) => {
-        if (live && list && list.length > 0) setInventoryGroups(inventoryGroupFeatures(list));
+        if (live && list && list.length > 0) setInventory({ groups: inventoryGroupFeatures(list), units: inventoryUnitFeatures(list) });
       })
       .catch(() => {});
     return () => {
@@ -42,12 +45,44 @@ export default function Harbor() {
     };
   }, []);
   const mapData = useMemo(
-    () => (data && inventoryGroups ? { ...data, inventoryGroups } : data),
-    [data, inventoryGroups],
+    () => (data && inventory ? { ...data, inventoryGroups: inventory.groups, inventoryUnits: inventory.units } : data),
+    [data, inventory],
   );
   const admin = me?.role === "admin" || me?.isPlatformAdmin === true;
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
+  // A map click on inventory that several permit types sell: the box first asks which permit.
+  const [askType, setAskType] = useState<null | { typeIds: string[]; levelId?: string; unitId?: string }>(null);
+
+  // openInventory opens the apply form in the side box for a permit type, at a group or with a
+  // unit chosen. The person can still change the unit in the browser.
+  function openInventory(typeId: string, at: { levelId?: string; unitId?: string }) {
+    setAskType(null);
+    setCollapsed(false);
+    if (!c.choose(typeId, at)) flash.info("That permit is not open for applications right now.");
+  }
+
+  // pickInventory handles a click on a group marker or an open unit dot: with one permit type it
+  // opens that type's form; with several it asks which permit first.
+  function pickInventory(typeIds: string[], at: { levelId?: string; unitId?: string }) {
+    const known = typeIds.filter((id) => c.types.some((t) => t.id === id));
+    if (known.length === 0) return;
+    if (known.length === 1) {
+      openInventory(known[0], at);
+      return;
+    }
+    setCollapsed(false);
+    setAskType({ typeIds: known, ...at });
+  }
+
+  function onInventoryUnitClick(unitId: string, typeIds: string[], status: "open" | "taken") {
+    if (status === "taken") {
+      const unit = c.types.flatMap((t) => t.inventory?.nodes ?? []).find((n) => n.id === unitId);
+      flash.info(`${unit ? unitTitle(unit) : "This spot"} · Taken`);
+      return;
+    }
+    pickInventory(typeIds, { unitId });
+  }
 
   // Live depth-on-hover probe: server-authoritative depth-below-MLLW at a point (meters), or
   // null off-coverage. Always passed; MapView only shows the readout when a survey exists. A
@@ -94,6 +129,8 @@ export default function Harbor() {
           }
           onCandidateMove={(lng, lat) => void c.placeNew(lng, lat)}
           depthProbe={depthProbe}
+          onInventoryGroupClick={(nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId })}
+          onInventoryUnitClick={onInventoryUnitClick}
         />
       ) : null}
 
@@ -125,6 +162,27 @@ export default function Harbor() {
             ) : (
               <>
                 <p className="mb-3 text-slate-500">Apply for a mooring or another permit in {title}.</p>
+                {askType && (
+                  <div role="group" aria-label="Which permit?" className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <p className="mb-2 text-slate-700">More than one permit uses this spot. Which permit do you want?</p>
+                    <div className="flex flex-wrap gap-2">
+                      {askType.typeIds.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => openInventory(id, { levelId: askType.levelId, unitId: askType.unitId })}
+                          className="rounded-full border px-3 py-1 text-sm font-medium text-slate-700 hover:bg-white"
+                          style={{ borderColor: brand }}
+                        >
+                          {c.types.find((t) => t.id === id)?.name ?? "Permit"}
+                        </button>
+                      ))}
+                      <button type="button" onClick={() => setAskType(null)} className="px-2 py-1 text-sm text-slate-500 hover:underline">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <ApplyQuickForm key={me?.email ?? "anon"} c={c} brand={brand} loggedIn={!!me} authReady={!loading} compact hostMap />
                 {!me && !c.type && (
                   <p className="mt-3 text-slate-500">

@@ -5,9 +5,10 @@ import { PlacePicker, type Place } from "../map/PlacePicker";
 import { BrowserList } from "./BrowserList";
 import { childrenOf, countsUnder, filterableTraits, pathTo, unitMatches, unitOpen, type TraitFilter } from "./tree";
 
-// The level the browser opens on: the parent of a chosen unit, else inside the one top node,
-// else the top level (null).
-function startLevel(nodes: InventoryNode[], selectedUnitId?: string): string | null {
+// The level the browser opens on: the level the caller asks for, else the parent of a chosen
+// unit, else inside the one top node, else the top level (null).
+function startLevel(nodes: InventoryNode[], selectedUnitId?: string, initialLevelId?: string): string | null {
+  if (initialLevelId && nodes.some((n) => n.id === initialLevelId && n.kind === "group")) return initialLevelId;
   const sel = selectedUnitId ? nodes.find((n) => n.id === selectedUnitId) : undefined;
   if (sel?.parentId && nodes.some((n) => n.id === sel.parentId)) return sel.parentId;
   const top = childrenOf(nodes, null);
@@ -60,6 +61,7 @@ export function InventoryBrowser({
   selectedUnitId,
   onSelectUnit,
   unitAction,
+  initialLevelId,
 }: {
   nodes: InventoryNode[];
   traitDefs: InventoryTraitDef[];
@@ -69,12 +71,13 @@ export function InventoryBrowser({
   selectedUnitId?: string;
   onSelectUnit?: (id: string) => void;
   unitAction?: (unit: InventoryNode) => ReactNode;
+  initialLevelId?: string; // a group to open on (a click on the harbor map)
 }) {
-  const [level, setLevel] = useState<string | null>(() => startLevel(nodes, selectedUnitId));
+  const [level, setLevel] = useState<string | null>(() => startLevel(nodes, selectedUnitId, initialLevelId));
   const [raw, setRaw] = useState<Record<string, string>>({});
   // A new tree (another permit type) starts over.
   useEffect(() => {
-    setLevel(startLevel(nodes, selectedUnitId));
+    setLevel(startLevel(nodes, selectedUnitId, initialLevelId));
     setRaw({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes]);

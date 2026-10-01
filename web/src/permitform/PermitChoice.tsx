@@ -153,6 +153,8 @@ export function PermitChoice({
                 className={errorField === "inventoryUnitId" ? "rounded-lg ring-2 ring-red-400 ring-offset-2" : ""}
               >
                 <InventoryBrowser
+                  key={c.focus.seq}
+                  initialLevelId={c.focus.levelId ?? undefined}
                   mode={c.mode === "admin" ? "admin" : "apply"}
                   nodes={c.inventoryNodes}
                   traitDefs={t.inventory?.traitDefs ?? []}

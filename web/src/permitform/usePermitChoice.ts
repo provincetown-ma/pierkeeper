@@ -69,6 +69,10 @@ export function usePermitChoice({
   const [vesselType, setVesselType] = useState("");
   const [vesselLoa, setVesselLoa] = useState("");
 
+  // Where the inventory browser should open, set from outside (a click on the harbor map). `seq`
+  // grows on every focus, so the browser opens there again even for the same level.
+  const [focus, setFocus] = useState<{ levelId: string | null; seq: number }>({ levelId: null, seq: 0 });
+
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [hmAnswers, setHmAnswers] = useState<Record<string, unknown>>({});
 
@@ -171,6 +175,24 @@ export function usePermitChoice({
     setUnitLinkStale(false);
   }
 
+  // choose sets the type and, for an inventory type, the unit and the level the browser opens
+  // on, after the form has loaded (a click on the harbor map). A unit is chosen only when the
+  // type sells it and it is open. It returns false when the type is unknown or cannot be chosen.
+  function choose(id: string, opts: { unitId?: string; levelId?: string } = {}): boolean {
+    const t = types.find((x) => x.id === id);
+    if (!t) return false;
+    const closed = mode === "admin" ? t.soldOut : t.state === "closed";
+    if (closed) return false;
+    if (id !== typeId) chooseType(id);
+    else setUnitLinkStale(false);
+    const nodes = t.spatialMode === "inventory" ? (t.inventory?.nodes ?? []) : [];
+    const unit = opts.unitId ? nodes.find((n) => n.id === opts.unitId) : undefined;
+    if (unit && unitOpen(unit)) setUnitId(unit.id);
+    const levelId = opts.levelId ?? unit?.parentId ?? null;
+    setFocus((f) => ({ levelId: levelId && nodes.some((n) => n.id === levelId) ? levelId : null, seq: f.seq + 1 }));
+    return true;
+  }
+
   async function placeNew(lng: number, lat: number) {
     setNewPoint({ lng, lat });
     setPlacement(null);
@@ -250,6 +272,8 @@ export function usePermitChoice({
     type,
     typeId,
     chooseType,
+    choose,
+    focus,
     unitId,
     setUnitId,
     inventoryNodes,

@@ -2368,7 +2368,17 @@ inventory; they keep their own model (see "Geospatial / maps").
   linked unit is gone; a 409 reloads the types so the taken unit shows as taken. **Harbor map:**
   an **"Available"** layer (`inventory/mapLayer.ts`, one count marker per top group) is added when
   `/inventory/available` answers (the map does not wait for it); its toggle row is added late via
-  `addLayerToggles().refresh`; on by default for the public, off for an admin. **Admin:**
+  `addLayerToggles().refresh`; on by default for the public, off for an admin. **Picking on the
+  map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
+  `inventory-units-pt`, green open / gray taken, from zoom 16; the code label from zoom 17;
+  `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
+  its marker from zoom 16 (`pointed` + a zoom filter); any other group keeps it. Each feature
+  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). MapView
+  calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
+  status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,
+  {levelId|unitId})` (the browser remounts on `focus.seq` and opens at `initialLevelId`); two
+  selling types → "Which permit?" chips first; a taken dot flashes "097 · Taken". Test:
+  `pages/Harbor.inventory.test.tsx` (MapView stubbed). **Admin:**
   `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
   `/admin/inventory/:rootId` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,

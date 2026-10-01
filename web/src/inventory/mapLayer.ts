@@ -1,5 +1,5 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { childrenOf } from "./tree";
+import { childrenOf, pathTo, unitOpen, unitTitle } from "./tree";
 
 // topGroups returns the node a map marker stands for, in one permit type's list: the root, or
 // — when the type sells only one branch of a tree — the top node of that branch. The server
@@ -15,23 +15,52 @@ export function topGroups(nodes: InventoryNode[]): InventoryNode[] {
   });
 }
 
+// unitPoint returns a unit's own map point ([lng, lat]): its geom when that is a GeoJSON Point.
+// A unit without its own point gives null.
+export function unitPoint(n: InventoryNode): [number, number] | null {
+  const g = n.geom as { type?: string; coordinates?: unknown } | null | undefined;
+  if (g?.type !== "Point" || !Array.isArray(g.coordinates) || g.coordinates.length < 2) return null;
+  const [lng, lat] = g.coordinates as unknown[];
+  return typeof lng === "number" && typeof lat === "number" ? [lng, lat] : null;
+}
+
+// typeIdsProp and parseTypeIds carry the permit types that sell a map feature. MapLibre gives
+// array properties back as text, so the list is stored as one comma-separated string.
+export function typeIdsProp(ids: string[]): string {
+  return ids.join(",");
+}
+export function parseTypeIds(v: unknown): string[] {
+  return typeof v === "string" && v !== "" ? v.split(",") : [];
+}
+
+// allUnitsPointed reports whether every unit at or under a node has its own map point. Then the
+// map shows the unit dots close up, and the group marker only from further out.
+function allUnitsPointed(nodes: InventoryNode[], nodeId: string): boolean {
+  const units = nodes.filter((n) => n.kind === "unit" && pathTo(nodes, n.id).some((p) => p.id === nodeId));
+  return units.length > 0 && units.every((u) => unitPoint(u) !== null);
+}
+
 // inventoryGroupFeatures builds the harbor map's "Available" layer: one point per top-level
 // group that has a marker point, labeled "Rack 1 · 3 open". When two permit types sell from the
 // same group, the label names each type: "Town Beach · Kayak rack 3 open · Dinghy 2 open".
-// A group with no marker point (no shaped node under it) gets no point.
+// A group with no marker point (no shaped node under it) gets no point. Each point carries the
+// group's id, the permit types that sell it (`typeIds`), and `pointed` (all its units have
+// their own point, so the marker hides close up where the unit dots show).
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byNode = new Map<string, { node: InventoryNode; counts: { type: string; open: number }[] }>();
+  const byNode = new Map<string, { node: InventoryNode; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
   for (const t of list) {
     for (const g of topGroups(t.nodes)) {
       const mp = g.markerPoint;
       if (!mp || mp.length < 2) continue;
-      const entry = byNode.get(g.id) ?? { node: g, counts: [] };
+      const entry = byNode.get(g.id) ?? { node: g, counts: [], typeIds: [], pointed: true };
       entry.counts.push({ type: t.permitTypeName, open: g.openCount });
+      entry.typeIds.push(t.permitTypeId);
+      entry.pointed = entry.pointed && allUnitsPointed(t.nodes, g.id);
       byNode.set(g.id, entry);
     }
   }
   const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
-  for (const { node, counts } of byNode.values()) {
+  for (const { node, counts, typeIds, pointed } of byNode.values()) {
     const open = counts.reduce((s, c) => s + c.open, 0);
     const label =
       counts.length === 1
@@ -40,8 +69,33 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
     features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: [node.markerPoint![0], node.markerPoint![1]] },
-      properties: { id: node.id, label, open },
+      properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed },
     });
   }
   return { type: "FeatureCollection", features };
+}
+
+// inventoryUnitFeatures builds the unit dots: one point per active unit that has its own point,
+// with its title (the code, else the name), "open" or "taken", and the permit types that sell
+// it. The same unit sold by two types gives one dot. Never a holder: the map is public.
+export function inventoryUnitFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const byUnit = new Map<string, { unit: InventoryNode; at: [number, number]; typeIds: string[] }>();
+  for (const t of list) {
+    for (const n of t.nodes) {
+      if (n.kind !== "unit" || !n.active) continue;
+      const at = unitPoint(n);
+      if (!at) continue;
+      const entry = byUnit.get(n.id) ?? { unit: n, at, typeIds: [] };
+      entry.typeIds.push(t.permitTypeId);
+      byUnit.set(n.id, entry);
+    }
+  }
+  return {
+    type: "FeatureCollection",
+    features: [...byUnit.values()].map(({ unit, at, typeIds }) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: at },
+      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds) },
+    })),
+  };
 }

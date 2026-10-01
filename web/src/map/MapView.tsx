@@ -8,6 +8,7 @@ import { circlePolygon } from "../lib/circle";
 import { depthUnitOf, metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 import { trailingThrottle } from "../lib/throttle";
 import type { MapData } from "./useMapData";
+import { parseTypeIds } from "../inventory/mapLayer";
 
 function asFeature(geom: unknown) {
   return { type: "Feature" as const, geometry: geom, properties: {} };
@@ -37,6 +38,8 @@ export function MapView({
   candidate,
   onCandidateMove,
   depthProbe,
+  onInventoryGroupClick,
+  onInventoryUnitClick,
   admin = false,
 }: {
   data: MapData;
@@ -47,6 +50,10 @@ export function MapView({
   candidate?: MapCandidate;
   onCandidateMove?: (lng: number, lat: number) => void;
   depthProbe?: (lng: number, lat: number) => Promise<number | null>;
+  // The "Available" layer: a click on a group marker or a unit dot, with the permit types that
+  // sell it. The caller opens its apply form there.
+  onInventoryGroupClick?: (nodeId: string, permitTypeIds: string[]) => void;
+  onInventoryUnitClick?: (unitId: string, permitTypeIds: string[], status: "open" | "taken") => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -74,6 +81,10 @@ export function MapView({
   const probeDepthRef = useRef<((lng: number, lat: number) => void) | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
+  const onInventoryGroupClickRef = useRef(onInventoryGroupClick);
+  onInventoryGroupClickRef.current = onInventoryGroupClick;
+  const onInventoryUnitClickRef = useRef(onInventoryUnitClick);
+  onInventoryUnitClickRef.current = onInventoryUnitClick;
   // Refs so the create-once map effect never depends on the candidate/callback.
   const onCandidateMoveRef = useRef(onCandidateMove);
   onCandidateMoveRef.current = onCandidateMove;
@@ -119,6 +130,22 @@ export function MapView({
       togglesRef.current = addLayerToggles(map, { data: dataRef.current, brand, admin: adminRef.current, onDepthToggle: setDepthOn });
     });
     map.on("click", (ev) => {
+      // The "Available" layer comes first: a unit dot, else a group marker, opens the apply
+      // form there (in apply mode too: the person may switch to that permit).
+      const invLayers = presentLayers(map, ["inventory-units-pt", "inventory-groups-pt"]);
+      const inv = invLayers.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: invLayers }) : [];
+      const unitHit = inv.find((h) => h.layer.id === "inventory-units-pt");
+      const groupHit = inv.find((h) => h.layer.id === "inventory-groups-pt");
+      if (unitHit && onInventoryUnitClickRef.current) {
+        const p = unitHit.properties ?? {};
+        onInventoryUnitClickRef.current(String(p.id), parseTypeIds(p.typeIds), p.status === "open" ? "open" : "taken");
+        return;
+      }
+      if (groupHit && onInventoryGroupClickRef.current) {
+        const p = groupHit.properties ?? {};
+        onInventoryGroupClickRef.current(String(p.id), parseTypeIds(p.typeIds));
+        return;
+      }
       // moorings-pt is the only apply/pick target; mooring-blocks are display-only and
       // only ever produce an info popup (never feed the apply/place path).
       const hits = map.queryRenderedFeatures(ev.point, { layers: presentLayers(map, ["moorings-pt", "mooring-blocks-pt"]) });
@@ -599,6 +626,48 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = fa
         },
         paint: { "text-color": "#14532d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
       });
+  }
+  // The unit dots: units with their own point, green when open and gray when taken, from zoom
+  // 16 (the code shows from zoom 17). A group whose units all have points hides its marker from
+  // zoom 16, where its dots take over; any other group keeps its marker at every zoom.
+  if (data.inventoryUnits) {
+    upsertSource(map, "inventory-units", asFC(data.inventoryUnits));
+    const visibility = layerVisible(loadLayerPrefs(), "available", !admin) ? "visible" : "none";
+    if (!map.getLayer("inventory-units-pt"))
+      map.addLayer({
+        id: "inventory-units-pt",
+        type: "circle",
+        source: "inventory-units",
+        minzoom: 16,
+        layout: { visibility },
+        paint: {
+          "circle-radius": 6,
+          "circle-color": ["match", ["get", "status"], "open", "#16a34a", "#94a3b8"],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+    if (!map.getLayer("inventory-units-label"))
+      map.addLayer({
+        id: "inventory-units-label",
+        type: "symbol",
+        source: "inventory-units",
+        minzoom: 17,
+        layout: {
+          visibility,
+          "text-field": ["get", "code"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+          "text-anchor": "top",
+          "text-offset": [0, 0.8],
+          "text-optional": true,
+        },
+        paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+      });
+  }
+  if (data.inventoryGroups) {
+    const zoomFilter: maplibregl.FilterSpecification = ["any", ["!", ["to-boolean", ["get", "pointed"]]], ["<", ["zoom"], 16]];
+    for (const id of ["inventory-groups-pt", "inventory-groups-label"]) if (map.getLayer(id)) map.setFilter(id, zoomFilter);
   }
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
