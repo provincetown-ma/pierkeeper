@@ -1,20 +1,6 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
 import { childrenOf, unitOpen, unitTitle } from "./tree";
 
-// topGroups returns the node a map marker stands for, in one permit type's list: the root, or
-// — when the type sells only one branch of a tree — the top node of that branch. The server
-// keeps the ancestors of a linked node, so a root with ONE child group leads down to it.
-export function topGroups(nodes: InventoryNode[]): InventoryNode[] {
-  return childrenOf(nodes, null).map((root) => {
-    let top = root;
-    for (;;) {
-      const kids = childrenOf(nodes, top.id);
-      if (kids.length !== 1 || kids[0].kind !== "group") return top;
-      top = kids[0];
-    }
-  });
-}
-
 // unitPoint returns a unit's own map point ([lng, lat]): its geom when that is a GeoJSON Point.
 // A unit without its own point gives null.
 export function unitPoint(n: InventoryNode): [number, number] | null {
@@ -54,20 +40,44 @@ export function pointedNodes(nodes: InventoryNode[]): Set<string> {
   return new Set([...hasUnit].filter((id) => !unpointed.has(id)));
 }
 
-// inventoryGroupFeatures builds the harbor map's "Available" layer: one point per top-level
-// group that has a marker point, labeled "Rack 1 · 3 open". When two permit types sell from the
-// same group, the label names each type: "Town Beach · Kayak rack 3 open · Dinghy 2 open".
-// A group with no marker point (no shaped node under it) gets no point. Each point carries the
-// group's id, the permit types that sell it (`typeIds`), and `pointed` (all its units have
-// their own point, so the marker hides close up where the unit dots show).
+// groupMarkerAt returns where a group's own map marker goes ([lng, lat]), or null when it has
+// none. A group gets a marker when:
+//   - it has its own geom: a Point gives that point; a Polygon or MultiPolygon gives its
+//     markerPoint (the server puts it on the surface of the group's own shape); or
+//   - it has no own geom, but at least one DIRECT unit child has its own point: then the marker
+//     goes at its markerPoint.
+// Every other group gets no marker. A root with no own geom gets none, so each location in a
+// tree shows on its own and not as one marker for the whole tree.
+export function groupMarkerAt(g: InventoryNode, nodes: InventoryNode[]): [number, number] | null {
+  if (g.kind !== "group") return null;
+  const own = unitPoint(g);
+  if (own) return own;
+  const mp = g.markerPoint && g.markerPoint.length >= 2 ? ([g.markerPoint[0], g.markerPoint[1]] as [number, number]) : null;
+  const geomType = (g.geom as { type?: string } | null | undefined)?.type;
+  if (geomType === "Polygon" || geomType === "MultiPolygon") return mp;
+  if (geomType) return null; // another shape: no marker
+  const pointedUnit = childrenOf(nodes, g.id).some((c) => c.kind === "unit" && unitPoint(c) !== null);
+  return pointedUnit ? mp : null;
+}
+
+// inventoryGroupFeatures builds the harbor map's "Available" layer: one point per group that
+// has its own marker (see groupMarkerAt), labeled "Washington Ave · 11 open". When two permit
+// types sell from the same group, the label names each type: "Town Beach · Kayak rack 3 open ·
+// Dinghy 2 open". Each point carries the group's id, the permit types that sell it (`typeIds`),
+// and `pointed` (all its units have their own point, so the marker hides close up where the
+// unit dots show).
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byNode = new Map<string, { node: InventoryNode; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
+  const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
   for (const t of list) {
     const pointedIds = pointedNodes(t.nodes);
-    for (const g of topGroups(t.nodes)) {
-      const mp = g.markerPoint;
-      if (!mp || mp.length < 2) continue;
-      const entry = byNode.get(g.id) ?? { node: g, counts: [], typeIds: [], pointed: true };
+    const unitParents = new Set(t.nodes.filter((n) => n.kind === "unit" && unitPoint(n) !== null).map((n) => n.parentId));
+    for (const g of t.nodes) {
+      if (g.kind !== "group") continue;
+      // A cheap check first, so a large tree does not scan its children for every group.
+      if (!g.geom && !unitParents.has(g.id)) continue;
+      const at = groupMarkerAt(g, t.nodes);
+      if (!at) continue;
+      const entry = byNode.get(g.id) ?? { node: g, at, counts: [], typeIds: [], pointed: true };
       entry.counts.push({ type: t.permitTypeName, open: g.openCount });
       entry.typeIds.push(t.permitTypeId);
       entry.pointed = entry.pointed && pointedIds.has(g.id);
@@ -75,7 +85,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
     }
   }
   const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
-  for (const { node, counts, typeIds, pointed } of byNode.values()) {
+  for (const { node, at, counts, typeIds, pointed } of byNode.values()) {
     const open = counts.reduce((s, c) => s + c.open, 0);
     const label =
       counts.length === 1
@@ -83,7 +93,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
         : [node.name, ...counts.map((c) => `${c.type} ${c.open} open`)].join(" · ");
     features.push({
       type: "Feature",
-      geometry: { type: "Point", coordinates: [node.markerPoint![0], node.markerPoint![1]] },
+      geometry: { type: "Point", coordinates: at },
       properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed },
     });
   }

@@ -67,9 +67,9 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
-  // What residents can apply for (from /inventory/available). On for the public, off for an
-  // admin, who uses the map to manage the harbor.
-  { key: "available", label: "Available", layers: ["inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label"], present: (d) => fcCount(d.inventoryGroups) > 0 || fcCount(d.inventoryUnits) > 0, swatch: { kind: "dot", color: "#16a34a" }, defaultVisible: ({ admin }) => !admin },
+  // What residents can apply for (from /inventory/available). On for everyone, admins
+  // included, so an admin sees what the public sees. A saved choice still wins.
+  { key: "available", label: "Available", layers: ["inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label"], present: (d) => fcCount(d.inventoryGroups) > 0 || fcCount(d.inventoryUnits) > 0, swatch: { kind: "dot", color: "#16a34a" } },
   { key: "depth", label: "Depth", layers: ["depth-raster"], present: (d) => d.settings.hasDepthSurvey === true, swatch: { kind: "gradient" } },
   { key: "sonar", label: "Sonar", layers: ["sonar-raster"], present: (d) => d.settings.hasSonarSurvey === true, swatch: { kind: "fill", color: "#64748b" } },
   { key: "eelgrass", label: "Eelgrass", layers: ["eelgrass-line"], present: (d) => fcCount(d.eelgrass) > 0, swatch: { kind: "outline", color: FEATURE_STYLES.eelgrass.color } },

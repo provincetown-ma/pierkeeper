@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type maplibregl from "maplibre-gl";
+import { saveLayerPref } from "./layerPrefs";
 import { presentToggleGroups, groupDefaultVisible, LAYER_TOGGLE_GROUPS, newToggleGroups, addLayerToggles, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
 import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
@@ -125,11 +126,11 @@ describe("the Available layer group", () => {
     expect(presentToggleGroups(data(0)).map((g) => g.key)).toEqual(["moorings"]);
     expect(presentToggleGroups(data(2)).map((g) => g.key)).toEqual(["moorings", "available"]);
   });
-  it("starts on for the public and off for an admin; other groups start on", () => {
+  it("starts on for everyone, admins included; other groups start on", () => {
     const available = LAYER_TOGGLE_GROUPS.find((g) => g.key === "available")!;
     const moorings = LAYER_TOGGLE_GROUPS.find((g) => g.key === "moorings")!;
     expect(groupDefaultVisible(available, false)).toBe(true);
-    expect(groupDefaultVisible(available, true)).toBe(false);
+    expect(groupDefaultVisible(available, true)).toBe(true);
     expect(groupDefaultVisible(moorings, true)).toBe(true);
   });
 });
@@ -158,7 +159,7 @@ describe("rows added after the map loads", () => {
 
   beforeEach(() => localStorage.clear());
 
-  it("refresh adds the Available row in catalog order, off for an admin", () => {
+  it("refresh adds the Available row in catalog order, on for an admin", () => {
     const { map, controls, setLayoutProperty } = fakeMap();
     const all = { ...data(0), harbors: fc(1), eelgrass: fc(1) };
     const toggles = addLayerToggles(map, { data: all, admin: true });
@@ -167,9 +168,18 @@ describe("rows added after the map loads", () => {
     toggles.refresh({ ...all, inventoryGroups: fc(1) }, true); // a second refresh adds nothing
     expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Available", "Eelgrass"]);
     const box = controls[0].querySelectorAll("input")[2] as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(setLayoutProperty).toHaveBeenCalledWith("inventory-groups-pt", "visibility", "visible");
+    expect(map.addControl).toHaveBeenCalledTimes(1);
+  });
+
+  it("a saved choice to hide Available wins over the default", () => {
+    saveLayerPref("available", false);
+    const { map, controls, setLayoutProperty } = fakeMap();
+    addLayerToggles(map, { data: data(1), admin: true });
+    const box = controls[0].querySelectorAll("input")[1] as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect(setLayoutProperty).toHaveBeenCalledWith("inventory-groups-pt", "visibility", "none");
-    expect(map.addControl).toHaveBeenCalledTimes(1);
   });
 
   it("mounts the panel only once it has a row, and the row starts on for the public", () => {

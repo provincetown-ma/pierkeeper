@@ -2436,9 +2436,15 @@ inventory; they keep their own model (see "Geospatial / maps").
   available", resident bar) — permit-type chips + the browser; "Apply for this" →
   `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
   linked unit is gone; a 409 reloads the types so the taken unit shows as taken. **Harbor map:**
-  an **"Available"** layer (`inventory/mapLayer.ts`, one count marker per top group) is added when
-  `/inventory/available` answers (the map does not wait for it); its toggle row is added late via
-  `addLayerToggles().refresh`; on by default for the public, off for an admin. **Picking on the
+  an **"Available"** layer (`inventory/mapLayer.ts`) is added when
+  `/inventory/available` answers (the map does not wait for it). It has one count marker
+  ("Washington Ave · 11 open") per group that has its own place (`groupMarkerAt`): a group with its
+  own Point → that point; with its own Polygon/MultiPolygon → its `markerPoint`; with no own geom
+  but a DIRECT unit child that has its own point → its `markerPoint`. Any other group, a root with
+  no own geom included, has no marker, so each location in a tree shows on its own. (It once made
+  ONE marker per tree at the root's centroid, so a placed location never showed.) Its toggle row is
+  added late via `addLayerToggles().refresh`; on by default for everyone, admins included (a saved
+  choice still wins). **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / gray taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides

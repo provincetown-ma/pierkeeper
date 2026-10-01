@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, topGroups, unitPoint } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint } from "./mapLayer";
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
@@ -11,34 +11,68 @@ function type(name: string, nodes: InventoryNode[]): AvailableInventory {
 }
 
 describe("inventory map layer", () => {
-  it("uses the root, or the top of a single linked branch", () => {
-    const full = [node({ id: "beach" }), node({ id: "r1", parentId: "beach" }), node({ id: "r2", parentId: "beach" })];
-    expect(topGroups(full).map((n) => n.id)).toEqual(["beach"]);
-    const pruned = [node({ id: "beach" }), node({ id: "r1", parentId: "beach" }), node({ id: "u", parentId: "r1", kind: "unit" })];
-    expect(topGroups(pruned).map((n) => n.id)).toEqual(["r1"]);
-  });
+  const pt = (lng: number, lat = 42) => ({ type: "Point", coordinates: [lng, lat] });
+  const square = { type: "Polygon", coordinates: [[[-70, 42], [-70.01, 42], [-70.01, 42.01], [-70, 42]]] };
 
-  it("makes one labeled point per top group with a marker point", () => {
+  it("marks a placed group under a root at its own point, with its name and count", () => {
+    // Kayak racks → Washington Ave (placed), Bradford St, Commercial St (not placed).
     const fc = inventoryGroupFeatures([
-      type("Kayak rack", [node({ id: "beach", name: "Town Beach", markerPoint: [-70, 42], openCount: 3 })]),
-      type("Shed", [node({ id: "yard", name: "Yard", openCount: 1 })]), // no marker point
+      type("Kayak rack", [
+        node({ id: "root", name: "Kayak racks", markerPoint: [-70.5, 42.5], openCount: 30 }),
+        node({ id: "wash", parentId: "root", name: "Washington Ave", geom: pt(-70.2, 42.1), markerPoint: [-70.2, 42.1], openCount: 11 }),
+        node({ id: "brad", parentId: "root", name: "Bradford St", openCount: 9 }),
+        node({ id: "comm", parentId: "root", name: "Commercial St", openCount: 10 }),
+      ]),
     ]);
     expect(fc.features).toHaveLength(1);
-    expect(fc.features[0].geometry.coordinates).toEqual([-70, 42]);
-    expect(fc.features[0].properties).toMatchObject({ id: "beach", label: "Town Beach · 3 open", open: 3 });
+    expect(fc.features[0].geometry.coordinates).toEqual([-70.2, 42.1]);
+    expect(fc.features[0].properties).toMatchObject({ id: "wash", label: "Washington Ave · 11 open", open: 11 });
+  });
+
+  it("marks a polygon group at its marker point", () => {
+    const fc = inventoryGroupFeatures([
+      type("Kayak rack", [
+        node({ id: "root", name: "Kayak racks" }),
+        node({ id: "yard", parentId: "root", name: "Yard", geom: square, markerPoint: [-70.005, 42.003], openCount: 4 }),
+      ]),
+    ]);
+    expect(fc.features).toHaveLength(1);
+    expect(fc.features[0].geometry.coordinates).toEqual([-70.005, 42.003]);
+    expect(fc.features[0].properties).toMatchObject({ id: "yard", label: "Yard · 4 open" });
+  });
+
+  it("marks an unplaced group with pointed units at its marker point", () => {
+    const fc = inventoryGroupFeatures([
+      type("Kayak rack", [
+        node({ id: "root", name: "Kayak racks" }),
+        node({ id: "r1", parentId: "root", name: "Rack 1", markerPoint: [-70.15, 42], openCount: 2 }),
+        node({ id: "u1", parentId: "r1", kind: "unit", geom: pt(-70.1) }),
+        node({ id: "u2", parentId: "r1", kind: "unit", geom: pt(-70.2) }),
+      ]),
+    ]);
+    expect(fc.features.map((f) => f.properties?.id)).toEqual(["r1"]);
+    expect(fc.features[0].geometry.coordinates).toEqual([-70.15, 42]);
+    expect(fc.features[0].properties?.label).toBe("Rack 1 · 2 open");
+  });
+
+  it("gives a root with no own place no marker, even with a marker point", () => {
+    const fc = inventoryGroupFeatures([
+      type("Kayak rack", [node({ id: "beach", name: "Town Beach", markerPoint: [-70, 42], openCount: 3 })]),
+      type("Shed", [node({ id: "yard", name: "Yard", openCount: 1 })]),
+    ]);
+    expect(fc.features).toHaveLength(0);
   });
 
   it("names each type when two types share a group", () => {
     const fc = inventoryGroupFeatures([
-      type("Kayak rack", [node({ id: "beach", name: "Town Beach", markerPoint: [-70, 42], openCount: 3 })]),
-      type("Dinghy", [node({ id: "beach", name: "Town Beach", markerPoint: [-70, 42], openCount: 2 })]),
+      type("Kayak rack", [node({ id: "beach", name: "Town Beach", geom: pt(-70), markerPoint: [-70, 42], openCount: 3 })]),
+      type("Dinghy", [node({ id: "beach", name: "Town Beach", geom: pt(-70), markerPoint: [-70, 42], openCount: 2 })]),
     ]);
     expect(fc.features).toHaveLength(1);
     expect(fc.features[0].properties?.label).toBe("Town Beach · Kayak rack 3 open · Dinghy 2 open");
   });
 
   it("carries the selling types and whether every unit has its own point", () => {
-    const pt = (lng: number) => ({ type: "Point", coordinates: [lng, 42] });
     const pointed = [
       node({ id: "beach", name: "Town Beach", markerPoint: [-70, 42] }),
       node({ id: "u1", parentId: "beach", kind: "unit", geom: pt(-70.1) }),
@@ -82,7 +116,7 @@ describe("inventory map layer", () => {
     // 50 racks of 100 units, all with a point, except one unit in rack 7.
     const nodes: InventoryNode[] = [node({ id: "beach", markerPoint: [-70, 42] })];
     for (let r = 0; r < 50; r++) {
-      nodes.push(node({ id: `r${r}`, parentId: "beach" }));
+      nodes.push(node({ id: `r${r}`, parentId: "beach", markerPoint: [-70, 42 + r * 1e-5] }));
       for (let u = 0; u < 100; u++) {
         const geom = r === 7 && u === 50 ? null : { type: "Point", coordinates: [-70 + u * 1e-5, 42 + r * 1e-5] };
         nodes.push(node({ id: `r${r}u${u}`, parentId: `r${r}`, kind: "unit", geom }));
@@ -94,7 +128,10 @@ describe("inventory map layer", () => {
     expect(ids.has("beach")).toBe(false);
     expect(ids.has("r0u0")).toBe(true);
     const fc = inventoryGroupFeatures([type("Kayak rack", nodes)]);
-    expect(fc.features[0].properties?.pointed).toBe(false);
+    // One marker per rack (each has pointed units); none for the unplaced root.
+    expect(fc.features).toHaveLength(50);
+    expect(fc.features.find((f) => f.properties?.id === "r7")?.properties?.pointed).toBe(false);
+    expect(fc.features.find((f) => f.properties?.id === "r0")?.properties?.pointed).toBe(true);
     expect(inventoryUnitFeatures([type("Kayak rack", nodes)]).features).toHaveLength(4999);
   });
 });
