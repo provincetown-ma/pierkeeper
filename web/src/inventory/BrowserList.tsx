@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
+import { unitOpen } from "./tree";
 
 // traitText shows one trait value in words: booleans as Yes/No, others as written.
 function traitText(v: unknown): string {
@@ -54,7 +55,7 @@ export function BrowserList({
             </li>
           );
         }
-        const open = n.status === "open" && n.active;
+        const open = unitOpen(n);
         const defs = traitDefs.filter((d) => d.rootId === n.rootId);
         const chips = defs
           .filter((d) => n.traits?.[d.key] !== undefined && n.traits?.[d.key] !== null && n.traits?.[d.key] !== "")

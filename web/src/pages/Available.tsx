@@ -9,6 +9,7 @@ import { apiCall } from "../lib/apiCall";
 import { useMapData } from "../map/useMapData";
 import { PageShell } from "../ui/PageShell";
 import { InventoryBrowser } from "../inventory/InventoryBrowser";
+import { unitOpen } from "../inventory/tree";
 
 // Available is the public "What's available" page: for each permit type that sells places
 // (kayak-rack slots, dinghy-dock spaces, …), the places and how many are open. An open place
@@ -76,7 +77,7 @@ export default function Available() {
               mapData={mapData}
               brand={brand}
               unitAction={(u) =>
-                u.status === "open" ? (
+                unitOpen(u) ? (
                   <Link to={`/apply/${chosen.slug}?unit=${u.id}`} className="text-sm font-medium hover:underline" style={{ color: brand }}>
                     Apply for this
                   </Link>

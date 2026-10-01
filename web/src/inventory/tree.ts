@@ -44,6 +44,12 @@ export function pathLabel(nodes: InventoryNode[], id: string): string {
     .join(" › ");
 }
 
+// unitOpen is THE rule for "this unit can be chosen": a unit, open (no active permit), and
+// not retired.
+export function unitOpen(n: InventoryNode): boolean {
+  return n.kind === "unit" && n.status === "open" && n.active;
+}
+
 export type TraitFilter = Record<string, string | number | boolean>;
 
 // unitMatches reports whether a unit's traits match every value in the filter. A number
@@ -66,17 +72,16 @@ export function unitMatches(unit: InventoryNode, filter: TraitFilter): boolean {
 // countsUnder counts, for every node, the ACTIVE units at or under it that match the filter:
 // `open` (status open) and `total`. A retired group retires everything under it.
 export function countsUnder(nodes: InventoryNode[], filter: TraitFilter): Map<string, { open: number; total: number }> {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
   const counts = new Map<string, { open: number; total: number }>();
   for (const n of nodes) counts.set(n.id, { open: 0, total: 0 });
   for (const unit of nodes) {
     if (unit.kind !== "unit" || !unitMatches(unit, filter)) continue;
     const chain = pathTo(nodes, unit.id);
     if (chain.some((n) => !n.active)) continue;
-    const open = unit.status === "open";
+    const open = unitOpen(unit);
     for (const n of chain) {
       const c = counts.get(n.id);
-      if (!c || !byId.has(n.id)) continue;
+      if (!c) continue;
       c.total++;
       if (open) c.open++;
     }

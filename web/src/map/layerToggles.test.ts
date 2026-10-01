@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { presentToggleGroups, groupDefaultVisible, LAYER_TOGGLE_GROUPS, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import type maplibregl from "maplibre-gl";
+import { presentToggleGroups, groupDefaultVisible, LAYER_TOGGLE_GROUPS, newToggleGroups, addLayerToggles, hasHiddenStatusMoorings, mooringStatusFilter, MOORING_FILTER_LAYERS } from "./layerToggles";
 import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
@@ -130,5 +131,55 @@ describe("the Available layer group", () => {
     expect(groupDefaultVisible(available, false)).toBe(true);
     expect(groupDefaultVisible(available, true)).toBe(false);
     expect(groupDefaultVisible(moorings, true)).toBe(true);
+  });
+});
+
+describe("rows added after the map loads", () => {
+  const data = (n: number): MapData => ({ settings: baseSettings, restrictedAreas: {}, moorings: fc(1), mooringFields: {}, inventoryGroups: fc(n) });
+
+  it("newToggleGroups lists only groups with data and no row yet", () => {
+    expect(newToggleGroups(data(0), new Set()).map((g) => g.key)).toEqual(["moorings"]);
+    expect(newToggleGroups(data(2), new Set(["moorings"])).map((g) => g.key)).toEqual(["available"]);
+    expect(newToggleGroups(data(2), new Set(["moorings", "available"]))).toEqual([]);
+  });
+
+  function fakeMap() {
+    const controls: HTMLElement[] = [];
+    const setLayoutProperty = vi.fn();
+    const map = {
+      getLayer: () => ({}),
+      setLayoutProperty,
+      setFilter: vi.fn(),
+      addControl: vi.fn((c: { onAdd: () => HTMLElement }) => controls.push(c.onAdd())),
+    } as unknown as maplibregl.Map;
+    return { map, controls, setLayoutProperty };
+  }
+  const labels = (root: HTMLElement) => Array.from(root.querySelectorAll("label")).map((l) => l.textContent);
+
+  beforeEach(() => localStorage.clear());
+
+  it("refresh adds the Available row in catalog order, off for an admin", () => {
+    const { map, controls, setLayoutProperty } = fakeMap();
+    const all = { ...data(0), harbors: fc(1), eelgrass: fc(1) };
+    const toggles = addLayerToggles(map, { data: all, admin: true });
+    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Eelgrass"]);
+    toggles.refresh({ ...all, inventoryGroups: fc(1) }, true);
+    toggles.refresh({ ...all, inventoryGroups: fc(1) }, true); // a second refresh adds nothing
+    expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Available", "Eelgrass"]);
+    const box = controls[0].querySelectorAll("input")[2] as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(setLayoutProperty).toHaveBeenCalledWith("inventory-groups-pt", "visibility", "none");
+    expect(map.addControl).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts the panel only once it has a row, and the row starts on for the public", () => {
+    const { map, controls } = fakeMap();
+    const empty: MapData = { settings: baseSettings, restrictedAreas: {}, moorings: {}, mooringFields: {} };
+    const toggles = addLayerToggles(map, { data: empty });
+    expect(map.addControl).not.toHaveBeenCalled();
+    toggles.refresh({ ...empty, inventoryGroups: fc(1) }, false);
+    expect(map.addControl).toHaveBeenCalledTimes(1);
+    expect(labels(controls[0])).toEqual(["Available"]);
+    expect((controls[0].querySelector("input") as HTMLInputElement).checked).toBe(true);
   });
 });

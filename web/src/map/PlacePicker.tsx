@@ -15,9 +15,16 @@ export type Place = {
   lng: number;
   lat: number;
   available: boolean;
+  // selectable: whether a click chooses it (default: available). A group with nothing open is
+  // gray but still selectable, so a person can look inside it.
+  selectable?: boolean;
   count?: string;
   polygon?: GeoJSON.Polygon | GeoJSON.MultiPolygon;
 };
+
+function isSelectable(p: Place): boolean {
+  return p.selectable ?? p.available;
+}
 
 // PlacePicker is the ONE embedded map for choosing where something goes. Two ways to choose,
 // either or both:
@@ -93,7 +100,14 @@ export function PlacePicker({
       setLoaded(true);
     });
     map.on("click", (e) => {
-      if (allowNewRef.current) onNewRef.current?.(e.lngLat.lng, e.lngLat.lat);
+      if (!allowNewRef.current) return;
+      // A click on a selectable area chooses that place (its own handler); it is not a new pin.
+      if (map.getLayer("place-areas-fill")) {
+        const hit = map.queryRenderedFeatures(e.point, { layers: ["place-areas-fill"] })[0];
+        const p = placesRef.current.find((x) => x.id === hit?.properties?.id);
+        if (p && isSelectable(p)) return;
+      }
+      onNewRef.current?.(e.lngLat.lng, e.lngLat.lat);
     });
     return () => {
       map.remove();
@@ -122,17 +136,17 @@ export function PlacePicker({
     const areaSrc = map.getSource("place-areas") as maplibregl.GeoJSONSource | undefined;
     if (areaSrc) areaSrc.setData(areas);
     else map.addSource("place-areas", { type: "geojson", data: areas });
-    const areaColor = ["case", ["get", "chosen"], brand, ["get", "available"], "#16a34a", "#94a3b8"];
+    const areaColor: maplibregl.ExpressionSpecification = ["case", ["get", "chosen"], brand, ["get", "available"], "#16a34a", "#94a3b8"];
     if (!map.getLayer("place-areas-fill")) {
-      map.addLayer({ id: "place-areas-fill", type: "fill", source: "place-areas", paint: { "fill-color": areaColor as never, "fill-opacity": 0.2 } });
-      map.addLayer({ id: "place-areas-line", type: "line", source: "place-areas", paint: { "line-color": areaColor as never, "line-width": 2 } });
+      map.addLayer({ id: "place-areas-fill", type: "fill", source: "place-areas", paint: { "fill-color": areaColor, "fill-opacity": 0.2 } });
+      map.addLayer({ id: "place-areas-line", type: "line", source: "place-areas", paint: { "line-color": areaColor, "line-width": 2 } });
     }
     if (!areaClickRef.current) {
       areaClickRef.current = true;
       map.on("click", "place-areas-fill", (e) => {
         const id = e.features?.[0]?.properties?.id as string | undefined;
         const p = placesRef.current.find((x) => x.id === id);
-        if (p?.available) onSelectRef.current?.(p.id);
+        if (p && isSelectable(p)) onSelectRef.current?.(p.id);
       });
     }
     for (const m of markersRef.current) m.remove();
@@ -140,10 +154,11 @@ export function PlacePicker({
       const chosen = p.id === selectedId;
       const el = document.createElement("button");
       el.type = "button";
-      el.title = p.available ? p.label : `${p.label} (taken)`;
+      const selectable = isSelectable(p);
+      el.title = p.available ? p.label : selectable ? `${p.label} (none open)` : `${p.label} (taken)`;
       el.setAttribute("aria-label", el.title);
       const bg = chosen ? brand : p.available ? "#16a34a" : "#94a3b8";
-      const cursor = p.available ? "pointer" : "not-allowed";
+      const cursor = selectable ? "pointer" : "not-allowed";
       if (p.count != null) {
         el.textContent = p.count;
         el.style.cssText = `padding:1px 6px;border-radius:9999px;border:2px solid white;box-shadow:0 1px 3px rgba(0,0,0,.4);cursor:${cursor};background:${bg};color:white;font:600 11px/16px system-ui,sans-serif;white-space:nowrap`;
@@ -152,7 +167,7 @@ export function PlacePicker({
       }
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        if (p.available) onSelectRef.current?.(p.id);
+        if (selectable) onSelectRef.current?.(p.id);
       });
       return new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map);
     });

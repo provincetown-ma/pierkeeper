@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { osmStyle, addSatelliteToggle } from "./basemap";
 import { FEATURE_STYLES, depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
-import { addLayerToggles } from "./layerToggles";
+import { addLayerToggles, type LayerToggles } from "./layerToggles";
+import { loadLayerPrefs, layerVisible } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
 import { depthUnitOf, metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 import { trailingThrottle } from "../lib/throttle";
@@ -91,6 +92,8 @@ export function MapView({
   dataRef.current = data;
   const adminRef = useRef(admin);
   adminRef.current = admin;
+  // The layer panel, so a layer whose data arrives late (Available) can add its row.
+  const togglesRef = useRef<LayerToggles | null>(null);
 
   // Create the map once.
   useEffect(() => {
@@ -108,12 +111,12 @@ export function MapView({
       readyRef.current = true;
       setReady(true);
       addSatelliteToggle(map);
-      applyData(map, dataRef.current, brand);
+      applyData(map, dataRef.current, brand, adminRef.current);
       // "Map layers" panel — a row (checkbox + color swatch) per data-bearing layer group
       // (harbor, restricted, mooring fields, moorings, depth, eelgrass, mooring blocks).
       // The control restores each layer's saved on/off choice and seeds the depth legend
       // via onDepthToggle (respecting a persisted "depth off"), so no separate seed here.
-      addLayerToggles(map, { data: dataRef.current, brand, admin: adminRef.current, onDepthToggle: setDepthOn });
+      togglesRef.current = addLayerToggles(map, { data: dataRef.current, brand, admin: adminRef.current, onDepthToggle: setDepthOn });
     });
     map.on("click", (ev) => {
       // moorings-pt is the only apply/pick target; mooring-blocks are display-only and
@@ -179,6 +182,7 @@ export function MapView({
       map.remove();
       mapRef.current = null;
       readyRef.current = false;
+      togglesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -186,7 +190,10 @@ export function MapView({
   // Re-apply on data/brand change.
   useEffect(() => {
     const map = mapRef.current;
-    if (map && readyRef.current) applyData(map, data, brand);
+    if (map && readyRef.current) {
+      applyData(map, data, brand, adminRef.current);
+      togglesRef.current?.refresh(data, adminRef.current);
+    }
   }, [data, brand]);
 
   // Apply mode reads as "placing": show a crosshair on the map canvas instead of the pan hand.
@@ -432,7 +439,7 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string, admin = false) {
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
     upsertSource(map, "approved", asFeature(data.approvedWaters));
@@ -557,14 +564,18 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
   // "Available": one green point per top-level inventory group, labeled with its open count.
-  // Only the harbor map page supplies it (inventory/mapLayer.ts builds the points).
+  // Only the harbor map page supplies it (inventory/mapLayer.ts builds the points). The data can
+  // arrive after the map loads, so each layer starts with the person's saved choice, else the
+  // default (on for the public, off for an admin).
   if (data.inventoryGroups) {
     upsertSource(map, "inventory-groups", asFC(data.inventoryGroups));
+    const visibility = layerVisible(loadLayerPrefs(), "available", !admin) ? "visible" : "none";
     if (!map.getLayer("inventory-groups-pt"))
       map.addLayer({
         id: "inventory-groups-pt",
         type: "circle",
         source: "inventory-groups",
+        layout: { visibility },
         paint: {
           "circle-radius": 9,
           "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#94a3b8"],
@@ -578,6 +589,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string) {
         type: "symbol",
         source: "inventory-groups",
         layout: {
+          visibility,
           "text-field": ["get", "label"],
           "text-font": ["Noto Sans Regular"],
           "text-size": 12,

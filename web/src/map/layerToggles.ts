@@ -129,15 +129,26 @@ const LAYERS_ICON =
 // COLLAPSIBLE — a small layers-icon button expands it; it starts collapsed on narrow
 // (mobile) viewports so it doesn't crowd the screen. onDepthToggle bridges the Depth
 // checkbox state to React so the depth legend shows only while Depth is on.
+// newToggleGroups returns the groups that now have data but have no row yet, in catalog order.
+// The control calls it when the data changes, so a layer whose data arrives late (the
+// "Available" layer) still gets its row. Pure, so it is unit-tested.
+export function newToggleGroups(data: MapData, shown: ReadonlySet<string>): ToggleGroup[] {
+  return presentToggleGroups(data).filter((g) => !shown.has(g.key));
+}
+
+// LayerToggles is the handle addLayerToggles returns: refresh(data) adds the rows of groups
+// whose data arrived after the map loaded.
+// `admin` updates who is viewing (the sign-in check can end after the map loads).
+export type LayerToggles = { refresh: (data: MapData, admin?: boolean) => void };
+
 export function addLayerToggles(
   map: maplibregl.Map,
   opts: { data: MapData; brand?: string; admin?: boolean; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
-) {
+): LayerToggles {
   const groups = presentToggleGroups(opts.data);
   // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
   // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
   const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
-  if (groups.length === 0 && !showExpiredToggle) return; // nothing to toggle
   const brand = opts.brand ?? "#0f172a";
   // Hidden statuses are hidden by default even for admins; the toggle reveals them.
   if (showExpiredToggle) applyMooringStatusFilter(map, false);
@@ -210,10 +221,17 @@ export function addLayerToggles(
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
   setCollapsed(isMobile);
 
-  // Restore each group's saved visibility (persisted per-browser); layers default visible.
-  const prefs = loadLayerPrefs();
+  // The group rows go in their own box, so a row added later stays above the
+  // "show expired" row.
+  const rowsBox = document.createElement("div");
+  wrap.appendChild(rowsBox);
+  const shown = new Set<string>();
+  let admin = opts.admin ?? false;
 
-  for (const g of groups) {
+  const addRow = (g: ToggleGroup) => {
+    shown.add(g.key);
+    // Restore the group's saved visibility (persisted per-browser), else its default.
+    const prefs = loadLayerPrefs();
     const row = document.createElement("label");
     row.style.display = "flex";
     row.style.alignItems = "center";
@@ -222,7 +240,7 @@ export function addLayerToggles(
     row.style.whiteSpace = "nowrap";
     row.style.padding = "2px 0";
 
-    const visible = layerVisible(prefs, g.key, groupDefaultVisible(g, opts.admin ?? false)); // saved choice, else the default
+    const visible = layerVisible(prefs, g.key, groupDefaultVisible(g, admin)); // saved choice, else the default
     const applyVisibility = (vis: boolean) => {
       const v = vis ? "visible" : "none";
       for (const id of g.layers) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
@@ -250,8 +268,13 @@ export function addLayerToggles(
     row.appendChild(cb);
     row.appendChild(swatchEl(g, brand));
     row.appendChild(text);
-    wrap.appendChild(row);
-  }
+    // Keep catalog order: a late row goes before the first row that comes after it.
+    const order = (k: string | undefined) => LAYER_TOGGLE_GROUPS.findIndex((x) => x.key === k);
+    row.dataset.key = g.key;
+    const next = Array.from(rowsBox.children).find((el) => order((el as HTMLElement).dataset.key) > order(g.key));
+    rowsBox.insertBefore(row, next ?? null);
+  };
+  for (const g of groups) addRow(g);
 
   // "Show expired & derelict" — toggles a MapLibre filter on the mooring layers rather than a
   // layer's visibility (hidden statuses off by default; expired_reserved always shown). Surfaced
@@ -286,5 +309,19 @@ export function addLayerToggles(
     wrap.appendChild(row);
   }
 
-  map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
+  // The control goes on the map only once it has a row (a map with nothing to toggle shows no panel).
+  let mounted = false;
+  const mount = () => {
+    if (mounted || (shown.size === 0 && !showExpiredToggle)) return;
+    mounted = true;
+    map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
+  };
+  mount();
+  return {
+    refresh(data: MapData, nowAdmin?: boolean) {
+      if (nowAdmin !== undefined) admin = nowAdmin;
+      for (const g of newToggleGroups(data, shown)) addRow(g);
+      mount();
+    },
+  };
 }

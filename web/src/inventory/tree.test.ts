@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { buildTree, childrenOf, countsUnder, filterableTraits, pathLabel, pathTo, unitMatches } from "./tree";
+import { buildTree, childrenOf, countsUnder, filterableTraits, pathLabel, pathTo, unitMatches, unitOpen } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
   return {
@@ -42,6 +42,13 @@ describe("inventory tree helpers", () => {
     expect(pathTo(nodes, "s3").map((n) => n.id)).toEqual(["beach", "r1", "s3"]);
     expect(pathLabel(nodes, "s3")).toBe("Town Beach › Rack 1 › Slot 3");
     expect(pathTo(nodes, "nope")).toEqual([]);
+  });
+
+  it("calls a unit open only when it is an open, active unit", () => {
+    expect(unitOpen(nodes.find((n) => n.id === "s3")!)).toBe(true);
+    expect(unitOpen(nodes.find((n) => n.id === "s2")!)).toBe(false); // taken
+    expect(unitOpen(nodes.find((n) => n.id === "s5")!)).toBe(false); // retired
+    expect(unitOpen(nodes.find((n) => n.id === "r1")!)).toBe(false); // a group
   });
 
   it("matches traits", () => {

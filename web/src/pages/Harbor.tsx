@@ -26,16 +26,17 @@ export default function Harbor() {
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
-  // The "Available" layer: what residents can apply for, read once. The map waits for this read
-  // (or its failure) and for the sign-in check, because the layer panel is built when the map
-  // loads and an admin sees the layer off at first.
-  const [inventoryGroups, setInventoryGroups] = useState<GeoJSON.FeatureCollection | null | undefined>(undefined);
+  // The "Available" layer: what residents can apply for, read once. The map does not wait for
+  // it: the layer (and its row in the layer panel) is added when the data arrives.
+  const [inventoryGroups, setInventoryGroups] = useState<GeoJSON.FeatureCollection | null>(null);
   useEffect(() => {
     let live = true;
     api
       .GET("/inventory/available", {})
-      .then(({ data: list }) => live && setInventoryGroups(list ? inventoryGroupFeatures(list) : null))
-      .catch(() => live && setInventoryGroups(null));
+      .then(({ data: list }) => {
+        if (live && list && list.length > 0) setInventoryGroups(inventoryGroupFeatures(list));
+      })
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -80,7 +81,7 @@ export default function Harbor() {
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-      {mapData && inventoryGroups !== undefined && !loading ? (
+      {mapData ? (
         <MapView
           data={mapData}
           brand={brand}

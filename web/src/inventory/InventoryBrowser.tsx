@@ -3,7 +3,7 @@ import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
 import type { MapData } from "../map/useMapData";
 import { PlacePicker, type Place } from "../map/PlacePicker";
 import { BrowserList } from "./BrowserList";
-import { childrenOf, countsUnder, filterableTraits, pathTo, unitMatches, type TraitFilter } from "./tree";
+import { childrenOf, countsUnder, filterableTraits, pathTo, unitMatches, unitOpen, type TraitFilter } from "./tree";
 
 // The level the browser opens on: the parent of a chosen unit, else inside the one top node,
 // else the top level (null).
@@ -27,7 +27,8 @@ function toFilter(raw: Record<string, string>, defs: InventoryTraitDef[]): Trait
   return f;
 }
 
-// toPlace makes a map place of a node that has a marker point. A group's marker shows "open/total".
+// toPlace makes a map place of a node that has a marker point. A group's marker shows
+// "open/total"; a group with nothing open is gray but can still be clicked to look inside.
 function toPlace(n: InventoryNode, c: { open: number; total: number }): Place | null {
   const mp = n.markerPoint;
   if (!mp || mp.length < 2) return null;
@@ -39,7 +40,8 @@ function toPlace(n: InventoryNode, c: { open: number; total: number }): Place | 
     label: n.name,
     lng: mp[0],
     lat: mp[1],
-    available: group ? c.open > 0 : n.status === "open" && n.active,
+    available: group ? c.open > 0 : unitOpen(n),
+    selectable: group ? true : unitOpen(n),
     count: group ? `${c.open}/${c.total}` : undefined,
     polygon,
   };
