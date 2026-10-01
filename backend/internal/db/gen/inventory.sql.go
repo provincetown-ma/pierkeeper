@@ -121,8 +121,28 @@ func (q *Queries) DeletePermitTypeInventoryLinks(ctx context.Context, permitType
 	return err
 }
 
+const firstInventoryCodeTaken = `-- name: FirstInventoryCodeTaken :one
+SELECT id, code FROM inventory_nodes
+WHERE code <> '' AND code = ANY($1::text[])
+ORDER BY code LIMIT 1
+`
+
+type FirstInventoryCodeTakenRow struct {
+	ID   uuid.UUID `json:"id"`
+	Code string    `json:"code"`
+}
+
+// The first of the codes that a node of this municipality already uses, with that node
+// (pgx.ErrNoRows = every code is free). Empty codes never match.
+func (q *Queries) FirstInventoryCodeTaken(ctx context.Context, codes []string) (FirstInventoryCodeTakenRow, error) {
+	row := q.db.QueryRow(ctx, firstInventoryCodeTaken, codes)
+	var i FirstInventoryCodeTakenRow
+	err := row.Scan(&i.ID, &i.Code)
+	return i, err
+}
+
 const getInventoryNode = `-- name: GetInventoryNode :one
-SELECT id, parent_id, root_id, path, kind, name, position, active,
+SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
 FROM inventory_nodes WHERE id = $1
 `
@@ -134,6 +154,7 @@ type GetInventoryNodeRow struct {
 	Path     []uuid.UUID `json:"path"`
 	Kind     string      `json:"kind"`
 	Name     string      `json:"name"`
+	Code     string      `json:"code"`
 	Position int32       `json:"position"`
 	Active   bool        `json:"active"`
 	GeomJson string      `json:"geom_json"`
@@ -150,6 +171,7 @@ func (q *Queries) GetInventoryNode(ctx context.Context, id uuid.UUID) (GetInvent
 		&i.Path,
 		&i.Kind,
 		&i.Name,
+		&i.Code,
 		&i.Position,
 		&i.Active,
 		&i.GeomJson,
@@ -159,10 +181,10 @@ func (q *Queries) GetInventoryNode(ctx context.Context, id uuid.UUID) (GetInvent
 }
 
 const insertInventoryNode = `-- name: InsertInventoryNode :exec
-INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position, active, geom, traits)
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, position, active, geom, traits)
 VALUES ($1, $2, $3, $4, $5::uuid[],
-        $6, $7, $8, $9,
-        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF($10::text, '')), 4326), $11)
+        $6, $7, $8, $9, $10,
+        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF($11::text, '')), 4326), $12)
 `
 
 type InsertInventoryNodeParams struct {
@@ -173,6 +195,7 @@ type InsertInventoryNodeParams struct {
 	Path     []uuid.UUID `json:"path"`
 	Kind     string      `json:"kind"`
 	Name     string      `json:"name"`
+	Code     string      `json:"code"`
 	Position int32       `json:"position"`
 	Active   bool        `json:"active"`
 	Geom     string      `json:"geom"`
@@ -188,6 +211,7 @@ func (q *Queries) InsertInventoryNode(ctx context.Context, arg InsertInventoryNo
 		arg.Path,
 		arg.Kind,
 		arg.Name,
+		arg.Code,
 		arg.Position,
 		arg.Active,
 		arg.Geom,
@@ -251,6 +275,23 @@ func (q *Queries) InventoryHasRetiredAncestor(ctx context.Context, id uuid.UUID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const inventoryNodeLabels = `-- name: InventoryNodeLabels :one
+SELECT ARRAY(
+  SELECT CASE WHEN a.kind = 'unit' AND a.code <> '' THEN a.code ELSE a.name END
+  FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path)
+  WHERE n.id = $1
+  ORDER BY array_position(n.path, a.id))::text[] AS labels
+`
+
+// The path of a node as people read it, one name per ancestor from the root: a unit with a
+// code shows its code ("Kayak racks", "Ryder St.", "097").
+func (q *Queries) InventoryNodeLabels(ctx context.Context, id uuid.UUID) ([]string, error) {
+	row := q.db.QueryRow(ctx, inventoryNodeLabels, id)
+	var labels []string
+	err := row.Scan(&labels)
+	return labels, err
 }
 
 const inventorySubtreeInUse = `-- name: InventorySubtreeInUse :one
@@ -327,7 +368,7 @@ func (q *Queries) ListInventoryLinksForRoot(ctx context.Context, rootID uuid.UUI
 
 const listInventoryNodes = `-- name: ListInventoryNodes :many
 
-SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.position, n.active,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
@@ -351,6 +392,7 @@ type ListInventoryNodesRow struct {
 	Path         []uuid.UUID `json:"path"`
 	Kind         string      `json:"kind"`
 	Name         string      `json:"name"`
+	Code         string      `json:"code"`
 	Position     int32       `json:"position"`
 	Active       bool        `json:"active"`
 	GeomJson     string      `json:"geom_json"`
@@ -384,6 +426,7 @@ func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([
 			&i.Path,
 			&i.Kind,
 			&i.Name,
+			&i.Code,
 			&i.Position,
 			&i.Active,
 			&i.GeomJson,
@@ -439,7 +482,7 @@ func (q *Queries) ListInventoryPermitTypes(ctx context.Context, id pgtype.UUID) 
 }
 
 const listInventorySubtree = `-- name: ListInventorySubtree :many
-SELECT id, parent_id, root_id, path, kind, name, position, active,
+SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
 FROM inventory_nodes WHERE path @> ARRAY[$1::uuid]
 ORDER BY array_length(path, 1), position, id
@@ -452,6 +495,7 @@ type ListInventorySubtreeRow struct {
 	Path     []uuid.UUID `json:"path"`
 	Kind     string      `json:"kind"`
 	Name     string      `json:"name"`
+	Code     string      `json:"code"`
 	Position int32       `json:"position"`
 	Active   bool        `json:"active"`
 	GeomJson string      `json:"geom_json"`
@@ -475,6 +519,7 @@ func (q *Queries) ListInventorySubtree(ctx context.Context, nodeID uuid.UUID) ([
 			&i.Path,
 			&i.Kind,
 			&i.Name,
+			&i.Code,
 			&i.Position,
 			&i.Active,
 			&i.GeomJson,
@@ -788,17 +833,19 @@ func (q *Queries) UnitSoldByType(ctx context.Context, arg UnitSoldByTypeParams) 
 const updateInventoryNode = `-- name: UpdateInventoryNode :exec
 UPDATE inventory_nodes SET
   name     = COALESCE($1, name),
-  position = COALESCE($2, position),
-  active   = COALESCE($3, active),
-  traits   = COALESCE($4, traits),
-  geom     = CASE WHEN $5::bool THEN NULL
-                  WHEN $6::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($6::text), 4326)
+  code     = COALESCE($2, code),
+  position = COALESCE($3, position),
+  active   = COALESCE($4, active),
+  traits   = COALESCE($5, traits),
+  geom     = CASE WHEN $6::bool THEN NULL
+                  WHEN $7::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($7::text), 4326)
                   ELSE geom END
-WHERE id = $7
+WHERE id = $8
 `
 
 type UpdateInventoryNodeParams struct {
 	Name      *string   `json:"name"`
+	Code      *string   `json:"code"`
 	Position  *int32    `json:"position"`
 	Active    *bool     `json:"active"`
 	Traits    []byte    `json:"traits"`
@@ -811,6 +858,7 @@ type UpdateInventoryNodeParams struct {
 func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNodeParams) error {
 	_, err := q.db.Exec(ctx, updateInventoryNode,
 		arg.Name,
+		arg.Code,
 		arg.Position,
 		arg.Active,
 		arg.Traits,

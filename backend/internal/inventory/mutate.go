@@ -36,23 +36,39 @@ type NodeInput struct {
 	ParentID uuid.UUID
 	Kind     string
 	Name     string
+	Code     string // units only; "" = no code
 	GeomJSON string // "" = no shape
 	Traits   map[string]any
 }
 
-// BulkInput adds Count units under a group. The prefix is trimmed; when it ends in a letter
-// or a digit, a space separates it from the number ("Slot" → "Slot 1", "A-" → "A-1").
+// BulkRow is one row of units to add: Count units named Prefix + number from Start. The
+// prefix is trimmed; when it ends in a letter or a digit, a space separates it from the number
+// ("Slot" → "Slot 1", "A-" → "A-1"). CodeStart, when set, gives the units the codes
+// CodeStart, CodeStart+1, … with the same width ("0097" → "0098").
+type BulkRow struct {
+	Prefix    string
+	Start     int
+	Count     int
+	CodeStart string
+	Traits    map[string]any
+}
+
+// BulkInput adds units under a group: the rows in Rows, or, when Rows is empty, the one row
+// given by the other fields. All rows go in one transaction, at most MaxBulkUnits units.
 type BulkInput struct {
-	ParentID uuid.UUID
-	Prefix   string
-	Start    int
-	Count    int
-	Traits   map[string]any
+	ParentID  uuid.UUID
+	Prefix    string
+	Start     int
+	Count     int
+	CodeStart string
+	Traits    map[string]any
+	Rows      []BulkRow
 }
 
 // UpdateInput changes a node. A nil field stays as it is. ParentID moves the node.
 type UpdateInput struct {
 	Name      *string
+	Code      *string // units only; "" removes the code
 	Position  *int
 	GeomJSON  *string
 	ClearGeom bool
@@ -114,6 +130,13 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 	if in.Kind == KindGroup && len(in.Traits) > 0 {
 		return Node{}, invalid("traits", "Only units carry traits.")
 	}
+	code, err := cleanCode(in.Code)
+	if err != nil {
+		return Node{}, err
+	}
+	if in.Kind == KindGroup && code != "" {
+		return Node{}, invalid("code", "Only units carry a code.")
+	}
 	var out Node
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		parent, err := lockParent(ctx, q, in.ParentID)
@@ -128,6 +151,9 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 		if err != nil {
 			return err
 		}
+		if err := checkCodesFree(ctx, q, uuid.Nil, code); err != nil {
+			return err
+		}
 		pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{Bytes: parent.ID, Valid: true})
 		if err != nil {
 			return err
@@ -135,13 +161,13 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 		id := uuid.New()
 		if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 			ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
-			Path: append(slices.Clone(parent.Path), id), Kind: in.Kind, Name: name,
+			Path: append(slices.Clone(parent.Path), id), Kind: in.Kind, Name: name, Code: code,
 			Position: pos + 1, Active: true, Geom: geom, Traits: traits,
 		}); err != nil {
-			return err
+			return mapCodeViolation(err, code)
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.create", map[string]any{
-			"id": id, "parentId": in.ParentID, "kind": in.Kind, "name": name, "traits": in.Traits, "hasGeom": geom != "",
+			"id": id, "parentId": in.ParentID, "kind": in.Kind, "name": name, "code": code, "traits": in.Traits, "hasGeom": geom != "",
 		}); err != nil {
 			return err
 		}
@@ -164,46 +190,123 @@ func bulkName(prefix string, n int) string {
 	return prefix + strconv.Itoa(n)
 }
 
-// BulkCreateUnits adds Count units under a group, numbered from Start.
+// bulkPlan is one validated bulk row: the names and codes of its units.
+type bulkPlan struct {
+	row   BulkRow
+	names []string
+	codes []string // nil = no codes
+}
+
+// planBulk checks the rows and computes every name and code. A code used twice in the
+// request refuses with ErrCodeTaken. With several rows, a message names the row.
+func planBulk(rows []BulkRow) ([]bulkPlan, error) {
+	total := 0
+	plans := make([]bulkPlan, 0, len(rows))
+	seen := map[string]bool{}
+	for i, r := range rows {
+		where := ""
+		if len(rows) > 1 {
+			where = fmt.Sprintf("Row %d: ", i+1)
+		}
+		r.Prefix = strings.TrimSpace(r.Prefix)
+		switch {
+		case r.Count < 1 || r.Count > MaxBulkUnits:
+			return nil, invalid("count", fmt.Sprintf("%sAdd between 1 and %d units at a time.", where, MaxBulkUnits))
+		case r.Start < 0:
+			return nil, invalid("start", where+"Start at 0 or more.")
+		case utf8.RuneCountInString(r.Prefix) > MaxPrefixLen:
+			return nil, invalid("prefix", fmt.Sprintf("%sUse a prefix of %d characters or fewer.", where, MaxPrefixLen))
+		}
+		total += r.Count
+		if total > MaxBulkUnits {
+			return nil, invalid("count", fmt.Sprintf("Add at most %d units at a time (all rows together).", MaxBulkUnits))
+		}
+		codes, err := codeSequence(r.CodeStart, r.Count)
+		if err != nil {
+			var fe *FieldError
+			if errors.As(err, &fe) {
+				fe.Message = where + fe.Message
+			}
+			return nil, err
+		}
+		for _, c := range codes {
+			if seen[c] {
+				return nil, &FieldError{Field: "code", Err: ErrCodeTaken,
+					Message: fmt.Sprintf("Code %s is given to two units in this request.", c)}
+			}
+			seen[c] = true
+		}
+		p := bulkPlan{row: r, codes: codes, names: make([]string, r.Count)}
+		for j := range p.names {
+			p.names[j] = bulkName(r.Prefix, r.Start+j)
+		}
+		plans = append(plans, p)
+	}
+	return plans, nil
+}
+
+// BulkCreateUnits adds the units of every row under a group in one transaction: each row's
+// units are numbered from its Start and, with a CodeStart, get consecutive codes. A code that
+// another unit uses refuses the whole request (ErrCodeTaken); nothing is written.
 func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Actor, in BulkInput) ([]Node, error) {
-	in.Prefix = strings.TrimSpace(in.Prefix)
-	switch {
-	case in.Count < 1 || in.Count > MaxBulkUnits:
-		return nil, invalid("count", fmt.Sprintf("Add between 1 and %d units at a time.", MaxBulkUnits))
-	case in.Start < 0:
-		return nil, invalid("start", "Start at 0 or more.")
-	case utf8.RuneCountInString(in.Prefix) > MaxPrefixLen:
-		return nil, invalid("prefix", fmt.Sprintf("Use a prefix of %d characters or fewer.", MaxPrefixLen))
+	rows := in.Rows
+	if len(rows) == 0 {
+		rows = []BulkRow{{Prefix: in.Prefix, Start: in.Start, Count: in.Count, CodeStart: in.CodeStart, Traits: in.Traits}}
+	}
+	plans, err := planBulk(rows)
+	if err != nil {
+		return nil, err
 	}
 	var out []Node
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		parent, err := lockParent(ctx, q, in.ParentID)
 		if err != nil {
 			return err
 		}
-		traits, err := checkTraits(ctx, q, parent.RootID, in.Traits)
-		if err != nil {
+		allCodes := []string{}
+		traitsByRow := make([][]byte, len(plans))
+		for i, p := range plans {
+			if traitsByRow[i], err = checkTraits(ctx, q, parent.RootID, p.row.Traits); err != nil {
+				if fe := (*FieldError)(nil); errors.As(err, &fe) && len(plans) > 1 {
+					fe.Message = fmt.Sprintf("Row %d: %s", i+1, fe.Message)
+				}
+				return err
+			}
+			allCodes = append(allCodes, p.codes...)
+		}
+		if err := checkCodesFree(ctx, q, uuid.Nil, allCodes...); err != nil {
 			return err
 		}
 		pos, err := q.MaxInventoryChildPosition(ctx, pgtype.UUID{Bytes: parent.ID, Valid: true})
 		if err != nil {
 			return err
 		}
-		ids := make([]uuid.UUID, 0, in.Count)
-		for i := 0; i < in.Count; i++ {
-			id := uuid.New()
-			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
-				ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
-				Path: append(slices.Clone(parent.Path), id), Kind: KindUnit,
-				Name:     bulkName(in.Prefix, in.Start+i),
-				Position: pos + 1 + int32(i), Active: true, Traits: traits,
-			}); err != nil {
-				return err
+		ids := []uuid.UUID{}
+		for i, p := range plans {
+			for j, name := range p.names {
+				code := ""
+				if p.codes != nil {
+					code = p.codes[j]
+				}
+				id := uuid.New()
+				pos++
+				if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
+					ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
+					Path: append(slices.Clone(parent.Path), id), Kind: KindUnit, Name: name, Code: code,
+					Position: pos, Active: true, Traits: traitsByRow[i],
+				}); err != nil {
+					return mapCodeViolation(err, code)
+				}
+				ids = append(ids, id)
 			}
-			ids = append(ids, id)
+		}
+		detail := make([]map[string]any, 0, len(plans))
+		for _, p := range plans {
+			detail = append(detail, map[string]any{"prefix": p.row.Prefix, "start": p.row.Start, "count": p.row.Count,
+				"codeStart": p.row.CodeStart, "traits": p.row.Traits})
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.bulk", map[string]any{
-			"parentId": in.ParentID, "prefix": in.Prefix, "start": in.Start, "count": in.Count, "traits": in.Traits,
+			"parentId": in.ParentID, "rows": detail, "units": len(ids),
 		}); err != nil {
 			return err
 		}
@@ -306,6 +409,13 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 	if in.Position != nil && *in.Position < 0 {
 		return Node{}, invalid("position", "Use a position of 0 or more.")
 	}
+	if in.Code != nil {
+		c, err := cleanCode(*in.Code)
+		if err != nil {
+			return Node{}, err
+		}
+		in.Code = &c
+	}
 	if in.GeomJSON != nil && (in.ClearGeom || *in.GeomJSON == "") {
 		in.GeomJSON = nil
 	}
@@ -380,6 +490,14 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 				return err
 			}
 		}
+		if in.Code != nil && *in.Code != "" {
+			if cur.Kind != KindUnit {
+				return invalid("code", "Only units carry a code.")
+			}
+			if err := checkCodesFree(ctx, q, id, *in.Code); err != nil {
+				return err
+			}
+		}
 		if in.Active != nil && *in.Active && !cur.Active {
 			retired, err := q.InventoryHasRetiredAncestor(ctx, id)
 			if err != nil {
@@ -395,12 +513,15 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			pos = &p
 		}
 		if err := q.UpdateInventoryNode(ctx, gen.UpdateInventoryNodeParams{
-			ID: id, Name: in.Name, Position: pos, Active: in.Active, Traits: traits,
+			ID: id, Name: in.Name, Code: in.Code, Position: pos, Active: in.Active, Traits: traits,
 			ClearGeom: in.ClearGeom, Geom: geom,
 		}); err != nil {
+			if in.Code != nil {
+				return mapCodeViolation(err, *in.Code)
+			}
 			return err
 		}
-		detail := map[string]any{"id": id, "name": in.Name, "position": in.Position, "active": in.Active,
+		detail := map[string]any{"id": id, "name": in.Name, "code": in.Code, "position": in.Position, "active": in.Active,
 			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil}
 		if err := audit(ctx, q, tid, actor, "inventory.node.update", detail); err != nil {
 			return err

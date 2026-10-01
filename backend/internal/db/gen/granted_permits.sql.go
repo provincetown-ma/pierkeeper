@@ -186,7 +186,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
@@ -403,7 +403,7 @@ JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
@@ -516,7 +516,7 @@ JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
@@ -628,7 +628,7 @@ JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
@@ -742,7 +742,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
@@ -816,7 +816,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
-  SELECT string_agg(a2.name, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
+  SELECT string_agg(CASE WHEN a2.kind = 'unit' AND a2.code <> '' THEN a2.code ELSE a2.name END, ' › ' ORDER BY array_position(u2.path, a2.id)) AS label
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true

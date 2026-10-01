@@ -1990,6 +1990,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
+        "409": { description: "the code is used by another unit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/inventory/nodes/bulk:
     post:
       operationId: bulkCreateInventoryUnits
@@ -2001,6 +2002,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: platform context (no municipality) }
+        "409": { description: "the code is used by another unit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/inventory/nodes/{id}/duplicate:
     post:
       operationId: duplicateInventoryNode
@@ -2027,6 +2029,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+        "409": { description: "the code is used by another unit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteInventoryNode
       summary: Delete a node and its subtree; refused when a permit, an application or a permit type uses it (admin)
@@ -2716,6 +2719,7 @@ components:
         rootId: { type: string, format: uuid }
         kind: { type: string, enum: [group, unit] }
         name: { type: string }
+        code: { type: string, description: "the town's code for a unit (the sticker number, e.g. \"097\"); '' for a group or a unit with no code. The server always sends it." }
         position: { type: integer }
         active: { type: boolean }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
@@ -2767,22 +2771,37 @@ components:
         parentId: { type: string, format: uuid, description: "the group this node goes under" }
         kind: { type: string, enum: [group, unit] }
         name: { type: string }
+        code: { type: string, description: "units only: the town's code (trimmed, at most 50 characters, unique in the municipality)" }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point, Polygon or MultiPolygon" }
         traits: { type: object, additionalProperties: true, description: "units only: values keyed by trait key" }
+    InventoryBulkRow:
+      type: object
+      description: One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …).
+      required: [prefix, start, count]
+      properties:
+        prefix: { type: string, description: "name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: \"Slot\" gives \"Slot 1\", \"A-\" gives \"A-1\"." }
+        start: { type: integer, description: "the first number" }
+        count: { type: integer, description: "how many units" }
+        codeStart: { type: string, description: "optional: the first code, digits only (\"240\", \"0097\")" }
+        traits: { type: object, additionalProperties: true }
     InventoryBulkInput:
       type: object
-      required: [parentId, prefix, start, count]
+      description: Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
+      required: [parentId]
       properties:
         parentId: { type: string, format: uuid }
         prefix: { type: string, description: "name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: \"Slot\" gives \"Slot 1\", \"A-\" gives \"A-1\"." }
         start: { type: integer, description: "the first number" }
         count: { type: integer, description: "how many units (1 to 500)" }
+        codeStart: { type: string, description: "optional: the first code, digits only" }
         traits: { type: object, additionalProperties: true }
+        rows: { type: array, items: { $ref: "#/components/schemas/InventoryBulkRow" } }
     InventoryNodeUpdate:
       type: object
       description: Every field is optional; a missing field stays as it is. parentId moves the node and its subtree.
       properties:
         name: { type: string }
+        code: { type: string, description: "units only: a new code; '' removes the code" }
         position: { type: integer }
         geom: { type: object, additionalProperties: true, nullable: true, description: "a new GeoJSON shape" }
         clearGeom: { type: boolean, description: "true removes the shape" }

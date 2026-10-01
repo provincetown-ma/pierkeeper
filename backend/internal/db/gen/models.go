@@ -281,6 +281,7 @@ type InventoryNode struct {
 	Geom      interface{}        `json:"geom"`
 	Traits    []byte             `json:"traits"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Code      string             `json:"code"`
 }
 
 type InventoryTraitDef struct {

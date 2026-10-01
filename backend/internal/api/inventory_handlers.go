@@ -47,11 +47,29 @@ func inventoryRefusal(err error) (ErrorResponse, bool) {
 	return ErrorResponse{}, false
 }
 
+// codeConflict reports whether a refusal is a code that another unit already uses (409).
+func codeConflict(err error) bool { return errors.Is(err, inventory.ErrCodeTaken) }
+
+func strOr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func intOr(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
 // --- mappers -------------------------------------------------------------------------
 
 func inventoryNodeToAPI(n inventory.Node) InventoryNode {
+	code := n.Code // always sent, '' when the node has no code
 	out := InventoryNode{
-		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name,
+		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: &code,
 		Position: n.Position, Active: n.Active, Traits: n.Traits,
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
 	}
@@ -219,12 +237,16 @@ func (s *Server) CreateInventoryNode(ctx context.Context, req CreateInventoryNod
 	if req.Body == nil {
 		return CreateInventoryNode400JSONResponse(msgNoBody), nil
 	}
-	in := inventory.NodeInput{ParentID: req.Body.ParentId, Kind: string(req.Body.Kind), Name: req.Body.Name, Traits: traitsArg(req.Body.Traits)}
+	in := inventory.NodeInput{ParentID: req.Body.ParentId, Kind: string(req.Body.Kind), Name: req.Body.Name,
+		Code: strOr(req.Body.Code), Traits: traitsArg(req.Body.Traits)}
 	if req.Body.Geom != nil {
 		in.GeomJSON = marshalGeom(*req.Body.Geom)
 	}
 	n, err := s.inventory.CreateNode(ctx, tid, inventoryActor(ctx), in)
 	if r, ok := inventoryRefusal(err); ok {
+		if codeConflict(err) {
+			return CreateInventoryNode409JSONResponse(r), nil
+		}
 		return CreateInventoryNode400JSONResponse(r), nil
 	}
 	if err != nil {
@@ -241,11 +263,22 @@ func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInv
 	if req.Body == nil {
 		return BulkCreateInventoryUnits400JSONResponse(msgNoBody), nil
 	}
-	nodes, err := s.inventory.BulkCreateUnits(ctx, tid, inventoryActor(ctx), inventory.BulkInput{
-		ParentID: req.Body.ParentId, Prefix: req.Body.Prefix, Start: req.Body.Start, Count: req.Body.Count,
-		Traits: traitsArg(req.Body.Traits),
-	})
+	b := req.Body
+	in := inventory.BulkInput{
+		ParentID: b.ParentId, Prefix: strOr(b.Prefix), Start: intOr(b.Start), Count: intOr(b.Count),
+		CodeStart: strOr(b.CodeStart), Traits: traitsArg(b.Traits),
+	}
+	if b.Rows != nil {
+		for _, r := range *b.Rows {
+			in.Rows = append(in.Rows, inventory.BulkRow{Prefix: r.Prefix, Start: r.Start, Count: r.Count,
+				CodeStart: strOr(r.CodeStart), Traits: traitsArg(r.Traits)})
+		}
+	}
+	nodes, err := s.inventory.BulkCreateUnits(ctx, tid, inventoryActor(ctx), in)
 	if r, ok := inventoryRefusal(err); ok {
+		if codeConflict(err) {
+			return BulkCreateInventoryUnits409JSONResponse(r), nil
+		}
 		return BulkCreateInventoryUnits400JSONResponse(r), nil
 	}
 	if err != nil {
@@ -284,7 +317,7 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 		return UpdateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	b := req.Body
-	in := inventory.UpdateInput{Name: b.Name, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
+	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
 	if b.ClearGeom != nil {
 		in.ClearGeom = *b.ClearGeom
 	}
@@ -294,6 +327,9 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 		return UpdateInventoryNode404Response{}, nil
 	}
 	if r, ok := inventoryRefusal(err); ok {
+		if codeConflict(err) {
+			return UpdateInventoryNode409JSONResponse(r), nil
+		}
 		return UpdateInventoryNode400JSONResponse(r), nil
 	}
 	if err != nil {

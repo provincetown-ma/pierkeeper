@@ -19,6 +19,7 @@ type Node struct {
 	Path        []uuid.UUID // the ancestors from the root, then the node itself
 	Kind        string      // group | unit
 	Name        string
+	Code        string // units only: the town's code; "" = none
 	Position    int
 	Active      bool
 	GeomJSON    string // "" = no shape

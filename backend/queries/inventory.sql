@@ -70,7 +70,7 @@ LIMIT 1;
 -- Every node of the tenant (or of one root), with the active permit on a unit and its
 -- holder. marker_json is where a map draws the node: a point on its own shape, else the
 -- centroid of its descendants' shapes, else ''.
-SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.position, n.active,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
@@ -87,27 +87,28 @@ WHERE sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid
 ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id;
 
 -- name: GetInventoryNode :one
-SELECT id, parent_id, root_id, path, kind, name, position, active,
+SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
 FROM inventory_nodes WHERE id = $1;
 
 -- name: ListInventorySubtree :many
 -- A node and every node under it, parents before children.
-SELECT id, parent_id, root_id, path, kind, name, position, active,
+SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
 FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
 ORDER BY array_length(path, 1), position, id;
 
 -- name: InsertInventoryNode :exec
-INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position, active, geom, traits)
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, position, active, geom, traits)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(parent_id), sqlc.arg(root_id), sqlc.arg(path)::uuid[],
-        sqlc.arg(kind), sqlc.arg(name), sqlc.arg(position), sqlc.arg(active),
+        sqlc.arg(kind), sqlc.arg(name), sqlc.arg(code), sqlc.arg(position), sqlc.arg(active),
         ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(sqlc.arg(geom)::text, '')), 4326), sqlc.arg(traits));
 
 -- name: UpdateInventoryNode :exec
 -- Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
 UPDATE inventory_nodes SET
   name     = COALESCE(sqlc.narg(name), name),
+  code     = COALESCE(sqlc.narg(code), code),
   position = COALESCE(sqlc.narg(position), position),
   active   = COALESCE(sqlc.narg(active), active),
   traits   = COALESCE(sqlc.narg(traits), traits),
@@ -232,3 +233,19 @@ SELECT id FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid] FOR 
 -- Serializes changes to the order of the roots of one municipality (a new root, a copy of a
 -- root, a root's position). Taken before any root row lock, so it cannot deadlock with one.
 SELECT pg_advisory_xact_lock(hashtext('inventory-roots:' || sqlc.arg(tenant_id)::uuid::text));
+
+-- name: FirstInventoryCodeTaken :one
+-- The first of the codes that a node of this municipality already uses, with that node
+-- (pgx.ErrNoRows = every code is free). Empty codes never match.
+SELECT id, code FROM inventory_nodes
+WHERE code <> '' AND code = ANY(sqlc.arg(codes)::text[])
+ORDER BY code LIMIT 1;
+
+-- name: InventoryNodeLabels :one
+-- The path of a node as people read it, one name per ancestor from the root: a unit with a
+-- code shows its code ("Kayak racks", "Ryder St.", "097").
+SELECT ARRAY(
+  SELECT CASE WHEN a.kind = 'unit' AND a.code <> '' THEN a.code ELSE a.name END
+  FROM inventory_nodes n JOIN inventory_nodes a ON a.id = ANY(n.path)
+  WHERE n.id = sqlc.arg(id)
+  ORDER BY array_position(n.path, a.id))::text[] AS labels;

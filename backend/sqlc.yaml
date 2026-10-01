@@ -80,6 +80,7 @@ sql:
       - "migrations/0077_email_messages_invoice.up.sql"
       - "migrations/0078_messages.up.sql"
       - "migrations/0079_inventory.up.sql"
+      - "migrations/0080_inventory_codes.up.sql"
     queries: "queries"
     gen:
       go:

@@ -2342,6 +2342,23 @@ inventory; they keep their own model (see "Geospatial / maps").
   traits, geom, `markerPoint` = where a map draws the node). **The public read never carries a
   holder.** Also `ApplyPermitType.inventory`, `PermitType.inventoryNodeIds`,
   `ApplyRequest`/`IssueRequest.inventoryUnitId`.
+- **Unit codes (migration 0080, `inventory/codes.go`).** `inventory_nodes.code text NOT NULL
+  DEFAULT ''` is the town's own identity for a unit (the sticker number, "097"). The partial
+  unique index **`inventory_nodes_tenant_code_key ON (tenant_id, code) WHERE code <> ''`** keeps a
+  non-empty code unique in a municipality; empty codes repeat. A code is trimmed, at most 50
+  characters, and on units only (a group code → 400 `field: code`). Create, bulk and PATCH accept
+  `code` (PATCH `""` removes it); `InventoryNode.code` is always sent (admin and public reads). A
+  used code → **409** `field: code` "Code 097 is already used by Ryder St. › 097." (a pre-check
+  `FirstInventoryCodeTaken` names the holder through `InventoryNodeLabels`; a race maps the
+  unique violation by the index name). Duplicate gives the copies EMPTY codes. **The permit
+  `spotLabel` uses a unit's code for the unit segment** ("Town Beach › Rack 2 › 097") in every
+  `granted_permits.sql` label; `name` is unchanged.
+- **Multi-row bulk.** `POST …/nodes/bulk` takes `rows: [{prefix, start, count, codeStart?,
+  traits?}]` (the old single-row body, plus an optional `codeStart`, still works). All rows run in
+  one tx, **≤ 500 units in total**, positions continue across rows. `codeStart` is digits only
+  (else 400 `field: codeStart`) and keeps its width: "0097" → "0098", "240" → "241", "99" →
+  "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
+  → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
   trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
@@ -2365,8 +2382,10 @@ inventory; they keep their own model (see "Geospatial / maps").
   suite under heavy parallel load runs 10–25× slower than alone (convention #17's wait budget
   covers it).
 - **Tests:** `db/migrate_inventory_test.go` (up/down, spot ids and permit links survive, RLS, the
-  pre-check, the down warning), `inventory/{tree,service,service_rules}_test.go`,
-  `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, retire/delete rules, no
+  pre-check, the down warning), `db/migrate_inventory_codes_test.go` (0080 index, empty codes
+  repeat, down), `inventory/{tree,service,service_rules,codes,codes_service}_test.go`,
+  `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, codes + the code in
+  `spotLabel`, multi-row bulk with codes, code 409, retire/delete rules, no
   holder on the public read, 403/apex 404) + `inventory_sell_e2e_test.go` (two types on
   overlapping nodes, exact-unit apply + grant, cross-type double sale → 409, the waitlisted auto-assign in tree order), `permit_renewal_e2e_test.go`
   (a revoked permit does not renew: 409, stays revoked), the moved

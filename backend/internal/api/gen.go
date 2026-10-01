@@ -2867,11 +2867,31 @@ type InsurancePolicyInput struct {
 	Provider      *string `json:"provider,omitempty"`
 }
 
-// InventoryBulkInput defines model for InventoryBulkInput.
+// InventoryBulkInput Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
 type InventoryBulkInput struct {
+	// CodeStart optional: the first code, digits only
+	CodeStart *string `json:"codeStart,omitempty"`
+
 	// Count how many units (1 to 500)
-	Count    int                `json:"count"`
+	Count    *int               `json:"count,omitempty"`
 	ParentId openapi_types.UUID `json:"parentId"`
+
+	// Prefix name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1".
+	Prefix *string             `json:"prefix,omitempty"`
+	Rows   *[]InventoryBulkRow `json:"rows,omitempty"`
+
+	// Start the first number
+	Start  *int                    `json:"start,omitempty"`
+	Traits *map[string]interface{} `json:"traits,omitempty"`
+}
+
+// InventoryBulkRow One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …).
+type InventoryBulkRow struct {
+	// CodeStart optional: the first code, digits only ("240", "0097")
+	CodeStart *string `json:"codeStart,omitempty"`
+
+	// Count how many units
+	Count int `json:"count"`
 
 	// Prefix name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1".
 	Prefix string `json:"prefix"`
@@ -2899,6 +2919,9 @@ type InventoryLinkedType struct {
 // InventoryNode A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
 type InventoryNode struct {
 	Active bool `json:"active"`
+
+	// Code the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it.
+	Code *string `json:"code,omitempty"`
 
 	// Geom GeoJSON geometry (a point or a polygon)
 	Geom   *map[string]interface{} `json:"geom,omitempty"`
@@ -2932,6 +2955,9 @@ type InventoryNodeStatus string
 
 // InventoryNodeInput defines model for InventoryNodeInput.
 type InventoryNodeInput struct {
+	// Code units only: the town's code (trimmed, at most 50 characters, unique in the municipality)
+	Code *string `json:"code,omitempty"`
+
 	// Geom GeoJSON Point, Polygon or MultiPolygon
 	Geom *map[string]interface{} `json:"geom,omitempty"`
 	Kind InventoryNodeInputKind  `json:"kind"`
@@ -2954,6 +2980,9 @@ type InventoryNodeUpdate struct {
 
 	// ClearGeom true removes the shape
 	ClearGeom *bool `json:"clearGeom,omitempty"`
+
+	// Code units only: a new code; '' removes the code
+	Code *string `json:"code,omitempty"`
 
 	// Geom a new GeoJSON shape
 	Geom     *map[string]interface{} `json:"geom,omitempty"`
@@ -12876,6 +12905,20 @@ func (response CreateInventoryNode404Response) VisitCreateInventoryNodeResponse(
 	return nil
 }
 
+type CreateInventoryNode409JSONResponse ErrorResponse
+
+func (response CreateInventoryNode409JSONResponse) VisitCreateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BulkCreateInventoryUnitsRequestObject struct {
 	Body *BulkCreateInventoryUnitsJSONRequestBody
 }
@@ -12934,6 +12977,20 @@ type BulkCreateInventoryUnits404Response struct {
 func (response BulkCreateInventoryUnits404Response) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type BulkCreateInventoryUnits409JSONResponse ErrorResponse
+
+func (response BulkCreateInventoryUnits409JSONResponse) VisitBulkCreateInventoryUnitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeleteInventoryNodeRequestObject struct {
@@ -13049,6 +13106,20 @@ type UpdateInventoryNode404Response struct {
 func (response UpdateInventoryNode404Response) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type UpdateInventoryNode409JSONResponse ErrorResponse
+
+func (response UpdateInventoryNode409JSONResponse) VisitUpdateInventoryNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DuplicateInventoryNodeRequestObject struct {

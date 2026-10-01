@@ -3327,6 +3327,8 @@ export interface components {
             /** @enum {string} */
             kind: "group" | "unit";
             name: string;
+            /** @description the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it. */
+            code?: string;
             position: number;
             active: boolean;
             /** @description GeoJSON geometry (a point or a polygon) */
@@ -3391,6 +3393,8 @@ export interface components {
             /** @enum {string} */
             kind: "group" | "unit";
             name: string;
+            /** @description units only: the town's code (trimmed, at most 50 characters, unique in the municipality) */
+            code?: string;
             /** @description GeoJSON Point, Polygon or MultiPolygon */
             geom?: {
                 [key: string]: unknown;
@@ -3400,22 +3404,42 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        InventoryBulkInput: {
-            /** Format: uuid */
-            parentId: string;
+        /** @description One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …). */
+        InventoryBulkRow: {
             /** @description name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". */
             prefix: string;
             /** @description the first number */
             start: number;
-            /** @description how many units (1 to 500) */
+            /** @description how many units */
             count: number;
+            /** @description optional: the first code, digits only ("240", "0097") */
+            codeStart?: string;
             traits?: {
                 [key: string]: unknown;
             };
         };
+        /** @description Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored. */
+        InventoryBulkInput: {
+            /** Format: uuid */
+            parentId: string;
+            /** @description name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". */
+            prefix?: string;
+            /** @description the first number */
+            start?: number;
+            /** @description how many units (1 to 500) */
+            count?: number;
+            /** @description optional: the first code, digits only */
+            codeStart?: string;
+            traits?: {
+                [key: string]: unknown;
+            };
+            rows?: components["schemas"]["InventoryBulkRow"][];
+        };
         /** @description Every field is optional; a missing field stays as it is. parentId moves the node and its subtree. */
         InventoryNodeUpdate: {
             name?: string;
+            /** @description units only: a new code; '' removes the code */
+            code?: string;
             position?: number;
             /** @description a new GeoJSON shape */
             geom?: {
@@ -11965,6 +11989,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description the code is used by another unit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     bulkCreateInventoryUnits: {
@@ -12018,6 +12051,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the code is used by another unit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -12183,6 +12225,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the code is used by another unit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

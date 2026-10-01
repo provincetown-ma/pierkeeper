@@ -1,0 +1,65 @@
+package inventory
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestCodeSequence(t *testing.T) {
+	cases := []struct {
+		start string
+		count int
+		want  []string
+	}{
+		{"0097", 3, []string{"0097", "0098", "0099"}},
+		{"240", 2, []string{"240", "241"}},
+		{"99", 2, []string{"99", "100"}},
+		{"009", 2, []string{"009", "010"}},
+		{" 7 ", 1, []string{"7"}},
+		{"", 3, nil},
+		{"123456789012345678901234567890", 1, []string{"123456789012345678901234567890"}},
+	}
+	for _, c := range cases {
+		got, err := codeSequence(c.start, c.count)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("codeSequence(%q, %d) = %v, %v; want %v", c.start, c.count, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"A1", "1.5", "-3", "12a"} {
+		_, err := codeSequence(bad, 1)
+		var fe *FieldError
+		if !errors.As(err, &fe) || fe.Field != "codeStart" {
+			t.Errorf("codeSequence(%q) = %v; want a codeStart refusal", bad, err)
+		}
+	}
+}
+
+func TestPlanBulk(t *testing.T) {
+	plans, err := planBulk([]BulkRow{
+		{Prefix: "Top", Start: 1, Count: 2, CodeStart: "001"},
+		{Prefix: "Bottom", Start: 1, Count: 3, CodeStart: "003"},
+	})
+	if err != nil || len(plans) != 2 || plans[1].codes[2] != "005" || plans[1].names[0] != "Bottom 1" {
+		t.Fatalf("planBulk: %v %+v", err, plans)
+	}
+	// Two rows that give one code twice.
+	_, err = planBulk([]BulkRow{
+		{Prefix: "Top", Start: 1, Count: 3, CodeStart: "001"},
+		{Prefix: "Bottom", Start: 1, Count: 2, CodeStart: "003"},
+	})
+	if !errors.Is(err, ErrCodeTaken) {
+		t.Fatalf("a code given twice: %v", err)
+	}
+	// The limit counts every row together.
+	_, err = planBulk([]BulkRow{{Prefix: "A", Start: 1, Count: 300}, {Prefix: "B", Start: 1, Count: 201}})
+	var fe *FieldError
+	if !errors.As(err, &fe) || fe.Field != "count" {
+		t.Fatalf("over the total limit: %v", err)
+	}
+	// A bad row is named.
+	_, err = planBulk([]BulkRow{{Prefix: "A", Start: 1, Count: 1}, {Prefix: "B", Start: 1, Count: 1, CodeStart: "x"}})
+	if !errors.As(err, &fe) || fe.Field != "codeStart" || fe.Message[:7] != "Row 2: " {
+		t.Fatalf("bad row 2: %v", err)
+	}
+}

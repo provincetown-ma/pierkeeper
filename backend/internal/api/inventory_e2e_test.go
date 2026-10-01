@@ -16,6 +16,7 @@ type invNode struct {
 	ParentId   *string        `json:"parentId"`
 	Kind       string         `json:"kind"`
 	Name       string         `json:"name"`
+	Code       string         `json:"code"`
 	Active     bool           `json:"active"`
 	Status     *string        `json:"status"`
 	Traits     map[string]any `json:"traits"`
@@ -158,6 +159,64 @@ func TestInventoryE2E(t *testing.T) {
 	decodeStatus(t, user.post("/api/v1/applications", obj("permitTypeId", typeA, "inventoryUnitId", rack2Slot1)), 200, &app)
 	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/grant", obj("permitNumber", "K-1")); r.StatusCode != 204 {
 		t.Fatalf("grant: %d", r.StatusCode)
+	}
+
+	// 4b. Unit codes: PATCH gives the sold unit the town's code, and the permit's spotLabel
+	// shows the code for the unit segment. A second unit cannot take the same code (409), and
+	// a multi-row bulk add gives consecutive codes, keeping the width.
+	{
+		var n invNode
+		decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+rack2Slot1, obj("code", " 097 ")), 200, &n)
+		if n.Code != "097" || n.Name != "Slot 1" {
+			t.Fatalf("PATCH code: %+v", n)
+		}
+		var er struct{ Message, Field string }
+		decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+units[1].Id, obj("code", "097")), 409, &er)
+		if er.Field != "code" || er.Message != "Code 097 is already used by Rack 2 › 097." {
+			t.Fatalf("duplicate code: %+v", er)
+		}
+		decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+rack1.Id, obj("code", "R1")), 400, &er)
+		if er.Field != "code" {
+			t.Fatalf("a group code: %+v", er)
+		}
+		var mine []struct {
+			PermitNumber string  `json:"permitNumber"`
+			SpotLabel    *string `json:"spotLabel"`
+		}
+		decodeStatus(t, user.get("/api/v1/permits/mine"), 200, &mine)
+		if len(mine) != 1 || mine[0].SpotLabel == nil || *mine[0].SpotLabel != "Town Beach › Rack 2 › 097" {
+			t.Fatalf("spotLabel with a code: %+v", mine)
+		}
+
+		var row3 invNode
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes", obj("parentId", root.Id, "kind", "group", "name", "Rack 3")), 200, &row3)
+		var made []invNode
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes/bulk", obj("parentId", row3.Id, "rows", []any{
+			obj("prefix", "Top", "start", 1, "count", 2, "codeStart", "0240", "traits", obj("level", "top")),
+			obj("prefix", "Ground", "start", 1, "count", 1, "codeStart", "0242", "traits", obj("level", "ground")),
+		})), 200, &made)
+		if len(made) != 3 || made[1].Code != "0241" || made[2].Code != "0242" || made[2].Name != "Ground 1" || made[2].Traits["level"] != "ground" {
+			t.Fatalf("bulk rows: %+v", made)
+		}
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes/bulk", obj("parentId", row3.Id, "rows", []any{
+			obj("prefix", "More", "start", 1, "count", 3, "codeStart", "095"),
+		})), 409, &er)
+		if er.Field != "code" || !strings.Contains(er.Message, "097") {
+			t.Fatalf("bulk collision: %+v", er)
+		}
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes/bulk", obj("parentId", row3.Id, "prefix", "X", "start", 1, "count", 1, "codeStart", "A1")), 400, &er)
+		if er.Field != "codeStart" {
+			t.Fatalf("a letter code start: %+v", er)
+		}
+		var t3 invTree
+		decodeStatus(t, admin.get("/api/v1/admin/inventory/"+root.Id), 200, &t3)
+		if got := len(t3.Nodes); got != 1+2+24+1+3 {
+			t.Fatalf("a refused bulk wrote nodes: %d nodes", got)
+		}
+		// Rack 3 is not under type B and its units stay open; delete it so the counts below hold.
+		if r := admin.del("/api/v1/admin/inventory/nodes/" + row3.Id); r.StatusCode != 204 {
+			t.Fatalf("delete Rack 3: %d", r.StatusCode)
+		}
 	}
 
 	available := func() ([]invAvailable, string) {
