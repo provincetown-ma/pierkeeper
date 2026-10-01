@@ -4,30 +4,49 @@ import Harbor from "./Harbor";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
 
-// The overlay nav renders independently of the map; /map is failed so MapView
-// (a MapLibre map jsdom can't render) never mounts, and we assert on the menu.
+// The side box renders independently of the map; /map is failed so MapView (a MapLibre map
+// jsdom can't render) never mounts, and we assert on the box.
+const kayak = {
+  id: "t1",
+  name: "Kayak rack",
+  slug: "kayak-rack",
+  priceCents: 5000,
+  billingPeriod: "seasonal",
+  spatialMode: "none",
+  waitlistMode: "none",
+  capacityMode: "unlimited",
+  soldOut: false,
+  state: "open",
+  requiresVessel: false,
+  pricingMode: "flat",
+  fields: [],
+  spots: [],
+};
+
 beforeEach(() => {
   server.use(
     http.get("*/api/v1/map", () => new HttpResponse(null, { status: 500 })),
-    http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })),
-    http.get("*/api/v1/admin/permits/pending-count", () => HttpResponse.json({ count: 2 })),
+    http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak])),
+    http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
+    http.get("*/api/v1/me/profile", () => HttpResponse.json({ fields: [], values: {} })),
+    http.get("*/api/v1/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
+    http.get("*/api/v1/apply/permit-types/:id/quote", () => HttpResponse.json({ feeCents: 5000 })),
   );
 });
 
 describe("Harbor map page", () => {
-  it("keeps only the map actions in its panel (the navigation lives in the top bar)", async () => {
-    renderWithProviders(<Harbor />);
-    expect(await screen.findByRole("button", { name: "Get a mooring" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Apply for a permit" })).toHaveAttribute("href", "/apply");
-    // No admin or account links in the panel any more.
+  it("holds the apply quick form in its side box (the navigation lives in the top bar)", async () => {
+    const { user } = renderWithProviders(<Harbor />);
+    await user.click(await screen.findByRole("radio", { name: /Kayak rack/ }));
+    expect(screen.getByRole("button", { name: "Submit application" })).toBeEnabled();
+    expect(await screen.findByText("$50.00")).toBeInTheDocument();
+    // No admin or account links in the box.
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "My vessels" })).not.toBeInTheDocument();
   });
 
   it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {
     renderWithProviders(<Harbor />);
-    // The legend is always rendered (independent of the map). expired_reserved is public
-    // (a held spot); the fully-hidden expired/removed/derelict statuses are NOT in the legend.
     expect(await screen.findByText("Expired – reserved")).toBeInTheDocument();
     expect(screen.getByText("Available")).toBeInTheDocument();
     expect(screen.getByText("Restricted area")).toBeInTheDocument();

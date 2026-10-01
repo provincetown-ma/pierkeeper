@@ -1,60 +1,32 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
+import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
 import { MapView, type MapPick } from "../map/MapView";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
-import { ApplyPanel } from "../map/ApplyPanel";
 import { api } from "../auth/csrf";
-import { geo, type Point } from "../lib/geojson";
-import type { components } from "@harbor/core";
+import { usePermitChoice } from "../permitform/usePermitChoice";
+import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
 
-// Pick is a map pick decorated with the server's validity preview + the swing radius.
-type Pick = MapPick & { valid?: boolean; reasons?: string[]; radiusM?: number; minDepthM?: number };
-
-// The tenant root: the harbor map under the top bar (nav/AppLayout), with a small panel
-// for the map's own actions. The map is public (visitors land here). All navigation
-// lives in the top bar.
+// The tenant root: the harbor map under the top bar (nav/AppLayout), with a side box that holds
+// the apply form (the same quick form as /apply and the harbormaster's issue form). For a
+// mooring, the harbor map itself is the picker: click a green mooring to claim it, or click the
+// water to place a new one (the pin drags, and its swing circle turns green or red). The map is
+// public (visitors land here). All navigation lives in the top bar.
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
+  const flash = useFlash();
   const { me, loading } = useAuth();
   const { data } = useMapData();
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
-
-  const location = useLocation();
-  // The Apply page hands the built-in Mooring type off here via navigation state.
-  const [applyMode, setApplyMode] = useState(() => (location.state as { apply?: boolean } | null)?.apply === true);
-  const [pick, setPick] = useState<Pick | null>(null);
-  // The picked vessel drives the swing circle: its id is sent to the validator (so the
-  // server computes radiusM) and its LOA gives an instant local circle before the response.
-  const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
-  const [selectedVesselLoaFt, setSelectedVesselLoaFt] = useState<number | null>(null);
-  // The action overlay can be minimized to free up the map — handy on small screens.
+  const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
+  // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
-
-  // validatePoint previews a candidate placement against the server (placeable iff inside a
-  // mooring field, clear of restricted areas + other moorings). It validates WITH the picked
-  // vessel so the server returns its swing radius (radiusM) — the source of truth on the circle.
-  const validatePoint = useCallback(
-    async (lng: number, lat: number) => {
-      const point: Point = { type: "Point", coordinates: [lng, lat] };
-      const body: components["schemas"]["ValidateRequest"] = {
-        point: geo(point),
-        vesselId: selectedVesselId ?? undefined,
-      };
-      const { data: res } = await api.POST("/moorings/validate", { body });
-      setPick((prev) =>
-        prev && prev.kind === "point" && prev.lng === lng && prev.lat === lat
-          ? { ...prev, valid: res?.valid, reasons: res?.reasons, radiusM: res?.radiusM, minDepthM: res?.minDepthM }
-          : prev,
-      );
-    },
-    [selectedVesselId],
-  );
 
   // Live depth-on-hover probe: server-authoritative depth-below-MLLW at a point (meters), or
   // null off-coverage. Always passed; MapView only shows the readout when a survey exists. A
@@ -69,22 +41,22 @@ export default function Harbor() {
     }
   }, []);
 
-  async function onPick(p: MapPick) {
+  // The map places a mooring only while a mooring permit is chosen in the form.
+  const placing = c.type?.spatialMode === "mooring";
+  function onPick(p: MapPick) {
     if (p.kind === "mooring") {
-      setPick(p);
+      const m = c.moorings.find((x) => x.id === p.mooringId);
+      if (!m?.available) {
+        flash.info("That mooring is taken. Choose a green one, or click the water to place a new one.");
+        return;
+      }
+      c.setMooringMode("existing");
+      c.setMooringId(p.mooringId);
       return;
     }
-    // point: preview validity + swing radius against the server.
-    setPick({ ...p });
-    await validatePoint(p.lng, p.lat);
+    c.setMooringMode("new");
+    void c.placeNew(p.lng, p.lat);
   }
-
-  // When the selected vessel changes while a point pick is active, re-validate so the
-  // radius + validity reflect the new boat.
-  useEffect(() => {
-    if (pick && pick.kind === "point") void validatePoint(pick.lng, pick.lat);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedVesselId]);
 
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
@@ -92,52 +64,21 @@ export default function Harbor() {
         <MapView
           data={data}
           brand={brand}
-          onPick={applyMode ? onPick : undefined}
+          onPick={placing ? onPick : undefined}
           candidate={
-            applyMode && pick && pick.kind === "point"
-              ? {
-                  lng: pick.lng,
-                  lat: pick.lat,
-                  // Server radiusM is authoritative; before it lands, preview from the vessel's
-                  // LOA (feet→meters) + the harbor's swing allowance (matching the server's formula).
-                  radiusM:
-                    pick.radiusM ??
-                    (selectedVesselLoaFt != null
-                      ? selectedVesselLoaFt * 0.3048 + (data?.settings.mooringSwingAllowanceM ?? 5)
-                      : undefined),
-                  valid: pick.valid,
-                }
+            placing && c.mooringMode === "new" && c.newPoint
+              ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM ?? undefined, valid: c.placement?.valid }
               : null
           }
-          onCandidateMove={(lng, lat) => {
-            setPick((p) => (p ? { ...p, kind: "point", lng, lat } : { kind: "point", lng, lat }));
-            void validatePoint(lng, lat);
-          }}
+          onCandidateMove={(lng, lat) => void c.placeNew(lng, lat)}
           depthProbe={depthProbe}
         />
       ) : null}
 
-      {applyMode && pick && (
-        <ApplyPanel
-          pick={pick}
-          brand={brand}
-          depthUnit={data?.settings.depthUnit}
-          onClose={() => { setPick(null); setApplyMode(false); }}
-          onVesselChange={(id, loa) => {
-            setSelectedVesselId(id);
-            setSelectedVesselLoaFt(loa);
-          }}
-        />
-      )}
-      {applyMode && !pick && (
-        <div className="absolute top-4 right-4 z-20 rounded-xl bg-white/95 shadow px-4 py-3 text-sm text-slate-600">
-          Click inside a green mooring field for a new spot, or a mooring to claim it.
-          <button onClick={() => setApplyMode(false)} className="ml-3 text-slate-400 hover:text-slate-600">cancel</button>
-        </div>
-      )}
-
-      {/* Action overlay (minimizable) */}
-      <div className="absolute top-4 left-4 z-10 w-72 max-w-[85vw] rounded-2xl bg-white/95 shadow-xl p-5">
+      {/* The apply box (minimizable). It scrolls on its own, so a long form never hides the map. */}
+      <div className="absolute top-4 left-4 bottom-4 md:bottom-44 z-10 flex w-96 max-w-[calc(100vw-2rem)] flex-col pointer-events-none">
+      <div className="pointer-events-auto flex max-h-full flex-col rounded-2xl bg-white/95 shadow-xl">
+      <div className="p-5 pb-3">
         <div className="flex items-center gap-2">
           <h1 className="flex-1 min-w-0 truncate text-xl font-bold" style={{ color: brand }}>{title}</h1>
           <button
@@ -154,26 +95,25 @@ export default function Harbor() {
           </button>
         </div>
 
-        {!collapsed && (loading ? (
-          <p className="text-slate-400 text-sm mt-3">Loading…</p>
-        ) : (
-          <div className="mt-3 space-y-3 text-sm">
-            <p className="text-slate-500">Find and reserve a mooring in {title}.</p>
-            <button
-              onClick={() => setApplyMode(true)}
-              className="w-full rounded-lg px-3 py-2 text-white font-medium"
-              style={{ background: brand }}
-            >
-              Get a mooring
-            </button>
-            <Link to="/apply" className="block hover:underline" style={{ color: brand }}>Apply for a permit</Link>
-            {!me && (
-              <p className="text-slate-500">
-                <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link> to see your permits and boats.
-              </p>
+      </div>
+        {!collapsed && (
+          <div className="min-h-0 overflow-y-auto px-5 pb-5 text-sm">
+            {loading ? (
+              <p className="text-slate-400">Loading…</p>
+            ) : (
+              <>
+                <p className="mb-3 text-slate-500">Apply for a mooring or another permit in {title}.</p>
+                <ApplyQuickForm key={me?.email ?? "anon"} c={c} brand={brand} loggedIn={!!me} authReady={!loading} compact hostMap />
+                {!me && !c.type && (
+                  <p className="mt-3 text-slate-500">
+                    <Link to="/login" className="hover:underline" style={{ color: brand }}>Sign in</Link> to see your permits and boats.
+                  </p>
+                )}
+              </>
             )}
           </div>
-        ))}
+        )}
+      </div>
       </div>
 
       {/* Legend — mooring status key (colors live once in featureStyles) + restricted areas.

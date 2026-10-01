@@ -2172,6 +2172,12 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
+// FeeQuote defines model for FeeQuote.
+type FeeQuote struct {
+	// FeeCents the fee the grant would raise (estimate: it is billed when the application is approved)
+	FeeCents int `json:"feeCents"`
+}
+
 // FinanceSettings A full overwrite: PUT sends every field. An absent contributionCapCents is saved as null (the municipality covers the whole fee), the same as the fee GL code. Checkout does not use the bank fee or the contribution cap until the method chooser ships.
 type FinanceSettings struct {
 	// AchFeeCapCents the most Stripe takes on one bank payment, in cents (500 = $5.00; 0 = no cap)
@@ -3696,6 +3702,12 @@ type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// QuoteApplyPermitTypeParams defines parameters for QuoteApplyPermitType.
+type QuoteApplyPermitTypeParams struct {
+	// LoaFt boat length, for a per-foot type
+	LoaFt *float32 `form:"loaFt,omitempty" json:"loaFt,omitempty"`
+}
+
 // CancelCheckoutJSONBody defines parameters for CancelCheckout.
 type CancelCheckoutJSONBody struct {
 	InvoiceId openapi_types.UUID `json:"invoiceId"`
@@ -4262,6 +4274,9 @@ type ServerInterface interface {
 	// One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
 	// (GET /apply/permit-types/by-slug/{slug})
 	GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string)
+	// The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
+	// (GET /apply/permit-types/{id}/quote)
+	QuoteApplyPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params QuoteApplyPermitTypeParams)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
@@ -5051,6 +5066,12 @@ func (_ Unimplemented) ListApplyPermitTypes(w http.ResponseWriter, r *http.Reque
 // One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
 // (GET /apply/permit-types/by-slug/{slug})
 func (_ Unimplemented) GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http.Request, slug string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
+// (GET /apply/permit-types/{id}/quote)
+func (_ Unimplemented) QuoteApplyPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params QuoteApplyPermitTypeParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7840,6 +7861,48 @@ func (siw *ServerInterfaceWrapper) GetApplyPermitTypeBySlug(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// QuoteApplyPermitType operation middleware
+func (siw *ServerInterfaceWrapper) QuoteApplyPermitType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params QuoteApplyPermitTypeParams
+
+	// ------------- Optional query parameter "loaFt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "loaFt", r.URL.Query(), &params.LoaFt, runtime.BindQueryParameterOptions{Type: "number", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "loaFt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "loaFt", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QuoteApplyPermitType(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCsrf operation middleware
 func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Request) {
 
@@ -9166,6 +9229,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/apply/permit-types/by-slug/{slug}", wrapper.GetApplyPermitTypeBySlug)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/apply/permit-types/{id}/quote", wrapper.QuoteApplyPermitType)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/csrf", wrapper.GetCsrf)
@@ -14082,6 +14148,37 @@ func (response GetApplyPermitTypeBySlug404Response) VisitGetApplyPermitTypeBySlu
 	return nil
 }
 
+type QuoteApplyPermitTypeRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params QuoteApplyPermitTypeParams
+}
+
+type QuoteApplyPermitTypeResponseObject interface {
+	VisitQuoteApplyPermitTypeResponse(w http.ResponseWriter) error
+}
+
+type QuoteApplyPermitType200JSONResponse FeeQuote
+
+func (response QuoteApplyPermitType200JSONResponse) VisitQuoteApplyPermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuoteApplyPermitType404Response struct {
+}
+
+func (response QuoteApplyPermitType404Response) VisitQuoteApplyPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetCsrfRequestObject struct {
 }
 
@@ -15954,6 +16051,9 @@ type StrictServerInterface interface {
 	// One active permit type by slug for the boater Apply page (public; tenant required; auth optional)
 	// (GET /apply/permit-types/by-slug/{slug})
 	GetApplyPermitTypeBySlug(ctx context.Context, request GetApplyPermitTypeBySlugRequestObject) (GetApplyPermitTypeBySlugResponseObject, error)
+	// The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
+	// (GET /apply/permit-types/{id}/quote)
+	QuoteApplyPermitType(ctx context.Context, request QuoteApplyPermitTypeRequestObject) (QuoteApplyPermitTypeResponseObject, error)
 	// CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
@@ -19311,6 +19411,33 @@ func (sh *strictHandler) GetApplyPermitTypeBySlug(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetApplyPermitTypeBySlugResponseObject); ok {
 		if err := validResponse.VisitGetApplyPermitTypeBySlugResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QuoteApplyPermitType operation middleware
+func (sh *strictHandler) QuoteApplyPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params QuoteApplyPermitTypeParams) {
+	var request QuoteApplyPermitTypeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.QuoteApplyPermitType(ctx, request.(QuoteApplyPermitTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QuoteApplyPermitType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QuoteApplyPermitTypeResponseObject); ok {
+		if err := validResponse.VisitQuoteApplyPermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

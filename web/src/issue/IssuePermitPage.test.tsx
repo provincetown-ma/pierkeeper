@@ -144,7 +144,7 @@ describe("IssuePermitPage", () => {
     await user.click(screen.getByRole("radio", { name: "Mooring" }));
     await user.click(screen.getByRole("radio", { name: "New location" }));
     expect(screen.getByLabelText("Map: click where the new one goes")).toBeInTheDocument();
-    expect(screen.getByText(/Click the map where the new mooring goes/)).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Placement" })).toHaveTextContent("Click the map where the new mooring goes");
     expect(screen.queryByLabelText("Existing mooring")).toBeNull();
   });
 

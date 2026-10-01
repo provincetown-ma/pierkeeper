@@ -48,9 +48,8 @@ export function MapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   // A render-visible mirror of readyRef, flipped true on the map's `load`. Effects that must run
-  // once the map exists (cursor, auto-drop) depend on it so they fire even when the page mounts
-  // already in apply mode (e.g. the /apply mooring deep-link lands here with apply: true before
-  // load) — a plain readyRef guard would early-return and never re-run.
+  // once the map exists (the cursor) depend on it so they fire even when the page mounts
+  // already in apply mode — a plain readyRef guard would early-return and never re-run.
   const [ready, setReady] = useState(false);
   // Whether the Depth layer is toggled on — drives the depth legend. The imperative
   // toggle control updates this via its onDepthToggle callback. Seeded true (the control
@@ -196,19 +195,6 @@ export function MapView({
     return () => {
       if (mapRef.current) mapRef.current.getCanvas().style.cursor = "";
     };
-  }, [applyMode, ready]);
-
-  // Auto-drop a draggable placement pin when apply mode starts with no candidate yet, so the
-  // user can immediately drag it (no discrete click). Uses the live map center (which only
-  // MapView knows). Clicking elsewhere still moves the pin via the onPick click handler.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    if (applyMode && !candidate && onPickRef.current) {
-      const c = map.getCenter();
-      onPickRef.current({ kind: "point", lng: c.lng, lat: c.lat });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyMode, ready]);
 
   // Maintain the draggable candidate dot + its swing circle. Keyed on `candidate` (not

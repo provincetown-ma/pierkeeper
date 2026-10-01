@@ -1175,6 +1175,16 @@ paths:
         "403": { description: forbidden }
         "409": { description: "the type is full, the spot or mooring is taken, or the permit number is used", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: invalid placement, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /apply/permit-types/{id}/quote:
+    get:
+      operationId: quoteApplyPermitType
+      summary: The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: loaFt, in: query, required: false, schema: { type: number }, description: "boat length, for a per-foot type" }
+      responses:
+        "200": { description: estimate, content: { application/json: { schema: { $ref: "#/components/schemas/FeeQuote" } } } }
+        "404": { description: unknown or inactive permit type, or no municipality }
   /admin/permits/issue/quote:
     get:
       operationId: quoteIssuePermit
@@ -2701,6 +2711,11 @@ components:
         feeCents: { type: integer }
         payment: { type: string, enum: [paid, invoice, waived, none, failed], description: "failed = the permit was issued but the payment was not recorded; settle it from the invoice" }
         message: { type: string, description: "set when payment=failed" }
+    FeeQuote:
+      type: object
+      required: [feeCents]
+      properties:
+        feeCents: { type: integer, description: "the fee the grant would raise (estimate: it is billed when the application is approved)" }
     IssueQuote:
       type: object
       required: [feeCents, suggestedPermitNumber]

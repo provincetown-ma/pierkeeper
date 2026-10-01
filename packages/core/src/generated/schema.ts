@@ -1420,6 +1420,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apply/permit-types/{id}/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The estimated fee for an active permit type (and boat length, for a per-foot type), for the apply form */
+        get: operations["quoteApplyPermitType"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/permits/issue/quote": {
         parameters: {
             query?: never;
@@ -3446,6 +3463,10 @@ export interface components {
             payment: "paid" | "invoice" | "waived" | "none" | "failed";
             /** @description set when payment=failed */
             message?: string;
+        };
+        FeeQuote: {
+            /** @description the fee the grant would raise (estimate: it is billed when the application is approved) */
+            feeCents: number;
         };
         IssueQuote: {
             feeCents: number;
@@ -8067,6 +8088,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    quoteApplyPermitType: {
+        parameters: {
+            query?: {
+                /** @description boat length, for a per-foot type */
+                loaFt?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeQuote"];
+                };
+            };
+            /** @description unknown or inactive permit type */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

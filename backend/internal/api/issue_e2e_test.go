@@ -77,6 +77,20 @@ func TestIssuePermitE2E(t *testing.T) {
 		t.Fatalf("first quote: %+v", q)
 	}
 
+	// The person's apply form gets the same fee from the public quote, with no sign-in; an
+	// unknown type is 404.
+	visitor := e.anon(t, ptown)
+	var fq struct {
+		FeeCents int `json:"feeCents"`
+	}
+	decode(t, visitor.get("/api/v1/apply/permit-types/"+pt.ID+"/quote?loaFt=20"), &fq)
+	if fq.FeeCents != 4000 {
+		t.Fatalf("public quote: %+v", fq)
+	}
+	if r := visitor.get("/api/v1/apply/permit-types/00000000-0000-0000-0000-000000000000/quote"); r.StatusCode != 404 {
+		t.Fatalf("unknown type quote: %d", r.StatusCode)
+	}
+
 	// --- a walk-in: new customer, paid by check at the counter ---
 	walkIn := issue(obj("email", "walkin@x.test", "name", "Wanda Walker", "phone", "555-0199",
 		"permitTypeId", pt.ID, "permitNumber", "IP-1", "hmFieldValues", obj(sticker, "blue"),

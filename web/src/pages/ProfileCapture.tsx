@@ -17,8 +17,8 @@ type ProfileField = components["schemas"]["ProfileField"];
 type ProfileSchema = components["schemas"]["MyProfile"];
 
 /**
- * Apply-time applicant-profile capture (Phase 4), shared by Apply.tsx (the catalog
- * apply form) and ApplyPanel.tsx (the mooring apply panel) — convention #15.
+ * Apply-time applicant-profile capture (Phase 4), shared by the apply quick form
+ * (permitform/ApplyQuickForm, on /apply and the harbor map) — convention #15.
  *
  * Fetches the tenant's profile schema: anonymous → public `GET /profile-fields`
  * (no stored values); logged-in → `GET /me/profile` (schema + the user's stored

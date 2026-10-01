@@ -1,0 +1,264 @@
+import { useEffect, useState } from "react";
+import type { components } from "@harbor/core";
+import { api } from "../auth/csrf";
+import { geo, type Point } from "../lib/geojson";
+import { requiredAtSubmit } from "../lib/fieldRequirement";
+import type { Place } from "../map/PlacePicker";
+import type { MapData } from "../map/useMapData";
+
+type ApplyType = components["schemas"]["ApplyPermitType"];
+type Vessel = components["schemas"]["Vessel"];
+type Feature = { geometry?: { type?: string; coordinates?: number[] } | null; properties?: Record<string, unknown> };
+
+// Who is choosing: the harbormaster for a customer ("admin": the customer's saved boats, the
+// harbormaster-assigned fields), or the person for themselves ("personal").
+export type ChoiceMode = "admin" | "personal";
+
+// The choice, in neutral words. Each form maps it onto its own request (IssueRequest, ApplyRequest).
+export type PermitSelection = {
+  permitTypeId: string;
+  fieldValues: Record<string, unknown>;
+  hmFieldValues: Record<string, unknown>;
+  permitSpotId?: string;
+  mooringId?: string; // an existing mooring
+  point?: { [k: string]: unknown }; // a NEW mooring here
+  vesselId?: string;
+  vessel?: { name: string; type: string; loaFt?: number }; // a typed boat
+};
+
+// usePermitChoice is the ONE state for choosing a permit: what (the type), where (an existing
+// mooring or spot, or a new mooring placed on the map, checked live), the boat, and the answers.
+// The admin issue form and the boater apply form both use it, with PermitChoice for the UI.
+export function usePermitChoice({
+  mode,
+  customerId,
+  loggedIn = false,
+  presetSlug,
+  presetMooringId,
+}: {
+  mode: ChoiceMode;
+  customerId?: string | null;
+  loggedIn?: boolean;
+  presetSlug?: string | null;
+  presetMooringId?: string | null;
+}) {
+  const [types, setTypes] = useState<ApplyType[]>([]);
+  const [mapData, setMapData] = useState<MapData | null>(null);
+  const [moorings, setMoorings] = useState<Place[]>([]);
+  const [vesselTypes, setVesselTypes] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  const [typeId, setTypeId] = useState("");
+  const [spotId, setSpotId] = useState("");
+  const [mooringId, setMooringId] = useState(presetMooringId ?? "");
+  const [mooringMode, setMooringMode] = useState<"existing" | "new">("existing");
+  const [newPoint, setNewPoint] = useState<{ lng: number; lat: number } | null>(null);
+  const [placement, setPlacement] = useState<{ valid: boolean; reasons: string[]; radiusM?: number } | null>(null);
+
+  // The boat: a saved one (admin: the customer's; personal: the signed-in person's, via the
+  // picker), or a typed one.
+  const [customerVessels, setCustomerVessels] = useState<Vessel[]>([]);
+  const [vesselId, setVesselId] = useState("");
+  const [pickedVessel, setPickedVessel] = useState<Vessel | null>(null);
+  const [vesselName, setVesselName] = useState("");
+  const [vesselType, setVesselType] = useState("");
+  const [vesselLoa, setVesselLoa] = useState("");
+
+  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [hmAnswers, setHmAnswers] = useState<Record<string, unknown>>({});
+
+  useEffect(() => {
+    void Promise.all([api.GET("/apply/permit-types"), api.GET("/map"), api.GET("/vessel-types")]).then(([t, m, vt]) => {
+      const list = t.data ?? [];
+      setTypes(list);
+      if (m.data) setMapData(m.data as MapData);
+      const fc = (m.data?.moorings ?? { features: [] }) as { features?: Feature[] };
+      setMoorings(
+        (fc.features ?? [])
+          .filter((f) => f.geometry?.type === "Point" && f.geometry.coordinates?.length)
+          .map((f) => {
+            const p = f.properties ?? {};
+            return {
+              id: String(p.id),
+              label: String(p.label || "Mooring"),
+              lng: f.geometry!.coordinates![0],
+              lat: f.geometry!.coordinates![1],
+              available: p.status === "available" || String(p.id) === presetMooringId,
+            };
+          }),
+      );
+      setVesselTypes((vt.data ?? []).map((v) => v.name));
+      // A deep link names the type; a mooring from the harbor editor names the mooring type.
+      const preset = presetSlug
+        ? list.find((x) => x.slug === presetSlug)
+        : presetMooringId
+          ? list.find((x) => x.spatialMode === "mooring")
+          : undefined;
+      if (preset) setTypeId(preset.id);
+      setLoaded(true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A new boat changes the swing circle and the depth check: check the new mooring again.
+  useEffect(() => {
+    if (newPoint) void placeNew(newPoint.lng, newPoint.lat);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedVessel?.id]);
+
+  // The admin's customer: their saved boats (the ones used here), the first picked by default.
+  useEffect(() => {
+    if (mode !== "admin") return;
+    setCustomerVessels([]);
+    setVesselId("");
+    if (!customerId) return;
+    void api.GET("/admin/users/{id}/vessels", { params: { path: { id: customerId } } }).then(({ data }) => {
+      const vs = data ?? [];
+      setCustomerVessels(vs);
+      if (vs.length > 0) setVesselId(vs[0].id);
+    });
+  }, [mode, customerId]);
+
+  const type = types.find((t) => t.id === typeId);
+  const needsVessel = !!type && (type.requiresVessel || type.spatialMode === "mooring");
+  const savedVessel = mode === "admin" ? customerVessels.find((v) => v.id === vesselId) : pickedVessel;
+  // A person applying without an account types the boat only for a mooring (as on the map); any
+  // other boat-based permit asks them to sign in, so the boat is saved to their profile.
+  const typedBoatAllowed = mode === "admin" || (!loggedIn && type?.spatialMode === "mooring");
+  const loaFt = savedVessel?.lengthFt ?? (vesselLoa ? Number(vesselLoa) : undefined);
+  const applicantFields = (type?.fields ?? []).filter((f) => f.id && !f.hmAssigned);
+  const hmFields = (type?.fields ?? []).filter((f) => f.id && f.hmAssigned);
+  const availableMoorings = moorings.filter((m) => m.available);
+  const spotPlaces: Place[] = (type?.spots ?? []).flatMap((sp) => {
+    const g = sp.geom as { type?: string; coordinates?: number[] } | undefined;
+    return g?.type === "Point" && g.coordinates?.length && sp.id
+      ? [{ id: sp.id, label: sp.label, lng: g.coordinates[0], lat: g.coordinates[1], available: true }]
+      : [];
+  });
+  // The new mooring's swing circle: the server's radius when it gave one, else the boat's length
+  // plus the harbor's allowance (a preview; the server sizes and checks it for real).
+  const radiusM = placement?.radiusM ?? (loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null);
+
+  function chooseType(id: string) {
+    setTypeId(id);
+    setAnswers({});
+    setHmAnswers({});
+    setSpotId("");
+  }
+
+  async function placeNew(lng: number, lat: number) {
+    setNewPoint({ lng, lat });
+    setPlacement(null);
+    const point: Point = { type: "Point", coordinates: [lng, lat] };
+    // The person's own saved boat sizes the circle and the depth check on the server.
+    const body: components["schemas"]["ValidateRequest"] = { point: geo(point) };
+    if (mode === "personal" && pickedVessel) body.vesselId = pickedVessel.id;
+    const { data } = await api.POST("/moorings/validate", { body });
+    if (data) setPlacement({ valid: data.valid, reasons: data.reasons ?? [], radiusM: data.radiusM ?? undefined });
+  }
+
+  // The first thing still missing before the form can be sent, in words; null when complete.
+  function missing(): string | null {
+    if (!type) return "Choose a permit.";
+    if (type.spatialMode === "mooring") {
+      if (mooringMode === "existing" && !mooringId) return "Choose a mooring, or place a new one.";
+      if (mooringMode === "new" && !newPoint) return "Click the map where the new mooring goes.";
+      if (mooringMode === "new" && placement && !placement.valid) return "Move the mooring to an allowed spot.";
+    }
+    for (const f of applicantFields) {
+      if (!requiredAtSubmit(f.requirement) || f.type === "boolean" || f.type === "document") continue;
+      const v = answers[f.id!];
+      if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return `Fill in ${f.label}.`;
+    }
+    if (needsVessel && !savedVessel) {
+      if (!typedBoatAllowed) return loggedIn ? "Choose your boat, or add one." : "Sign in to add your boat.";
+      if (!vesselName.trim() || !vesselType.trim() || !(Number(vesselLoa) > 0)) return "Enter the boat's name, type and length.";
+    }
+    return null;
+  }
+
+  function selection(): PermitSelection {
+    // A number arrives from its input as text, and the server checks types: send numbers as
+    // numbers, yes/no as booleans, and leave out answers left empty.
+    const typed = (fields: typeof applicantFields, vals: Record<string, unknown>) => {
+      const out: Record<string, unknown> = {};
+      for (const f of fields) {
+        const v = vals[f.id!];
+        if (f.type === "boolean") out[f.id!] = !!v;
+        else if (v !== undefined && v !== "" && v !== null) out[f.id!] = f.type === "number" ? Number(v) : v;
+      }
+      return out;
+    };
+    const sel: PermitSelection = { permitTypeId: typeId, fieldValues: typed(applicantFields, answers), hmFieldValues: typed(hmFields, hmAnswers) };
+    if (type?.spatialMode === "spots" && spotId) sel.permitSpotId = spotId;
+    if (type?.spatialMode === "mooring") {
+      if (mooringMode === "existing" && mooringId) sel.mooringId = mooringId;
+      if (mooringMode === "new" && newPoint) sel.point = geo({ type: "Point", coordinates: [newPoint.lng, newPoint.lat] });
+    }
+    if (needsVessel) {
+      if (savedVessel) sel.vesselId = savedVessel.id;
+      else if (typedBoatAllowed) sel.vessel = { name: vesselName.trim(), type: vesselType.trim(), loaFt: vesselLoa ? Number(vesselLoa) : undefined };
+    }
+    return sel;
+  }
+
+  function resetPlace() {
+    setSpotId("");
+    setMooringId("");
+    setNewPoint(null);
+    setPlacement(null);
+    setAnswers({});
+    setHmAnswers({});
+  }
+
+  return {
+    mode,
+    loggedIn,
+    loaded,
+    types,
+    mapData,
+    moorings,
+    availableMoorings,
+    vesselTypes,
+    type,
+    typeId,
+    chooseType,
+    spotId,
+    setSpotId,
+    spotPlaces,
+    mooringMode,
+    setMooringMode,
+    mooringId,
+    setMooringId,
+    newPoint,
+    placement,
+    placeNew,
+    radiusM,
+    needsVessel,
+    typedBoatAllowed,
+    customerVessels,
+    vesselId,
+    setVesselId,
+    pickedVessel,
+    setPickedVessel,
+    savedVessel,
+    vesselName,
+    setVesselName,
+    vesselType,
+    setVesselType,
+    vesselLoa,
+    setVesselLoa,
+    loaFt,
+    applicantFields,
+    hmFields,
+    answers,
+    setAnswers,
+    hmAnswers,
+    setHmAnswers,
+    missing,
+    selection,
+    resetPlace,
+  };
+}
+
+export type PermitChoiceState = ReturnType<typeof usePermitChoice>;

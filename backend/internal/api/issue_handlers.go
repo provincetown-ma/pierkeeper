@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // IssuePermit issues a permit for a customer in person (the "Issue a permit" admin action):
@@ -150,4 +151,24 @@ func f64(p *float32) *float64 {
 	}
 	v := float64(*p)
 	return &v
+}
+
+// QuoteApplyPermitType is the apply form's fee estimate (public, tenant-scoped).
+func (s *Server) QuoteApplyPermitType(ctx context.Context, req QuoteApplyPermitTypeRequestObject) (QuoteApplyPermitTypeResponseObject, error) {
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return QuoteApplyPermitType404Response{}, nil
+	}
+	loa := 0.0
+	if req.Params.LoaFt != nil {
+		loa = float64(*req.Params.LoaFt)
+	}
+	fee, err := s.apps.QuoteFee(ctx, t.ID, req.Id, loa)
+	if errors.Is(err, applications.ErrInvalidPermitType) {
+		return QuoteApplyPermitType404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return QuoteApplyPermitType200JSONResponse(FeeQuote{FeeCents: fee}), nil
 }

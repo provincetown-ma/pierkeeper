@@ -313,6 +313,27 @@ func (s *Service) QuoteIssue(ctx context.Context, tenantID, permitTypeID uuid.UU
 	return out, err
 }
 
+// QuoteFee prices an ACTIVE permit type for the apply form, with the ONE pricing rule the
+// grant uses. An unknown or inactive type is ErrInvalidPermitType.
+func (s *Service) QuoteFee(ctx context.Context, tenantID, permitTypeID uuid.UUID, loaFt float64) (int, error) {
+	var fee int
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		pt, e := q.GetActivePermitType(ctx, permitTypeID)
+		if errors.Is(e, pgx.ErrNoRows) || (e == nil && !pt.Active) {
+			return ErrInvalidPermitType
+		} else if e != nil {
+			return e
+		}
+		info, e := q.GetPermitTypeGrantInfo(ctx, permitTypeID)
+		if e != nil {
+			return e
+		}
+		fee = billing.PermitFeeCents(info.PricingMode, int(info.PriceCents), loaFt, int(info.MinimumChargeCents))
+		return nil
+	})
+	return fee, err
+}
+
 var trailingDigits = regexp.MustCompile(`^(.*?)(\d+)$`)
 
 // NextPermitNumber suggests the number after `last`: its trailing digits plus one, keeping

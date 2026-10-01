@@ -1786,19 +1786,27 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   waitlist policy is set on the **permit-type builder** (`pages/AdminPermitTypes.tsx`) via its
   **Capacity & Waitlist** form (`waitlistMode` none/always/when_full + `capacityMode`/`capacity`
   + `waitlistAutoOffer`), round-tripped through create/update — there is no separate toggle endpoint.
-- **Apply page (`pages/Apply.tsx`, `/apply`, tenant context, NO auth guard):** the boater
-  "Apply for a permit" page. Fetches `GET /apply/permit-types` and lists the tenant's active
-  permit types as cards (name + price/period + description). The built-in **Mooring** type
-  (`spatialMode: "mooring"`) hands off to the map apply flow — its Apply button navigates to
-  `/` with `state: { apply: true }`, which `Harbor.tsx` reads to enable apply mode. Other
-  types expand an inline form that renders each custom `field` by `type`
-  (text/number/date/select/boolean, respecting `required`), plus a **spot picker** (`<select>`
-  of available `spots`) when `spatialMode: "spots"`, a contextual note for `area`, and nothing
-  for `none`. Anonymous applicants get a required **email** input (logged-in users omit it);
-  submit `POST /applications` with `{ permitTypeId, fieldValues (keyed by field id),
-  permitSpotId?, applicant: { email } }`. The "Apply for a permit" link is in the map overlay
-  (`Harbor.tsx`) for both anonymous and logged-in tenant users. *(Slice C1 — the catalog-driven
-  generic apply flow; C2/C3 build on it.)*
+- **Apply — ONE quick form, shared with "Issue a permit" (`web/src/permitform/`).** The person's
+  apply form and the harbormaster's issue form are the same choice UI: **`usePermitChoice`** (the
+  state: type, an existing mooring or spot, a NEW mooring placed and checked live via
+  `/moorings/validate`, the boat, the answers; `missing()` names the first gap, including a
+  required answer; `selection()` sends numbers as numbers and drops empty answers) +
+  **`PermitChoice`** (the UI, `mode` admin|personal; `compact` for a side box; `hostMap` when the
+  page's own map places the mooring). **`ApplyQuickForm`** wraps it for the person: step 1 What
+  and where, step 2 You (email for a visitor + the still-missing required profile fields via
+  `ProfileCapture`), the **estimated fee** from public **`GET /apply/permit-types/{id}/quote?loaFt=`**
+  (→ `FeeQuote{feeCents}`, `applications.QuoteFee` = `billing.PermitFeeCents`, the grant's own
+  rule; unknown/inactive → 404), and "Submit application" / "Join the waitlist" (disabled with
+  the gap in words). It posts `ApplyRequest` (`claim_existing`+`mooringId` or `point`; a saved
+  boat as `vesselId` only). A signed-in person lands on `/permits/{applicationId}`; a visitor
+  sees a confirmation in place. A visitor types a boat only for a mooring; any other boat permit
+  asks them to sign in. **Two homes:** `pages/Apply.tsx` (`/apply`, `/apply/:slug` preselects the
+  type; an unknown slug says so) and the **harbor map's side box** (`pages/Harbor.tsx`, compact +
+  `hostMap`): with a mooring permit chosen, the big map is the picker — click a green mooring to
+  claim it (a taken one flashes why), click the water to place a new one (draggable pin + swing
+  circle, green/red). The old card-list Apply page, the "Get a mooring" apply mode, `ApplyPanel`
+  and MapView's auto-dropped pin are gone. Tests: `pages/Apply.test.tsx`,
+  `pages/Harbor.test.tsx`, the public quote in `issue_e2e_test.go`.
 
 ## Issue a permit in person (built; `internal/applications/issue.go`, `web/src/issue/`)
 

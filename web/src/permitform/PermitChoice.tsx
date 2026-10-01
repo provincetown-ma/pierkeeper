@@ -1,0 +1,252 @@
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+import type { components } from "@harbor/core";
+import { requiredAtSubmit } from "../lib/fieldRequirement";
+import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
+import { Segmented } from "../ui/Segmented";
+import { PlacePicker } from "../map/PlacePicker";
+import { VesselPicker } from "../account/VesselPicker";
+import { placementReasons } from "./placement";
+import type { PermitChoiceState } from "./usePermitChoice";
+
+type Field = components["schemas"]["PermitField"];
+
+// PermitChoice is the ONE UI for choosing a permit, shared by the admin issue form and the boater
+// apply form (usePermitChoice holds the state): the type (one click), where it goes (an existing
+// mooring or spot on the map, or a new mooring placed on the map), the boat, and the answers.
+// `children` adds the caller's own fields inside the grid (the admin's permit number). `compact`
+// fits it in the map's side box. `hostMap` means the page's own map places the mooring (the
+// harbor map), so no second map is drawn for it.
+export function PermitChoice({
+  c,
+  brand,
+  errorField,
+  compact = false,
+  hostMap = false,
+  children,
+}: {
+  c: PermitChoiceState;
+  brand: string;
+  errorField?: string | null;
+  compact?: boolean;
+  hostMap?: boolean;
+  children?: ReactNode;
+}) {
+  const location = useLocation();
+  const t = c.type;
+  const input = "w-full rounded-lg border px-3 py-2 text-sm";
+  const border = (f: string) => (errorField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
+  const mapHeight = compact ? 220 : 320;
+
+  if (!c.loaded) return <p className="text-sm text-slate-400">Loading…</p>;
+  if (c.types.length === 0) return <p className="text-sm text-slate-500">No permits are available yet.</p>;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Permit type">
+        {c.types.map((pt) => {
+          // The harbormaster cannot issue beyond capacity; a person can join a waitlist.
+          const closed = c.mode === "admin" ? pt.soldOut : pt.state === "closed";
+          const note = closed ? (c.mode === "admin" ? "Full" : "Sold out") : c.mode === "personal" && pt.state === "waitlist" ? "Waitlist" : "";
+          const chosen = pt.id === c.typeId;
+          return (
+            <button
+              key={pt.id}
+              type="button"
+              role="radio"
+              aria-checked={chosen}
+              disabled={closed}
+              onClick={() => c.chooseType(pt.id)}
+              className={`rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${chosen ? "text-white" : "text-slate-700 hover:bg-slate-50"}`}
+              style={chosen ? { background: brand, borderColor: brand } : undefined}
+            >
+              {pt.name}
+              {note && <span className={`ml-1.5 text-xs ${chosen ? "text-white/80" : "text-slate-400"}`}>· {note}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {t?.description && <p className="text-sm text-slate-500">{t.description}</p>}
+      {t && c.mode === "personal" && t.state === "waitlist" && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          This permit is full. You'll join the waitlist, and we'll email you when a spot opens.
+        </p>
+      )}
+
+      {t && (
+        <div className={`grid gap-3 ${compact ? "" : "sm:grid-cols-2"}`}>
+          {t.spatialMode === "mooring" && c.mapData && (
+            <div className={`space-y-2 ${compact ? "" : "sm:col-span-2"}`}>
+              <Segmented
+                label="Mooring"
+                value={c.mooringMode}
+                onChange={c.setMooringMode}
+                brand={brand}
+                options={[
+                  { value: "existing", label: "Existing mooring" },
+                  { value: "new", label: "New location" },
+                ]}
+              />
+              {c.mooringMode === "existing" ? (
+                <>
+                  <select className={`${input} ${border("mooringId")}`} value={c.mooringId} onChange={(e) => c.setMooringId(e.target.value)} aria-label="Existing mooring">
+                    <option value="">Choose an available mooring</option>
+                    {c.availableMoorings.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
+                    ))}
+                  </select>
+                  {hostMap ? (
+                    <p className="text-xs text-slate-500">Or click a green mooring on the map.</p>
+                  ) : (
+                    <PlacePicker mapData={c.mapData} brand={brand} places={c.moorings} selectedId={c.mooringId} onSelect={c.setMooringId} height={mapHeight} />
+                  )}
+                  {c.availableMoorings.length === 0 && <p className="text-xs text-slate-500">No mooring is available. Choose New location to place one.</p>}
+                </>
+              ) : (
+                <>
+                  {!hostMap && <PlacePicker
+                    mapData={c.mapData}
+                    brand={brand}
+                    places={c.moorings}
+                    allowNew
+                    newPoint={c.newPoint}
+                    onNewPoint={(lng, lat) => void c.placeNew(lng, lat)}
+                    radiusM={c.radiusM}
+                    valid={c.placement?.valid ?? null}
+                    height={mapHeight}
+                  />}
+                  <p
+                    role="status"
+                    aria-label="Placement"
+                    className={`text-xs ${c.placement == null ? "text-slate-500" : c.placement.valid ? "text-green-700" : "text-red-700"}`}
+                  >
+                    {!c.newPoint
+                      ? "Click the map where the new mooring goes. Drag the pin to adjust it."
+                      : c.placement == null
+                        ? "Checking the location…"
+                        : c.placement.valid
+                          ? "✓ Allowed here."
+                          : `✗ Not allowed here: ${placementReasons(c.placement.reasons)}.`}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
+          {t.spatialMode === "spots" && (
+            <div className={`space-y-2 ${compact ? "" : "sm:col-span-2"}`}>
+              <label className="block text-sm">
+                <span className="mb-1 block text-slate-600">Spot</span>
+                <select className={`${input} ${border("permitSpotId")}`} value={c.spotId} onChange={(e) => c.setSpotId(e.target.value)} aria-label="Spot">
+                  <option value="">{c.mode === "admin" ? "Assign the next free spot" : "Choose a spot"}</option>
+                  {(t.spots ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </select>
+              </label>
+              {c.mapData && c.spotPlaces.length > 0 && (
+                <PlacePicker mapData={c.mapData} brand={brand} places={c.spotPlaces} selectedId={c.spotId} onSelect={c.setSpotId} height={compact ? 200 : 260} />
+              )}
+              {(t.spots ?? []).length === 0 && t.state !== "waitlist" && <p className="text-xs text-amber-700">No spots are free right now.</p>}
+            </div>
+          )}
+
+          {t.spatialMode === "area" && (
+            <p className={`text-xs text-slate-500 ${compact ? "" : "sm:col-span-2"}`}>This permit covers an area the harbormaster has set. Nothing to place.</p>
+          )}
+
+          {children}
+
+          {c.needsVessel && (
+            <div className={`grid gap-3 ${compact ? "" : "sm:col-span-2 sm:grid-cols-3"}`}>
+              {c.mode === "admin" && c.customerVessels.length > 0 && (
+                <label className={`text-sm ${compact ? "" : "sm:col-span-3"}`}>
+                  <span className="mb-1 block text-slate-600">Boat</span>
+                  <select className={`${input} border-slate-300`} value={c.vesselId} onChange={(e) => c.setVesselId(e.target.value)} aria-label="Boat">
+                    {c.customerVessels.map((v) => (
+                      <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
+                    ))}
+                    <option value="">Another boat…</option>
+                  </select>
+                </label>
+              )}
+              {c.mode === "personal" && c.loggedIn && (
+                <div className={compact ? "" : "sm:col-span-3"}>
+                  <VesselPicker value={c.pickedVessel?.id ?? null} onChange={(_id, v) => c.setPickedVessel(v)} required />
+                </div>
+              )}
+              {c.mode === "personal" && !c.loggedIn && t.spatialMode !== "mooring" && (
+                <p className={`rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 ${compact ? "" : "sm:col-span-3"}`}>
+                  This permit is for a specific boat.{" "}
+                  <Link to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} className="font-medium underline">
+                    Sign in
+                  </Link>{" "}
+                  so your boat is saved to your profile and ready next season.
+                </p>
+              )}
+              {!c.savedVessel && c.typedBoatAllowed && (
+                <>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Boat name</span>
+                    <input className={`${input} border-slate-300`} value={c.vesselName} onChange={(e) => c.setVesselName(e.target.value)} aria-label="Boat name" />
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Boat type</span>
+                    <input list="permit-vessel-types" className={`${input} border-slate-300`} value={c.vesselType} onChange={(e) => c.setVesselType(e.target.value)} aria-label="Boat type" />
+                    <datalist id="permit-vessel-types">
+                      {c.vesselTypes.map((v) => <option key={v} value={v} />)}
+                    </datalist>
+                  </label>
+                  <label className="text-sm">
+                    <span className="mb-1 block text-slate-600">Length (ft)</span>
+                    <input inputMode="decimal" className={`${input} border-slate-300`} value={c.vesselLoa} onChange={(e) => c.setVesselLoa(e.target.value)} aria-label="Length (ft)" />
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+
+          {c.applicantFields.map((f) => (
+            <div key={f.id} className={compact ? "" : "sm:col-span-2"}>
+              <FieldInput f={f} value={c.answers[f.id!]} onChange={(v) => c.setAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="permit-field" />
+            </div>
+          ))}
+          {c.hmFields.length > 0 &&
+            (c.mode === "admin" ? (
+              <div className={`space-y-3 rounded-lg border bg-slate-50 p-3 ${compact ? "" : "sm:col-span-2"}`}>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Harbormaster fields</p>
+                {c.hmFields.map((f) => (
+                  <FieldInput key={f.id} f={f} value={c.hmAnswers[f.id!]} onChange={(v) => c.setHmAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="permit-hm" />
+                ))}
+              </div>
+            ) : (
+              c.hmFields.map((f) => (
+                <p key={f.id} className={`text-xs text-slate-500 ${compact ? "" : "sm:col-span-2"}`}>
+                  {f.label}: assigned by the harbormaster
+                </p>
+              ))
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FieldInput({ f, value, onChange, prefix }: { f: Field; value: unknown; onChange: (v: unknown) => void; prefix: string }) {
+  return (
+    <DynamicField
+      field={{
+        key: f.id!,
+        label: f.label,
+        type: f.type as FieldKind,
+        required: requiredAtSubmit(f.requirement),
+        options: f.options ?? undefined,
+        config: f.config as DynField["config"],
+      }}
+      value={value}
+      onChange={onChange}
+      idPrefix={prefix}
+    />
+  );
+}

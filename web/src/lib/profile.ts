@@ -8,7 +8,7 @@ type ProfileField = components["schemas"]["ProfileField"];
  * Whether a profile-field value counts as "empty" for required-field validation.
  * An address is filled iff its core parts (street + city + state + zip) are present;
  * a boolean is never empty; a scalar is empty iff a blank/whitespace string.
- * Shared by MyProfile (the full profile form) and Apply/ApplyPanel (apply-time capture).
+ * Shared by MyProfile (the full profile form) and the apply quick form (apply-time capture).
  */
 export function isEmptyProfileValue(type: ProfileField["type"], v: unknown): boolean {
   if (type === "address") {

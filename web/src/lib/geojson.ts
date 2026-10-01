@@ -8,7 +8,7 @@ export type Geometry = Point | Polygon | MultiPolygon;
 
 /**
  * Cast a strict, source-typed geometry to the loose contract geometry type at a request boundary.
- * Use ONLY for request bodies whose geometry is strictly typed at source (e.g. ApplyPanel's point).
+ * Use ONLY for request bodies whose geometry is strictly typed at source (e.g. the apply form's new-mooring point).
  */
 export const geo = (g: Geometry): { [k: string]: unknown } =>
   g as unknown as { [k: string]: unknown };

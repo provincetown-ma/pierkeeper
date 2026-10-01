@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -7,65 +7,44 @@ import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { serverField, serverMessage } from "../lib/apiCall";
 import { money } from "../lib/format";
-import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
-import { PlacePicker, type Place } from "../map/PlacePicker";
-import type { MapData } from "../map/useMapData";
-import { geo, type Point } from "../lib/geojson";
+import { FormStep } from "../ui/FormStep";
+import { Segmented } from "../ui/Segmented";
+import { Link } from "react-router-dom";
+import { usePermitChoice } from "../permitform/usePermitChoice";
+import { PermitChoice } from "../permitform/PermitChoice";
 
 type AdminUser = components["schemas"]["AdminUser"];
-type ApplyType = components["schemas"]["ApplyPermitType"];
-type Field = components["schemas"]["PermitField"];
-type Vessel = components["schemas"]["Vessel"];
 type IssueRequest = components["schemas"]["IssueRequest"];
 type IssueResult = components["schemas"]["IssueResult"];
 type Payment = IssueRequest["payment"];
 type Method = NonNullable<IssueRequest["method"]>;
-type Feature = { geometry?: { type?: string; coordinates?: number[] } | null; properties?: Record<string, unknown> };
 
 // IssuePermitPage is the harbormaster's in-person sign-up: someone walks into the office, and the
 // harbormaster goes from "who are you" to an issued, paid permit on ONE page — customer, permit,
 // payment, one button. It is the only way an admin issues a permit for someone (it replaced the
 // harbor editor's bare "Owner" picker, which set an owner with no permit, invoice or record).
 // Everything is one POST /admin/permits/issue, so the result is the same record as any permit.
+// The permit choice (type, place, boat, answers) is the SHARED permitform, the same one a boater
+// uses to apply.
 export default function IssuePermitPage() {
   usePageTitle("Issue a permit");
   const brand = useBrand();
   const flash = useFlash();
   const [params] = useSearchParams();
 
-  // Reference data.
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [types, setTypes] = useState<ApplyType[]>([]);
-  const [mapData, setMapData] = useState<MapData | null>(null);
-  const [moorings, setMoorings] = useState<Place[]>([]);
-  const [vesselTypes, setVesselTypes] = useState<string[]>([]);
-
   // 1. Customer: an existing one, or a new one.
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [customer, setCustomer] = useState<AdminUser | null>(null);
   const [search, setSearch] = useState("");
   const [isNew, setIsNew] = useState(false);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [customerVessels, setCustomerVessels] = useState<Vessel[]>([]);
 
-  // 2. Permit.
-  const [typeId, setTypeId] = useState("");
-  const [spotId, setSpotId] = useState("");
-  const [mooringId, setMooringId] = useState(params.get("mooring") ?? "");
-  // A mooring permit takes an existing mooring, or a NEW one placed on the map.
-  const [mooringMode, setMooringMode] = useState<"existing" | "new">("existing");
-  const [newPoint, setNewPoint] = useState<{ lng: number; lat: number } | null>(null);
-  const [placement, setPlacement] = useState<{ valid: boolean; reasons: string[] } | null>(null);
-  const [vesselId, setVesselId] = useState(""); // "" = enter a boat below
-  const [vesselName, setVesselName] = useState("");
-  const [vesselType, setVesselType] = useState("");
-  const [vesselLoa, setVesselLoa] = useState("");
-  const [answers, setAnswers] = useState<Record<string, unknown>>({});
-  const [hmAnswers, setHmAnswers] = useState<Record<string, unknown>>({});
+  // 2. Permit: the shared choice, plus the permit number.
+  const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring") });
   const [permitNumber, setPermitNumber] = useState("");
   const numberTouched = useRef(false);
 
@@ -78,85 +57,22 @@ export default function IssuePermitPage() {
   const [busy, setBusy] = useState(false);
   const [errorField, setErrorField] = useState<string | null>(null);
   const [result, setResult] = useState<{ res: IssueResult; who: string; type: string } | null>(null);
+  const [quoteNonce, setQuoteNonce] = useState(0);
 
   useEffect(() => {
-    void Promise.all([
-      api.GET("/admin/users", { params: { query: { role: "all" } } }),
-      api.GET("/apply/permit-types"),
-      api.GET("/map"),
-      api.GET("/vessel-types"),
-    ]).then(([u, t, m, vt]) => {
-      const list = u.data ?? [];
+    void api.GET("/admin/users", { params: { query: { role: "all" } } }).then(({ data }) => {
+      const list = data ?? [];
       setUsers(list);
-      setTypes(t.data ?? []);
-      if (m.data) setMapData(m.data as MapData);
-      const fc = (m.data?.moorings ?? { features: [] }) as { features?: Feature[] };
-      setMoorings(
-        (fc.features ?? [])
-          .filter((f) => f.geometry?.type === "Point" && f.geometry.coordinates?.length)
-          .map((f) => {
-            const p = f.properties ?? {};
-            return {
-              id: String(p.id),
-              label: String(p.label || "Mooring"),
-              lng: f.geometry!.coordinates![0],
-              lat: f.geometry!.coordinates![1],
-              available: p.status === "available" || String(p.id) === params.get("mooring"),
-            };
-          }),
-      );
-      setVesselTypes((vt.data ?? []).map((v) => v.name));
       // Opened from a person's page: that customer is already chosen.
       const pre = params.get("customer");
       if (pre) setCustomer(list.find((x) => x.id === pre) ?? null);
-      // Opened from a mooring in the harbor editor: the mooring type is already chosen.
-      if (params.get("mooring")) {
-        const mt = (t.data ?? []).find((x) => x.spatialMode === "mooring");
-        if (mt) setTypeId(mt.id);
-      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A chosen customer's boats (the ones already used here), picked by default.
-  useEffect(() => {
-    setCustomerVessels([]);
-    setVesselId("");
-    if (!customer) return;
-    void api.GET("/admin/users/{id}/vessels", { params: { path: { id: customer.id } } }).then(({ data }) => {
-      const vs = data ?? [];
-      setCustomerVessels(vs);
-      if (vs.length > 0) setVesselId(vs[0].id);
-    });
-  }, [customer]);
-
-  const type = types.find((t) => t.id === typeId);
-  const needsVessel = !!type && (type.requiresVessel || type.spatialMode === "mooring");
-  const chosenVessel = customerVessels.find((v) => v.id === vesselId);
-  const loaFt = chosenVessel?.lengthFt ?? (vesselLoa ? Number(vesselLoa) : undefined);
-  const applicantFields = (type?.fields ?? []).filter((f) => !f.hmAssigned);
-  const availableMoorings = moorings.filter((m) => m.available);
-  // A spots type's spots as places on the map (only the free ones are listed by the server).
-  const spotPlaces: Place[] = (type?.spots ?? []).flatMap((sp) => {
-    const g = sp.geom as { type?: string; coordinates?: number[] } | undefined;
-    return g?.type === "Point" && g.coordinates?.length && sp.id
-      ? [{ id: sp.id, label: sp.label, lng: g.coordinates[0], lat: g.coordinates[1], available: true }]
-      : [];
-  });
-  // The new mooring's swing circle: the boat's length plus the harbor's allowance (a preview;
-  // the server sizes and checks it for real).
-  const radiusM = loaFt ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null;
-
-  async function placeNew(lng: number, lat: number) {
-    setNewPoint({ lng, lat });
-    setPlacement(null);
-    const point: Point = { type: "Point", coordinates: [lng, lat] };
-    const { data } = await api.POST("/moorings/validate", { body: { point: geo(point) } });
-    if (data) setPlacement({ valid: data.valid, reasons: data.reasons ?? [] });
-  }
-  const hmFields = (type?.fields ?? []).filter((f) => f.hmAssigned);
-
   // The fee (the grant's own pricing rule) and the next permit number, whenever they can change.
+  const typeId = c.typeId;
+  const loaFt = c.loaFt;
   useEffect(() => {
     setFeeCents(null);
     if (!typeId) return;
@@ -167,7 +83,7 @@ export default function IssuePermitPage() {
       setFeeCents(data.feeCents);
       if (!numberTouched.current) setPermitNumber(data.suggestedPermitNumber);
     });
-  }, [typeId, loaFt]);
+  }, [typeId, loaFt, quoteNonce]);
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -197,29 +113,24 @@ export default function IssuePermitPage() {
       setName("");
       setPhone("");
     }
-    setSpotId("");
-    setMooringId("");
-    setAnswers({});
-    setHmAnswers({});
+    c.resetPlace();
     setReference("");
     numberTouched.current = false;
     setPermitNumber("");
-    // Re-quote for the next number.
-    const t = typeId;
-    setTypeId("");
-    setTimeout(() => setTypeId(t), 0);
+    setQuoteNonce((n) => n + 1); // re-quote for the next number
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
     setErrorField(null);
+    const sel = c.selection();
     const body: IssueRequest = {
-      permitTypeId: typeId,
+      permitTypeId: sel.permitTypeId,
       permitNumber: permitNumber.trim(),
       payment: feeCents === 0 ? "invoice" : payment,
-      fieldValues: answers,
-      hmFieldValues: hmAnswers,
+      fieldValues: sel.fieldValues,
+      hmFieldValues: sel.hmFieldValues,
     };
     if (customer) body.customerUserId = customer.id;
     else {
@@ -227,18 +138,14 @@ export default function IssuePermitPage() {
       if (name.trim()) body.name = name.trim();
       if (phone.trim()) body.phone = phone.trim();
     }
-    if (type?.spatialMode === "spots" && spotId) body.permitSpotId = spotId;
-    if (type?.spatialMode === "mooring") {
-      if (mooringMode === "existing" && mooringId) body.mooringId = mooringId;
-      if (mooringMode === "new" && newPoint) body.point = geo({ type: "Point", coordinates: [newPoint.lng, newPoint.lat] });
-    }
-    if (needsVessel) {
-      if (chosenVessel) body.vesselId = chosenVessel.id;
-      else {
-        body.vesselName = vesselName.trim();
-        body.vesselType = vesselType.trim();
-        if (vesselLoa) body.vesselLoaFt = Number(vesselLoa);
-      }
+    if (sel.permitSpotId) body.permitSpotId = sel.permitSpotId;
+    if (sel.mooringId) body.mooringId = sel.mooringId;
+    if (sel.point) body.point = sel.point;
+    if (sel.vesselId) body.vesselId = sel.vesselId;
+    if (sel.vessel) {
+      body.vesselName = sel.vessel.name;
+      body.vesselType = sel.vessel.type;
+      if (sel.vessel.loaFt) body.vesselLoaFt = sel.vessel.loaFt;
     }
     if (body.payment === "paid") {
       body.method = method;
@@ -253,21 +160,23 @@ export default function IssuePermitPage() {
       return;
     }
     const who = customer ? customer.displayName || customer.email : name.trim() || email.trim();
-    setResult({ res: data, who, type: type?.name ?? "Permit" });
+    setResult({ res: data, who, type: c.type?.name ?? "Permit" });
     if (data.payment === "failed") flash.error(data.message ?? "The payment was not recorded.");
   }
 
   if (result) return <IssueDone result={result} brand={brand} onAnother={reset} />;
 
   const needCustomer = !customer && !(isNew && email.trim());
-  const canIssue = !needCustomer && !!typeId && !!permitNumber.trim() && !busy;
+  const choiceMissing = c.missing();
+  const canIssue = !needCustomer && !choiceMissing && !!permitNumber.trim() && !busy;
   const errBorder = (f: string) => (errorField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
   const input = "w-full rounded-lg border px-3 py-2 text-sm";
+  const type = c.type;
 
   return (
     <PageShell title="Issue a permit" subtitle="Sign a customer up in person: choose or add them, choose the permit, take the payment." maxWidth="max-w-3xl">
       <form onSubmit={(e) => void submit(e)} className="space-y-5">
-        <Step n={1} title="Customer">
+        <FormStep n={1} title="Customer">
           {customer ? (
             <div className="flex items-center justify-between gap-3 rounded-lg border bg-slate-50 px-3 py-2">
               <div className="min-w-0 text-sm">
@@ -346,156 +255,27 @@ export default function IssuePermitPage() {
               </button>
             </div>
           )}
-        </Step>
+        </FormStep>
 
-        <Step n={2} title="Permit">
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Permit type">
-            {types.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={t.id === typeId}
-                onClick={() => {
-                  setTypeId(t.id);
-                  numberTouched.current = false;
-                  setAnswers({});
-                  setHmAnswers({});
+        <FormStep n={2} title="Permit">
+          <PermitChoice c={c} brand={brand} errorField={errorField}>
+            <label className="text-sm">
+              <span className="mb-1 block text-slate-600">Permit number</span>
+              <input
+                className={`${input} ${errBorder("permitNumber")}`}
+                value={permitNumber}
+                onChange={(e) => {
+                  numberTouched.current = true;
+                  setPermitNumber(e.target.value);
                 }}
-                className={`rounded-lg border px-3 py-2 text-sm font-medium ${t.id === typeId ? "text-white" : "text-slate-700 hover:bg-slate-50"}`}
-                style={t.id === typeId ? { background: brand, borderColor: brand } : undefined}
-              >
-                {t.name}
-              </button>
-            ))}
-          </div>
+                aria-label="Permit number"
+                placeholder="e.g. K-101"
+              />
+            </label>
+          </PermitChoice>
+        </FormStep>
 
-          {type && (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {type.spatialMode === "spots" && (
-                <label className="text-sm">
-                  <span className="mb-1 block text-slate-600">Spot</span>
-                  <select className={`${input} ${errBorder("permitSpotId")}`} value={spotId} onChange={(e) => setSpotId(e.target.value)} aria-label="Spot">
-                    <option value="">Assign the next free spot</option>
-                    {(type.spots ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>{s.label}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {type.spatialMode === "spots" && mapData && spotPlaces.length > 0 && (
-                <div className="sm:col-span-2">
-                  <PlacePicker mapData={mapData} brand={brand} places={spotPlaces} selectedId={spotId} onSelect={setSpotId} height={260} />
-                </div>
-              )}
-              {type.spatialMode === "mooring" && (
-                <div className="space-y-2 sm:col-span-2">
-                  <Segmented
-                    label="Mooring"
-                    value={mooringMode}
-                    onChange={(v) => setMooringMode(v)}
-                    brand={brand}
-                    options={[
-                      { value: "existing", label: "Existing mooring" },
-                      { value: "new", label: "New location" },
-                    ]}
-                  />
-                  {mooringMode === "existing" ? (
-                    <>
-                      <select className={`${input} ${errBorder("mooringId")}`} value={mooringId} onChange={(e) => setMooringId(e.target.value)} aria-label="Existing mooring">
-                        <option value="">Choose an available mooring</option>
-                        {availableMoorings.map((m) => (
-                          <option key={m.id} value={m.id}>{m.label}</option>
-                        ))}
-                      </select>
-                      {mapData && <PlacePicker mapData={mapData} brand={brand} places={moorings} selectedId={mooringId} onSelect={setMooringId} />}
-                      {availableMoorings.length === 0 && <p className="text-xs text-slate-500">No mooring is available. Choose New location to place one.</p>}
-                    </>
-                  ) : (
-                    <>
-                      {mapData && (
-                        <PlacePicker mapData={mapData} brand={brand} places={moorings} allowNew newPoint={newPoint} onNewPoint={(lng, lat) => void placeNew(lng, lat)} radiusM={radiusM} valid={placement?.valid ?? null} />
-                      )}
-                      <p role="status" aria-label="Placement" className={`text-xs ${placement == null ? "text-slate-500" : placement.valid ? "text-green-700" : "text-red-700"}`}>
-                        {!newPoint
-                          ? "Click the map where the new mooring goes. Drag the pin to adjust it."
-                          : placement == null
-                            ? "Checking the location…"
-                            : placement.valid
-                              ? `✓ Allowed here (${newPoint.lat.toFixed(5)}, ${newPoint.lng.toFixed(5)}).`
-                              : `✗ Not allowed here: ${placement.reasons.join(", ") || "outside the mooring fields"}.`}
-                      </p>
-                    </>
-                  )}
-                </div>
-              )}
-              <label className="text-sm">
-                <span className="mb-1 block text-slate-600">Permit number</span>
-                <input
-                  className={`${input} ${errBorder("permitNumber")}`}
-                  value={permitNumber}
-                  onChange={(e) => {
-                    numberTouched.current = true;
-                    setPermitNumber(e.target.value);
-                  }}
-                  aria-label="Permit number"
-                  placeholder="e.g. K-101"
-                />
-              </label>
-
-              {needsVessel && (
-                <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
-                  {customerVessels.length > 0 && (
-                    <label className="text-sm sm:col-span-3">
-                      <span className="mb-1 block text-slate-600">Boat</span>
-                      <select className={`${input} border-slate-300`} value={vesselId} onChange={(e) => setVesselId(e.target.value)} aria-label="Boat">
-                        {customerVessels.map((v) => (
-                          <option key={v.id} value={v.id}>{v.name} · {v.typeName} · {v.lengthFt} ft</option>
-                        ))}
-                        <option value="">Another boat…</option>
-                      </select>
-                    </label>
-                  )}
-                  {!chosenVessel && (
-                    <>
-                      <label className="text-sm">
-                        <span className="mb-1 block text-slate-600">Boat name</span>
-                        <input className={`${input} border-slate-300`} value={vesselName} onChange={(e) => setVesselName(e.target.value)} aria-label="Boat name" />
-                      </label>
-                      <label className="text-sm">
-                        <span className="mb-1 block text-slate-600">Boat type</span>
-                        <input list="issue-vessel-types" className={`${input} border-slate-300`} value={vesselType} onChange={(e) => setVesselType(e.target.value)} aria-label="Boat type" />
-                        <datalist id="issue-vessel-types">
-                          {vesselTypes.map((v) => <option key={v} value={v} />)}
-                        </datalist>
-                      </label>
-                      <label className="text-sm">
-                        <span className="mb-1 block text-slate-600">Length (ft)</span>
-                        <input inputMode="decimal" className={`${input} border-slate-300`} value={vesselLoa} onChange={(e) => setVesselLoa(e.target.value)} aria-label="Length (ft)" />
-                      </label>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {applicantFields.map((f) => (
-                <div key={f.id} className="sm:col-span-2">
-                  <FieldInput f={f} value={answers[f.id!]} onChange={(v) => setAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="issue-field" />
-                </div>
-              ))}
-              {hmFields.length > 0 && (
-                <div className="sm:col-span-2 space-y-3 rounded-lg border bg-slate-50 p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Harbormaster fields</p>
-                  {hmFields.map((f) => (
-                    <FieldInput key={f.id} f={f} value={hmAnswers[f.id!]} onChange={(v) => setHmAnswers((s) => ({ ...s, [f.id!]: v }))} prefix="issue-hm" />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </Step>
-
-        <Step n={3} title="Payment">
+        <FormStep n={3} title="Payment">
           {!type ? (
             <p className="text-sm text-slate-500">Choose a permit to see its fee.</p>
           ) : feeCents == null ? (
@@ -546,11 +326,11 @@ export default function IssuePermitPage() {
               {payment === "waive" && <p className="text-xs text-slate-500">The fee is waived: its invoice is voided and nothing is owed.</p>}
             </div>
           )}
-        </Step>
+        </FormStep>
 
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
-            {needCustomer ? "Choose or add the customer." : !typeId ? "Choose the permit." : !permitNumber.trim() ? "Enter the permit number." : "Ready."}
+            {needCustomer ? "Choose or add the customer." : choiceMissing ?? (!permitNumber.trim() ? "Enter the permit number." : "Ready.")}
           </p>
           <Button type="submit" disabled={!canIssue}>
             {busy
@@ -562,49 +342,6 @@ export default function IssuePermitPage() {
         </div>
       </form>
     </PageShell>
-  );
-}
-
-function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
-  return (
-    <section className="rounded-xl border bg-white p-5 shadow-sm" aria-labelledby={`issue-step-${n}`}>
-      <h2 id={`issue-step-${n}`} className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-800 text-[11px] text-white">{n}</span>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-function Segmented<V extends string>({ label, value, onChange, options, brand }: { label: string; value: V; onChange: (v: V) => void; options: { value: V; label: string }[]; brand: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-lg border">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={`px-3 py-2 text-sm font-medium ${o.value === value ? "text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
-          style={o.value === value ? { background: brand } : undefined}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function FieldInput({ f, value, onChange, prefix }: { f: Field; value: unknown; onChange: (v: unknown) => void; prefix: string }) {
-  return (
-    <DynamicField
-      field={{ key: f.id!, label: f.label, type: f.type as FieldKind, required: requiredAtSubmit(f.requirement), options: f.options ?? undefined }}
-      value={value}
-      onChange={onChange}
-      idPrefix={prefix}
-    />
   );
 }
 
