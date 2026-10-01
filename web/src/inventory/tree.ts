@@ -107,7 +107,7 @@ export function filterableTraits(defs: InventoryTraitDef[], rootIds: string[]): 
 }
 
 // heldUnder counts the units at or under a node that a permit holds now (the admin read
-// sends `holder` on a taken unit). The permit-type builder uses it to warn before a type
+// sends `holder` on a taken unit), whatever permit type holds it. The permit-type builder uses it to warn before a type
 // stops selling from a node.
 export function heldUnder(nodes: InventoryNode[], nodeId: string): number {
   let n = 0;

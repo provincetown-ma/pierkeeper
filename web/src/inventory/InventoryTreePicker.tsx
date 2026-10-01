@@ -7,7 +7,8 @@ import { fieldBorder } from "../lib/formErrors";
 // checked node sells every unit at or under it, so a node under a checked node shows as
 // checked and locked. `savedIds` are the nodes the type sold from when the page loaded:
 // when one of them is unchecked and permits hold units under it, the picker says that
-// those permits stay valid and new sales stop.
+// those permits stay valid and this type stops selling the rest. The admin tree does not
+// say which permit type holds a unit, so the count covers permits of every type.
 export function InventoryTreePicker({
   id,
   trees,
@@ -131,7 +132,9 @@ export function InventoryTreePicker({
       )}
       {stopped.map(({ node, held }) => (
         <p key={node.id} role="status" className="mt-2 text-xs text-amber-700">
-          {node.name}: {held === 1 ? "1 active permit stays valid" : `${held} active permits stay valid`}; new sales stop.
+          {held === 1
+            ? `1 place under ${node.name} is held by an active permit. It stays valid; this permit type stops selling the rest.`
+            : `${held} places under ${node.name} are held by active permits. They stay valid; this permit type stops selling the rest.`}
         </p>
       ))}
     </div>

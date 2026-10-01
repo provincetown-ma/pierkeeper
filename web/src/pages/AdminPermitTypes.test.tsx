@@ -193,11 +193,11 @@ describe("AdminPermitTypes", () => {
     expect(screen.queryByText(/stay valid|stays valid/)).toBeNull();
 
     await user.click(r1);
-    expect(screen.getByText("Rack 1: 1 active permit stays valid; new sales stop.")).toBeInTheDocument();
+    expect(screen.getByText("1 place under Rack 1 is held by an active permit. It stays valid; this permit type stops selling the rest.")).toBeInTheDocument();
 
     // Checking the whole beach sells Rack 1 again, so the warning goes.
     await user.click(screen.getByRole("checkbox", { name: "Town Beach" }));
-    expect(screen.queryByText(/stays valid/)).toBeNull();
+    expect(screen.queryByText(/stays valid|stay valid/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
