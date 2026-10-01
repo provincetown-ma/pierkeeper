@@ -131,7 +131,7 @@ CREATE POLICY tenant_isolation ON charges
 
 ### Task C1: Boater balance (`MyApplications.tsx`)
 
-- [ ] **Step 1** — fetch `GET /charges/mine`; add a **Balance** section: list each charge (description · amount [dollars] · status badge owed/paid/void) and a **Balance due** total (from `balanceCents`). Copy for owed: "Pay your harbormaster directly; they'll mark it paid." Empty → "No charges."
+- [ ] **Step 1** — fetch `GET /charges/mine`; add a **Balance** section: list each charge (description · amount [dollars] · status badge owed/paid/void) and a **Balance due** total (from `balanceCents`). Copy for owed: "Pay your harbormaster directly." Empty → "No charges."
 - [ ] **Step 2** — `pnpm --filter web build`; commit: `feat(web): boater balance + charges list`.
 
 ### Task C2: HM charges view + builder fee field

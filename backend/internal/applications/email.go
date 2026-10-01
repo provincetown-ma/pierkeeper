@@ -106,14 +106,14 @@ func (s *Service) applicationLink(host string, applicationID *uuid.UUID) string 
 // paymentInstructions names every route this municipality accepts, card first when it can
 // take one. Pure, so the wording is checkable without a Stripe account or a database.
 func paymentInstructions(acceptsCards bool) []string {
-	const office = "You can also pay by check or cash at the harbormaster's office; they'll mark it paid."
+	const office = "You can also pay by check or cash at the harbormaster's office."
 	if acceptsCards {
 		return []string{
 			"To pay by card, open the invoice using the button below and choose Pay online.",
 			office,
 		}
 	}
-	return []string{"You can pay by check or cash directly to the harbormaster's office; they'll mark it paid."}
+	return []string{"You can pay by check or cash directly to the harbormaster's office."}
 }
 
 // invoiceLink points at the boater invoice page for one invoice, mirroring permitLink.
@@ -232,7 +232,7 @@ func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceC
 		// could have paid in a minute from the button below.
 		if unclaimed && acceptsCards {
 			body = append(body, "To pay online, set your password with the button below. It opens this invoice, and the link works once.",
-				"You can also pay by check or cash at the harbormaster's office; they'll mark it paid.")
+				"You can also pay by check or cash at the harbormaster's office.")
 		} else {
 			body = append(body, paymentInstructions(acceptsCards)...)
 		}

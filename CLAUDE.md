@@ -3321,6 +3321,16 @@ takes a `*billing.Service` in `NewService`.
   `SyncInvoiceStatusTx` after every line mutation — including the four VOID paths
   (revoke `VoidOwedChargesForPermit` + the waitlist-fee voids on withdraw/reject/
   decline-offer-leave; those queries are now `:many RETURNING invoice_id`).
+  **A grant with a fee due sends ONE email, not two** (`sendGrantEmails` in
+  `applications/grant_email.go`, used by the grant arm of `transition` and the freed-mooring
+  accept): "Your {type} permit is granted — $X due", the invoice lines, the total due, how to pay,
+  and ONE button, **"View your permit and pay"** → `/permits/{id}` (the permit page's Cost section
+  takes the payment). Kind `status_granted`, recorded with the permit AND the invoice id. A holder
+  with no password gets "Set your password and pay" (claim link, untracked). Nothing due → the
+  plain granted email; a skipped part (`SkipStatusEmail`/`SkipInvoiceEmail`) is not merged in.
+  The copy is the pure `grantedWithFeeBody`. **No email or page says "they'll mark it paid"**:
+  paying at the office is stated plainly ("You can also pay by check or cash at the
+  harbormaster's office.").
   **One lifecycle event → one invoice → one email:** grant (`transition`), renewal
   (`RenewPermit`, which gained a `host` param), waitlist join (`raiseWaitlistFee`, now
   returning the invoice id to both callers), and the freed-mooring accept each wrap their
@@ -3464,7 +3474,7 @@ the boater sees their charges + outstanding balance.
   A **Balance** card shows **Balance due: $X.XX** (amber when >0, else "You're all paid up —
   $0.00") over a list of charges — each row: `description` · `$amount` · a `ChargeStatusBadge`
   (owed=amber, paid=green, void=slate/strikethrough). `owed` rows show "Pay your harbormaster
-  directly (check or cash); they'll mark it paid." (no online pay button — online is a future
+  directly (check or cash)." (no online pay button — online is a future
   slice); `paid` rows show method/date; empty → "No charges." Cents→dollars via local `money()`.
 - **Web (C2 — built):** a **Payments** section on the console Payments tab (`pages/AdminConsole.tsx`,
   `ChargesView`/`ChargeRow`) consumes the admin endpoints: a status filter (All/Owed/Paid/Void →

@@ -1284,11 +1284,18 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	if err != nil {
 		return checkoutTransitionError(err)
 	}
-	if opts == nil || !opts.SkipStatusEmail {
-		s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
-	}
-	if grantInvoiceID != uuid.Nil && (opts == nil || !opts.SkipInvoiceEmail) {
-		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
+	sendStatus := opts == nil || !opts.SkipStatusEmail
+	sendInvoice := opts == nil || !opts.SkipInvoiceEmail
+	if to == StatusGranted {
+		// One email for the grant and its fee (best-effort).
+		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, host, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
+	} else {
+		if sendStatus {
+			s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+		}
+		if grantInvoiceID != uuid.Nil && sendInvoice {
+			_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
+		}
 	}
 	if needsNumber {
 		// Best-effort, after commit: a boater-driven grant landed without a number; the HM

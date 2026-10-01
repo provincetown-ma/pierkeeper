@@ -62,3 +62,19 @@ func TestInvoiceEmailBody(t *testing.T) {
 		t.Fatalf("settled: %q", b)
 	}
 }
+
+func TestGrantedWithFeeBody(t *testing.T) {
+	lines := []invoiceEmailLine{{"Kayak Rack permit", 12000}}
+	b := strings.Join(grantedWithFeeBody("Kayak Rack", "2026-0006", lines, 12000, true, false), "\n")
+	for _, want := range []string{"Your Kayak Rack application has been granted.", "Invoice 2026-0006:", "Kayak Rack permit — $120.00", "Total due: $120.00.", "open it with the button below to pay online", "check or cash"} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("missing %q in:\n%s", want, b)
+		}
+	}
+	if strings.Contains(b, "mark it paid") {
+		t.Fatal("the email must not say the office marks it paid")
+	}
+	if b := strings.Join(grantedWithFeeBody("Kayak Rack", "2026-0006", lines, 12000, false, false), "\n"); strings.Contains(b, "online") {
+		t.Fatalf("no card payments: no online line:\n%s", b)
+	}
+}

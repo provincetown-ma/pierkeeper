@@ -137,7 +137,7 @@ export function RecordCost({ view, brand, onPaid }: { view: PermitView; brand: s
                         .
                       </>
                     ) : (
-                      "Pay your harbormaster directly (check or cash); they'll mark it paid."
+                      "Pay your harbormaster directly (check or cash)."
                     )}
                   </div>
                 )}

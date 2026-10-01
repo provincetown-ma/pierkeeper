@@ -145,7 +145,7 @@ honest to YAGNI while leaving a clean seam (the `charges` row is the unit a prov
 
 - **Boater `/applications`:** a **Balance** section listing the holder's charges (description ·
   amount · status badge owed/paid/void) and a total **balance due** (sum of owed). No pay
-  button yet (online is later) — copy notes "pay your harbormaster directly; they'll mark it paid."
+  button yet (online is later) — copy notes "pay your harbormaster directly."
 - **HM admin — Charges/Payments view:** a list (`GET /admin/charges`) with status filter; each
   `owed` charge has a **Record payment** action (method dropdown cash/check/other + optional
   reference) → `record-payment`; a **Void** action. Reachable from the admin overlay

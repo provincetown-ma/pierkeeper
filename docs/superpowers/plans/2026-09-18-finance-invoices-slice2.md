@@ -558,7 +558,7 @@ for _, c := range inv.Charges {
 if inv.BalanceCents > 0 {
 	body = append(body,
 		fmt.Sprintf("Total due: $%.2f.", float64(inv.BalanceCents)/100),
-		"You can pay by check or cash directly to the harbormaster's office; they'll mark it paid.")
+		"You can pay by check or cash directly to the harbormaster's office.")
 } else {
 	body = append(body, "This invoice is settled — no payment is due.")
 }
@@ -603,7 +603,7 @@ s.sendRendered(ctx, tenantID, inv.HolderEmail, "Invoice "+inv.Reference+" — "+
 **Files:** create `web/src/pages/InvoiceShow.tsx` + `InvoiceShow.test.tsx`; modify `web/src/App.tsx`, `backend/internal/webui/embed.go`, `web/src/pages/MyApplications.tsx` (+ its test).
 
 - [ ] **Step 6.1: failing test** (`InvoiceShow.test.tsx`, MSW+RTL): renders reference heading ("Invoice 2026-0042"), municipality-branded header, line rows with amounts, "Total due" amber when balance>0, the pay-by-mail card, `paid` invoice shows "Paid" badge + paid date and NO pay instructions; 404 → not-found state with a link to `/applications`.
-- [ ] **Step 6.2: the page.** `/invoices/:id`, `usePageTitle("Invoice")`, `RequireAuth`; fetch `GET /invoices/{id}`; document layout (PageShell `maxWidth="max-w-2xl"`): brand-colored header band (`useBrand`), reference + issued date + status badge (local `InvoiceStatusBadge`: open=amber "Open", paid=green, void=slate strikethrough, refunded=violet), memo when present, a lines list (description · `ChargeStatusBadge` · amount) using the shared `money()` formatter, a total row, then: balance>0 → amber "Balance due $X — pay by check or cash directly to the harbormaster; they'll mark it paid." (a "Pay online" button lands in slice 3); paid → green settled line. Back link `/applications`.
+- [ ] **Step 6.2: the page.** `/invoices/:id`, `usePageTitle("Invoice")`, `RequireAuth`; fetch `GET /invoices/{id}`; document layout (PageShell `maxWidth="max-w-2xl"`): brand-colored header band (`useBrand`), reference + issued date + status badge (local `InvoiceStatusBadge`: open=amber "Open", paid=green, void=slate strikethrough, refunded=violet), memo when present, a lines list (description · `ChargeStatusBadge` · amount) using the shared `money()` formatter, a total row, then: balance>0 → amber "Balance due $X — pay by check or cash directly to the harbormaster." (a "Pay online" button lands in slice 3); paid → green settled line. Back link `/applications`.
 - [ ] **Step 6.3: wiring.** `App.tsx` route (`RequireAuth`, next to `/permits/:key`); `webui/embed.go` routeTable `{[]string{"invoices", ":id"}, "Invoice", "…"}` (mirror the `/permits/:key` entry's description shape).
 - [ ] **Step 6.4: MyApplications linkage.** `ChargeLines`' `linkify` target prefers the invoice: `c.invoiceId ? `/invoices/${c.invoiceId}` : (existing fallback)`. (The invoice *reference* is not on the `Charge` shape — keep the existing link label.) Extend `MyApplications.test.tsx`'s charge fixtures with `invoiceId` and assert the link href.
 - [ ] **Step 6.5:** `pnpm --filter web test -- --run` → PASS. Commit — `feat(finance): boater invoice page (/invoices/:id) + charge→invoice links`.

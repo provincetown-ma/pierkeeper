@@ -368,10 +368,8 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 	if err != nil {
 		return err
 	}
-	s.sendStatus(ctx, tenantID, toEmail, StatusGranted, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
-	if grantInvoiceID != uuid.Nil {
-		_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort
-	}
+	// One email for the grant and its fee (best-effort).
+	s.sendGrantEmails(ctx, tenantID, toEmail, typeName, host, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, true, true)
 	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil

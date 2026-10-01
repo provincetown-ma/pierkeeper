@@ -122,7 +122,7 @@ export default function MyApplications() {
                   <p className="mt-0.5 text-sm text-amber-800">
                     {owedInvoices.length > 0
                       ? "Use the Pay button on each permit below to pay online, or pay the harbormaster directly."
-                      : "Pay your harbormaster directly (check or cash); they'll mark it paid."}
+                      : "Pay your harbormaster directly (check or cash)."}
                   </p>
                 </div>
               );
@@ -339,7 +339,7 @@ function ChargeLines({ charges, linkify = false }: { charges: Charge[]; linkify?
               <div className="mt-0.5 text-xs text-slate-500">
                 {c.invoiceId
                   ? "Open the invoice to pay by card, or pay the harbormaster directly."
-                  : "Pay your harbormaster directly (check or cash); they'll mark it paid."}
+                  : "Pay your harbormaster directly (check or cash)."}
               </div>
             )}
             {c.status === "paid" && (c.method || c.paidAt) && (

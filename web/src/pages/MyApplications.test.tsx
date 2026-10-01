@@ -427,7 +427,7 @@ describe("MyApplications — clickable records (follow-up)", () => {
     expect(within(card).queryByRole("button", { name: "Pay $50.00 online" })).not.toBeInTheDocument();
 
     // The copy no longer claims cash or cheque is the only route.
-    expect(screen.queryByText(/pay your harbormaster directly \(check or cash\); they'll mark it paid\. Each fee/i)).toBeNull();
+    expect(screen.queryByText(/pay your harbormaster directly \(check or cash\)\. Each fee/i)).toBeNull();
   });
 
 });

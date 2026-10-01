@@ -215,8 +215,8 @@ export function InvoicePayPanel({
 
           <p>
             {invoice.payable
-              ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office and they'll mark it paid."
-              : "Pay by check or cash directly to the harbormaster's office; they'll mark it paid."}
+              ? "Prefer to pay in person? Bring a check or cash to the harbormaster's office."
+              : "Pay by check or cash directly to the harbormaster's office."}
           </p>
         </div>
       )}

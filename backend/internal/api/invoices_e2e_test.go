@@ -101,29 +101,38 @@ func TestInvoicesE2E(t *testing.T) {
 	if inv.Status != "open" || inv.TotalCents != 35000 || inv.BalanceCents != 35000 {
 		t.Fatalf("grant invoice: %+v", inv)
 	}
-	// The tracked invoice email: subject "Invoice {ref} — ...", CTA to /invoices/{id}.
-	invMails := 0
-	for _, m := range e.mail.to("inv-holder@x.test") {
-		if strings.HasPrefix(m.Subject, "Invoice "+inv.Reference) {
+	// ONE email for the grant and its fee: the news, the invoice, and a button to the permit
+	// page, where the fee is paid. Tracked, and recorded with the invoice.
+	mails := e.mail.to("inv-holder@x.test")
+	grantMails, invMails := 0, 0
+	for _, m := range mails {
+		if strings.HasPrefix(m.Subject, "Invoice ") {
 			invMails++
-			if !strings.Contains(m.HTMLBody, "/invoices/"+inv.ID) {
-				t.Fatalf("invoice email missing view link: %s", m.Subject)
+		}
+		if strings.Contains(m.Subject, "permit is granted") {
+			grantMails++
+			if !strings.Contains(m.TextBody, "Invoice "+inv.Reference) || !strings.Contains(m.TextBody, "Total due: $350.00.") ||
+				!strings.Contains(m.TextBody, "/permits/") || !strings.Contains(m.TextBody, "View your permit and pay") {
+				t.Fatalf("the grant email carries the invoice and the permit link:\n%s", m.TextBody)
 			}
 			if !m.Track {
-				t.Fatal("invoice email must be tracked (Track:true)")
+				t.Fatal("the grant email must be tracked (Track:true)")
 			}
 		}
+		if strings.Contains(m.TextBody, "mark it paid") {
+			t.Fatalf("no email says the office marks it paid: %s", m.Subject)
+		}
 	}
-	if invMails != 1 {
-		t.Fatalf("want exactly 1 invoice email after grant, got %d", invMails)
+	if grantMails != 1 || invMails != 0 {
+		t.Fatalf("want one merged grant email and no separate invoice email, got %d + %d", grantMails, invMails)
 	}
 	var trackedRows int
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT count(*) FROM email_messages WHERE kind='invoice' AND tenant_id=$1`, e.tenantID).Scan(&trackedRows); err != nil {
+		`SELECT count(*) FROM email_messages WHERE kind='status_granted' AND invoice_id=$1`, inv.ID).Scan(&trackedRows); err != nil {
 		t.Fatalf("email_messages: %v", err)
 	}
 	if trackedRows != 1 {
-		t.Fatalf("want 1 kind='invoice' email_messages row, got %d", trackedRows)
+		t.Fatalf("want the grant email recorded with the invoice, got %d", trackedRows)
 	}
 
 	// --- 2. detail read scoping: holder 200 (with lines), stranger 404, admin 200, unknown 404 ---
