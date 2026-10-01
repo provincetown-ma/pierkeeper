@@ -35,6 +35,8 @@ export default function AdminFinances() {
 
   const [status, setStatus] = useState<FinanceStatus | null>(null);
   const [codes, setCodes] = useState<GLCode[]>([]);
+  // The code whose Delete was clicked once; the second click deletes it.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -208,6 +210,22 @@ export default function AdminFinances() {
       flash,
       errors: { 409: "That code already exists.", 400: "Enter a valid code." },
       onSuccess: () => void load(),
+    });
+  }
+
+  async function deleteCode(c: GLCode) {
+    await apiCall(() => api.DELETE("/admin/gl-codes/{id}", { params: { path: { id: c.id } } }), {
+      flash,
+      success: `GL code ${c.code} deleted.`,
+      onSuccess: () => {
+        setConfirmDelete(null);
+        void load();
+      },
+      // The server's message says what uses the code; apiCall flashes it.
+      onError: () => {
+        setConfirmDelete(null);
+        return false;
+      },
     });
   }
 
@@ -480,6 +498,7 @@ export default function AdminFinances() {
             <p className="text-sm text-slate-500">
               The accounting codes revenue is booked to. Permit types and fees pick from this list; renaming a
               code here updates every permit type that uses it (past charges keep the code they were billed under).
+              You can delete a code that nothing uses. Deactivate a code that is in use.
             </p>
             {codes.length === 0 ? (
               <p className="text-sm text-slate-400">No GL codes yet.</p>
@@ -507,6 +526,35 @@ export default function AdminFinances() {
                       />
                       Active
                     </label>
+                    <div className="w-44 shrink-0 text-right text-xs">
+                      {glCodeUsageText(c) ? (
+                        <span className="text-slate-400" title="A code in use cannot be deleted. Deactivate it instead.">
+                          {glCodeUsageText(c)}
+                        </span>
+                      ) : confirmDelete === c.id ? (
+                        <span className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            className="font-medium text-red-700 hover:underline"
+                            onClick={() => void deleteCode(c)}
+                          >
+                            Delete {c.code}
+                          </button>
+                          <button type="button" className="text-slate-500 hover:underline" onClick={() => setConfirmDelete(null)}>
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-slate-500 hover:text-red-700 hover:underline"
+                          aria-label={`Delete ${c.code}`}
+                          onClick={() => setConfirmDelete(c.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -706,4 +754,13 @@ function ConnectForm({ connecting, onConnect }: { connecting: boolean; onConnect
       </Button>
     </form>
   );
+}
+
+/** What uses a GL code, in words ("Used by 2 permit types · 5 charges"), or "" when nothing does. */
+export function glCodeUsageText(c: Pick<GLCode, "permitTypeCount" | "usedByFee" | "chargeCount">): string {
+  const uses: string[] = [];
+  if (c.permitTypeCount > 0) uses.push(c.permitTypeCount === 1 ? "1 permit type" : `${c.permitTypeCount} permit types`);
+  if (c.usedByFee) uses.push("the fee");
+  if (c.chargeCount > 0) uses.push(c.chargeCount === 1 ? "1 charge" : `${c.chargeCount} charges`);
+  return uses.length ? `Used by ${uses.join(" · ")}` : "";
 }

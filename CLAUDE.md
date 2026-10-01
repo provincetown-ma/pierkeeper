@@ -2639,7 +2639,17 @@ Cart/instant purchase and reports remain future work.
   (POST is a **find-or-create upsert** — an existing code returns the existing row,
   reactivated, description updated only when non-empty; empty → 400) and
   `PUT /admin/gl-codes/{id}` (partial: code/description/active; rename collision → 409,
-  unknown → 404). No delete — deactivate instead (FKs reference entries). A permit-type
+  unknown → 404) and **`DELETE /admin/gl-codes/{id}`** (204). **Delete only works for a code
+  that nothing uses**: no permit type (`gl_code_id`), not the fee setting
+  (`convenience_fee_gl_code_id`), and no charge (charges keep the code TEXT, so they match by
+  code — a code with billing history stays, so the accounting reports keep a registry entry).
+  A code in use → **409** `ErrorResponse` that says what uses it ("It is in use by 2 permit
+  types and 1 charge. Deactivate it instead."; `finance.GLCodeInUseMessage`, pure + tested);
+  unknown → 404. The row is locked (`GetGLCodeForDelete … FOR UPDATE`) and the FKs are the
+  backstop for a race. Each deletion writes `admin_audit_log` (`action='gl_code.delete'`).
+  Every `GLCode` read carries its usage (`permitTypeCount`, `usedByFee`, `chargeCount`, the
+  `GLCodeUsage` query), so `AdminFinances` shows "Used by …" on a code in use and a
+  **Delete** (click twice) on one that is not. Test: `api/gl_code_delete_e2e_test.go`. A permit-type
   create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
   RLS-scoped `GetGLCode` pre-check in the same tx).
 - **`finance_settings` (migration 0062; tenant-scoped, RLS forced, one row per tenant):**

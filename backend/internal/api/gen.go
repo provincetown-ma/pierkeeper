@@ -2585,10 +2585,19 @@ type FinanceStatusReadiness string
 
 // GLCode defines model for GLCode.
 type GLCode struct {
-	Active      bool               `json:"active"`
+	Active bool `json:"active"`
+
+	// ChargeCount past charges billed under this code (matched by the code text they keep)
+	ChargeCount int                `json:"chargeCount"`
 	Code        string             `json:"code"`
 	Description string             `json:"description"`
 	Id          openapi_types.UUID `json:"id"`
+
+	// PermitTypeCount the permit types that book to this code
+	PermitTypeCount int `json:"permitTypeCount"`
+
+	// UsedByFee the processing-fee setting books to this code
+	UsedByFee bool `json:"usedByFee"`
 }
 
 // GLCodeInput defines model for GLCodeInput.
@@ -4529,6 +4538,9 @@ type ServerInterface interface {
 	// Find-or-create a GL code in the registry (admin)
 	// (POST /admin/gl-codes)
 	CreateGLCode(w http.ResponseWriter, r *http.Request)
+	// Delete a GL code that nothing uses (admin)
+	// (DELETE /admin/gl-codes/{id})
+	DeleteGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Edit a GL registry entry (rename propagates to permit types) (admin)
 	// (PUT /admin/gl-codes/{id})
 	UpdateGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5129,6 +5141,12 @@ func (_ Unimplemented) ListGLCodes(w http.ResponseWriter, r *http.Request) {
 // Find-or-create a GL code in the registry (admin)
 // (POST /admin/gl-codes)
 func (_ Unimplemented) CreateGLCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Delete a GL code that nothing uses (admin)
+// (DELETE /admin/gl-codes/{id})
+func (_ Unimplemented) DeleteGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6607,6 +6625,32 @@ func (siw *ServerInterfaceWrapper) CreateGLCode(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateGLCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteGLCode operation middleware
+func (siw *ServerInterfaceWrapper) DeleteGLCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteGLCode(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9855,6 +9899,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/gl-codes", wrapper.CreateGLCode)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/gl-codes/{id}", wrapper.DeleteGLCode)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/gl-codes/{id}", wrapper.UpdateGLCode)
 	})
 	r.Group(func(r chi.Router) {
@@ -11595,6 +11642,66 @@ type CreateGLCode403Response struct {
 func (response CreateGLCode403Response) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type DeleteGLCodeRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteGLCodeResponseObject interface {
+	VisitDeleteGLCodeResponse(w http.ResponseWriter) error
+}
+
+type DeleteGLCode204Response struct {
+}
+
+func (response DeleteGLCode204Response) VisitDeleteGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteGLCode401Response struct {
+}
+
+func (response DeleteGLCode401Response) VisitDeleteGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteGLCode403Response struct {
+}
+
+func (response DeleteGLCode403Response) VisitDeleteGLCodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteGLCode404JSONResponse ErrorResponse
+
+func (response DeleteGLCode404JSONResponse) VisitDeleteGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGLCode409JSONResponse ErrorResponse
+
+func (response DeleteGLCode409JSONResponse) VisitDeleteGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateGLCodeRequestObject struct {
@@ -17279,6 +17386,9 @@ type StrictServerInterface interface {
 	// Find-or-create a GL code in the registry (admin)
 	// (POST /admin/gl-codes)
 	CreateGLCode(ctx context.Context, request CreateGLCodeRequestObject) (CreateGLCodeResponseObject, error)
+	// Delete a GL code that nothing uses (admin)
+	// (DELETE /admin/gl-codes/{id})
+	DeleteGLCode(ctx context.Context, request DeleteGLCodeRequestObject) (DeleteGLCodeResponseObject, error)
 	// Edit a GL registry entry (rename propagates to permit types) (admin)
 	// (PUT /admin/gl-codes/{id})
 	UpdateGLCode(ctx context.Context, request UpdateGLCodeRequestObject) (UpdateGLCodeResponseObject, error)
@@ -18584,6 +18694,32 @@ func (sh *strictHandler) CreateGLCode(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateGLCodeResponseObject); ok {
 		if err := validResponse.VisitCreateGLCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteGLCode operation middleware
+func (sh *strictHandler) DeleteGLCode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteGLCodeRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteGLCode(ctx, request.(DeleteGLCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteGLCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteGLCodeResponseObject); ok {
+		if err := validResponse.VisitDeleteGLCodeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -919,7 +919,11 @@ export interface paths {
         /** Edit a GL registry entry (rename propagates to permit types) (admin) */
         put: operations["updateGLCode"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a GL code that nothing uses (admin)
+         * @description Deletes a registry entry only when no permit type, no fee setting and no charge uses it. A code that is in use answers 409 with a message that says what uses it; deactivate it instead. The deletion is written to the admin audit log.
+         */
+        delete: operations["deleteGLCode"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2972,6 +2976,12 @@ export interface components {
             code: string;
             description: string;
             active: boolean;
+            /** @description the permit types that book to this code */
+            permitTypeCount: number;
+            /** @description the processing-fee setting books to this code */
+            usedByFee: boolean;
+            /** @description past charges billed under this code (matched by the code text they keep) */
+            chargeCount: number;
         };
         GLCodeInput: {
             code: string;
@@ -7005,6 +7015,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    deleteGLCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unknown id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the code is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

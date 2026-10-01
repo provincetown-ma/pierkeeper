@@ -298,6 +298,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/gl-codes", si.ListGLCodes)
 			r.Post("/admin/gl-codes", si.CreateGLCode)
 			r.Put("/admin/gl-codes/{id}", si.UpdateGLCode)
+			r.Delete("/admin/gl-codes/{id}", si.DeleteGLCode)
 			r.Get("/admin/finance-settings", si.GetFinanceSettings)
 			r.Put("/admin/finance-settings", si.SaveFinanceSettings)
 			r.Get("/admin/finance/status", si.GetFinanceStatus)

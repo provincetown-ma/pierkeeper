@@ -55,8 +55,8 @@ const defaultSettings = {
 };
 
 const glList = [
-  { id: "gl-1", code: "4000-MOORING", description: "Mooring fees", active: true },
-  { id: "gl-2", code: "4200-KAYAK", description: "", active: true },
+  { id: "gl-1", code: "4000-MOORING", description: "Mooring fees", active: true, permitTypeCount: 1, usedByFee: false, chargeCount: 3 },
+  { id: "gl-2", code: "4200-KAYAK", description: "", active: true, permitTypeCount: 0, usedByFee: false, chargeCount: 0 },
 ];
 
 function useHandlers(overrides: {
@@ -68,6 +68,8 @@ function useHandlers(overrides: {
   onGLPost?: (body: { code: string; description?: string }) => void;
   onGLPut?: (id: string, body: Record<string, unknown>) => void;
   onSettingsPut?: (body: Record<string, unknown>) => void;
+  onGLDelete?: (id: string) => void;
+  glDeleteRefusal?: string;
 }) {
   server.use(
     http.get("*/api/v1/admin/finance/status", () => HttpResponse.json(overrides.status ?? statusNotConnected)),
@@ -90,6 +92,11 @@ function useHandlers(overrides: {
       overrides.onGLPut?.(params.id as string, body);
       const base = glList.find((g) => g.id === params.id) ?? glList[0];
       return HttpResponse.json({ ...base, ...body });
+    }),
+    http.delete("*/api/v1/admin/gl-codes/:id", ({ params }) => {
+      overrides.onGLDelete?.(params.id as string);
+      if (overrides.glDeleteRefusal) return HttpResponse.json({ message: overrides.glDeleteRefusal }, { status: 409 });
+      return new HttpResponse(null, { status: 204 });
     }),
     http.put("*/api/v1/admin/finance-settings", async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
@@ -290,6 +297,34 @@ describe("AdminFinances", () => {
     const toggles = screen.getAllByRole("checkbox", { name: /active/i });
     await user.click(toggles[0]);
     await waitFor(() => expect(puts).toContainEqual(["gl-1", { active: false }]));
+  });
+
+  it("deletes a GL code that nothing uses, after a second click", async () => {
+    const deleted: string[] = [];
+    useHandlers({ onGLDelete: (id) => deleted.push(id) });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await screen.findByText("4200-KAYAK");
+    // A code in use says what uses it and offers no Delete.
+    expect(screen.getByText("Used by 1 permit type · 3 charges")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete 4000-MOORING" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Delete 4200-KAYAK" }));
+    expect(deleted).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Delete 4200-KAYAK" }));
+    expect(await screen.findByText("GL code 4200-KAYAK deleted.")).toBeInTheDocument();
+    expect(deleted).toEqual(["gl-2"]);
+  });
+
+  it("shows the server's reason when a GL code cannot be deleted", async () => {
+    const reason = "You cannot delete GL code 4200-KAYAK. It is in use by 1 charge. Deactivate it instead.";
+    useHandlers({ glDeleteRefusal: reason });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await screen.findByText("4200-KAYAK");
+    await user.click(screen.getByRole("button", { name: "Delete 4200-KAYAK" }));
+    await user.click(screen.getByRole("button", { name: "Delete 4200-KAYAK" }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
   });
 
   it("saves a pass-through convenience fee with converted units", async () => {

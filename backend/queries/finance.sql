@@ -24,6 +24,21 @@ RETURNING id, code, description, active, created_at;
 -- name: GetGLCode :one
 SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1;
 
+-- name: GetGLCodeForDelete :one
+-- Locks the entry so a concurrent edit cannot change its code while we decide.
+SELECT id, code FROM gl_codes WHERE id = $1 FOR UPDATE;
+
+-- name: GLCodeUsage :one
+-- What uses a registry entry: permit types and the fee setting point at it by id; a charge
+-- keeps the code TEXT it was billed under, so past charges match by code.
+SELECT
+  (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = sqlc.arg(id)::uuid)::int AS permit_types,
+  (SELECT count(*) FROM finance_settings f WHERE f.convenience_fee_gl_code_id = sqlc.arg(id)::uuid)::int AS fee_settings,
+  (SELECT count(*) FROM charges c WHERE c.gl_code = sqlc.arg(code)::text)::int AS charges;
+
+-- name: DeleteGLCode :execrows
+DELETE FROM gl_codes WHERE id = $1;
+
 -- Finance settings (tenant-scoped, RLS — one row per tenant, upsert like harbor_settings).
 
 -- name: GetFinanceSettings :one

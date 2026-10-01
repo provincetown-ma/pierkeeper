@@ -791,6 +791,21 @@ paths:
         "403": { description: forbidden }
         "404": { description: unknown id }
         "409": { description: code already in use }
+    delete:
+      operationId: deleteGLCode
+      summary: Delete a GL code that nothing uses (admin)
+      description: >
+        Deletes a registry entry only when no permit type, no fee setting and no charge uses
+        it. A code that is in use answers 409 with a message that says what uses it;
+        deactivate it instead. The deletion is written to the admin audit log.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: unknown id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: the code is in use, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/finance-settings:
     get:
       operationId: getFinanceSettings
@@ -2382,12 +2397,15 @@ components:
         expiryDate: { type: string, nullable: true }
     GLCode:
       type: object
-      required: [id, code, description, active]
+      required: [id, code, description, active, permitTypeCount, usedByFee, chargeCount]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
         description: { type: string }
         active: { type: boolean }
+        permitTypeCount: { type: integer, description: the permit types that book to this code }
+        usedByFee: { type: boolean, description: the processing-fee setting books to this code }
+        chargeCount: { type: integer, description: "past charges billed under this code (matched by the code text they keep)" }
     GLCodeInput:
       type: object
       required: [code]

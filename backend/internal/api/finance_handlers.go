@@ -16,7 +16,8 @@ import (
 // ---- service <-> API mapping ----
 
 func glToAPI(g finance.GLCode) GLCode {
-	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active}
+	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active,
+		PermitTypeCount: g.PermitTypeCount, UsedByFee: g.UsedByFee, ChargeCount: g.ChargeCount}
 }
 
 // ListGLCodes returns the municipality's GL-code registry (admin).
@@ -72,6 +73,35 @@ func (s *Server) UpdateGLCode(ctx context.Context, req UpdateGLCodeRequestObject
 		return nil, err
 	}
 	return UpdateGLCode200JSONResponse(glToAPI(g)), nil
+}
+
+// DeleteGLCode deletes a registry entry that nothing uses (admin). An entry in use is
+// refused with a message that says what uses it.
+func (s *Server) DeleteGLCode(ctx context.Context, req DeleteGLCodeRequestObject) (DeleteGLCodeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	var actorID *uuid.UUID
+	var actorEmail string
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		actorEmail = id.Email
+		if id.MembershipID != uuid.Nil {
+			m := id.MembershipID
+			actorID = &m
+		}
+	}
+	err := s.finance.DeleteGLCode(ctx, tid, req.Id, actorID, actorEmail)
+	var inUse *finance.GLCodeInUseError
+	switch {
+	case errors.As(err, &inUse):
+		return DeleteGLCode409JSONResponse{Message: inUse.Message}, nil
+	case errors.Is(err, finance.ErrNotFound):
+		return DeleteGLCode404JSONResponse{Message: "This GL code does not exist. Reload the page."}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeleteGLCode204Response{}, nil
 }
 
 // ---- finance settings ----

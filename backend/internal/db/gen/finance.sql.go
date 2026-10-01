@@ -12,6 +12,45 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteGLCode = `-- name: DeleteGLCode :execrows
+DELETE FROM gl_codes WHERE id = $1
+`
+
+func (q *Queries) DeleteGLCode(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGLCode, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const gLCodeUsage = `-- name: GLCodeUsage :one
+SELECT
+  (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = $1::uuid)::int AS permit_types,
+  (SELECT count(*) FROM finance_settings f WHERE f.convenience_fee_gl_code_id = $1::uuid)::int AS fee_settings,
+  (SELECT count(*) FROM charges c WHERE c.gl_code = $2::text)::int AS charges
+`
+
+type GLCodeUsageParams struct {
+	ID   uuid.UUID `json:"id"`
+	Code string    `json:"code"`
+}
+
+type GLCodeUsageRow struct {
+	PermitTypes int32 `json:"permit_types"`
+	FeeSettings int32 `json:"fee_settings"`
+	Charges     int32 `json:"charges"`
+}
+
+// What uses a registry entry: permit types and the fee setting point at it by id; a charge
+// keeps the code TEXT it was billed under, so past charges match by code.
+func (q *Queries) GLCodeUsage(ctx context.Context, arg GLCodeUsageParams) (GLCodeUsageRow, error) {
+	row := q.db.QueryRow(ctx, gLCodeUsage, arg.ID, arg.Code)
+	var i GLCodeUsageRow
+	err := row.Scan(&i.PermitTypes, &i.FeeSettings, &i.Charges)
+	return i, err
+}
+
 const getFinanceSettings = `-- name: GetFinanceSettings :one
 
 SELECT fs.convenience_fee_mode, fs.convenience_fee_percent_bp, fs.convenience_fee_fixed_cents,
@@ -73,6 +112,23 @@ func (q *Queries) GetGLCode(ctx context.Context, id uuid.UUID) (GetGLCodeRow, er
 		&i.Active,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getGLCodeForDelete = `-- name: GetGLCodeForDelete :one
+SELECT id, code FROM gl_codes WHERE id = $1 FOR UPDATE
+`
+
+type GetGLCodeForDeleteRow struct {
+	ID   uuid.UUID `json:"id"`
+	Code string    `json:"code"`
+}
+
+// Locks the entry so a concurrent edit cannot change its code while we decide.
+func (q *Queries) GetGLCodeForDelete(ctx context.Context, id uuid.UUID) (GetGLCodeForDeleteRow, error) {
+	row := q.db.QueryRow(ctx, getGLCodeForDelete, id)
+	var i GetGLCodeForDeleteRow
+	err := row.Scan(&i.ID, &i.Code)
 	return i, err
 }
 

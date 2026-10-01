@@ -8,11 +8,14 @@ package finance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -83,12 +86,72 @@ func (s *Service) notifyRefunded(ctx context.Context, tenantID, paymentID uuid.U
 	}
 }
 
-// GLCode is one registry entry.
+// GLCode is one registry entry, with what uses it.
 type GLCode struct {
 	ID          uuid.UUID `json:"id"`
 	Code        string    `json:"code"`
 	Description string    `json:"description"`
 	Active      bool      `json:"active"`
+	GLCodeUsage
+}
+
+// GLCodeUsage says what uses a registry entry. Permit types and the fee setting point at
+// it by id; a charge keeps the code text it was billed under, so it counts by code.
+type GLCodeUsage struct {
+	PermitTypeCount int  `json:"permitTypeCount"`
+	UsedByFee       bool `json:"usedByFee"`
+	ChargeCount     int  `json:"chargeCount"`
+}
+
+// InUse is true when anything uses the entry. Only an entry that is not in use can be deleted.
+func (u GLCodeUsage) InUse() bool {
+	return u.PermitTypeCount > 0 || u.UsedByFee || u.ChargeCount > 0
+}
+
+// GLCodeInUseError refuses to delete an entry that something uses (→ 409). Message says what.
+type GLCodeInUseError struct{ Message string }
+
+func (e *GLCodeInUseError) Error() string { return e.Message }
+
+// GLCodeInUseMessage tells the admin why a code cannot be deleted and what to do instead.
+func GLCodeInUseMessage(code string, u GLCodeUsage) string {
+	var uses []string
+	if u.PermitTypeCount > 0 {
+		uses = append(uses, plural(u.PermitTypeCount, "permit type", "permit types"))
+	}
+	if u.UsedByFee {
+		uses = append(uses, "the processing fee setting")
+	}
+	if u.ChargeCount > 0 {
+		uses = append(uses, plural(u.ChargeCount, "charge", "charges"))
+	}
+	list := strings.Join(uses, ", ")
+	if i := strings.LastIndex(list, ", "); i >= 0 {
+		list = list[:i] + " and " + list[i+2:]
+	}
+	return fmt.Sprintf("You cannot delete GL code %s. It is in use by %s. Deactivate it instead.", code, list)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+func glCodeUsage(ctx context.Context, q *gen.Queries, id uuid.UUID, code string) (GLCodeUsage, error) {
+	r, err := q.GLCodeUsage(ctx, gen.GLCodeUsageParams{ID: id, Code: code})
+	if err != nil {
+		return GLCodeUsage{}, err
+	}
+	return GLCodeUsage{PermitTypeCount: int(r.PermitTypes), UsedByFee: r.FeeSettings > 0, ChargeCount: int(r.Charges)}, nil
+}
+
+// withUsage fills in what uses the entry.
+func withUsage(ctx context.Context, q *gen.Queries, g GLCode) (GLCode, error) {
+	u, err := glCodeUsage(ctx, q, g.ID, g.Code)
+	g.GLCodeUsage = u
+	return g, err
 }
 
 // ListGLCodes returns the whole registry, ordered by code.
@@ -100,7 +163,11 @@ func (s *Service) ListGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, err
 			return e
 		}
 		for _, r := range rows {
-			out = append(out, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+			g, e := withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+			if e != nil {
+				return e
+			}
+			out = append(out, g)
 		}
 		return nil
 	})
@@ -121,8 +188,8 @@ func (s *Service) UpsertGLCode(ctx context.Context, tid uuid.UUID, code, descrip
 		if e != nil {
 			return e
 		}
-		out = GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active}
-		return nil
+		out, e = withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+		return e
 	})
 	return out, err
 }
@@ -146,11 +213,51 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 		if e != nil {
 			return e
 		}
-		out = GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active}
-		return nil
+		out, e = withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
+		return e
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return GLCode{}, ErrDuplicateCode
 	}
 	return out, err
+}
+
+// DeleteGLCode deletes an entry that nothing uses, and writes the deletion to the admin
+// audit log. Unknown id → ErrNotFound; in use → *GLCodeInUseError. The permit-type and
+// fee-setting foreign keys are the backstop if one is added between the check and the delete.
+func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUserID *uuid.UUID, actorEmail string) error {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		g, e := q.GetGLCodeForDelete(ctx, id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if e != nil {
+			return e
+		}
+		u, e := glCodeUsage(ctx, q, g.ID, g.Code)
+		if e != nil {
+			return e
+		}
+		if u.InUse() {
+			return &GLCodeInUseError{Message: GLCodeInUseMessage(g.Code, u)}
+		}
+		if _, e := q.DeleteGLCode(ctx, id); e != nil {
+			return e
+		}
+		detail, e := json.Marshal(map[string]string{"glCodeId": g.ID.String(), "code": g.Code})
+		if e != nil {
+			return e
+		}
+		actor := pgtype.UUID{}
+		if actorUserID != nil {
+			actor = pgtype.UUID{Bytes: *actorUserID, Valid: true}
+		}
+		return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+			TenantID: tid, ActorUserID: actor, ActorEmail: actorEmail, Action: "gl_code.delete", Detail: detail,
+		})
+	})
+	if pgerr.IsForeignKeyViolation(err) {
+		return &GLCodeInUseError{Message: "Something started to use this GL code. Reload the page and try again."}
+	}
+	return err
 }
