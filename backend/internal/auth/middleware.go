@@ -66,6 +66,7 @@ func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID)
 				id.TenantID = tenant.ID
 				id.MembershipID = m.ID
 				id.Role = m.Role
+				id.Permissions = m.Permissions
 			}
 			return nil
 		})

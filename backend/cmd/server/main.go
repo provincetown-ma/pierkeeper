@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -127,6 +128,11 @@ func main() {
 
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
+	// Messages to customers: queued by the admin, sent by one background worker. No SMS
+	// sender yet, so the text channel shows as not set up.
+	messagingsvc := messaging.NewService(store, mailer)
+	server.SetMessaging(messagingsvc)
+	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost, cfg.CanonicalHostAliases)
 

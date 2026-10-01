@@ -145,7 +145,7 @@ func (q *Queries) GetIdentityProfileValues(ctx context.Context, id uuid.UUID) ([
 
 const getMembership = `-- name: GetMembership :one
 
-SELECT id, tenant_id, identity_id, email, role, status
+SELECT id, tenant_id, identity_id, email, role, status, permissions
 FROM users WHERE identity_id = $1 AND tenant_id = $2
 `
 
@@ -155,12 +155,13 @@ type GetMembershipParams struct {
 }
 
 type GetMembershipRow struct {
-	ID         uuid.UUID `json:"id"`
-	TenantID   uuid.UUID `json:"tenant_id"`
-	IdentityID uuid.UUID `json:"identity_id"`
-	Email      string    `json:"email"`
-	Role       string    `json:"role"`
-	Status     string    `json:"status"`
+	ID          uuid.UUID `json:"id"`
+	TenantID    uuid.UUID `json:"tenant_id"`
+	IdentityID  uuid.UUID `json:"identity_id"`
+	Email       string    `json:"email"`
+	Role        string    `json:"role"`
+	Status      string    `json:"status"`
+	Permissions []string  `json:"permissions"`
 }
 
 // NOTE: the cross-tenant membership read for the apex chooser does NOT live here — `users` is
@@ -179,6 +180,7 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (G
 		&i.Email,
 		&i.Role,
 		&i.Status,
+		&i.Permissions,
 	)
 	return i, err
 }

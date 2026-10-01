@@ -37,6 +37,7 @@ type Identity struct {
 	TenantID     uuid.UUID // the resolved host's tenant
 	MembershipID uuid.UUID // users.id at this tenant (zero if no membership here)
 	Role         string    // "admin" | "user" | "" (role-less at this host)
+	Permissions  []string  // granted to the admin membership here (see permissions.go)
 }
 
 // IsAdminHere reports a tenant admin at the current host OR a platform super-admin.

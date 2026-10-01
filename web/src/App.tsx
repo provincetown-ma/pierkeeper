@@ -3,7 +3,8 @@ import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
 import { AppLayout } from "./nav/AppLayout";
-import { RequireAdmin, RequireAuth, RequireSuperAdmin } from "./auth/guards";
+import { RequireAdmin, RequireAuth, RequirePermission, RequireSuperAdmin } from "./auth/guards";
+import { PERMISSION_SEND_MESSAGES } from "./auth/permissions";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
 import ChooseMunicipality from "./pages/ChooseMunicipality";
@@ -19,6 +20,10 @@ import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import AdminVessels from "./pages/AdminVessels";
 import AdminAccounting from "./pages/AdminAccounting";
+import AdminMessages from "./messages/AdminMessages";
+import ComposeMessage from "./messages/ComposeMessage";
+import MessageDetail from "./messages/MessageDetail";
+import { Inbox, InboxMessagePage } from "./messages/Inbox";
 import AdminConsole from "./pages/AdminConsole";
 import AdminHarbor from "./pages/AdminHarbor";
 import AdminPermitTypes from "./pages/AdminPermitTypes";
@@ -84,6 +89,46 @@ export default function App() {
               <RequireAdmin>
                 <PersonPage mode="admin" />
               </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/messages"
+            element={
+              <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
+                <AdminMessages />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/messages/new"
+            element={
+              <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
+                <ComposeMessage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/messages/:id"
+            element={
+              <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
+                <MessageDetail />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/account/messages"
+            element={
+              <RequireAuth>
+                <Inbox />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/messages/:id"
+            element={
+              <RequireAuth>
+                <InboxMessagePage />
+              </RequireAuth>
             }
           />
           <Route

@@ -266,12 +266,12 @@ This rule applies to new text. Do not rewrite old text only to change the style.
 20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
     the layout route that frames EVERY page (`App.tsx`). The **resident area** has a white
     top bar (`ResidentBar`): the municipality name (→ the map), **Map · Apply · My permits**,
-    and an account menu (**My profile · My vessels · My insurance · Sign out**). A visitor
+    and an account menu (**My account · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
-    a phone) grouped **Work** (Issue a permit, Permits & applications, Accounting, Users, Vessels) and **Setup** (Harbor
+    a phone) grouped **Work** (Issue a permit, Permits & applications, Messages [only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The two areas look different on purpose,
     so an admin always knows whether they act for themselves or for the municipality. The
@@ -3444,6 +3444,94 @@ takes a `*billing.Service` in `NewService`.
   409 re-pay, void rules, resend, per-charge upgrade settling its invoice, decline-offer
   teardown); web `invoice/InvoicePage.test.tsx` + `AdminInvoices.test.tsx` + the MyApplications
   invoice-link case.
+
+## Permissions (built; migration 0078, `internal/auth/permissions.go`)
+
+The role says a person works for the municipality (`admin`); a **permission** says which
+sensitive things that admin may do. `users.permissions text[]` holds them on the admin
+membership. The catalog is code (`auth.Permissions`); today it has ONE entry,
+**`messages.send`** ("Send messages to customers"). Add a new one there and gate its routes
+with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
+
+- **`Identity.Can(perm)`**: a platform super-admin holds every permission; otherwise only an
+  admin membership that was granted it. `resolveIdentity` loads `permissions` with the
+  membership (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
+  the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), hides a
+  `NavItem` with a `permission` it lacks, and guards pages with `<RequirePermission>`.
+- **A permission spreads only from a holder.** `PUT /admin/users/{id}/permissions
+  {permissions}` (admin) replaces an admin member's set; the actor may add or remove only a
+  permission they hold (else **403** `ErrorResponse`), the target must be an admin (a
+  resident → 400), an unknown key → 400. `GET` returns the catalog with `granted` and
+  `canChange` per entry. Every change writes **`admin_audit_log`** (migration 0078; the
+  tenant's own audit log, RLS forced; `action='member.permissions'`, added/removed in
+  `detail`) — convention #11. Use this table for any new tenant admin audit.
+- **Who holds it:** 0078 granted `messages.send` to every admin that existed. An admin a
+  **super-admin** creates (`POST /admin/users`, usually a municipality's first) gets every
+  permission (`GrantAllPermissions`); an admin a tenant admin creates gets none until a
+  holder grants it.
+- **Web:** the admin person page (`PersonPage`, admin mode) shows a **Permissions** section
+  for an admin member (`people/MemberPermissions.tsx`): one checkbox per permission, saved
+  on change, read-only with a reason when the viewer lacks it.
+
+## Messages to customers (built; migration 0078, `internal/messaging`, `web/src/messages/`)
+
+The harbormaster sends ONE message to a group of customers — a storm warning to every boat
+owner, a reminder to everyone who owes money, a note to one person — by **email**, **in the
+app**, and (later) **text**. Gated by the `messages.send` permission (above).
+
+- **Audience** (`messaging.Audience`, OpenAPI `Audience`): `everyone`, OR filters where
+  **every filter that is set must match**: `permitTypeIds` (none = any type), `holderStatuses`
+  (holds a permit: active/expired/revoked), `applicantStatuses` (has an application in a
+  status; with holderStatuses, either matches), `owesMoney` (an `owed` charge), `hasVessel`
+  (a boat on an application, or a mooring permit), `roles`. **`userIds` are always added**
+  (people picked by hand). A permit type with no status means holders of an ACTIVE permit;
+  an audience with nothing chosen is refused (400, `field: audience`). One SQL query
+  resolves it (`ResolveAudience`, active members of active identities only).
+  `Audience.Summary` says it in words ("Holders of an active Mooring permit · who owe
+  money · plus 2 people picked by hand"), stored on the message.
+- **Endpoints** (all `RequirePermission(messages.send)`): `GET /admin/messages/channels`
+  (each channel + `available`), `POST /admin/messages/preview {audience}` → count, how many
+  have a phone, the first 25 people, the summary; `POST /admin/messages {subject, body,
+  channels, audience}` → **202** + the queued `Broadcast`; `GET /admin/messages` (newest
+  first, with delivery counts); `GET /admin/messages/{id}` (each recipient's delivery per
+  channel, with the email's delivered/opened/bounced from the tracking tables). Refusals are
+  `ErrorResponse` with `field` (subject/body/channels/audience). Limits: subject 200, body
+  10,000, a text 640 (subject + body).
+- **Tables (0078, RLS forced):** `broadcasts` (sender, subject, body, channels, the
+  audience JSON + summary, count) · `broadcast_recipients` (who, with email/name/phone as
+  sent, and `read_at` for in-app) · `broadcast_deliveries` (one per recipient per channel:
+  `pending → sending → sent | failed`, or `skipped` with the reason — no phone, no email;
+  `email_message_id` links the tracked email).
+- **Sending is in the background.** `Send` writes everything in one tenant tx (in-app is
+  `sent` at once — recording it IS the delivery) and pokes the worker. **`messaging.Worker`**
+  (started in `cmd/server/main.go`) claims pending deliveries in batches with `FOR UPDATE
+  SKIP LOCKED` (`ClaimPendingDeliveries`) and sends them one at a time; at start it resets
+  `sending` rows to `pending` (a stopped server can resend one message — a duplicate storm
+  warning beats a missing one), then drains on a poke or a 30 s tick. Email goes through the
+  normal `Mailer` (so `EMAIL_ALLOWLIST` bounds staging), tracked, recorded in
+  `email_messages` as kind `broadcast`; the body is plain text split on blank lines
+  (`messaging.Paragraphs`), with a "Read it in your account" button when it was also sent in
+  the app. Tests do not run the worker: they call `DeliverPending`.
+- **Adding texting:** implement `messaging.SMSSender` (`Send(ctx, to, body)`) for a
+  provider and call `SetSMSSender` in `main.go`. The channel then reports `available`, the
+  composer enables it, recipients with no profile `phone` are `skipped`, and the 640-
+  character limit applies. Nothing else changes. Note: bulk email may need a Postmark
+  broadcast stream and an unsubscribe line if it is used for non-urgent news.
+- **Resident side:** an unread in-app message is an **`announcement`** bell item
+  (`ActionItemsForHolder`, → `/account/messages/{id}`). `GET /me/messages` (their in-app
+  messages, newest first) and `POST /me/messages/{id}/read` (only a message sent to them,
+  else 404). Pages: **`/account/messages`** ("Messages", in the account menu) and
+  **`/account/messages/:id`**, which marks it read and updates the bell.
+- **Web (admin):** `/admin/messages` (list), **`/admin/messages/new`** (compose: 1 Who —
+  `AudienceBuilder`, with a live count from the preview; 2 How — channels, text shown as "Not
+  set up yet"; 3 What — subject + message; then "Send to N people" asks once more in words,
+  because a message cannot be taken back), `/admin/messages/:id` (the record; it reads again
+  every 3 s while deliveries are pending). The admin person page has **Send a message**
+  (`/admin/messages/new?to={id}`).
+- **Tests:** `api/messaging_e2e_test.go` (gating + grant rules + audit, every filter, AND
+  combination, by hand, sms refused, send → deliver → tracked email, the bell, read, 404 for
+  another person), `messaging/audience_test.go`, `db/migrate_broadcasts_test.go`, web
+  `messages/Messages.test.tsx` + `messageText.test.ts`.
 
 ## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
 

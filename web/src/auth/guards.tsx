@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation, type Location } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import { can } from "./permissions";
 
 function Loading() {
   return <div className="grid place-items-center py-24 text-slate-400">Loading…</div>;
@@ -29,6 +30,16 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   if (!me) return loginRedirect(location);
   // Unified identity: a tenant admin at this host, OR a platform super-admin (any host).
   if (me.role !== "admin" && !me.isPlatformAdmin) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+// RequirePermission lets in only an admin who holds `permission` here (the server checks too).
+export function RequirePermission({ permission, children }: { permission: string; children: ReactNode }) {
+  const { me, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <Loading />;
+  if (!me) return loginRedirect(location);
+  if (!can(me, permission)) return <Navigate to="/admin/permits?tab=queue" replace />;
   return <>{children}</>;
 }
 

@@ -27,7 +27,9 @@ func meFrom(id *auth.Identity) Me {
 	if id.IsTenantMember() {
 		realm = "tenant"
 	}
+	perms := id.EffectivePermissions()
 	return Me{
+		Permissions:     &perms,
 		Id:              who,
 		Email:           id.Email,
 		Role:            id.Role,

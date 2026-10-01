@@ -23,6 +23,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -44,6 +45,7 @@ type mapEnv struct {
 	mail       *captureMailer
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
+	messaging  *messaging.Service    // the messages e2e sends deliveries itself
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -128,6 +130,9 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
 	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")
+	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
+	messagingsvc := messaging.NewService(store, mail)
+	srv.SetMessaging(messagingsvc)
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)
@@ -148,7 +153,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

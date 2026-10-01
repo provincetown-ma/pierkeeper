@@ -78,6 +78,7 @@ sql:
       - "migrations/0075_stripe_accounts_bank_method.up.sql"
       - "migrations/0076_application_message_reads.up.sql"
       - "migrations/0077_email_messages_invoice.up.sql"
+      - "migrations/0078_messages.up.sql"
     queries: "queries"
     gen:
       go:

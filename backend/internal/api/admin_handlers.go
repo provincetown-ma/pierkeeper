@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -84,6 +85,13 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	}
 	if err != nil {
 		return nil, err
+	}
+	// A super-admin creates a municipality's admin (usually its first): that admin gets every
+	// permission, so they can do everything and pass each permission on.
+	if id.IsPlatformAdmin {
+		if err := s.auth.GrantAllPermissions(ctx, tid, id, created.ID); err != nil {
+			slog.Error("api: grant permissions to new admin", "tenant", tid, "member", created.ID, "err", err)
+		}
 	}
 	return CreateAdmin200JSONResponse(AdminUser{
 		Id: created.ID, Email: created.Email, Role: created.Role, Status: created.Status,

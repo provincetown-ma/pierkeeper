@@ -37,6 +37,7 @@ const (
 	ActionReview        = "review"         // an application awaiting the harbormaster's decision
 	ActionAssignNumber  = "assign_number"  // an active permit with no number
 	ActionPaymentFailed = "payment_failed" // a bank payment the bank returned
+	ActionAnnouncement  = "announcement"   // an unread message the municipality sent to customers
 )
 
 // renewalLeadDays is how early a renewal item appears before the term ends.
@@ -118,6 +119,20 @@ func (s *Service) ActionItemsForHolder(ctx context.Context, tenantID, userID uui
 				})
 				break
 			}
+		}
+
+		broadcasts, e := q.ListMyBroadcasts(ctx, userID)
+		if e != nil {
+			return e
+		}
+		for _, b := range broadcasts {
+			if b.ReadAt.Valid {
+				continue
+			}
+			out = append(out, ActionItem{
+				Kind: ActionAnnouncement, Title: b.Subject, Detail: "Message from the harbormaster",
+				Href: "/account/messages/" + b.ID.String(), At: b.CreatedAt.Time,
+			})
 		}
 
 		soon := today.AddDate(0, 0, renewalLeadDays)

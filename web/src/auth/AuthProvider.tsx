@@ -18,6 +18,7 @@ export type Me = {
   displayName?: string | null;
   emailVerified: boolean;
   isPlatformAdmin: boolean; // global super-admin capability
+  permissions?: string[]; // held at this host, e.g. messages.send (see auth/permissions.ts)
 };
 
 export type Membership = {

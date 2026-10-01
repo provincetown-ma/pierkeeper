@@ -40,7 +40,7 @@ UPDATE identities SET profile_values = $2 WHERE id = $1;
 -- name: GetMembership :one
 -- The membership (if any) for an identity at a tenant. Filters on tenant_id too so it is
 -- correct whether or not it runs inside WithTenantTx.
-SELECT id, tenant_id, identity_id, email, role, status
+SELECT id, tenant_id, identity_id, email, role, status, permissions
 FROM users WHERE identity_id = $1 AND tenant_id = $2;
 
 -- name: ListKnownMunicipalities :many

@@ -1861,6 +1861,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/messages/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways a message can be sent, and whether each can be used now (permission messages.send) */
+        get: operations["listMessageChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/messages/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Who an audience reaches, before sending (permission messages.send) */
+        post: operations["previewMessageAudience"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages sent to customers, newest first (permission messages.send) */
+        get: operations["listBroadcasts"];
+        put?: never;
+        /** Send a message to an audience by email, in the app and/or text (permission messages.send) */
+        post: operations["sendBroadcast"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One sent message with every recipient's delivery (permission messages.send) */
+        get: operations["getBroadcast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A member's permissions, with the catalog and which ones the viewer may change (admin) */
+        get: operations["getMemberPermissions"];
+        /** Replace an admin member's permissions; you may only grant or remove a permission you hold (admin) */
+        put: operations["setMemberPermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages the municipality sent to me in the app, newest first */
+        get: operations["listMyMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/messages/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a message read (only one sent to me) */
+        post: operations["markMyMessageRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/action-items": {
         parameters: {
             query?: never;
@@ -2333,6 +2454,8 @@ export interface components {
             emailVerified: boolean;
             /** @description global super-admin capability */
             isPlatformAdmin: boolean;
+            /** @description the permissions held at this host (a super-admin holds all), e.g. messages.send */
+            permissions?: string[];
         };
         Membership: {
             /** Format: uuid */
@@ -3428,7 +3551,7 @@ export interface components {
         /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
         ActionItem: {
             /** @enum {string} */
-            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed";
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement";
             /** @description one plain sentence: what to do */
             title: string;
             /** @description which record */
@@ -3720,6 +3843,126 @@ export interface components {
             sendEmail: boolean;
             /** @description a note above the invoice in the email */
             note?: string;
+        };
+        MessageChannel: {
+            /** @enum {string} */
+            key: "email" | "in_app" | "sms";
+            label: string;
+            /** @description false = not set up yet (texts until a provider is configured) */
+            available: boolean;
+            description: string;
+        };
+        /** @description Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit. */
+        Audience: {
+            everyone?: boolean;
+            /** @description narrows the permit filters to these types (empty = any type) */
+            permitTypeIds?: string[];
+            /** @description holds a permit with one of these statuses */
+            holderStatuses?: ("active" | "expired" | "revoked")[];
+            /** @description has an application with one of these statuses; with holderStatuses, either matches */
+            applicantStatuses?: ("submitted" | "under_review" | "awaiting_applicant" | "approved" | "proposed" | "waitlisted" | "offered" | "granted" | "rejected" | "withdrawn")[];
+            owesMoney?: boolean;
+            /** @description a boat is on record at this harbor */
+            hasVessel?: boolean;
+            roles?: ("admin" | "user")[];
+            /** @description people picked by hand */
+            userIds?: string[];
+        };
+        AudienceRequest: {
+            audience: components["schemas"]["Audience"];
+        };
+        AudienceRecipient: {
+            /** Format: uuid */
+            userId: string;
+            email: string;
+            name: string;
+            hasPhone: boolean;
+        };
+        AudiencePreview: {
+            count: number;
+            /** @description how many have a phone number (for texts) */
+            withPhone: number;
+            /** @description the first 25, by name */
+            sample: components["schemas"]["AudienceRecipient"][];
+            /** @description who it reaches, in plain words */
+            summary: string;
+        };
+        BroadcastRequest: {
+            subject: string;
+            /** @description plain text; a blank line starts a new paragraph */
+            body: string;
+            channels: ("email" | "in_app" | "sms")[];
+            audience: components["schemas"]["Audience"];
+        };
+        Broadcast: {
+            /** Format: uuid */
+            id: string;
+            senderEmail: string;
+            subject: string;
+            body: string;
+            channels: string[];
+            audienceSummary: string;
+            recipientCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description deliveries not sent yet */
+            pending: number;
+            sent: number;
+            failed: number;
+            /** @description the channel could not reach the person (no phone, no email) */
+            skipped: number;
+        };
+        BroadcastDelivery: {
+            channel: string;
+            /** @enum {string} */
+            status: "pending" | "sending" | "sent" | "failed" | "skipped";
+            detail: string;
+            /** Format: date-time */
+            at?: string | null;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            /** Format: date-time */
+            openedAt?: string | null;
+            /** Format: date-time */
+            bouncedAt?: string | null;
+        };
+        BroadcastRecipient: {
+            /** Format: uuid */
+            userId: string;
+            email: string;
+            name: string;
+            /**
+             * Format: date-time
+             * @description in the app: when they read it
+             */
+            readAt?: string | null;
+            deliveries: components["schemas"]["BroadcastDelivery"][];
+        };
+        BroadcastDetail: components["schemas"]["Broadcast"] & {
+            audience: components["schemas"]["Audience"];
+            recipients: components["schemas"]["BroadcastRecipient"][];
+        };
+        InboxMessage: {
+            /** Format: uuid */
+            id: string;
+            subject: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            readAt?: string | null;
+        };
+        PermissionInfo: {
+            key: string;
+            label: string;
+            description: string;
+            granted: boolean;
+            /** @description the viewer holds it, and the member is an admin */
+            canChange: boolean;
+        };
+        MemberPermissions: {
+            role: string;
+            permissions: components["schemas"]["PermissionInfo"][];
         };
         ReportLine: {
             /** Format: uuid */
@@ -9496,6 +9739,375 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMessageChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageChannel"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewMessageAudience: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudienceRequest"];
+            };
+        };
+        responses: {
+            /** @description preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiencePreview"];
+                };
+            };
+            /** @description bad audience */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listBroadcasts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Broadcast"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendBroadcast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BroadcastRequest"];
+            };
+        };
+        responses: {
+            /** @description queued; deliveries are sent in the background */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Broadcast"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getBroadcast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BroadcastDetail"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMemberPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description permissions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPermissions"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setMemberPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    permissions: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description permissions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPermissions"];
+                };
+            };
+            /** @description unknown permission or not an admin */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description you do not hold that permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMyMessages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxMessage"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    markMyMessageRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

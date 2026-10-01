@@ -22,6 +22,8 @@ import { VesselCard } from "./VesselCard";
 import { InsuranceCard } from "./InsuranceSummary";
 import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
 import { Tabs } from "../ui/Tabs";
+import { can, PERMISSION_SEND_MESSAGES } from "../auth/permissions";
+import { MemberPermissionsSection } from "./MemberPermissions";
 import { invoiceInDates, invoiceInTab, recordInYear, recordTabs, yearRange, type InvoiceTab, type RecordTab } from "../lib/personFilters";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -209,6 +211,11 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                 <Link to={`/admin/issue?customer=${a.id}`} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
                   Issue a permit
                 </Link>
+                {can(me, PERMISSION_SEND_MESSAGES) && (
+                  <Link to={`/admin/messages/new?to=${a.id}`} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    Send a message
+                  </Link>
+                )}
                 <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
                   Deactivate
                 </Button>
@@ -360,6 +367,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         </div>
 
         <div className="space-y-6">
+          {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
           <PersonSection
             title="Profile"
             action={

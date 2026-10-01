@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
+import { can } from "../auth/permissions";
 import { ADMIN_GROUPS, PLATFORM_GROUP, isActive, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
@@ -62,7 +63,8 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const openCount = useOpenCount(isTenantAdmin);
 
   // The municipality's pages need a municipality; the apex has only the platform pages.
-  const groups = [...(tenant ? ADMIN_GROUPS : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])];
+  const groups = [...(tenant ? ADMIN_GROUPS : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
+    .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   const item = (l: NavItem) => {
     const active = isActive(l, pathname);

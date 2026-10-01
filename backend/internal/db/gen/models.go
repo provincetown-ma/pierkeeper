@@ -9,6 +9,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AdminAuditLog struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	ActorUserID  pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail   string             `json:"actor_email"`
+	Action       string             `json:"action"`
+	TargetUserID pgtype.UUID        `json:"target_user_id"`
+	Detail       []byte             `json:"detail"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type ApplicationMessage struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`
@@ -34,6 +45,45 @@ type AuthHandoffToken struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	UsedAt     pgtype.Timestamptz `json:"used_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Broadcast struct {
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	SenderUserID    pgtype.UUID        `json:"sender_user_id"`
+	SenderEmail     string             `json:"sender_email"`
+	Subject         string             `json:"subject"`
+	Body            string             `json:"body"`
+	Channels        []string           `json:"channels"`
+	Audience        []byte             `json:"audience"`
+	AudienceSummary string             `json:"audience_summary"`
+	RecipientCount  int32              `json:"recipient_count"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type BroadcastDelivery struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	BroadcastID    uuid.UUID          `json:"broadcast_id"`
+	RecipientID    uuid.UUID          `json:"recipient_id"`
+	Channel        string             `json:"channel"`
+	Status         string             `json:"status"`
+	Detail         string             `json:"detail"`
+	EmailMessageID pgtype.UUID        `json:"email_message_id"`
+	AttemptedAt    pgtype.Timestamptz `json:"attempted_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type BroadcastRecipient struct {
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	BroadcastID uuid.UUID          `json:"broadcast_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	Email       string             `json:"email"`
+	Name        string             `json:"name"`
+	Phone       string             `json:"phone"`
+	ReadAt      pgtype.Timestamptz `json:"read_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type Charge struct {
@@ -510,13 +560,14 @@ type TenantStripeAccountCreationIntent struct {
 }
 
 type User struct {
-	ID         uuid.UUID          `json:"id"`
-	TenantID   uuid.UUID          `json:"tenant_id"`
-	Email      string             `json:"email"`
-	Role       string             `json:"role"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Status     string             `json:"status"`
-	IdentityID uuid.UUID          `json:"identity_id"`
+	ID          uuid.UUID          `json:"id"`
+	TenantID    uuid.UUID          `json:"tenant_id"`
+	Email       string             `json:"email"`
+	Role        string             `json:"role"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	Status      string             `json:"status"`
+	IdentityID  uuid.UUID          `json:"identity_id"`
+	Permissions []string           `json:"permissions"`
 }
 
 type Vessel struct {

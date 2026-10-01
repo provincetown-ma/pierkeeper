@@ -21,6 +21,7 @@ import (
 
 // Defines values for ActionItemKind.
 const (
+	ActionItemKindAnnouncement  ActionItemKind = "announcement"
 	ActionItemKindAssignNumber  ActionItemKind = "assign_number"
 	ActionItemKindInfoRequested ActionItemKind = "info_requested"
 	ActionItemKindMessage       ActionItemKind = "message"
@@ -36,6 +37,8 @@ const (
 // Valid indicates whether the value is a known member of the ActionItemKind enum.
 func (e ActionItemKind) Valid() bool {
 	switch e {
+	case ActionItemKindAnnouncement:
+		return true
 	case ActionItemKindAssignNumber:
 		return true
 	case ActionItemKindInfoRequested:
@@ -229,6 +232,135 @@ func (e ApplyPermitTypeWaitlistMode) Valid() bool {
 	case ApplyPermitTypeWaitlistModeNone:
 		return true
 	case ApplyPermitTypeWaitlistModeWhenFull:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AudienceApplicantStatuses.
+const (
+	Approved          AudienceApplicantStatuses = "approved"
+	AwaitingApplicant AudienceApplicantStatuses = "awaiting_applicant"
+	Granted           AudienceApplicantStatuses = "granted"
+	Offered           AudienceApplicantStatuses = "offered"
+	Proposed          AudienceApplicantStatuses = "proposed"
+	Rejected          AudienceApplicantStatuses = "rejected"
+	Submitted         AudienceApplicantStatuses = "submitted"
+	UnderReview       AudienceApplicantStatuses = "under_review"
+	Waitlisted        AudienceApplicantStatuses = "waitlisted"
+	Withdrawn         AudienceApplicantStatuses = "withdrawn"
+)
+
+// Valid indicates whether the value is a known member of the AudienceApplicantStatuses enum.
+func (e AudienceApplicantStatuses) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case AwaitingApplicant:
+		return true
+	case Granted:
+		return true
+	case Offered:
+		return true
+	case Proposed:
+		return true
+	case Rejected:
+		return true
+	case Submitted:
+		return true
+	case UnderReview:
+		return true
+	case Waitlisted:
+		return true
+	case Withdrawn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AudienceHolderStatuses.
+const (
+	AudienceHolderStatusesActive  AudienceHolderStatuses = "active"
+	AudienceHolderStatusesExpired AudienceHolderStatuses = "expired"
+	AudienceHolderStatusesRevoked AudienceHolderStatuses = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the AudienceHolderStatuses enum.
+func (e AudienceHolderStatuses) Valid() bool {
+	switch e {
+	case AudienceHolderStatusesActive:
+		return true
+	case AudienceHolderStatusesExpired:
+		return true
+	case AudienceHolderStatusesRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AudienceRoles.
+const (
+	AudienceRolesAdmin AudienceRoles = "admin"
+	AudienceRolesUser  AudienceRoles = "user"
+)
+
+// Valid indicates whether the value is a known member of the AudienceRoles enum.
+func (e AudienceRoles) Valid() bool {
+	switch e {
+	case AudienceRolesAdmin:
+		return true
+	case AudienceRolesUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BroadcastDeliveryStatus.
+const (
+	BroadcastDeliveryStatusFailed  BroadcastDeliveryStatus = "failed"
+	BroadcastDeliveryStatusPending BroadcastDeliveryStatus = "pending"
+	BroadcastDeliveryStatusSending BroadcastDeliveryStatus = "sending"
+	BroadcastDeliveryStatusSent    BroadcastDeliveryStatus = "sent"
+	BroadcastDeliveryStatusSkipped BroadcastDeliveryStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the BroadcastDeliveryStatus enum.
+func (e BroadcastDeliveryStatus) Valid() bool {
+	switch e {
+	case BroadcastDeliveryStatusFailed:
+		return true
+	case BroadcastDeliveryStatusPending:
+		return true
+	case BroadcastDeliveryStatusSending:
+		return true
+	case BroadcastDeliveryStatusSent:
+		return true
+	case BroadcastDeliveryStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BroadcastRequestChannels.
+const (
+	BroadcastRequestChannelsEmail BroadcastRequestChannels = "email"
+	BroadcastRequestChannelsInApp BroadcastRequestChannels = "in_app"
+	BroadcastRequestChannelsSms   BroadcastRequestChannels = "sms"
+)
+
+// Valid indicates whether the value is a known member of the BroadcastRequestChannels enum.
+func (e BroadcastRequestChannels) Valid() bool {
+	switch e {
+	case BroadcastRequestChannelsEmail:
+		return true
+	case BroadcastRequestChannelsInApp:
+		return true
+	case BroadcastRequestChannelsSms:
 		return true
 	default:
 		return false
@@ -700,6 +832,27 @@ func (e MapSettingsDepthUnit) Valid() bool {
 	case MapSettingsDepthUnitFt:
 		return true
 	case MapSettingsDepthUnitM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageChannelKey.
+const (
+	MessageChannelKeyEmail MessageChannelKey = "email"
+	MessageChannelKeyInApp MessageChannelKey = "in_app"
+	MessageChannelKeySms   MessageChannelKey = "sms"
+)
+
+// Valid indicates whether the value is a known member of the MessageChannelKey enum.
+func (e MessageChannelKey) Valid() bool {
+	switch e {
+	case MessageChannelKeyEmail:
+		return true
+	case MessageChannelKeyInApp:
+		return true
+	case MessageChannelKeySms:
 		return true
 	default:
 		return false
@@ -1560,19 +1713,19 @@ func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
 
 // Defines values for ListAdminsParamsRole.
 const (
-	Admin ListAdminsParamsRole = "admin"
-	All   ListAdminsParamsRole = "all"
-	User  ListAdminsParamsRole = "user"
+	ListAdminsParamsRoleAdmin ListAdminsParamsRole = "admin"
+	ListAdminsParamsRoleAll   ListAdminsParamsRole = "all"
+	ListAdminsParamsRoleUser  ListAdminsParamsRole = "user"
 )
 
 // Valid indicates whether the value is a known member of the ListAdminsParamsRole enum.
 func (e ListAdminsParamsRole) Valid() bool {
 	switch e {
-	case Admin:
+	case ListAdminsParamsRoleAdmin:
 		return true
-	case All:
+	case ListAdminsParamsRoleAll:
 		return true
-	case User:
+	case ListAdminsParamsRoleUser:
 		return true
 	default:
 		return false
@@ -1959,6 +2112,146 @@ type AssignRequest struct {
 	// Point GeoJSON Point — the harbor master's final/moved location (omit to keep the requested point)
 	Point *map[string]interface{} `json:"point,omitempty"`
 }
+
+// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+type Audience struct {
+	// ApplicantStatuses has an application with one of these statuses; with holderStatuses, either matches
+	ApplicantStatuses *[]AudienceApplicantStatuses `json:"applicantStatuses,omitempty"`
+	Everyone          *bool                        `json:"everyone,omitempty"`
+
+	// HasVessel a boat is on record at this harbor
+	HasVessel *bool `json:"hasVessel,omitempty"`
+
+	// HolderStatuses holds a permit with one of these statuses
+	HolderStatuses *[]AudienceHolderStatuses `json:"holderStatuses,omitempty"`
+	OwesMoney      *bool                     `json:"owesMoney,omitempty"`
+
+	// PermitTypeIds narrows the permit filters to these types (empty = any type)
+	PermitTypeIds *[]openapi_types.UUID `json:"permitTypeIds,omitempty"`
+	Roles         *[]AudienceRoles      `json:"roles,omitempty"`
+
+	// UserIds people picked by hand
+	UserIds *[]openapi_types.UUID `json:"userIds,omitempty"`
+}
+
+// AudienceApplicantStatuses defines model for Audience.ApplicantStatuses.
+type AudienceApplicantStatuses string
+
+// AudienceHolderStatuses defines model for Audience.HolderStatuses.
+type AudienceHolderStatuses string
+
+// AudienceRoles defines model for Audience.Roles.
+type AudienceRoles string
+
+// AudiencePreview defines model for AudiencePreview.
+type AudiencePreview struct {
+	Count int `json:"count"`
+
+	// Sample the first 25, by name
+	Sample []AudienceRecipient `json:"sample"`
+
+	// Summary who it reaches, in plain words
+	Summary string `json:"summary"`
+
+	// WithPhone how many have a phone number (for texts)
+	WithPhone int `json:"withPhone"`
+}
+
+// AudienceRecipient defines model for AudienceRecipient.
+type AudienceRecipient struct {
+	Email    string             `json:"email"`
+	HasPhone bool               `json:"hasPhone"`
+	Name     string             `json:"name"`
+	UserId   openapi_types.UUID `json:"userId"`
+}
+
+// AudienceRequest defines model for AudienceRequest.
+type AudienceRequest struct {
+	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	Audience Audience `json:"audience"`
+}
+
+// Broadcast defines model for Broadcast.
+type Broadcast struct {
+	AudienceSummary string             `json:"audienceSummary"`
+	Body            string             `json:"body"`
+	Channels        []string           `json:"channels"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	Failed          int                `json:"failed"`
+	Id              openapi_types.UUID `json:"id"`
+
+	// Pending deliveries not sent yet
+	Pending        int    `json:"pending"`
+	RecipientCount int    `json:"recipientCount"`
+	SenderEmail    string `json:"senderEmail"`
+	Sent           int    `json:"sent"`
+
+	// Skipped the channel could not reach the person (no phone, no email)
+	Skipped int    `json:"skipped"`
+	Subject string `json:"subject"`
+}
+
+// BroadcastDelivery defines model for BroadcastDelivery.
+type BroadcastDelivery struct {
+	At          *time.Time              `json:"at,omitempty"`
+	BouncedAt   *time.Time              `json:"bouncedAt,omitempty"`
+	Channel     string                  `json:"channel"`
+	DeliveredAt *time.Time              `json:"deliveredAt,omitempty"`
+	Detail      string                  `json:"detail"`
+	OpenedAt    *time.Time              `json:"openedAt,omitempty"`
+	Status      BroadcastDeliveryStatus `json:"status"`
+}
+
+// BroadcastDeliveryStatus defines model for BroadcastDelivery.Status.
+type BroadcastDeliveryStatus string
+
+// BroadcastDetail defines model for BroadcastDetail.
+type BroadcastDetail struct {
+	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	Audience        Audience           `json:"audience"`
+	AudienceSummary string             `json:"audienceSummary"`
+	Body            string             `json:"body"`
+	Channels        []string           `json:"channels"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	Failed          int                `json:"failed"`
+	Id              openapi_types.UUID `json:"id"`
+
+	// Pending deliveries not sent yet
+	Pending        int                  `json:"pending"`
+	RecipientCount int                  `json:"recipientCount"`
+	Recipients     []BroadcastRecipient `json:"recipients"`
+	SenderEmail    string               `json:"senderEmail"`
+	Sent           int                  `json:"sent"`
+
+	// Skipped the channel could not reach the person (no phone, no email)
+	Skipped int    `json:"skipped"`
+	Subject string `json:"subject"`
+}
+
+// BroadcastRecipient defines model for BroadcastRecipient.
+type BroadcastRecipient struct {
+	Deliveries []BroadcastDelivery `json:"deliveries"`
+	Email      string              `json:"email"`
+	Name       string              `json:"name"`
+
+	// ReadAt in the app: when they read it
+	ReadAt *time.Time         `json:"readAt,omitempty"`
+	UserId openapi_types.UUID `json:"userId"`
+}
+
+// BroadcastRequest defines model for BroadcastRequest.
+type BroadcastRequest struct {
+	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	Audience Audience `json:"audience"`
+
+	// Body plain text; a blank line starts a new paragraph
+	Body     string                     `json:"body"`
+	Channels []BroadcastRequestChannels `json:"channels"`
+	Subject  string                     `json:"subject"`
+}
+
+// BroadcastRequestChannels defines model for BroadcastRequest.Channels.
+type BroadcastRequestChannels string
 
 // BuiltInVesselField defines model for BuiltInVesselField.
 type BuiltInVesselField struct {
@@ -2383,6 +2676,15 @@ type HolderOwed struct {
 	OwedCents    int                `json:"owedCents"`
 }
 
+// InboxMessage defines model for InboxMessage.
+type InboxMessage struct {
+	Body      string             `json:"body"`
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+	ReadAt    *time.Time         `json:"readAt,omitempty"`
+	Subject   string             `json:"subject"`
+}
+
 // IngestJob An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress.
 type IngestJob struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -2710,11 +3012,20 @@ type Me struct {
 	// IsPlatformAdmin global super-admin capability
 	IsPlatformAdmin bool `json:"isPlatformAdmin"`
 
+	// Permissions the permissions held at this host (a super-admin holds all), e.g. messages.send
+	Permissions *[]string `json:"permissions,omitempty"`
+
 	// Realm tenant | platform (derived: tenant when a membership is resolved here)
 	Realm string `json:"realm"`
 
 	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
+}
+
+// MemberPermissions defines model for MemberPermissions.
+type MemberPermissions struct {
+	Permissions []PermissionInfo `json:"permissions"`
+	Role        string           `json:"role"`
 }
 
 // Membership defines model for Membership.
@@ -2738,6 +3049,18 @@ type MembershipList struct {
 	IsPlatformAdmin bool         `json:"isPlatformAdmin"`
 	Municipalities  []Membership `json:"municipalities"`
 }
+
+// MessageChannel defines model for MessageChannel.
+type MessageChannel struct {
+	// Available false = not set up yet (texts until a provider is configured)
+	Available   bool              `json:"available"`
+	Description string            `json:"description"`
+	Key         MessageChannelKey `json:"key"`
+	Label       string            `json:"label"`
+}
+
+// MessageChannelKey defines model for MessageChannel.Key.
+type MessageChannelKey string
 
 // MessageRequest defines model for MessageRequest.
 type MessageRequest struct {
@@ -2886,6 +3209,16 @@ type PaymentOptionSettles string
 // PendingCount defines model for PendingCount.
 type PendingCount struct {
 	Count int `json:"count"`
+}
+
+// PermissionInfo defines model for PermissionInfo.
+type PermissionInfo struct {
+	// CanChange the viewer holds it, and the member is an admin
+	CanChange   bool   `json:"canChange"`
+	Description string `json:"description"`
+	Granted     bool   `json:"granted"`
+	Key         string `json:"key"`
+	Label       string `json:"label"`
 }
 
 // Permit defines model for Permit.
@@ -3843,6 +4176,11 @@ type ListAdminsParams struct {
 // ListAdminsParamsRole defines parameters for ListAdmins.
 type ListAdminsParamsRole string
 
+// SetMemberPermissionsJSONBody defines parameters for SetMemberPermissions.
+type SetMemberPermissionsJSONBody struct {
+	Permissions []string `json:"permissions"`
+}
+
 // SaveAdminUserProfileJSONBody defines parameters for SaveAdminUserProfile.
 type SaveAdminUserProfileJSONBody struct {
 	Values map[string]interface{} `json:"values"`
@@ -3964,6 +4302,12 @@ type RecordInvoicePaymentJSONRequestBody RecordInvoicePaymentJSONBody
 // ResendInvoiceJSONRequestBody defines body for ResendInvoice for application/json ContentType.
 type ResendInvoiceJSONRequestBody = SendInvoiceRequest
 
+// SendBroadcastJSONRequestBody defines body for SendBroadcast for application/json ContentType.
+type SendBroadcastJSONRequestBody = BroadcastRequest
+
+// PreviewMessageAudienceJSONRequestBody defines body for PreviewMessageAudience for application/json ContentType.
+type PreviewMessageAudienceJSONRequestBody = AudienceRequest
+
 // CreateMooringFieldJSONRequestBody defines body for CreateMooringField for application/json ContentType.
 type CreateMooringFieldJSONRequestBody = AreaInput
 
@@ -4026,6 +4370,9 @@ type SetTenantLocationJSONRequestBody = Location
 
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
+
+// SetMemberPermissionsJSONRequestBody defines body for SetMemberPermissions for application/json ContentType.
+type SetMemberPermissionsJSONRequestBody SetMemberPermissionsJSONBody
 
 // SaveAdminUserProfileJSONRequestBody defines body for SaveAdminUserProfile for application/json ContentType.
 type SaveAdminUserProfileJSONRequestBody SaveAdminUserProfileJSONBody
@@ -4221,6 +4568,21 @@ type ServerInterface interface {
 	// Void an invoice's owed lines (admin; paid lines block — refund instead)
 	// (POST /admin/invoices/{id}/void)
 	VoidInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Messages sent to customers, newest first (permission messages.send)
+	// (GET /admin/messages)
+	ListBroadcasts(w http.ResponseWriter, r *http.Request)
+	// Send a message to an audience by email, in the app and/or text (permission messages.send)
+	// (POST /admin/messages)
+	SendBroadcast(w http.ResponseWriter, r *http.Request)
+	// The ways a message can be sent, and whether each can be used now (permission messages.send)
+	// (GET /admin/messages/channels)
+	ListMessageChannels(w http.ResponseWriter, r *http.Request)
+	// Who an audience reaches, before sending (permission messages.send)
+	// (POST /admin/messages/preview)
+	PreviewMessageAudience(w http.ResponseWriter, r *http.Request)
+	// One sent message with every recipient's delivery (permission messages.send)
+	// (GET /admin/messages/{id})
+	GetBroadcast(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(w http.ResponseWriter, r *http.Request)
@@ -4371,6 +4733,12 @@ type ServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// A member's permissions, with the catalog and which ones the viewer may change (admin)
+	// (GET /admin/users/{id}/permissions)
+	GetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+	// (PUT /admin/users/{id}/permissions)
+	SetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// One user's applicant profile (schema + values) (admin)
 	// (GET /admin/users/{id}/profile)
 	GetAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -4530,6 +4898,12 @@ type ServerInterface interface {
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(w http.ResponseWriter, r *http.Request)
+	// Messages the municipality sent to me in the app, newest first
+	// (GET /me/messages)
+	ListMyMessages(w http.ResponseWriter, r *http.Request)
+	// Mark a message read (only one sent to me)
+	// (POST /me/messages/{id}/read)
+	MarkMyMessageRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(w http.ResponseWriter, r *http.Request)
@@ -4834,6 +5208,36 @@ func (_ Unimplemented) VoidInvoice(w http.ResponseWriter, r *http.Request, id op
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Messages sent to customers, newest first (permission messages.send)
+// (GET /admin/messages)
+func (_ Unimplemented) ListBroadcasts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Send a message to an audience by email, in the app and/or text (permission messages.send)
+// (POST /admin/messages)
+func (_ Unimplemented) SendBroadcast(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The ways a message can be sent, and whether each can be used now (permission messages.send)
+// (GET /admin/messages/channels)
+func (_ Unimplemented) ListMessageChannels(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Who an audience reaches, before sending (permission messages.send)
+// (POST /admin/messages/preview)
+func (_ Unimplemented) PreviewMessageAudience(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// One sent message with every recipient's delivery (permission messages.send)
+// (GET /admin/messages/{id})
+func (_ Unimplemented) GetBroadcast(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (GET /admin/mooring-fields)
 func (_ Unimplemented) ListMooringFields(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -5116,6 +5520,18 @@ func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, i
 // One user's insurance policies (admin)
 // (GET /admin/users/{id}/insurance)
 func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A member's permissions, with the catalog and which ones the viewer may change (admin)
+// (GET /admin/users/{id}/permissions)
+func (_ Unimplemented) GetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+// (PUT /admin/users/{id}/permissions)
+func (_ Unimplemented) SetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5427,6 +5843,18 @@ func (_ Unimplemented) GetSonarTile(w http.ResponseWriter, r *http.Request, z in
 // What the signed-in person must act on at this municipality (the personal notification bell)
 // (GET /me/action-items)
 func (_ Unimplemented) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Messages the municipality sent to me in the app, newest first
+// (GET /me/messages)
+func (_ Unimplemented) ListMyMessages(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Mark a message read (only one sent to me)
+// (POST /me/messages/{id}/read)
+func (_ Unimplemented) MarkMyMessageRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6465,6 +6893,88 @@ func (siw *ServerInterfaceWrapper) VoidInvoice(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.VoidInvoice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBroadcasts operation middleware
+func (siw *ServerInterfaceWrapper) ListBroadcasts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBroadcasts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendBroadcast operation middleware
+func (siw *ServerInterfaceWrapper) SendBroadcast(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendBroadcast(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMessageChannels operation middleware
+func (siw *ServerInterfaceWrapper) ListMessageChannels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMessageChannels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewMessageAudience operation middleware
+func (siw *ServerInterfaceWrapper) PreviewMessageAudience(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewMessageAudience(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBroadcast operation middleware
+func (siw *ServerInterfaceWrapper) GetBroadcast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBroadcast(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7590,6 +8100,58 @@ func (siw *ServerInterfaceWrapper) GetAdminUserInsurance(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAdminUserInsurance(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMemberPermissions operation middleware
+func (siw *ServerInterfaceWrapper) GetMemberPermissions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMemberPermissions(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMemberPermissions operation middleware
+func (siw *ServerInterfaceWrapper) SetMemberPermissions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMemberPermissions(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8767,6 +9329,46 @@ func (siw *ServerInterfaceWrapper) ListMyActionItems(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListMyMessages(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyMessages(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkMyMessageRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkMyMessageRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkMyMessageRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMyProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetMyProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -9292,6 +9894,21 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/invoices/{id}/void", wrapper.VoidInvoice)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/messages", wrapper.ListBroadcasts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/messages", wrapper.SendBroadcast)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/messages/channels", wrapper.ListMessageChannels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/messages/preview", wrapper.PreviewMessageAudience)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/messages/{id}", wrapper.GetBroadcast)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/mooring-fields", wrapper.ListMooringFields)
 	})
 	r.Group(func(r chi.Router) {
@@ -9440,6 +10057,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/insurance", wrapper.GetAdminUserInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/permissions", wrapper.GetMemberPermissions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/users/{id}/permissions", wrapper.SetMemberPermissions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/profile", wrapper.GetAdminUserProfile)
@@ -9599,6 +10222,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/action-items", wrapper.ListMyActionItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/messages", wrapper.ListMyMessages)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/me/messages/{id}/read", wrapper.MarkMyMessageRead)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/profile", wrapper.GetMyProfile)
@@ -11561,6 +12190,230 @@ type VoidInvoice409Response struct {
 
 func (response VoidInvoice409Response) VisitVoidInvoiceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
+	return nil
+}
+
+type ListBroadcastsRequestObject struct {
+}
+
+type ListBroadcastsResponseObject interface {
+	VisitListBroadcastsResponse(w http.ResponseWriter) error
+}
+
+type ListBroadcasts200JSONResponse []Broadcast
+
+func (response ListBroadcasts200JSONResponse) VisitListBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBroadcasts401Response struct {
+}
+
+func (response ListBroadcasts401Response) VisitListBroadcastsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListBroadcasts403Response struct {
+}
+
+func (response ListBroadcasts403Response) VisitListBroadcastsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SendBroadcastRequestObject struct {
+	Body *SendBroadcastJSONRequestBody
+}
+
+type SendBroadcastResponseObject interface {
+	VisitSendBroadcastResponse(w http.ResponseWriter) error
+}
+
+type SendBroadcast202JSONResponse Broadcast
+
+func (response SendBroadcast202JSONResponse) VisitSendBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendBroadcast400JSONResponse ErrorResponse
+
+func (response SendBroadcast400JSONResponse) VisitSendBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendBroadcast401Response struct {
+}
+
+func (response SendBroadcast401Response) VisitSendBroadcastResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendBroadcast403Response struct {
+}
+
+func (response SendBroadcast403Response) VisitSendBroadcastResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListMessageChannelsRequestObject struct {
+}
+
+type ListMessageChannelsResponseObject interface {
+	VisitListMessageChannelsResponse(w http.ResponseWriter) error
+}
+
+type ListMessageChannels200JSONResponse []MessageChannel
+
+func (response ListMessageChannels200JSONResponse) VisitListMessageChannelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMessageChannels401Response struct {
+}
+
+func (response ListMessageChannels401Response) VisitListMessageChannelsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMessageChannels403Response struct {
+}
+
+func (response ListMessageChannels403Response) VisitListMessageChannelsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type PreviewMessageAudienceRequestObject struct {
+	Body *PreviewMessageAudienceJSONRequestBody
+}
+
+type PreviewMessageAudienceResponseObject interface {
+	VisitPreviewMessageAudienceResponse(w http.ResponseWriter) error
+}
+
+type PreviewMessageAudience200JSONResponse AudiencePreview
+
+func (response PreviewMessageAudience200JSONResponse) VisitPreviewMessageAudienceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewMessageAudience400JSONResponse ErrorResponse
+
+func (response PreviewMessageAudience400JSONResponse) VisitPreviewMessageAudienceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewMessageAudience401Response struct {
+}
+
+func (response PreviewMessageAudience401Response) VisitPreviewMessageAudienceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PreviewMessageAudience403Response struct {
+}
+
+func (response PreviewMessageAudience403Response) VisitPreviewMessageAudienceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetBroadcastRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetBroadcastResponseObject interface {
+	VisitGetBroadcastResponse(w http.ResponseWriter) error
+}
+
+type GetBroadcast200JSONResponse BroadcastDetail
+
+func (response GetBroadcast200JSONResponse) VisitGetBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcast401Response struct {
+}
+
+func (response GetBroadcast401Response) VisitGetBroadcastResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetBroadcast403Response struct {
+}
+
+func (response GetBroadcast403Response) VisitGetBroadcastResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetBroadcast404Response struct {
+}
+
+func (response GetBroadcast404Response) VisitGetBroadcastResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -13591,6 +14444,119 @@ type GetAdminUserInsurance403Response struct {
 
 func (response GetAdminUserInsurance403Response) VisitGetAdminUserInsuranceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type GetMemberPermissionsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetMemberPermissionsResponseObject interface {
+	VisitGetMemberPermissionsResponse(w http.ResponseWriter) error
+}
+
+type GetMemberPermissions200JSONResponse MemberPermissions
+
+func (response GetMemberPermissions200JSONResponse) VisitGetMemberPermissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMemberPermissions401Response struct {
+}
+
+func (response GetMemberPermissions401Response) VisitGetMemberPermissionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMemberPermissions403Response struct {
+}
+
+func (response GetMemberPermissions403Response) VisitGetMemberPermissionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetMemberPermissions404Response struct {
+}
+
+func (response GetMemberPermissions404Response) VisitGetMemberPermissionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetMemberPermissionsRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetMemberPermissionsJSONRequestBody
+}
+
+type SetMemberPermissionsResponseObject interface {
+	VisitSetMemberPermissionsResponse(w http.ResponseWriter) error
+}
+
+type SetMemberPermissions200JSONResponse MemberPermissions
+
+func (response SetMemberPermissions200JSONResponse) VisitSetMemberPermissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberPermissions400JSONResponse ErrorResponse
+
+func (response SetMemberPermissions400JSONResponse) VisitSetMemberPermissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberPermissions401Response struct {
+}
+
+func (response SetMemberPermissions401Response) VisitSetMemberPermissionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetMemberPermissions403JSONResponse ErrorResponse
+
+func (response SetMemberPermissions403JSONResponse) VisitSetMemberPermissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberPermissions404Response struct {
+}
+
+func (response SetMemberPermissions404Response) VisitSetMemberPermissionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -15629,6 +16595,67 @@ func (response ListMyActionItems404Response) VisitListMyActionItemsResponse(w ht
 	return nil
 }
 
+type ListMyMessagesRequestObject struct {
+}
+
+type ListMyMessagesResponseObject interface {
+	VisitListMyMessagesResponse(w http.ResponseWriter) error
+}
+
+type ListMyMessages200JSONResponse []InboxMessage
+
+func (response ListMyMessages200JSONResponse) VisitListMyMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyMessages401Response struct {
+}
+
+func (response ListMyMessages401Response) VisitListMyMessagesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkMyMessageReadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkMyMessageReadResponseObject interface {
+	VisitMarkMyMessageReadResponse(w http.ResponseWriter) error
+}
+
+type MarkMyMessageRead204Response struct {
+}
+
+func (response MarkMyMessageRead204Response) VisitMarkMyMessageReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkMyMessageRead401Response struct {
+}
+
+func (response MarkMyMessageRead401Response) VisitMarkMyMessageReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkMyMessageRead404Response struct {
+}
+
+func (response MarkMyMessageRead404Response) VisitMarkMyMessageReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetMyProfileRequestObject struct {
 }
 
@@ -16291,6 +17318,21 @@ type StrictServerInterface interface {
 	// Void an invoice's owed lines (admin; paid lines block — refund instead)
 	// (POST /admin/invoices/{id}/void)
 	VoidInvoice(ctx context.Context, request VoidInvoiceRequestObject) (VoidInvoiceResponseObject, error)
+	// Messages sent to customers, newest first (permission messages.send)
+	// (GET /admin/messages)
+	ListBroadcasts(ctx context.Context, request ListBroadcastsRequestObject) (ListBroadcastsResponseObject, error)
+	// Send a message to an audience by email, in the app and/or text (permission messages.send)
+	// (POST /admin/messages)
+	SendBroadcast(ctx context.Context, request SendBroadcastRequestObject) (SendBroadcastResponseObject, error)
+	// The ways a message can be sent, and whether each can be used now (permission messages.send)
+	// (GET /admin/messages/channels)
+	ListMessageChannels(ctx context.Context, request ListMessageChannelsRequestObject) (ListMessageChannelsResponseObject, error)
+	// Who an audience reaches, before sending (permission messages.send)
+	// (POST /admin/messages/preview)
+	PreviewMessageAudience(ctx context.Context, request PreviewMessageAudienceRequestObject) (PreviewMessageAudienceResponseObject, error)
+	// One sent message with every recipient's delivery (permission messages.send)
+	// (GET /admin/messages/{id})
+	GetBroadcast(ctx context.Context, request GetBroadcastRequestObject) (GetBroadcastResponseObject, error)
 
 	// (GET /admin/mooring-fields)
 	ListMooringFields(ctx context.Context, request ListMooringFieldsRequestObject) (ListMooringFieldsResponseObject, error)
@@ -16441,6 +17483,12 @@ type StrictServerInterface interface {
 	// One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
+	// A member's permissions, with the catalog and which ones the viewer may change (admin)
+	// (GET /admin/users/{id}/permissions)
+	GetMemberPermissions(ctx context.Context, request GetMemberPermissionsRequestObject) (GetMemberPermissionsResponseObject, error)
+	// Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+	// (PUT /admin/users/{id}/permissions)
+	SetMemberPermissions(ctx context.Context, request SetMemberPermissionsRequestObject) (SetMemberPermissionsResponseObject, error)
 	// One user's applicant profile (schema + values) (admin)
 	// (GET /admin/users/{id}/profile)
 	GetAdminUserProfile(ctx context.Context, request GetAdminUserProfileRequestObject) (GetAdminUserProfileResponseObject, error)
@@ -16600,6 +17648,12 @@ type StrictServerInterface interface {
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(ctx context.Context, request ListMyActionItemsRequestObject) (ListMyActionItemsResponseObject, error)
+	// Messages the municipality sent to me in the app, newest first
+	// (GET /me/messages)
+	ListMyMessages(ctx context.Context, request ListMyMessagesRequestObject) (ListMyMessagesResponseObject, error)
+	// Mark a message read (only one sent to me)
+	// (POST /me/messages/{id}/read)
+	MarkMyMessageRead(ctx context.Context, request MarkMyMessageReadRequestObject) (MarkMyMessageReadResponseObject, error)
 	// The authenticated user's profile (schema + values)
 	// (GET /me/profile)
 	GetMyProfile(ctx context.Context, request GetMyProfileRequestObject) (GetMyProfileResponseObject, error)
@@ -17915,6 +18969,142 @@ func (sh *strictHandler) VoidInvoice(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VoidInvoiceResponseObject); ok {
 		if err := validResponse.VisitVoidInvoiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBroadcasts operation middleware
+func (sh *strictHandler) ListBroadcasts(w http.ResponseWriter, r *http.Request) {
+	var request ListBroadcastsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListBroadcasts(ctx, request.(ListBroadcastsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBroadcasts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBroadcastsResponseObject); ok {
+		if err := validResponse.VisitListBroadcastsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendBroadcast operation middleware
+func (sh *strictHandler) SendBroadcast(w http.ResponseWriter, r *http.Request) {
+	var request SendBroadcastRequestObject
+
+	var body SendBroadcastJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendBroadcast(ctx, request.(SendBroadcastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendBroadcast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendBroadcastResponseObject); ok {
+		if err := validResponse.VisitSendBroadcastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMessageChannels operation middleware
+func (sh *strictHandler) ListMessageChannels(w http.ResponseWriter, r *http.Request) {
+	var request ListMessageChannelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMessageChannels(ctx, request.(ListMessageChannelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMessageChannels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMessageChannelsResponseObject); ok {
+		if err := validResponse.VisitListMessageChannelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewMessageAudience operation middleware
+func (sh *strictHandler) PreviewMessageAudience(w http.ResponseWriter, r *http.Request) {
+	var request PreviewMessageAudienceRequestObject
+
+	var body PreviewMessageAudienceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewMessageAudience(ctx, request.(PreviewMessageAudienceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewMessageAudience")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewMessageAudienceResponseObject); ok {
+		if err := validResponse.VisitPreviewMessageAudienceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBroadcast operation middleware
+func (sh *strictHandler) GetBroadcast(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetBroadcastRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBroadcast(ctx, request.(GetBroadcastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBroadcast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBroadcastResponseObject); ok {
+		if err := validResponse.VisitGetBroadcastResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -19333,6 +20523,65 @@ func (sh *strictHandler) GetAdminUserInsurance(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminUserInsuranceResponseObject); ok {
 		if err := validResponse.VisitGetAdminUserInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMemberPermissions operation middleware
+func (sh *strictHandler) GetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetMemberPermissionsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMemberPermissions(ctx, request.(GetMemberPermissionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMemberPermissions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMemberPermissionsResponseObject); ok {
+		if err := validResponse.VisitGetMemberPermissionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMemberPermissions operation middleware
+func (sh *strictHandler) SetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetMemberPermissionsRequestObject
+
+	request.Id = id
+
+	var body SetMemberPermissionsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetMemberPermissions(ctx, request.(SetMemberPermissionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMemberPermissions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMemberPermissionsResponseObject); ok {
+		if err := validResponse.VisitSetMemberPermissionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -20787,6 +22036,56 @@ func (sh *strictHandler) ListMyActionItems(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMyActionItemsResponseObject); ok {
 		if err := validResponse.VisitListMyActionItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyMessages operation middleware
+func (sh *strictHandler) ListMyMessages(w http.ResponseWriter, r *http.Request) {
+	var request ListMyMessagesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyMessages(ctx, request.(ListMyMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyMessagesResponseObject); ok {
+		if err := validResponse.VisitListMyMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkMyMessageRead operation middleware
+func (sh *strictHandler) MarkMyMessageRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkMyMessageReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkMyMessageRead(ctx, request.(MarkMyMessageReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkMyMessageRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkMyMessageReadResponseObject); ok {
+		if err := validResponse.VisitMarkMyMessageReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

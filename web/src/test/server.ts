@@ -45,6 +45,11 @@ export const handlers = [
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
   // into an onUnhandledRequest error; tests that exercise sonar override per-test.
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
+  // The admin person page reads an admin member's permissions on mount (fire-and-forget).
+  // Benign default: no permissions; tests that exercise them override per-test.
+  http.get(`${API}/admin/users/:id/permissions`, () =>
+    HttpResponse.json({ role: "admin", permissions: [] }),
+  ),
   // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
   http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
   // PermitRecord loads the correspondence thread whenever a record has a linked application.

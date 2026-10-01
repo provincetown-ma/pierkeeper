@@ -16,6 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -39,6 +40,7 @@ type Server struct {
 	ingest    *ingest.Service
 	documents *documents.Service
 	finance   *finance.Service
+	messaging *messaging.Service // set by SetMessaging; nil = messages to customers are off
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
 	tileCache *tileCache
@@ -140,3 +142,6 @@ func (s *Server) GetTenant(ctx context.Context, _ GetTenantRequestObject) (GetTe
 
 // SetStripePublishableKey configures browser SDK initialization at runtime.
 func (s *Server) SetStripePublishableKey(key string) { s.stripePublishableKey = key }
+
+// SetMessaging turns on messages to customers (the admin Messages page and the resident inbox).
+func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }

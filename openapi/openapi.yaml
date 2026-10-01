@@ -1539,6 +1539,100 @@ paths:
         "200": { description: report, content: { application/json: { schema: { $ref: "#/components/schemas/OwedReport" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/messages/channels:
+    get:
+      operationId: listMessageChannels
+      summary: The ways a message can be sent, and whether each can be used now (permission messages.send)
+      responses:
+        "200": { description: channels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/MessageChannel" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/messages/preview:
+    post:
+      operationId: previewMessageAudience
+      summary: Who an audience reaches, before sending (permission messages.send)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AudienceRequest" } } }
+      responses:
+        "200": { description: preview, content: { application/json: { schema: { $ref: "#/components/schemas/AudiencePreview" } } } }
+        "400": { description: bad audience, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/messages:
+    get:
+      operationId: listBroadcasts
+      summary: Messages sent to customers, newest first (permission messages.send)
+      responses:
+        "200": { description: messages, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Broadcast" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: sendBroadcast
+      summary: Send a message to an audience by email, in the app and/or text (permission messages.send)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BroadcastRequest" } } }
+      responses:
+        "202": { description: queued; deliveries are sent in the background, content: { application/json: { schema: { $ref: "#/components/schemas/Broadcast" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/messages/{id}:
+    get:
+      operationId: getBroadcast
+      summary: One sent message with every recipient's delivery (permission messages.send)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: message, content: { application/json: { schema: { $ref: "#/components/schemas/BroadcastDetail" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/users/{id}/permissions:
+    get:
+      operationId: getMemberPermissions
+      summary: A member's permissions, with the catalog and which ones the viewer may change (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: permissions, content: { application/json: { schema: { $ref: "#/components/schemas/MemberPermissions" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+    put:
+      operationId: setMemberPermissions
+      summary: Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [permissions]
+              properties:
+                permissions: { type: array, items: { type: string } }
+      responses:
+        "200": { description: permissions, content: { application/json: { schema: { $ref: "#/components/schemas/MemberPermissions" } } } }
+        "400": { description: unknown permission or not an admin, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: you do not hold that permission, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /me/messages:
+    get:
+      operationId: listMyMessages
+      summary: Messages the municipality sent to me in the app, newest first
+      responses:
+        "200": { description: messages, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/InboxMessage" } } } } }
+        "401": { description: unauth }
+  /me/messages/{id}/read:
+    post:
+      operationId: markMyMessageRead
+      summary: Mark a message read (only one sent to me)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: read }
+        "401": { description: unauth }
+        "404": { description: not found }
   /me/action-items:
     get:
       operationId: listMyActionItems
@@ -1847,6 +1941,7 @@ components:
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
+        permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
     Membership:
       type: object
       required: [tenantId, slug, name, role, host]
@@ -2697,7 +2792,7 @@ components:
       required: [kind, title, detail, href, at]
       description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
       properties:
-        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed] }
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement] }
         title: { type: string, description: "one plain sentence: what to do" }
         detail: { type: string, description: "which record" }
         href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }
@@ -2887,6 +2982,123 @@ components:
         lines: { type: array, items: { $ref: "#/components/schemas/InvoiceLineInput" }, minItems: 1 }
         sendEmail: { type: boolean, default: true, description: "email the invoice to the holder now; false = create it only, send it later" }
         note: { type: string, maxLength: 2000, description: "a note above the invoice in the email" }
+    MessageChannel:
+      type: object
+      required: [key, label, available, description]
+      properties:
+        key: { type: string, enum: [email, in_app, sms] }
+        label: { type: string }
+        available: { type: boolean, description: "false = not set up yet (texts until a provider is configured)" }
+        description: { type: string }
+    Audience:
+      type: object
+      description: "Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit."
+      properties:
+        everyone: { type: boolean }
+        permitTypeIds: { type: array, items: { type: string, format: uuid }, description: "narrows the permit filters to these types (empty = any type)" }
+        holderStatuses: { type: array, items: { type: string, enum: [active, expired, revoked] }, description: "holds a permit with one of these statuses" }
+        applicantStatuses: { type: array, items: { type: string, enum: [submitted, under_review, awaiting_applicant, approved, proposed, waitlisted, offered, granted, rejected, withdrawn] }, description: "has an application with one of these statuses; with holderStatuses, either matches" }
+        owesMoney: { type: boolean }
+        hasVessel: { type: boolean, description: "a boat is on record at this harbor" }
+        roles: { type: array, items: { type: string, enum: [admin, user] } }
+        userIds: { type: array, items: { type: string, format: uuid }, description: "people picked by hand" }
+    AudienceRequest:
+      type: object
+      required: [audience]
+      properties:
+        audience: { $ref: "#/components/schemas/Audience" }
+    AudienceRecipient:
+      type: object
+      required: [userId, email, name, hasPhone]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        hasPhone: { type: boolean }
+    AudiencePreview:
+      type: object
+      required: [count, withPhone, sample, summary]
+      properties:
+        count: { type: integer }
+        withPhone: { type: integer, description: "how many have a phone number (for texts)" }
+        sample: { type: array, items: { $ref: "#/components/schemas/AudienceRecipient" }, description: "the first 25, by name" }
+        summary: { type: string, description: "who it reaches, in plain words" }
+    BroadcastRequest:
+      type: object
+      required: [subject, body, channels, audience]
+      properties:
+        subject: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 10000, description: "plain text; a blank line starts a new paragraph" }
+        channels: { type: array, items: { type: string, enum: [email, in_app, sms] } }
+        audience: { $ref: "#/components/schemas/Audience" }
+    Broadcast:
+      type: object
+      required: [id, senderEmail, subject, body, channels, audienceSummary, recipientCount, createdAt, pending, sent, failed, skipped]
+      properties:
+        id: { type: string, format: uuid }
+        senderEmail: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        channels: { type: array, items: { type: string } }
+        audienceSummary: { type: string }
+        recipientCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        pending: { type: integer, description: "deliveries not sent yet" }
+        sent: { type: integer }
+        failed: { type: integer }
+        skipped: { type: integer, description: "the channel could not reach the person (no phone, no email)" }
+    BroadcastDelivery:
+      type: object
+      required: [channel, status, detail]
+      properties:
+        channel: { type: string }
+        status: { type: string, enum: [pending, sending, sent, failed, skipped] }
+        detail: { type: string }
+        at: { type: string, format: date-time, nullable: true }
+        deliveredAt: { type: string, format: date-time, nullable: true }
+        openedAt: { type: string, format: date-time, nullable: true }
+        bouncedAt: { type: string, format: date-time, nullable: true }
+    BroadcastRecipient:
+      type: object
+      required: [userId, email, name, deliveries]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        readAt: { type: string, format: date-time, nullable: true, description: "in the app: when they read it" }
+        deliveries: { type: array, items: { $ref: "#/components/schemas/BroadcastDelivery" } }
+    BroadcastDetail:
+      allOf:
+        - $ref: "#/components/schemas/Broadcast"
+        - type: object
+          required: [audience, recipients]
+          properties:
+            audience: { $ref: "#/components/schemas/Audience" }
+            recipients: { type: array, items: { $ref: "#/components/schemas/BroadcastRecipient" } }
+    InboxMessage:
+      type: object
+      required: [id, subject, body, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: string, format: date-time, nullable: true }
+    PermissionInfo:
+      type: object
+      required: [key, label, description, granted, canChange]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        description: { type: string }
+        granted: { type: boolean }
+        canChange: { type: boolean, description: "the viewer holds it, and the member is an admin" }
+    MemberPermissions:
+      type: object
+      required: [role, permissions]
+      properties:
+        role: { type: string }
+        permissions: { type: array, items: { $ref: "#/components/schemas/PermissionInfo" } }
     ReportLine:
       type: object
       required: [chargeId, kind, description, amountCents, glCode, method, reference, at, invoiceReference, holderUserId, holderName, holderEmail, clearing, ageDays]
