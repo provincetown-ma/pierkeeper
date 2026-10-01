@@ -48,20 +48,19 @@ WHERE u.kind = 'unit'
 
 -- name: NextAvailableUnit :one
 -- The first open unit the type sells. Grant uses it for a waitlisted application with no
--- chosen unit. pgx.ErrNoRows = no unit is open.
+-- chosen unit. pgx.ErrNoRows = no unit is open. "First" is tree order: compare the
+-- positions of the ancestors along the path, root first (so every slot of Rack 1 comes
+-- before Rack 2), then the root name, then the creation time.
 SELECT u.id FROM inventory_nodes u
 JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
 WHERE u.kind = 'unit'
   AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
   AND NOT EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active')
-ORDER BY u.root_id, u.position, u.created_at
+ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
+               JOIN inventory_nodes a ON a.id = p.id ORDER BY p.ord),
+         (SELECT r.name FROM inventory_nodes r WHERE r.id = u.root_id),
+         u.created_at
 LIMIT 1;
-
--- name: UnitPathLabel :one
--- "Town Beach › Rack 3 › Slot 7" for a unit.
-SELECT COALESCE(string_agg(a.name, ' › ' ORDER BY array_position(u.path, a.id)), '')::text
-FROM inventory_nodes u JOIN inventory_nodes a ON a.id = ANY(u.path)
-WHERE u.id = $1;
 
 -- ---------------------------------------------------------------------------------------
 -- The tree itself (internal/inventory). Trees are small (hundreds of units), so the service
@@ -176,9 +175,6 @@ JOIN inventory_nodes n ON n.id = l.node_id
 JOIN permit_types pt ON pt.id = l.permit_type_id
 WHERE n.root_id = $1
 ORDER BY pt.name, l.node_id;
-
--- name: ListInventoryLinksForType :many
-SELECT node_id FROM permit_type_inventory WHERE permit_type_id = $1;
 
 -- name: ListInventoryPermitTypes :many
 -- Active permit types that sell from inventory (the public "What's available" read).

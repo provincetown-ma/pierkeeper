@@ -261,7 +261,7 @@ func (q *Queries) GetPermitForHolder(ctx context.Context, arg GetPermitForHolder
 }
 
 const getPermitForRenewal = `-- name: GetPermitForRenewal :one
-SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
+SELECT pm.id, pm.application_id, pm.status, pm.period_end, pm.mooring_id,
        pt.name AS permit_type_name, pt.price_cents, g.code AS gl_code, pt.billing_period,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
        pt.pricing_mode, pt.minimum_charge_cents,
@@ -289,6 +289,7 @@ type GetPermitForRenewalParams struct {
 type GetPermitForRenewalRow struct {
 	ID                       uuid.UUID   `json:"id"`
 	ApplicationID            pgtype.UUID `json:"application_id"`
+	Status                   string      `json:"status"`
 	PeriodEnd                pgtype.Date `json:"period_end"`
 	MooringID                pgtype.UUID `json:"mooring_id"`
 	PermitTypeName           string      `json:"permit_type_name"`
@@ -322,6 +323,7 @@ func (q *Queries) GetPermitForRenewal(ctx context.Context, arg GetPermitForRenew
 	err := row.Scan(
 		&i.ID,
 		&i.ApplicationID,
+		&i.Status,
 		&i.PeriodEnd,
 		&i.MooringID,
 		&i.PermitTypeName,
@@ -888,7 +890,7 @@ func (q *Queries) ListPermitsForTenant(ctx context.Context, holderUserID pgtype.
 const renewPermit = `-- name: RenewPermit :one
 UPDATE permits
 SET status = 'active', period_start = $3, period_end = $4, permit_number = ''
-WHERE id = $1 AND holder_user_id = $2
+WHERE id = $1 AND holder_user_id = $2 AND status = 'active'
 RETURNING permit_type_id, mooring_id
 `
 
@@ -908,6 +910,9 @@ type RenewPermitRow struct {
 // end = the computed next-term end), and CLEAR the permit number (→ pending; the HM assigns a
 // new one via assign-number). Holder-scoped (id + holder_user_id). Returns the type + mooring
 // so the caller can route the renewal charge/notify.
+// Only an ACTIVE permit renews. A revoked or expired permit stays as it is (0 rows →
+// pgx.ErrNoRows → ErrNotRenewable). Without this guard, a revoked permit came back to life,
+// and on an inventory unit that was sold again it broke permits_active_unit_key.
 func (q *Queries) RenewPermit(ctx context.Context, arg RenewPermitParams) (RenewPermitRow, error) {
 	row := q.db.QueryRow(ctx, renewPermit,
 		arg.ID,

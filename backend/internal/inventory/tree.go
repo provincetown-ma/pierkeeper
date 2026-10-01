@@ -1,9 +1,6 @@
 package inventory
 
 import (
-	"slices"
-	"strings"
-
 	"github.com/google/uuid"
 )
 
@@ -78,38 +75,6 @@ func RollUp(nodes []Node) {
 			}
 		}
 	}
-}
-
-// PathLabel joins the names along a node's path: "Town Beach › Rack 3 › Slot 7".
-func PathLabel(byID map[uuid.UUID]Node, n Node) string {
-	names := make([]string, 0, len(n.Path))
-	for _, id := range n.Path {
-		if id == n.ID {
-			names = append(names, n.Name)
-			continue
-		}
-		if a, ok := byID[id]; ok {
-			names = append(names, a.Name)
-		}
-	}
-	return strings.Join(names, " › ")
-}
-
-// IsDescendant reports whether candidate sits under (or is) node.
-func IsDescendant(node, candidate Node) bool {
-	return slices.Contains(candidate.Path, node.ID)
-}
-
-// RebasePath returns the new path for a node in a moved subtree: the moved node's new
-// parent path, then the part of the old path from the moved node down.
-func RebasePath(oldPath []uuid.UUID, movedID uuid.UUID, newParentPath []uuid.UUID) []uuid.UUID {
-	i := slices.Index(oldPath, movedID)
-	if i < 0 {
-		return slices.Clone(oldPath)
-	}
-	out := make([]uuid.UUID, 0, len(newParentPath)+len(oldPath)-i)
-	out = append(out, newParentPath...)
-	return append(out, oldPath[i:]...)
 }
 
 // Prune keeps only the given nodes' subtrees plus their ancestors (so a pruned tree still

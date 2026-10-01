@@ -84,7 +84,7 @@ ORDER BY pm.created_at DESC;
 -- global/non-RLS (0053), reached via the source application's vessel_id. When that vessel
 -- is gone (ON DELETE SET NULL) we fall back to the application's snapshotted
 -- vessel_loa_ft, so a deleted boat degrades to the grant-time price instead of $0.
-SELECT pm.id, pm.application_id, pm.period_end, pm.mooring_id,
+SELECT pm.id, pm.application_id, pm.status, pm.period_end, pm.mooring_id,
        pt.name AS permit_type_name, pt.price_cents, g.code AS gl_code, pt.billing_period,
        pt.expiration_mode, pt.expiration_interval_months, pt.renewable, pt.renewal_grace_days,
        pt.pricing_mode, pt.minimum_charge_cents,
@@ -108,9 +108,12 @@ WHERE pm.id = $1 AND pm.holder_user_id = $2;
 -- end = the computed next-term end), and CLEAR the permit number (→ pending; the HM assigns a
 -- new one via assign-number). Holder-scoped (id + holder_user_id). Returns the type + mooring
 -- so the caller can route the renewal charge/notify.
+-- Only an ACTIVE permit renews. A revoked or expired permit stays as it is (0 rows →
+-- pgx.ErrNoRows → ErrNotRenewable). Without this guard, a revoked permit came back to life,
+-- and on an inventory unit that was sold again it broke permits_active_unit_key.
 UPDATE permits
 SET status = 'active', period_start = $3, period_end = $4, permit_number = ''
-WHERE id = $1 AND holder_user_id = $2
+WHERE id = $1 AND holder_user_id = $2 AND status = 'active'
 RETURNING permit_type_id, mooring_id;
 
 -- name: GetPermitForRevoke :one

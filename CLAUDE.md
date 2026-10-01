@@ -1466,8 +1466,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   to the top waitlisted applicant in the SAME tx (`NextWaitlisted` + `offerTx`, system actor; no-op on
   an empty waitlist); false → the HM offers manually. **Grant auto-assigns a unit:** a waitlisted
   `spatial_mode='inventory'` application carries no chosen unit (none was free at submit), so granting it
-  (the `transition` `inventory` branch) calls `NextAvailableUnit(permitTypeID)` (lowest path order,
-  active, not taken, under the linked nodes) — found → that unit is used; none →
+  (the `transition` `inventory` branch) calls `NextAvailableUnit(permitTypeID)` (tree order: the positions of the
+  ancestors along the path, root first, then the root name, then `created_at` — so every slot of
+  Rack 1 comes before Rack 2; active, not taken, under the linked nodes) — found → that unit is used; none →
   `ErrInvalidPlacement` (422). `grantPermit` takes a `spotID *uuid.UUID` param (defaults to the
   app's own `inventory_unit_id`; the auto-assigned unit overrides it) so the chosen unit reaches
   `CreatePermit`. Apps that picked a unit at submit are unchanged. Covered by
@@ -1485,7 +1486,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   - **`ProcessExpirations(ctx, tenantID, today)`** runs in ONE `WithTenantTx` (RLS), **idempotent**, and
     is pure-`today`-driven (injectable for tests). `ListExpiringPermits` = active permits with a non-null
     `period_end` joined to their type's `renewable`/`renewal_grace_days`/`spatial_mode` (+ `mooring_id`/
-    `permit_spot_id`/`permit_type_id`). For each: `graceEnd = period_end + (renewable ? grace_days : 0)`.
+    `inventory_unit_id`/`permit_type_id`). For each: `graceEnd = period_end + (renewable ? grace_days : 0)`.
     **today ≤ period_end** (still valid / just renewed) → an `expired_reserved` mooring goes back to
     **`assigned`** (`SetMooringStatus`; via `GetMooringStatus` guard, idempotent). **period_end < today ≤
     graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`.
@@ -1657,8 +1658,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `mooring` type (the web Apply page renders that as "apply via the map") — each with its
   custom `fields` and, for `spatial_mode='inventory'` types, the **`inventory`** tree (the
   linked subtrees, active nodes only, with open/total counts; units carry `status open|taken`,
-  traits and geom; never a holder — `inventory.AvailableForType`, from ONE `Snapshot` loaded per
-  request). Served by `permits.ListApplyPermitTypes`
+  traits and geom; never a holder — `inventory.LoadSnapshot` reads ONE `Snapshot` per request and
+  `Snapshot.ForType` builds each type's tree from it). Served by `permits.ListApplyPermitTypes`
   (one `WithTenantTx`, per-row via the shared `assembleApplyPermitType` helper). Schema:
   `ApplyPermitType` (reuses `PermitField`; carries `slug` for deep-linking — see the by-slug
   reads in "Permit types"). A single active type is also fetchable at
@@ -2160,7 +2161,15 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   charge is raised, and the HM is notified to assign the new number. **Endpoint:** boater
   `POST /permits/{id}/renew` (`RequireTenant`+`RequireAuth`, holder-scoped) → **204**; **404** when
   not the caller's permit; **409** (`ErrNotRenewable`) when the type isn't renewable / the permit
-  has no expiry / the window is closed. **Pure helpers** (`internal/applications/renewal.go`,
+  has no expiry / the window is closed / **the permit is not active** (revoked or expired). The
+  service refuses a non-active permit, and the `RenewPermit` query is guarded by
+  `status='active'` too (0 rows → `ErrNotRenewable`). Before this guard, renewing a revoked
+  permit made it active again; on an inventory unit that was sold again, that broke
+  `permits_active_unit_key` (a raw 500). An expired permit is past its grace window (the sweep
+  expires only after the grace end), so `active` is the correct rule. `mapRenewPermitErr` maps a
+  `permits_active_unit_key` violation to `ErrNotRenewable` as a backstop. The reads
+  (`renewableNow` on `PermitDetail`/`PermitView`) also say false for a non-active permit.
+  **Pure helpers** (`internal/applications/renewal.go`,
   unit-tested `renewal_test.go`): `renewExpiry(currentEnd, mode, intervalMonths, billingPeriod)
   (time.Time, bool)` — the NEXT term's end **chained off the current `period_end`** (not today):
   `interval` → `currentEnd + N months`; `calendar_year_end` → Dec 31 of `currentEnd.Year()+1`;
@@ -2279,10 +2288,14 @@ inventory; they keep their own model (see "Geospatial / maps").
   any `inventory_unit_id` whose unit is not under a linked tree. Known limit: it cannot restore
   the spots of an unlinked (orphan) root. `PermitLocation.kind` keeps `spot`; `spotLabel` keeps
   its name but reads the unit's path ("Town Beach › Rack 3 › Slot 7").
-- **Server.** `tree.go` is pure (`RollUp` open/total counts, `PathLabel`, `IsDescendant`,
-  `RebasePath`, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
-  `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType` /
-  `AvailableForType` serve the permits apply read from it. `mutate.go`: `CreateRoot`,
+  **Deploy caveat:** Railway runs `/migrate` (pre-deploy) BEFORE the new server starts. For the
+  seconds of the deploy, the OLD server still runs against the new schema and errors on permit
+  reads (it asks for `permit_spot_id` and `permit_spots`). This is expected and ends when the new
+  server is live. **To roll back the app, run `0079 down` first**, because the old server cannot
+  read the 0079 schema.
+- **Server.** `tree.go` is pure (`RollUp` open/total counts, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
+  `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType`
+  serves the permits apply read from it. `mutate.go`: `CreateRoot`,
   `CreateNode`, `BulkCreateUnits` (prefix + start + count, **≤ 500**), `Duplicate` (copies the
   subtree with new ids, no permits), `UpdateNode` (name, position, geom, traits, active, move),
   `DeleteNode`, `SaveTraitDefs`. Rules:
@@ -2290,9 +2303,10 @@ inventory; they keep their own model (see "Geospatial / maps").
     (`LockInventoryRoot`); root-level ordering takes a tenant advisory lock
     (`LockInventoryRootOrder`). **Delete locks the subtree rows** (`LockInventorySubtree`) before
     its in-use check, because the SET NULL FK would otherwise drop the unit of a racing grant.
-  - **Retire vs delete.** Retire (`active=false`) flips ONLY that node; every sell query and
-    roll-up checks **all ancestors** (`InventoryHasRetiredAncestor`), so retiring a group retires
-    its subtree. Retire is allowed with an active permit — the permit stays valid. Restore under a
+  - **Retire vs delete.** Retire (`active=false`) flips ONLY that node; every sell query checks
+    **all ancestors** with an inline `NOT EXISTS` over `path`, and the roll-up does the same in Go,
+    so retiring a group retires its subtree. (`InventoryHasRetiredAncestor` is only the restore
+    check.) Retire is allowed with an active permit — the permit stays valid. Restore under a
     retired parent → 400 "Restore its parent first." **Delete** only when no unit in the subtree
     is on any permit or application (any status) and no type links into it; else **409** "…
     Retire it instead."
@@ -2319,7 +2333,7 @@ inventory; they keep their own model (see "Geospatial / maps").
 - **API.** Admin (`RequireAdmin`; apex → 404 on every route): `GET/POST /admin/inventory`
   (`InventoryRoot`: id, name, openCount, totalCount), `GET /admin/inventory/{rootId}`
   (`InventoryTree`: root, traitDefs, flat `nodes[]` with `parentId`, counts, unit `status`, the
-  admin-only `holder`, `linkedPermitTypes`), `PUT /admin/inventory/{rootId}/traits`,
+  admin-only `holder`, `linkedTypes`), `PUT /admin/inventory/{rootId}/traits`,
   `POST /admin/inventory/nodes`, `POST …/nodes/bulk`, `POST …/nodes/{id}/duplicate`,
   `PATCH …/nodes/{id}` (`clearGeom: true` clears the shape, since the generator cannot tell an
   explicit null from a missing field), `DELETE …/nodes/{id}`. Public (`RequireTenant`, auth
@@ -2354,7 +2368,8 @@ inventory; they keep their own model (see "Geospatial / maps").
   pre-check, the down warning), `inventory/{tree,service,service_rules}_test.go`,
   `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, retire/delete rules, no
   holder on the public read, 403/apex 404) + `inventory_sell_e2e_test.go` (two types on
-  overlapping nodes, exact-unit apply + grant, cross-type double sale → 409), the moved
+  overlapping nodes, exact-unit apply + grant, cross-type double sale → 409, the waitlisted auto-assign in tree order), `permit_renewal_e2e_test.go`
+  (a revoked permit does not renew: 409, stays revoked), the moved
   capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
   `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,Apply,AdminPermitTypes}.test.tsx`,
   `issue/IssuePermitPage.test.tsx`.

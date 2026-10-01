@@ -325,30 +325,6 @@ func (q *Queries) ListInventoryLinksForRoot(ctx context.Context, rootID uuid.UUI
 	return items, nil
 }
 
-const listInventoryLinksForType = `-- name: ListInventoryLinksForType :many
-SELECT node_id FROM permit_type_inventory WHERE permit_type_id = $1
-`
-
-func (q *Queries) ListInventoryLinksForType(ctx context.Context, permitTypeID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listInventoryLinksForType, permitTypeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var node_id uuid.UUID
-		if err := rows.Scan(&node_id); err != nil {
-			return nil, err
-		}
-		items = append(items, node_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listInventoryNodes = `-- name: ListInventoryNodes :many
 
 SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.position, n.active,
@@ -690,12 +666,17 @@ JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id 
 WHERE u.kind = 'unit'
   AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
   AND NOT EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active')
-ORDER BY u.root_id, u.position, u.created_at
+ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
+               JOIN inventory_nodes a ON a.id = p.id ORDER BY p.ord),
+         (SELECT r.name FROM inventory_nodes r WHERE r.id = u.root_id),
+         u.created_at
 LIMIT 1
 `
 
 // The first open unit the type sells. Grant uses it for a waitlisted application with no
-// chosen unit. pgx.ErrNoRows = no unit is open.
+// chosen unit. pgx.ErrNoRows = no unit is open. "First" is tree order: compare the
+// positions of the ancestors along the path, root first (so every slot of Rack 1 comes
+// before Rack 2), then the root name, then the creation time.
 func (q *Queries) NextAvailableUnit(ctx context.Context, permitTypeID uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, nextAvailableUnit, permitTypeID)
 	var id uuid.UUID
@@ -778,20 +759,6 @@ SELECT EXISTS(SELECT 1 FROM permits WHERE inventory_unit_id = $1 AND status = 'a
 func (q *Queries) UnitHasActivePermit(ctx context.Context, inventoryUnitID pgtype.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, unitHasActivePermit, inventoryUnitID)
 	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const unitPathLabel = `-- name: UnitPathLabel :one
-SELECT COALESCE(string_agg(a.name, ' › ' ORDER BY array_position(u.path, a.id)), '')::text
-FROM inventory_nodes u JOIN inventory_nodes a ON a.id = ANY(u.path)
-WHERE u.id = $1
-`
-
-// "Town Beach › Rack 3 › Slot 7" for a unit.
-func (q *Queries) UnitPathLabel(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, unitPathLabel, id)
-	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
 }

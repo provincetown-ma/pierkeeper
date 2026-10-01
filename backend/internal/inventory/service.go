@@ -235,16 +235,6 @@ func (s *Snapshot) ForType(typeID uuid.UUID) AvailableTree {
 	return tree
 }
 
-// AvailableForType builds one permit type's AvailableTree with the caller's queries. A read
-// of many types should load one Snapshot and call ForType instead.
-func AvailableForType(ctx context.Context, q *gen.Queries, typeID uuid.UUID) (AvailableTree, error) {
-	snap, err := LoadSnapshot(ctx, q)
-	if err != nil {
-		return AvailableTree{}, err
-	}
-	return snap.ForType(typeID), nil
-}
-
 // loadNodes reads every node (of one root, when given). withHolder keeps the holder detail.
 func loadNodes(ctx context.Context, q *gen.Queries, rootID *uuid.UUID, withHolder bool) ([]Node, error) {
 	rows, err := q.ListInventoryNodes(ctx, uuidArg(rootID))

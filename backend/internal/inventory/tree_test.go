@@ -66,55 +66,6 @@ func TestRollUp(t *testing.T) {
 	check(d, 0, 0) // retired unit
 }
 
-func TestPathLabel(t *testing.T) {
-	root := build(nil, "group", "Town Beach")
-	rack := build(&root, "group", "Rack 3")
-	slot := build(&rack, "unit", "Slot 7")
-	m := byID([]Node{root, rack, slot})
-	if got := PathLabel(m, slot); got != "Town Beach › Rack 3 › Slot 7" {
-		t.Fatalf("label = %q", got)
-	}
-	if got := PathLabel(m, root); got != "Town Beach" {
-		t.Fatalf("root label = %q", got)
-	}
-}
-
-func TestIsDescendant(t *testing.T) {
-	root := build(nil, "group", "Root")
-	rack := build(&root, "group", "Rack")
-	slot := build(&rack, "unit", "Slot")
-	other := build(&root, "group", "Other")
-	if !IsDescendant(rack, slot) || !IsDescendant(rack, rack) || !IsDescendant(root, slot) {
-		t.Fatal("want slot under rack, rack under itself, slot under root")
-	}
-	if IsDescendant(slot, rack) || IsDescendant(other, slot) {
-		t.Fatal("rack is not under slot; slot is not under other")
-	}
-}
-
-func TestRebasePath(t *testing.T) {
-	// Old tree: R1 › A › B › C (C three deep under A). Move A under R2 › G.
-	r1, a, b, c := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	r2, g := uuid.New(), uuid.New()
-	newParent := []uuid.UUID{r2, g}
-	cases := []struct {
-		old, want []uuid.UUID
-	}{
-		{[]uuid.UUID{r1, a}, []uuid.UUID{r2, g, a}},
-		{[]uuid.UUID{r1, a, b}, []uuid.UUID{r2, g, a, b}},
-		{[]uuid.UUID{r1, a, b, c}, []uuid.UUID{r2, g, a, b, c}},
-	}
-	for _, tc := range cases {
-		if got := RebasePath(tc.old, a, newParent); !slices.Equal(got, tc.want) {
-			t.Fatalf("RebasePath(%v) = %v, want %v", tc.old, got, tc.want)
-		}
-	}
-	// The new parent path is not changed by the call.
-	if len(newParent) != 2 {
-		t.Fatal("newParentPath was modified")
-	}
-}
-
 func TestPrune(t *testing.T) {
 	root := build(nil, "group", "Town Beach")
 	rack1 := build(&root, "group", "Rack 1")

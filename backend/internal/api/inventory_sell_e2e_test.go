@@ -22,11 +22,11 @@ func TestInventorySellRulesE2E(t *testing.T) {
 	//   Town Beach (root)
 	//     Spot A  (pos 2)
 	//     Spot B  (pos 1, retired)
-	//     Rack 1  (group, linked too)
+	//     Rack 2  (group, pos 4, retired)
+	//       Slot 9 (pos 0)
+	//     Rack 1  (group, pos 5, linked too)
 	//       Slot 1 (pos 3)
 	//       Slot 2 (pos 4)
-	//     Rack 2  (group, retired)
-	//       Slot 9 (pos 0)
 	root := uuid.New()
 	node := func(id, parent uuid.UUID, path []uuid.UUID, kind, name string, pos int) {
 		t.Helper()
@@ -48,7 +48,7 @@ func TestInventorySellRulesE2E(t *testing.T) {
 	node(rack1, root, []uuid.UUID{root, rack1}, "group", "Rack 1", 5)
 	node(slot1, rack1, []uuid.UUID{root, rack1, slot1}, "unit", "Slot 1", 3)
 	node(slot2, rack1, []uuid.UUID{root, rack1, slot2}, "unit", "Slot 2", 4)
-	node(rack2, root, []uuid.UUID{root, rack2}, "group", "Rack 2", 6)
+	node(rack2, root, []uuid.UUID{root, rack2}, "group", "Rack 2", 4)
 	node(slot9, rack2, []uuid.UUID{root, rack2, slot9}, "unit", "Slot 9", 0)
 	// Retire one unit and one sub-group with direct SQL.
 	if _, err := e.superPool.Exec(ctx, `UPDATE inventory_nodes SET active=false WHERE id = ANY($1)`, []uuid.UUID{spotB, rack2}); err != nil {
@@ -161,5 +161,47 @@ func TestInventorySellRulesE2E(t *testing.T) {
 	}
 	if assigned != slot1 {
 		t.Fatalf("auto-assigned unit = %s, want Slot 1 (%s)", assigned, slot1)
+	}
+
+	// --- the auto-assign follows tree order: every slot of Rack 1 comes before Rack 2 ---
+	// Rack 2's slot has the lower position of its own (0 < 9). Ordering by the unit's own
+	// position alone would pick it; tree order picks Rack 1's slot.
+	marina := uuid.New()
+	mRack1, mRack2, mSlotX, mSlotY := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	mnode := func(id, parent uuid.UUID, path []uuid.UUID, kind, name string, pos int) {
+		t.Helper()
+		var p any
+		if parent != uuid.Nil {
+			p = parent
+		}
+		if _, err := e.superPool.Exec(ctx,
+			`INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, position)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			id, e.tenantID, p, marina, path, kind, name, pos); err != nil {
+			t.Fatalf("insert node %s: %v", name, err)
+		}
+	}
+	mnode(marina, uuid.Nil, []uuid.UUID{marina}, "group", "Marina", 0)
+	mnode(mRack1, marina, []uuid.UUID{marina, mRack1}, "group", "Rack 1", 1)
+	mnode(mSlotX, mRack1, []uuid.UUID{marina, mRack1, mSlotX}, "unit", "Slot X", 9)
+	mnode(mRack2, marina, []uuid.UUID{marina, mRack2}, "group", "Rack 2", 2)
+	mnode(mSlotY, mRack2, []uuid.UUID{marina, mRack2, mSlotY}, "unit", "Slot Y", 0)
+	treeType := mkType("Marina waitlist", "marina-waitlist", "always", marina)
+	var tw struct{ Id string }
+	decode(t, user.post("/api/v1/applications", obj("permitTypeId", treeType)), &tw)
+	if tw.Id == "" {
+		t.Fatal("marina waitlist apply failed")
+	}
+	if r := admin.post("/api/v1/admin/applications/"+tw.Id+"/offer", nil); r.StatusCode != 204 {
+		t.Fatalf("marina offer: %d", r.StatusCode)
+	}
+	if r := user.post("/api/v1/applications/"+tw.Id+"/accept-offer", nil); r.StatusCode != 204 {
+		t.Fatalf("marina accept-offer: %d", r.StatusCode)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT inventory_unit_id FROM permits WHERE application_id=$1`, tw.Id).Scan(&assigned); err != nil {
+		t.Fatalf("read marina unit: %v", err)
+	}
+	if assigned != mSlotX {
+		t.Fatalf("auto-assigned unit = %s, want Rack 1's Slot X (%s), not Rack 2's Slot Y (%s)", assigned, mSlotX, mSlotY)
 	}
 }

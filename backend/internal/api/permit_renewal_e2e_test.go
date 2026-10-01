@@ -182,4 +182,24 @@ func TestPermitRenewalE2E(t *testing.T) {
 	if r := user.post("/api/v1/permits/"+permitID2+"/renew", nil); r.StatusCode != 409 {
 		t.Fatalf("renew non-renewable want 409, got %d", r.StatusCode)
 	}
+
+	// --- renew a REVOKED permit → 409, and it stays revoked ---
+	// Before the status guard, renewal set a revoked permit active again. On an inventory unit
+	// that was sold again, that broke permits_active_unit_key (a raw 500).
+	if r := admin.post("/api/v1/admin/permits/"+permitID+"/revoke", obj()); r.StatusCode != 200 {
+		t.Fatalf("revoke renewable permit: %d", r.StatusCode)
+	}
+	decode(t, user.get("/api/v1/permits/"+permitID), &detail)
+	if detail.RenewableNow {
+		t.Fatalf("a revoked permit must not read as renewable now: %+v", detail)
+	}
+	if r := user.post("/api/v1/permits/"+permitID+"/renew", nil); r.StatusCode != 409 {
+		t.Fatalf("renew revoked want 409, got %d", r.StatusCode)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM permits WHERE id=$1`, permitID).Scan(&newStatus); err != nil {
+		t.Fatalf("re-query revoked permit: %v", err)
+	}
+	if newStatus != "revoked" {
+		t.Fatalf("a refused renewal must leave the permit revoked, got %q", newStatus)
+	}
 }

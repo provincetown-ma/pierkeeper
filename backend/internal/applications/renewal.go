@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
 // ErrNotRenewable is returned when a permit can't be renewed by the holder: the type isn't
@@ -63,7 +64,8 @@ func renewableNow(renewable bool, periodEnd *time.Time, graceDays int, today tim
 // the type price + GL code; $0 → no charge) and best-effort notifies the HM that a number is
 // needed. All DB work runs in one WithTenantTx (RLS); the notify is post-commit.
 //
-// Guards (→ ErrNotRenewable, handler 409): the type isn't renewable, the permit has no expiry,
+// Guards (→ ErrNotRenewable, handler 409): the permit isn't active (revoked or expired),
+// the type isn't renewable, the permit has no expiry,
 // or the renewal window is closed (today > period_end + renewal_grace_days). An unknown permit
 // (or not the caller's) → ErrNotFound (handler 404).
 func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID, host string) error {
@@ -80,6 +82,13 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 			return ErrNotFound
 		} else if e != nil {
 			return e
+		}
+
+		// Only an active permit renews. A revoked permit must not come back to life, and an
+		// expired one is past its grace window (the sweep expires a permit only after the
+		// grace end), so it is closed too.
+		if p.Status != "active" {
+			return ErrNotRenewable
 		}
 
 		// The window check needs an expiry; a NULL period_end is never renewable.
@@ -106,7 +115,7 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 			PeriodStart:  pgDate(*endPtr),
 			PeriodEnd:    pgDate(newEnd),
 		}); e != nil {
-			return e
+			return mapRenewPermitErr(e)
 		}
 
 		// Raise the renewal permit_fee charge (offline; 'owed') for the new term, snapshotting the
@@ -171,6 +180,23 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 	}
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil
+}
+
+// mapRenewPermitErr turns the renewal update's refusals into ErrNotRenewable (409):
+//   - 0 rows: the permit stopped being active between the read and the update;
+//   - permits_active_unit_key: another active permit holds the same inventory unit. The
+//     status guard should make this impossible; this is the backstop, so a person never
+//     gets a raw 500.
+//
+// Any other error is returned as it is.
+func mapRenewPermitErr(err error) error {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return ErrNotRenewable
+	case pgerr.IsConstraint(err, "permits_active_unit_key"):
+		return ErrNotRenewable
+	}
+	return err
 }
 
 // eventPermitRenewed is the audit action recorded on a permit's source application when the

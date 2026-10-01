@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -24,5 +25,21 @@ func TestMapCreatePermitErr(t *testing.T) {
 		if got := mapCreatePermitErr(tc.in); !errors.Is(got, tc.want) {
 			t.Fatalf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// TestMapRenewPermitErr pins the renewal backstop: a lost status race or a unit clash is a
+// 409 (ErrNotRenewable), never a raw 500.
+func TestMapRenewPermitErr(t *testing.T) {
+	if got := mapRenewPermitErr(pgx.ErrNoRows); !errors.Is(got, ErrNotRenewable) {
+		t.Fatalf("no rows: got %v", got)
+	}
+	unit := &pgconn.PgError{Code: "23505", ConstraintName: "permits_active_unit_key"}
+	if got := mapRenewPermitErr(unit); !errors.Is(got, ErrNotRenewable) {
+		t.Fatalf("unit clash: got %v", got)
+	}
+	other := errors.New("boom")
+	if got := mapRenewPermitErr(other); got != other {
+		t.Fatalf("other error must pass through, got %v", got)
 	}
 }

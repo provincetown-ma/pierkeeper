@@ -80,7 +80,7 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 			VesselLoaFt:      r.VesselLoaFt,
 			Renewable:        r.Renewable,
 			RenewalGraceDays: int(r.RenewalGraceDays),
-			RenewableNow:     renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
+			RenewableNow:     r.Status == "active" && renewableNow(r.Renewable, dateToPtr(r.PeriodEnd), int(r.RenewalGraceDays), time.Now().UTC()),
 		}
 		return e
 	})
