@@ -56,12 +56,14 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
+  internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
 web/                   React + Vite + TS + React Router + Tailwind
   src/ui               shared UI primitives (PageShell, TextField, Button, Card)
   src/nav              the app navigation: AppLayout + the resident and admin bars (convention #20)
+  src/inventory        the inventory browser, tree picker and admin builder parts
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 ```
@@ -265,14 +267,14 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     which is the ONLY form of this check that fails on the bug.
 20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
     the layout route that frames EVERY page (`App.tsx`). The **resident area** has a white
-    top bar (`ResidentBar`): the municipality name (→ the map), **Map · Apply · My permits**,
+    top bar (`ResidentBar`): the municipality name (→ the map), **Map · Available · Apply · My permits**,
     and an account menu (**My account · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Work** (Issue a permit, Permits & applications, Messages [only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
-    settings, Finances, Permit types, Vessel types, Applicant fields), plus **Platform**
+    settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The two areas look different on purpose,
     so an admin always knows whether they act for themselves or for the municipality. The
     links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
@@ -1086,11 +1088,11 @@ Boater apply-for-a-mooring + the review lifecycle (`internal/applications`).
   forced):** the granted outcome of an application — `id, tenant_id, permit_type_id,
   application_id (nullable, ON DELETE SET NULL), holder_user_id (NOT NULL), permit_number,
   status (active|expired|revoked), period_start/period_end (date, nullable), field_values
-  jsonb, mooring_id (nullable), permit_spot_id (nullable), created_at`. 0025 **backfills one
+  jsonb, mooring_id (nullable), inventory_unit_id (nullable; was `permit_spot_id` until 0079), created_at`. 0025 **backfills one
   active permit per already-granted, owned mooring** (`moorings.status='assigned' AND
   owner_user_id IS NOT NULL`; holder = the owner, mooring_id = the mooring). Queries live in
   `queries/granted_permits.sql` (`CreatePermit`, `ListPermitsByHolder`, `ListPermitsForTenant`
-  — both JOIN the type name + LEFT JOIN the spot label; `SpotHasActivePermit`). **B2 wires the
+  — both JOIN the type name + the unit's path label; `UnitHasActivePermit` since 0079). **B2 wires the
   write side: granting an application creates one `permits` row** (see "Grant creates a permit
   instance" below); the read side (`/permits/mine`) is B3. Migration backfill is covered by
   `TestMigrationBackfillsGrantedPermits` (`internal/platform/seed_mooring_test.go`).
@@ -1135,8 +1137,9 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `PermitTypeInput` OpenAPI schemas (output always-present; input optional with server defaults):
   - **`capacity_mode`** (`unlimited|fixed|inventory`) + **`capacity`** (int ≥ 0): how many can be
     sold. `unlimited` → never full; `fixed` → at most `capacity` active permits; `inventory` →
-    one per spot (requires `spatial_mode='spots'`). **"Sold" = active permits only** (matches
-    `SpotHasActivePermit`).
+    one per active unit under the type's linked inventory nodes (requires
+    `spatial_mode='inventory'`; see "Inventory"). **"Sold" = active permits only** (matches
+    `UnitHasActivePermit`).
   - **`waitlist_mode`** (`none|always|when_full`): the waitlist policy. `none` → no waitlist
     (full ⇒ sold out); `always` → every new application queues; `when_full` → queue only once at
     capacity. (This replaced the old `waitlist_open` boolean: `always` is the old "open"
@@ -1146,19 +1149,19 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   - **`waitlist_fee_cents`** (migration 0027): fee charged when an application auto-joins the
     waitlist (0 = none; see "Configurable waitlist fee").
   - Create/update **validation** (400): `when_full` requires `capacity_mode ∈ {fixed,inventory}`;
-    `inventory` requires `spatial_mode='spots'`; `fixed` requires `capacity ≥ 1`; `waitlistFeeCents ≥ 0`.
+    `inventory` requires `spatial_mode='inventory'`; `fixed` requires `capacity ≥ 1`; `waitlistFeeCents ≥ 0`.
 - **Auto-waitlist routing (in `Submit`):** `Submit` resolves the type's
   `waitlist_mode`/`capacity_mode`/`capacity` (via `GetActivePermitType` / `GetMooringPermitTypeID`,
   both select the policy columns) and decides whether the NEW application sells or queues. Compute
   `full := permitTypeFull(...)` — `unlimited`→never; `fixed`→ active permits
-  (`CountActivePermitsForType`) ≥ `capacity`; `inventory`→ taken spots (`CountTakenSpotsForType`) ≥
-  total spots (`CountSpotsForType`). Then by `waitlist_mode`: `always` → waitlist; `when_full` →
+  (`CountActivePermitsForType`) ≥ `capacity`; `inventory`→ taken units (`CountTakenUnitsForType`) ≥
+  active units under the linked nodes (`CountUnitsForType`). Then by `waitlist_mode`: `always` → waitlist; `when_full` →
   waitlist iff `full`; `none` → if `full` return the **`ErrSoldOut`** sentinel (→ **409**, the same
   apply-handler arm as spot/mooring-unavailable), else sell normally. A waitlisted application is
   created at `status='waitlisted'` + `waitlisted_at=now()` with the INITIAL event written directly
   as `NULL → waitlisted` (not a `submitted→waitlisted` hop). Field + spatial validation STILL run
-  (a waitlisted mooring app validates its requested point) and a **waitlisted spots-application is
-  allowed a nil `permitSpotId`** (the type is full — the spot is assigned at grant); but a
+  (a waitlisted mooring app validates its requested point) and a **waitlisted inventory application is
+  allowed a nil `inventoryUnitId`** (the type is full — the unit is assigned at grant); but a
   waitlisted `claim_existing` does **NOT** reserve the target mooring (`ClaimMooringIfAvailable` is
   skipped) — multiple boaters may waitlist the same spot; placement/reservation happens when a spot
   is offered. The applicant gets a waitlist-confirmation email (`sendWaitlisted`); admins are NOT
@@ -1166,7 +1169,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `waitlist_mode='always'`. A burst-apply race beyond capacity is an accepted, documented
   limitation (no reservation locking). Covered by `capacity_e2e_test.go` (none/fixed sold-out 409;
   when_full waitlists after grant; always always waitlists; unlimited/none never full; inventory
-  spots waitlist/sold-out).
+  units waitlist/sold-out).
 - **Offer cycle (`internal/applications/waitlist.go`, `queries/waitlist.sql`):**
   FIFO position + the HM offer → applicant accept/decline → auto-advance loop. All methods run in
   one `WithTenantTx`, each transition writes an event.
@@ -1223,37 +1226,43 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   the non-waitlisted path (see "Auto-waitlist routing" above).
 - **Generic permit submit (B1):** `Submit` works for ANY permit type, not just moorings.
   The request may carry `permitTypeId` + `fieldValues` (custom-field values keyed by the
-  field's UUID) + `permitSpotId`. **Back-compat:** no `permitTypeId` → the tenant's built-in
+  field's UUID) + `inventoryUnitId` (was `permitSpotId` until 0079). **Back-compat:** no `permitTypeId` → the tenant's built-in
   Mooring type (the existing map "Get a mooring" flow is unchanged and sends none). The
   resolved type's `spatial_mode` drives spatial handling: `mooring` → the existing
   point/claim_existing `kind` switch (+ the mooring-only phone/vessel intake
-  requirement, gated on this mode); `spots` → a required `permitSpotId` that must belong to
-  the type and have no active permit (`SpotHasActivePermit`) else `ErrSpotUnavailable` (409);
+  requirement, gated on this mode); `inventory` → a required `inventoryUnitId` that the type
+  must sell (`UnitSoldByType`: an active unit with no retired ancestor, under a linked node;
+  else `ErrUnitNotSold`, 400 `field: inventoryUnitId`) and that has no active permit
+  (`UnitHasActivePermit`) else `ErrSpotUnavailable` (409 "That spot was just taken. Choose
+  another.", `field: inventoryUnitId`);
   `none`/`area` → no spatial selection stored. **Field values** are validated by the pure
   `ValidateFieldValues(defs, values)` (`internal/applications/fields.go`: required present,
   select∈options, numeric/date/boolean typing — invalid → 400) and stored on
   `permit_applications.field_values` (jsonb). Sentinels: `ErrInvalidPermitType` (400),
-  `ErrSpotUnavailable` (409).
+  `ErrUnitNotSold` (400), `ErrSpotUnavailable` (409). Apply and grant 400s are an
+  `ErrorResponse` with the service's detail in words (`badRequestDetail`).
 - **Grant creates a permit instance (B2):** granting an application (`POST
   /admin/applications/{id}/grant`, renamed from `…/assign`) inserts one `permits` row inside
   the same grant `WithTenantTx` (atomic with the status flip + side-effects). `transition`
   loads the type's `spatial_mode` + `billing_period` (`GetPermitTypeGrantInfo`) and branches:
   `mooring` → the existing create/assign mooring logic runs unchanged, capturing the new
-  mooring id; `spots` → an **authoritative double-grant guard** re-checks `SpotHasActivePermit`
-  *inside the tx* (two pending apps for one spot: first grant wins, second → `ErrSpotUnavailable`
-  409); `none`/`area` → permit only. `permits.go`'s `grantPermit` then writes the row: holder =
+  mooring id; `inventory` → re-checks `UnitSoldByType` (the unit may be retired or unlinked
+  since submit → `ErrUnitNotSold` 400) and the **authoritative double-grant guard**
+  `UnitHasActivePermit` *inside the tx* (two pending apps for one unit: first grant wins, second
+  → `ErrSpotUnavailable` 409). The partial unique index `permits_active_unit_key` is the
+  backstop: `mapCreatePermitErr` maps its violation to `ErrSpotUnavailable` too; `none`/`area` → permit only. `permits.go`'s `grantPermit` then writes the row: holder =
   applicant, `permit_type_id`, `application_id`, snapshotted `field_values`, status `active`,
   `period_start = today`, `period_end = addPeriod(today, billing_period)` (one_time → NULL;
   daily/weekly/monthly +1d/7d/1mo; seasonal +6mo; annual +1yr — pure `time.AddDate`), and the
-  `mooring_id` (mooring) or `permit_spot_id` (spots) target. Covered by `TestPermitApplyE2E`
-  (none-grant creates an active permit; two spots apps → first 204, second 409). The handler
+  `mooring_id` (mooring) or `inventory_unit_id` (inventory) target. Covered by `TestPermitApplyE2E`
+  (none-grant creates an active permit; two apps for one unit → first 204, second 409). The handler
   maps `ErrSpotUnavailable` → 409 (same as illegal transition).
 - **Granted-permit reads (B3):** boaters list their permits at authed `GET /permits/mine`
   (holder-scoped: RLS to the tenant + `holder_user_id = me`), the HM lists the tenant's
   permits at admin `GET /admin/permits`. Both return `[Permit]` (`permitTypeName`, status,
   `permitNumber`, `periodStart`/`periodEnd` as `YYYY-MM-DD` or null, `fieldValues` object,
   nullable `spotLabel`/`mooringId`) via `ListPermitsByHolder`/`ListPermitsForTenant` (JOIN
-  permit_types, LEFT JOIN permit_spots). Service: `Service.ListMyPermits`/`ListTenantPermits`
+  permit_types; `spotLabel` = the unit's path label, "Town Beach › Rack 3 › Slot 7"). Service: `Service.ListMyPermits`/`ListTenantPermits`
   in `applications/permits_read.go`. The **admin** read (`ListPermitsForTenant` only — it
   `LEFT JOIN users`) additionally carries the holder's identity + the source application:
   optional `holderUserId`/`holderEmail`/`holderName` (nullable) + nullable `applicationId` on
@@ -1266,7 +1275,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   the permit type's `priceCents` + `billingPeriod` and the source application's vessel snapshot
   (`vesselName`/`vesselType`/`vesselLoaFt`, nullable). Backed by `GetPermitForHolder`
   (`queries/granted_permits.sql`, `WHERE pm.id=$1 AND pm.holder_user_id=$2` + `JOIN permit_types`
-  + `LEFT JOIN permit_spots`/`permit_applications`) → `applications.Service.GetMyPermit`
+  + the unit's path label + `LEFT JOIN permit_applications`) → `applications.Service.GetMyPermit`
   (`permits_read.go`, `WithTenantTx`; `pgx.ErrNoRows` → `ErrNotFound` → **404** when the id isn't
   the caller's). Handler `GetMyPermit` (`internal/api/application_handlers.go`, `permitDetailToAPI`).
   Powers the boater permit page. Covered by `TestPermitApplyE2E` (holder gets the detail incl.
@@ -1449,20 +1458,21 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `relative z-10` action row drew over it. `Service.RevokePermit`
   runs in one `WithTenantTx`: `GetPermitForRevoke` (404 if absent) → guard `status='active'` (else
   `ErrIllegalTransition`/409) → `RevokePermit` (`status='active'`-guarded flip to `revoked`, freeing
-  the slot so `CountActivePermitsForType`/`SpotHasActivePermit` drop) → **void any still-owed
+  the slot so `CountActivePermitsForType`/`UnitHasActivePermit` drop) → **void any still-owed
   charges on the permit** (`VoidOwedChargesForPermit` — a revoked permit carries no outstanding
   balance; already-paid charges stand, refunds out of scope) → write an audit
   `permit_revoked` event. If the type's
   `waitlist_auto_offer` is true (`GetPermitTypeWaitlistAutoOffer`), the freed slot is **auto-offered**
   to the top waitlisted applicant in the SAME tx (`NextWaitlisted` + `offerTx`, system actor; no-op on
-  an empty waitlist); false → the HM offers manually. **Grant auto-assigns a spot:** a waitlisted
-  `spatial_mode='spots'` application carries no chosen spot (none was free at submit), so granting it
-  (the `transition` `spots` branch) calls `NextAvailableSpot(permitTypeID)` — found → that spot is
-  used; none → `ErrInvalidPlacement` (422). `grantPermit` gained a `spotID *uuid.UUID` param
-  (defaults to the app's own `permit_spot_id`; the auto-assigned spot overrides it) so the chosen spot
-  reaches `CreatePermit`. Apps that picked a spot at submit are unchanged. Covered by
+  an empty waitlist); false → the HM offers manually. **Grant auto-assigns a unit:** a waitlisted
+  `spatial_mode='inventory'` application carries no chosen unit (none was free at submit), so granting it
+  (the `transition` `inventory` branch) calls `NextAvailableUnit(permitTypeID)` (lowest path order,
+  active, not taken, under the linked nodes) — found → that unit is used; none →
+  `ErrInvalidPlacement` (422). `grantPermit` takes a `spotID *uuid.UUID` param (defaults to the
+  app's own `inventory_unit_id`; the auto-assigned unit overrides it) so the chosen unit reaches
+  `CreatePermit`. Apps that picked a unit at submit are unchanged. Covered by
   `TestRevokePermitE2E` (revoke frees a fixed-1 slot; auto_offer true→offered / false→waitlisted;
-  grant of a waitlisted spots app auto-assigns the freed spot; re-revoke 409, unknown 404, non-admin 403;
+  grant of a waitlisted inventory app auto-assigns the freed unit; re-revoke 409, unknown 404, non-admin 403;
   revoking a priced permit voids its owed charge).
 - **Permit expiration engine (slice 3a, `internal/applications/expiration.go`):** a **daily sweep**
   expires lapsed permits, drives mooring statuses through grace→expired, and hands a freed mooring to
@@ -1481,7 +1491,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
     graceEnd** (in grace) → an `assigned` mooring → **`expired_reserved`**; the permit stays `active`.
     **today > graceEnd** (lapsed) → **`ExpirePermit`** (`status='active'`-guarded flip to `expired`), then
     free the spot: a **mooring** permit → `offerFreedMooring` (offered → mooring `applied_for`; no taker →
-    mooring **`expired`**); a **spots** permit → `offerTopWaitlisted` (the spot auto-assigns at grant); a
+    mooring **`expired`**); an **inventory** permit → `offerTopWaitlisted` (the unit auto-assigns at grant); a
     **none/area** permit → `offerTopWaitlisted`. Returns the processed count.
   - **`SweepAllTenants(ctx, today)`** lists tenants via the non-RLS `store.Queries().ListTenants` and runs
     `ProcessExpirations` per tenant (best-effort: log + continue on error). A **daily ticker** in
@@ -1645,8 +1655,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Boater Apply read (B4):** public `GET /apply/permit-types` (`tenancy.RequireTenant`,
   auth optional → 404 at the apex) lists **all active** permit types — including the built-in
   `mooring` type (the web Apply page renders that as "apply via the map") — each with its
-  custom `fields` and, for `spatial_mode='spots'` types, **only currently-available spots**
-  (no active permit, via `SpotHasActivePermit`). Served by `permits.ListApplyPermitTypes`
+  custom `fields` and, for `spatial_mode='inventory'` types, the **`inventory`** tree (the
+  linked subtrees, active nodes only, with open/total counts; units carry `status open|taken`,
+  traits and geom; never a holder — `inventory.AvailableForType`, from ONE `Snapshot` loaded per
+  request). Served by `permits.ListApplyPermitTypes`
   (one `WithTenantTx`, per-row via the shared `assembleApplyPermitType` helper). Schema:
   `ApplyPermitType` (reuses `PermitField`; carries `slug` for deep-linking — see the by-slug
   reads in "Permit types"). A single active type is also fetchable at
@@ -1660,11 +1672,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `open`; `none` → `closed` when full else `open` (`soldOut`/`available` are set from the
   capacity snapshot independent of policy). The admin catalog read (`GET /admin/permit-types` →
   `PermitType`) gains the matching HM-facing counts: `sold` (active permits for fixed/unlimited,
-  taken spots for inventory), `capacityTotal` (the "X of N" denominator — `capacity` for fixed,
-  total spots for inventory, **null for unlimited**), and `waitlistCount` (applications in line —
+  taken units for inventory), `capacityTotal` (the "X of N" denominator — `capacity` for fixed,
+  active units under the linked nodes for inventory, **null for unlimited**), and `waitlistCount` (applications in line —
   `waitlisted` or `offered`). Both reads use a shared `computeCapacity`/`availabilityState`
   helper in `internal/permits` (sold = active-permit semantics matching Submit's `permitTypeFull`)
-  over the existing `Count{ActivePermits,Spots,TakenSpots}ForType` + a new `CountWaitlistedForType`
+  over `CountActivePermitsForType` + `Count{Units,TakenUnits}ForType` (0079) + a new `CountWaitlistedForType`
   count query (N small counts per type, acceptable for catalog sizes). No behavior change.
 - **HM notifications (Slice 4b):** every new submission also emails the municipality's
   active admins (branded, links to the review queue); `GET /admin/applications/open-count`
@@ -1849,12 +1861,14 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken ones gray),
   and `allowNew` + `onNewPoint` places a NEW one (click, drag the pin; with `radiusM` it draws the
   swing circle colored by `valid`). The issue page uses it for a mooring (**Existing mooring** —
-  list + map, in sync — or **New location**, validated live by `POST /moorings/validate`) and for a
-  spots type (list + map). `IssueRequest.point` issues a NEW mooring there: `Submit` runs the
+  list + map, in sync — or **New location**, validated live by `POST /moorings/validate`). An
+  inventory type uses the shared `InventoryBrowser` (`mode="admin"`, which draws through
+  `PlacePicker`) and sends `IssueRequest.inventoryUnitId`; a taken unit → 409 `field:
+  inventoryUnitId`. `IssueRequest.point` issues a NEW mooring there: `Submit` runs the
   `point` kind (validated like an application: inside a mooring field → else **422** with the
-  reason), and the grant creates the mooring, assigned and named by the permit number. The
-  public apply read's spots now carry their `geom` (`ApplySpot.GeomJSON`) so a map can show
-  them. Extend THIS component for any future location choice; do not write another map picker.
+  reason), and the grant creates the mooring, assigned and named by the permit number.
+  `PlacePicker` also draws polygons and count pills (a group's open count), and takes
+  `selectable` and `center`. Extend THIS component for any future location choice; do not write another map picker.
 - **A welcome email, for anyone with no password yet** (new here, or signed up and never
   claimed — `customerUnclaimed`): ONE email instead of the granted and invoice emails, whose
   links would stop at a sign-in page they cannot pass (`AssignOpts.SkipStatusEmail` +
@@ -1984,7 +1998,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     deep linking, mirroring the tenant slug; 0031 backfills it from the name — dedup loop on
     collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
     `billing_period` (`one_time|daily|weekly|monthly|seasonal|annual`;
-    price = "$X per period"), `spatial_mode` (`none|area|spots|mooring`; `mooring` is the
+    price = "$X per period"), `spatial_mode` (`none|area|inventory|mooring`; `inventory` replaced `spots` in 0079 — see "Inventory"; `mooring` is the
     built-in reserved mode added in 0025 — see Applications/unification — seeded **exactly once
     per tenant**, **never offered when creating a NEW type** in the builder but **visible +
     editable + locked** for the seeded one — see "Built-in mooring type in the builder" below),
@@ -2107,10 +2121,14 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   The HM workspace (`PermitRecord`) renders a `DynamicField` input per hm_assigned field
   (keyed by field id) alongside the permit-number input; granted-permit label resolution surfaces
   the values automatically (no extra display work).
-  - `permit_spots`: individual selectable spots for `spatial_mode='spots'` (e.g. each kayak-
-    rack slot) — `label + geom(Point)`, GiST-indexed.
+  - `permit_type_inventory` (migration 0079): the inventory nodes an `inventory` type sells
+    from (it sells every active unit under them). It replaced `permit_spots` (dropped in 0079;
+    the spots moved into inventory trees with the same ids).
 - **Service** (`internal/permits/service.go`): a `PermitType` **aggregate** (core + fields +
-  spots + area). `Create`/`Update` write the core row and **replace** the field/spot sets
+  inventory links + area). `Create`/`Update` write the core row and **replace** the field set
+  and the inventory links (`writeInventoryLinks`: an `inventory` type needs ≥1 node →
+  `ErrInventoryRequired` 400; an unknown node → `ErrInventoryNodeUnknown` 400; only links
+  change, never the nodes; any other mode keeps no links)
   **atomically** in one `WithTenantTx`; core columns use COALESCE (`sqlc.narg`) partial
   update; `area_geom` is kept consistent with the resolved `spatial_mode` (cleared when not
   `area`). Geometry follows the house rule (`ST_AsGeoJSON` read / `ST_GeomFromGeoJSON` write;
@@ -2184,7 +2202,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   PUT round-trips `spatialMode:"mooring"` unchanged); **`CreatePermitType` rejects a NEW type with
   `spatialMode:"mooring"` → 400** (only the one seeded type exists). `PermitType.spatialMode` (read)
   enum gained `mooring` too. The POST/PUT body is the **whole permit type**
-  (`PermitTypeInput`: core + optional `slug` + `fields[]` + `spots[]` + `areaGeom`). Server
+  (`PermitTypeInput`: core + optional `slug` + `fields[]` + `inventoryNodeIds[]` + `areaGeom`; `PermitType` returns `inventoryNodeIds`). Server
   validates (source of truth): name+glCode required, price≥0, enums valid, `select` fields
   need ≥1 option, `area` mode requires `areaGeom`. **Slug** (auto-suggested from the name,
   editable, **stable on rename**): optional on input. A supplied slug is normalized
@@ -2201,7 +2219,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   (`GetPermitTypeBySlug` query, RLS-scoped via `WithTenantTx`) then **reuses `permitByID`** to
   return the full `PermitType` aggregate (no shape drift); unknown slug → **404**, non-admin →
   403. Public `GET /apply/permit-types/by-slug/{slug}` (`tenancy.RequireTenant`, auth optional)
-  returns one **active** type as an `ApplyPermitType` (fields + only-available spots + live
+  returns one **active** type as an `ApplyPermitType` (fields + the `inventory` tree + live
   availability via the shared `assembleApplyPermitType` helper, which `ListApplyPermitTypes`
   now also calls per row); unknown/inactive slug → **404** (`ErrPermitTypeNotFound`), apex/no
   tenant → 404. **`ApplyPermitType` now carries `slug`** so the Apply cards can deep-link to
@@ -2209,8 +2227,12 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
-  selector. The `area`/`spots` maps use `map/PermitMapEditor.tsx` (MapLibre + Terra Draw:
-  `area` draws one marker or zone; `spots` clicks to place + label points). One atomic Save.
+  selector. The `area` map uses `map/PermitMapEditor.tsx` (MapLibre + Terra Draw: one marker or
+  zone; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
+  **Sells from** checkbox tree (`inventory/InventoryTreePicker.tsx`; a node under a checked node
+  shows checked + locked). Unchecking a saved node that holds permits warns that those permits
+  stay valid and new sales stop; a saved id whose node no longer exists is listed with
+  **Remove**. One atomic Save.
   Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`). The builder
   has a **Link / slug** field (auto-fills from the name for a NEW untouched draft via
   `lib/slugify`; an existing type's slug stays put once loaded). **Deep linking (B1):** the
@@ -2219,15 +2241,123 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   the bare `/admin/permit-types` keeps the builder closed until "New"/edit. **Built-in mooring
   type:** the seeded `spatialMode:"mooring"` type shows a **"Built-in · placed on the harbor map"**
   badge + **no delete button** in the list, and in the builder its **spatial section is locked**
-  (no none/area/spots radios / no `PermitMapEditor` — just an explanatory note that moorings are
+  (no none/area/inventory radios / no `PermitMapEditor` — just an explanatory note that moorings are
   placed via Manage harbor → moorings); everything else (name/price/GL/billing/fields/waitlist/
   capacity/Active) stays editable and Save round-trips `spatialMode:"mooring"` unchanged. NEW
-  types still only offer none/area/spots.
+  types still only offer none/area/inventory.
 - **Boater apply deep link (B1):** `pages/Apply.tsx` is routed at both `/apply` (the card list)
   and `/apply/:slug`. A `/apply/:slug` fetches just that type (`GET /apply/permit-types/by-slug/{slug}`)
   and opens its form directly (mooring type → hands off to the map apply flow, `navigate("/",
   {state:{apply:true}})`); an unknown/inactive slug shows a not-found state with a link back to
   the full list. Each Apply card deep-links to `/apply/{slug}` via the `ApplyPermitType.slug`.
+
+## Inventory (built; migration 0079, `internal/inventory`, `web/src/inventory/`)
+
+The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. Spec:
+`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
+inventory; they keep their own model (see "Geospatial / maps").
+
+- **A tree of any depth** (Town Beach → Rack 3 → Bottom row → Slot 7). A node is a **group**
+  or a **unit**; only a unit holds a permit, a unit has no children, a root is always a group.
+  A permit type links to nodes (`permit_type_inventory`) and **sells every active unit under
+  them**. Two types may share units (resident and non-resident parking). **A unit holds at most
+  one active permit, whichever type sold it** — the partial unique index
+  `permits_active_unit_key ON permits(inventory_unit_id) WHERE status='active'` is the backstop.
+- **Migration 0079** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` on all three):
+  `inventory_nodes` (`parent_id` RESTRICT FK, `root_id`, **`path uuid[]`** = ancestors from the
+  root then itself, GIN index; `kind`, `name`, `position`, `active`, `geom geometry(Geometry,4326)`
+  GiST, `traits jsonb`), `inventory_trait_defs` (`root_id`, `key`, `label`,
+  `field_type text|number|select|boolean`, `options`, `position`, `UNIQUE(root_id,key)`), and
+  `permit_type_inventory` (PK `(permit_type_id, node_id)`, node RESTRICT). It renames
+  `permits`/`permit_applications.permit_spot_id` → **`inventory_unit_id`** (FK →
+  `inventory_nodes ON DELETE SET NULL`), replaces `spatial_mode='spots'` with **`'inventory'`**
+  (`capacity_mode='inventory'` = one per active unit under the linked nodes), and **moves every
+  `permit_spots` row into a tree with the same id** (one root per spots type, named after it;
+  blank label → "Spot N"), so each existing permit keeps its spot; then drops `permit_spots`. It
+  refuses to run when two active permits share a spot. **Down** rebuilds `permit_spots` from the
+  linked trees (refuses when a unit sits under two linked types), and nulls — with a warning —
+  any `inventory_unit_id` whose unit is not under a linked tree. Known limit: it cannot restore
+  the spots of an unlinked (orphan) root. `PermitLocation.kind` keeps `spot`; `spotLabel` keeps
+  its name but reads the unit's path ("Town Beach › Rack 3 › Slot 7").
+- **Server.** `tree.go` is pure (`RollUp` open/total counts, `PathLabel`, `IsDescendant`,
+  `RebasePath`, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
+  `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType` /
+  `AvailableForType` serve the permits apply read from it. `mutate.go`: `CreateRoot`,
+  `CreateNode`, `BulkCreateUnits` (prefix + start + count, **≤ 500**), `Duplicate` (copies the
+  subtree with new ids, no permits), `UpdateNode` (name, position, geom, traits, active, move),
+  `DeleteNode`, `SaveTraitDefs`. Rules:
+  - **Locks.** Every structural mutation takes a per-root `FOR UPDATE` lock
+    (`LockInventoryRoot`); root-level ordering takes a tenant advisory lock
+    (`LockInventoryRootOrder`). **Delete locks the subtree rows** (`LockInventorySubtree`) before
+    its in-use check, because the SET NULL FK would otherwise drop the unit of a racing grant.
+  - **Retire vs delete.** Retire (`active=false`) flips ONLY that node; every sell query and
+    roll-up checks **all ancestors** (`InventoryHasRetiredAncestor`), so retiring a group retires
+    its subtree. Retire is allowed with an active permit — the permit stays valid. Restore under a
+    retired parent → 400 "Restore its parent first." **Delete** only when no unit in the subtree
+    is on any permit or application (any status) and no type links into it; else **409** "…
+    Retire it instead."
+  - **Move** (`parentId`): the new parent must be a group, not the node or a descendant; a root
+    cannot move. `path`/`root_id` are rewritten in one statement (`MoveInventorySubtree`). A move
+    to another root re-validates the traits against that root's schema (400 on failure).
+  - **Traits** are validated with `internal/fields` (no trait is required; unknown key → 400).
+    Removing a trait key that a unit still uses → **409** naming the trait (`ErrTraitInUse`).
+  - **Geometry is checked in the DB** inside a savepoint (`CheckGeoJSON`): valid, non-empty,
+    Point/Polygon/MultiPolygon, inside lng/lat bounds; other SRIDs are reprojected, an unknown
+    `crs` is refused, CRS84 is accepted. **Length limits:** name 200, prefix 100, text trait 200.
+  - **Unlink** (a permit-type save drops a node) is allowed with permits under it: they stand and
+    stop counting toward that type's capacity.
+  - Admin mutations write `admin_audit_log` (`inventory.root.create`, `inventory.node.create|
+    bulk|duplicate|update|delete`, `inventory.traits.save`). Refusals are `ErrorResponse` with
+    `field` (`inventory.FieldError`).
+- **Selling** (see "Applications / lifecycle"): `UnitSoldByType` (active, no retired ancestor,
+  under a linked node; else `ErrUnitNotSold` 400 `field: inventoryUnitId`) and
+  `UnitHasActivePermit` run at submit AND grant; a taken unit → **409 "That spot was just
+  taken. Choose another."** `field: inventoryUnitId` on apply, grant, issue, accept-offer and
+  accept-proposal (the unique-index violation maps through `mapCreatePermitErr`). A waitlisted
+  application gets a unit at grant (`NextAvailableUnit`). Capacity counts with
+  `CountUnitsForType`/`CountTakenUnitsForType`.
+- **API.** Admin (`RequireAdmin`; apex → 404 on every route): `GET/POST /admin/inventory`
+  (`InventoryRoot`: id, name, openCount, totalCount), `GET /admin/inventory/{rootId}`
+  (`InventoryTree`: root, traitDefs, flat `nodes[]` with `parentId`, counts, unit `status`, the
+  admin-only `holder`, `linkedPermitTypes`), `PUT /admin/inventory/{rootId}/traits`,
+  `POST /admin/inventory/nodes`, `POST …/nodes/bulk`, `POST …/nodes/{id}/duplicate`,
+  `PATCH …/nodes/{id}` (`clearGeom: true` clears the shape, since the generator cannot tell an
+  explicit null from a missing field), `DELETE …/nodes/{id}`. Public (`RequireTenant`, auth
+  optional): **`GET /inventory/available?permitTypeId=`** → `[AvailableInventory]` per active
+  inventory type (traitDefs per root, active nodes with counts, unit `status open|taken`,
+  traits, geom, `markerPoint` = where a map draws the node). **The public read never carries a
+  holder.** Also `ApplyPermitType.inventory`, `PermitType.inventoryNodeIds`,
+  `ApplyRequest`/`IssueRequest.inventoryUnitId`.
+- **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
+  **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
+  trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
+  `/available`, Apply and Issue a permit. **`/available`** (`pages/Available.tsx`, "What's
+  available", resident bar) — permit-type chips + the browser; "Apply for this" →
+  `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
+  linked unit is gone; a 409 reloads the types so the taken unit shows as taken. **Harbor map:**
+  an **"Available"** layer (`inventory/mapLayer.ts`, one count marker per top group) is added when
+  `/inventory/available` answers (the map does not wait for it); its toggle row is added late via
+  `addLayerToggles().refresh`; on by default for the public, off for an admin. **Admin:**
+  `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
+  `/admin/inventory/:rootId` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
+  a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
+  Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,
+  traits via `DynamicField`, `InventoryShapeEditor` via `useMapEditor`, `SaveButton`, a holder
+  link for a taken unit; retiring a held unit warns first) and `InventoryTraitsEditor`; API
+  helpers in `inventory/admin.ts`. The permit-type builder's **Sells from** tree is
+  `InventoryTreePicker` (see "Permit types").
+- **Known limits:** the builder's Move is same-tree only (the API allows a move to another
+  root); the builder map draws only the shape being edited, not the other nodes' shapes; the web
+  suite under heavy parallel load runs 10–25× slower than alone (convention #17's wait budget
+  covers it).
+- **Tests:** `db/migrate_inventory_test.go` (up/down, spot ids and permit links survive, RLS, the
+  pre-check, the down warning), `inventory/{tree,service,service_rules}_test.go`,
+  `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, retire/delete rules, no
+  holder on the public read, 403/apex 404) + `inventory_sell_e2e_test.go` (two types on
+  overlapping nodes, exact-unit apply + grant, cross-type double sale → 409), the moved
+  capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
+  `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,Apply,AdminPermitTypes}.test.tsx`,
+  `issue/IssuePermitPage.test.tsx`.
 
 ## Vessels (built — Phase 1a + 1b + 2)
 
@@ -3838,12 +3968,20 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - Application lifecycle state machine (`submitted → under_review → approved →
   granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
-  fields, spatial mode: none/area/spots) by extending the catalog.~~ **Done** — see "Permit
+  fields, spatial mode: none/area/spots — now none/area/inventory) by extending the catalog.~~ **Done** — see "Permit
   types (built)" above. Boater apply→grant, HM issue→permit instance, and folding moorings
   into permit types are all delivered (see "Applications / lifecycle"); each type now also
   carries a per-municipality URL **slug** with admin + boater **deep links**
-  (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: show permit spots on the public map;
-  online payment/purchase.)
+  (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: online payment/purchase.)
+- **Inventory** (spec `docs/superpowers/specs/2026-10-01-inventory-design.md`):
+  - ~~Slice 1 — inventory trees + browse (`/available`, the map layer, apply/issue by unit,
+    the admin builder; spots folded into the tree).~~ **Done** — see "Inventory (built)".
+  - Slice 2 — ranked choices (an exact unit, or a node plus trait filters), holds at submit for
+    review types, first-come-first-served waitlist matching, upgrade requests.
+  - Slice 3 — instant purchase per permit type ("Sell instantly" vs "Harbormaster reviews
+    first"; pay and own at once, number pending; 30-minute checkout hold; folds in the
+    instant-purchase part of finance slice 3b).
+  - Slice 4 — ranked choices for moorings (an exact mooring, a mooring field, or any open one).
 - **Vessels** — first-class vessels, **GLOBAL (identity-owned) since the unified-identity work
   (migration 0053)**: a person's vessels + reusable `insurance_policies` are shared across every
   municipality they use, visible to an HM only via usage-links. Municipality-scoped seeded **vessel
