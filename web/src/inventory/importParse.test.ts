@@ -12,6 +12,7 @@ import {
   guessMapping,
   looksPersonal,
   smallGroups,
+  traitValueCounts,
   hasLeadingCode,
   matchChoice,
   parseCsv,
@@ -326,5 +327,27 @@ describe("looksPersonal", () => {
   it("knows person headers", () => {
     for (const h of ["Owner", "Name", "Email", "E-mail", "Primary Phone", "Address", "Balance", "Occupant"]) expect(looksPersonal(h)).toBe(true);
     for (const h of ["Property", "Location", "Type", "GPS", "Harbor"]) expect(looksPersonal(h)).toBe(false);
+  });
+});
+
+describe("traitValueCounts", () => {
+  it("counts each value of each trait, choices first in their order", () => {
+    const counts = traitValueCounts({
+      rootName: "R",
+      traitDefs: [
+        { key: "level", label: "Level", fieldType: "select", options: ["Top", "Middle", "Bottom"] },
+        { key: "shed", label: "Shed", fieldType: "boolean" },
+      ],
+      units: [
+        { code: "1", traits: { level: "Bottom", shed: true } },
+        { code: "2", traits: { level: "Top" } },
+        { code: "3", traits: { level: "Bottom", shed: false } },
+        { code: "4" },
+      ],
+    });
+    expect(counts).toEqual([
+      { label: "Level", values: [{ value: "Top", count: 1 }, { value: "Bottom", count: 2 }] },
+      { label: "Shed", values: [{ value: "Yes", count: 1 }, { value: "No", count: 1 }] },
+    ]);
   });
 });

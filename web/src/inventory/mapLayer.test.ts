@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, topGroups, unitPoint } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryUnitFeatures, parseTypeIds, pointedNodes, topGroups, unitPoint } from "./mapLayer";
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
@@ -76,5 +76,25 @@ describe("inventory map layer", () => {
     expect(unitTitle({ name: "Slot 7", code: "" })).toBe("Slot 7");
     expect(parseTypeIds("")).toEqual([]);
     expect(parseTypeIds(undefined)).toEqual([]);
+  });
+
+  it("handles a 5000-unit tree in one pass", () => {
+    // 50 racks of 100 units, all with a point, except one unit in rack 7.
+    const nodes: InventoryNode[] = [node({ id: "beach", markerPoint: [-70, 42] })];
+    for (let r = 0; r < 50; r++) {
+      nodes.push(node({ id: `r${r}`, parentId: "beach" }));
+      for (let u = 0; u < 100; u++) {
+        const geom = r === 7 && u === 50 ? null : { type: "Point", coordinates: [-70 + u * 1e-5, 42 + r * 1e-5] };
+        nodes.push(node({ id: `r${r}u${u}`, parentId: `r${r}`, kind: "unit", geom }));
+      }
+    }
+    const ids = pointedNodes(nodes);
+    expect(ids.has("r0")).toBe(true);
+    expect(ids.has("r7")).toBe(false);
+    expect(ids.has("beach")).toBe(false);
+    expect(ids.has("r0u0")).toBe(true);
+    const fc = inventoryGroupFeatures([type("Kayak rack", nodes)]);
+    expect(fc.features[0].properties?.pointed).toBe(false);
+    expect(inventoryUnitFeatures([type("Kayak rack", nodes)]).features).toHaveLength(4999);
   });
 });

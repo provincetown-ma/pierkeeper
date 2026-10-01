@@ -84,6 +84,10 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(within(groups).getByText("Bay St.: 6 units")).toBeInTheDocument();
     expect(within(groups).getByText("Bay - St: 2 units")).toBeInTheDocument();
     expect(within(within(preview).getByRole("list", { name: "Sample units" })).getByText("001 · Harbor Rd · Top")).toBeInTheDocument();
+    // The values found for each trait, with counts.
+    expect(within(preview).getByText("Level:").parentElement).toHaveTextContent(
+      "Level: Top 3 · Middle Upper 3 · Middle Lower 2 · Middle 2 · Bottom 3",
+    );
     expect(within(preview).getByRole("region", { name: "Possible typos" })).toHaveTextContent("Check the group name: Bay - St (2 places)");
     // Line numbers are the sheet's lines; the blank ",,,," line 9 still counts.
     const skipped = within(preview).getByRole("region", { name: "Rows left out" });
@@ -163,5 +167,19 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const skipped = within(screen.getByRole("region", { name: "Preview" })).getByRole("region", { name: "Rows left out" });
     expect(within(skipped).getAllByRole("listitem")).toHaveLength(51);
     expect(skipped).toHaveTextContent("and 10 more");
+  });
+
+  it("offers 'find one of these choices' only for a choice or a text trait", async () => {
+    const { user } = renderWizard();
+    await user.upload(await screen.findByLabelText("CSV file"), new File([placesCsv], "places.csv", { type: "text/csv" }));
+    const cols = await screen.findByRole("region", { name: "Columns" });
+    await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
+    const source = within(cols).getByLabelText("Take the value");
+    expect(source).toHaveDisplayValue("Find one of these choices in the cell");
+    await user.selectOptions(within(cols).getByLabelText("Trait type"), "number");
+    expect(source).toHaveDisplayValue("From the whole cell");
+    expect(within(source).queryByRole("option", { name: /choices/ })).not.toBeInTheDocument();
+    await user.selectOptions(within(cols).getByLabelText("Trait type"), "text");
+    expect(within(source).getByRole("option", { name: /choices/ })).toBeInTheDocument();
   });
 });

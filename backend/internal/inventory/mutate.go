@@ -320,7 +320,8 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 }
 
 // Duplicate copies a node and its whole subtree with new ids: names, traits, shapes and
-// retired flags, but no permits. The copy goes right after the source among its siblings.
+// retired flags, but no permits. The copies get EMPTY codes, because a code is unique in the
+// municipality. The copy goes right after the source among its siblings.
 // A copy of a root is a new tree with a copy of the trait schema.
 func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nodeID uuid.UUID, newName string) (Node, error) {
 	newName, err := cleanName("name", newName)

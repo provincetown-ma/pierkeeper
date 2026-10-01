@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { InventoryImportResult, InventoryImportRowError, InventoryRoot } from "@harbor/core";
+import type { InventoryImportError, InventoryImportResult, InventoryImportRowError, InventoryRoot } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -19,6 +19,7 @@ import {
   isBlankRow,
   looksPersonal,
   parseCsv,
+  traitValueCounts,
   type GroupSource,
   type ImportFieldType,
   type ImportMapping,
@@ -93,7 +94,7 @@ export default function AdminInventoryImport() {
       return;
     }
     void api.GET("/admin/inventory/{rootId}", { params: { path: { rootId } } }).then(({ data }) =>
-      setExistingCodes(new Set((data?.nodes ?? []).map((n) => (n.code ?? "").trim()).filter((c) => c !== ""))),
+      setExistingCodes(new Set((data?.nodes ?? []).map((n) => n.code.trim()).filter((c) => c !== ""))),
     );
   }, [rootId]);
 
@@ -201,7 +202,7 @@ export default function AdminInventoryImport() {
         if (r) setResult(r);
       },
       onError: (_status, body) => {
-        const errs = (body as { rowErrors?: InventoryImportRowError[] } | undefined)?.rowErrors;
+        const errs = (body as InventoryImportError | undefined)?.rowErrors;
         if (errs && errs.length > 0) {
           setRowErrors(errs);
           flash.error(serverMessage(body) ?? "Some rows have problems. Nothing was imported.");
@@ -398,7 +399,12 @@ export default function AdminInventoryImport() {
                     </div>
                     <label className="block">
                       <span className="block text-slate-600 mb-1">Trait type</span>
-                      <select className={input} value={t.fieldType} onChange={(e) => setTrait(i, { fieldType: e.target.value as ImportFieldType })}>
+                      <select className={input} value={t.fieldType} onChange={(e) => {
+                          const fieldType = e.target.value as ImportFieldType;
+                          // Only a choice or a text trait can find a choice in the cell.
+                          setTrait(i, fieldType === "select" || fieldType === "text" ? { fieldType } : { fieldType, kind: "column" });
+                        }}
+                      >
                         <option value="select">Choice</option>
                         <option value="text">Text</option>
                         <option value="number">Number</option>
@@ -409,7 +415,9 @@ export default function AdminInventoryImport() {
                       <span className="block text-slate-600 mb-1">Take the value</span>
                       <select className={input} value={t.kind} onChange={(e) => setTrait(i, { kind: e.target.value as TraitRow["kind"] })}>
                         <option value="column">From the whole cell</option>
-                        <option value="choices">Find one of these choices in the cell</option>
+                        {(t.fieldType === "select" || t.fieldType === "text") && (
+                          <option value="choices">Find one of these choices in the cell</option>
+                        )}
                       </select>
                     </label>
                     {colSelect(t.col, (v) => setTrait(i, { col: v }), "In column")}
@@ -461,6 +469,11 @@ export default function AdminInventoryImport() {
                     ))}
                   </ul>
                 )}
+                {traitValueCounts(built.request).map((t) => (
+                  <p key={t.label} className="text-slate-600">
+                    <span className="font-medium text-slate-700">{t.label}:</span> {t.values.map((v) => `${v.value} ${v.count}`).join(" · ")}
+                  </p>
+                ))}
                 {built.request.units.length > 0 && (
                   <div>
                     <div className="font-medium text-slate-700">First units</div>

@@ -2413,8 +2413,10 @@ inventory; they keep their own model (see "Geospatial / maps").
   whose cells mostly look like "001 - …"); **`guessCode` runs again on the FILTERED rows when the
   filter changes**, because a sheet mixes places with different codes (docks and moorings have no
   " - "). Choice regexes are built once per mapping (`choiceMatcher`). `buildImport` drops a trait
-  that has no value in any row (the server refuses a select trait with no choices). The request
-  type is the generated `InventoryImportRequest`. No `<form>` on the page.
+  that has no value in any row (the server refuses a select trait with no choices). The preview
+  shows each trait's values with counts (`traitValueCounts`). "Find one of these choices" is
+  offered only for a Choice or Text trait. The request
+  type is the generated `InventoryImportRequest` (the 400 body is `InventoryImportError`). No `<form>` on the page.
 - **Add units (web) is rows.** `InventoryNodeActions` → "Add units" shows one fieldset per row
   (Name prefix · First number · How many · First code · one select per SELECT trait of the
   tree) and "+ Add another row"; it always sends `rows`. The first code is pre-filled with the
@@ -2440,7 +2442,8 @@ inventory; they keep their own model (see "Geospatial / maps").
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / gray taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
-  its marker from zoom 16 (`pointed` + a zoom filter); any other group keeps it. Each feature
+  its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
+  index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature
   carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). MapView
   calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
   status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,

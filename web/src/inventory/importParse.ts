@@ -354,3 +354,20 @@ export function guessCode(header: string[], rows: string[][]): { codeCol: number
   }
   return { codeCol: 0, leadingCode: false };
 }
+
+// traitValueCounts counts, for each trait of the request, how many units have each value. A
+// choice trait lists its values in the order of its choices; other values follow in the order
+// they appear. Yes/no values show as "Yes" and "No".
+export function traitValueCounts(request: InventoryImportRequest): { label: string; values: { value: string; count: number }[] }[] {
+  return request.traitDefs.map((d) => {
+    const counts = new Map<string, number>();
+    for (const o of d.options ?? []) counts.set(o, 0);
+    for (const u of request.units) {
+      const v = u.traits?.[d.key];
+      if (v === undefined || v === null || v === "") continue;
+      const text = v === true ? "Yes" : v === false ? "No" : String(v);
+      counts.set(text, (counts.get(text) ?? 0) + 1);
+    }
+    return { label: d.label, values: [...counts].filter(([, n]) => n > 0).map(([value, count]) => ({ value, count })) };
+  });
+}

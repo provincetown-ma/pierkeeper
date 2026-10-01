@@ -1,5 +1,5 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { childrenOf, pathTo, unitOpen, unitTitle } from "./tree";
+import { childrenOf, unitOpen, unitTitle } from "./tree";
 
 // topGroups returns the node a map marker stands for, in one permit type's list: the root, or
 // — when the type sells only one branch of a tree — the top node of that branch. The server
@@ -33,11 +33,25 @@ export function parseTypeIds(v: unknown): string[] {
   return typeof v === "string" && v !== "" ? v.split(",") : [];
 }
 
-// allUnitsPointed reports whether every unit at or under a node has its own map point. Then the
-// map shows the unit dots close up, and the group marker only from further out.
-function allUnitsPointed(nodes: InventoryNode[], nodeId: string): boolean {
-  const units = nodes.filter((n) => n.kind === "unit" && pathTo(nodes, n.id).some((p) => p.id === nodeId));
-  return units.length > 0 && units.every((u) => unitPoint(u) !== null);
+// pointedNodes returns the ids of the nodes whose units ALL have their own map point (a node
+// with no unit at or under it is not in the set). Then the map shows the unit dots close up,
+// and the group marker only from further out. It indexes the nodes once and walks each unit's
+// parents, so the cost grows with units × depth, not units × nodes.
+export function pointedNodes(nodes: InventoryNode[]): Set<string> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const hasUnit = new Set<string>();
+  const unpointed = new Set<string>();
+  for (const unit of nodes) {
+    if (unit.kind !== "unit") continue;
+    const pointed = unitPoint(unit) !== null;
+    let cur: InventoryNode | undefined = unit;
+    for (let steps = 0; cur && steps <= nodes.length; steps++) {
+      hasUnit.add(cur.id);
+      if (!pointed) unpointed.add(cur.id);
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+  }
+  return new Set([...hasUnit].filter((id) => !unpointed.has(id)));
 }
 
 // inventoryGroupFeatures builds the harbor map's "Available" layer: one point per top-level
@@ -49,13 +63,14 @@ function allUnitsPointed(nodes: InventoryNode[], nodeId: string): boolean {
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
   const byNode = new Map<string, { node: InventoryNode; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
   for (const t of list) {
+    const pointedIds = pointedNodes(t.nodes);
     for (const g of topGroups(t.nodes)) {
       const mp = g.markerPoint;
       if (!mp || mp.length < 2) continue;
       const entry = byNode.get(g.id) ?? { node: g, counts: [], typeIds: [], pointed: true };
       entry.counts.push({ type: t.permitTypeName, open: g.openCount });
       entry.typeIds.push(t.permitTypeId);
-      entry.pointed = entry.pointed && allUnitsPointed(t.nodes, g.id);
+      entry.pointed = entry.pointed && pointedIds.has(g.id);
       byNode.set(g.id, entry);
     }
   }
