@@ -8,12 +8,16 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { traitKey } from "../inventory/admin";
 import {
   buildImport,
   columnLabels,
   detectHeaderRow,
   distinctValues,
+  guessCode,
   guessMapping,
+  isBlankRow,
+  looksPersonal,
   parseCsv,
   type GroupSource,
   type ImportFieldType,
@@ -26,6 +30,8 @@ type TraitRow = { label: string; fieldType: ImportFieldType; kind: "column" | "c
 
 const input = "w-full rounded border border-slate-300 px-2 py-1";
 const SAMPLE = 5;
+const MAX_LINES = 50; // the most lines shown in one problems list
+const PERSONAL = "This column may hold personal details. Only map place information.";
 
 // readText reads a file as text. jsdom and older browsers may lack File.text().
 function readText(file: File): Promise<string> {
@@ -97,6 +103,15 @@ export default function AdminInventoryImport() {
   // lineOf gives the line in the spreadsheet of a data row (1-based, header included).
   const lineOf = (row: number) => headerIdx + row + 2;
 
+  // reguessCode guesses the code column again on the rows the filter keeps. A sheet may mix
+  // places whose codes differ (kayak "001 - …" and dock "N. Floating 3").
+  function reguessCode(col: number, value: string) {
+    const kept = data.filter((r) => !isBlankRow(r) && (col < 0 || value === "" || (r[col] ?? "").trim() === value));
+    const g = guessCode(header, kept);
+    setCodeCol(g.codeCol);
+    setLeadingCode(g.leadingCode);
+  }
+
   // applyGuess sets the mapping to the first guess for a header row.
   function applyGuess(rows: string[][], h: number) {
     const g = guessMapping(rows[h] ?? [], rows.slice(h + 1));
@@ -112,7 +127,10 @@ export default function AdminInventoryImport() {
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const picker = e.target;
     const rows = parseCsv(await readText(file));
+    // Reset the input, so the same file can be chosen again after a change in it.
+    picker.value = "";
     setResult(null);
     setRowErrors([]);
     if (rows.length < 2) {
@@ -153,6 +171,25 @@ export default function AdminInventoryImport() {
 
   const built = useMemo(() => (mapping ? buildImport(data, mapping) : null), [data, mapping]);
 
+  // A new request makes old row errors wrong: their indexes name other units now.
+  useEffect(() => setRowErrors([]), [built]);
+
+  // dupTraits holds the trait rows whose key another row has too. The import waits for a fix.
+  const dupTraits = useMemo(() => {
+    const seen = new Map<string, number>();
+    const out = new Set<number>();
+    traits.forEach((t, i) => {
+      const k = traitKey(t.label);
+      if (k === "") return;
+      const first = seen.get(k);
+      if (first !== undefined) {
+        out.add(first);
+        out.add(i);
+      } else seen.set(k, i);
+    });
+    return out;
+  }, [traits]);
+
   async function runImport() {
     if (!built) return;
     setBusy(true);
@@ -176,18 +213,25 @@ export default function AdminInventoryImport() {
     setBusy(false);
   }
 
-  const colSelect = (value: number, onChange: (v: number) => void, label: string, none?: string) => (
-    <label className="block">
-      <span className="block text-slate-600 mb-1">{label}</span>
-      <select className={input} value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {none !== undefined && <option value={-1}>{none}</option>}
-        {labels.map((l, i) => (
-          <option key={i} value={i}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </label>
+  // personalNote warns (it does not block) when a mapped column looks like a person field.
+  const personalNote = (col: number) =>
+    col >= 0 && looksPersonal(header[col] ?? "") ? <span className="block text-xs text-amber-700">{PERSONAL}</span> : null;
+
+  const colSelect = (value: number, onChange: (v: number) => void, label: string, none?: string, mapped = true) => (
+    <div>
+      <label className="block">
+        <span className="block text-slate-600 mb-1">{label}</span>
+        <select className={input} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+          {none !== undefined && <option value={-1}>{none}</option>}
+          {labels.map((l, i) => (
+            <option key={i} value={i}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      {mapped && personalNote(value)}
+    </div>
   );
 
   const setTrait = (i: number, patch: Partial<TraitRow>) => setTraits((cur) => cur.map((t, j) => (j === i ? { ...t, ...patch } : t)));
@@ -213,7 +257,7 @@ export default function AdminInventoryImport() {
 
   const preview = built?.preview;
   const updates = built ? built.request.units.filter((u) => existingCodes.has(u.code)).length : 0;
-  const blocked = !built || built.request.units.length === 0 || (preview?.duplicateCodes.length ?? 0) > 0;
+  const blocked = !built || built.request.units.length === 0 || (preview?.duplicateCodes.length ?? 0) > 0 || dupTraits.size > 0;
 
   return (
     <PageShell
@@ -261,14 +305,20 @@ export default function AdminInventoryImport() {
                 (v) => {
                   setFilterCol(v);
                   setFilterValue("");
+                  reguessCode(v, "");
                 },
                 "Only rows where this column…",
                 "Use every row",
+                false,
               )}
               {filterCol >= 0 && (
                 <label className="block">
                   <span className="block text-slate-600 mb-1">…has this value</span>
-                  <select className={input} value={filterValue} onChange={(e) => setFilterValue(e.target.value)}>
+                  <select className={input} value={filterValue} onChange={(e) => {
+                      setFilterValue(e.target.value);
+                      reguessCode(filterCol, e.target.value);
+                    }}
+                  >
                     <option value="">Any value</option>
                     {distinctValues(data, filterCol).map((v) => (
                       <option key={v} value={v}>
@@ -308,6 +358,7 @@ export default function AdminInventoryImport() {
                 <input type="checkbox" checked={leadingCode} onChange={(e) => setLeadingCode(e.target.checked)} />
                 <span className="text-slate-700">Take the code before " - " ("001 - Harbor Rd Top" gives "001")</span>
               </label>
+              <div>
               <label className="block">
                 <span className="block text-slate-600 mb-1">Group</span>
                 <select
@@ -327,6 +378,8 @@ export default function AdminInventoryImport() {
                   ))}
                 </select>
               </label>
+              {group.kind === "column" && personalNote(group.col)}
+              </div>
               {colSelect(gpsCol, setGpsCol, "GPS column", "No GPS")}
             </div>
 
@@ -336,10 +389,13 @@ export default function AdminInventoryImport() {
               <ul aria-label="Trait mapping" className="space-y-2">
                 {traits.map((t, i) => (
                   <li key={i} className="grid gap-2 rounded border border-slate-200 p-2 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="block text-slate-600 mb-1">Trait name</span>
-                      <input className={input} placeholder="Level" value={t.label} onChange={(e) => setTrait(i, { label: e.target.value })} />
-                    </label>
+                    <div>
+                      <label className="block">
+                        <span className="block text-slate-600 mb-1">Trait name</span>
+                        <input className={input} placeholder="Level" value={t.label} onChange={(e) => setTrait(i, { label: e.target.value })} />
+                      </label>
+                      {dupTraits.has(i) && <span className="block text-xs text-red-700">Another trait has the same name. Give each trait its own name.</span>}
+                    </div>
                     <label className="block">
                       <span className="block text-slate-600 mb-1">Trait type</span>
                       <select className={input} value={t.fieldType} onChange={(e) => setTrait(i, { fieldType: e.target.value as ImportFieldType })}>
@@ -419,7 +475,7 @@ export default function AdminInventoryImport() {
                 )}
                 <Problems
                   duplicates={preview.duplicateCodes}
-                  singletons={preview.groups.filter((g) => preview.singletonGroups.includes(g.name))}
+                  small={preview.smallGroups}
                   skipped={preview.skipped.map((s) => `Line ${lineOf(s.row)}: ${s.reason === "test row" ? `"${s.cell}" is a test row` : "no code"}`)}
                   unmatched={preview.unmatched.map((u) => `Line ${lineOf(u.row)} (${u.code}): no ${u.trait} found in "${u.cell}"`)}
                   badGps={preview.badGps.map((b) => `Line ${lineOf(b.row)} (${b.code}): cannot read "${b.cell}"`)}
@@ -457,20 +513,20 @@ export default function AdminInventoryImport() {
 // warnings.
 function Problems({
   duplicates,
-  singletons,
+  small,
   skipped,
   unmatched,
   badGps,
 }: {
   duplicates: string[];
-  singletons: { name: string; count: number }[];
+  small: { name: string; count: number }[];
   skipped: string[];
   unmatched: string[];
   badGps: string[];
 }) {
   const parts: { title: string; lines: string[]; tone: "red" | "amber" }[] = [
     { title: "Duplicate codes in the file", lines: duplicates.map((c) => `Code ${c} is on more than one row.`), tone: "red" },
-    { title: "Possible typos", lines: singletons.map((g) => `${g.name}: ${g.count} unit. Is this group name a typo?`), tone: "amber" },
+    { title: "Possible typos", lines: small.map((g) => `Check the group name: ${g.name} (${g.count} ${g.count === 1 ? "place" : "places"})`), tone: "amber" },
     { title: "Rows left out", lines: skipped, tone: "amber" },
     { title: "No trait found", lines: unmatched, tone: "amber" },
     { title: "GPS not read", lines: badGps, tone: "amber" },
@@ -488,9 +544,10 @@ function Problems({
             {p.title} ({p.lines.length})
           </div>
           <ul className="list-disc pl-5">
-            {p.lines.map((l, i) => (
+            {p.lines.slice(0, MAX_LINES).map((l, i) => (
               <li key={i}>{l}</li>
             ))}
+            {p.lines.length > MAX_LINES && <li>and {p.lines.length - MAX_LINES} more</li>}
           </ul>
         </section>
       ))}

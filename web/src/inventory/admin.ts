@@ -134,3 +134,39 @@ export function codeAfter(code: string, steps: number): string {
   if (!/^\d+$/.test(c) || !Number.isInteger(steps) || steps < 0) return "";
   return (BigInt(c) + BigInt(steps)).toString().padStart(c.length, "0");
 }
+
+// CodeRow is the part of an "Add units" row that sets its codes.
+export type CodeRow = { codeStart: string; count: number };
+
+// codeRange gives the first and last code number of a row, or null when the row has no
+// digits-only first code or no valid count.
+function codeRange(r: CodeRow): [bigint, bigint] | null {
+  const c = r.codeStart.trim();
+  if (!/^\d+$/.test(c) || !Number.isInteger(r.count) || r.count < 1) return null;
+  const lo = BigInt(c);
+  return [lo, lo + BigInt(r.count - 1)];
+}
+
+// rowForCode returns the index of the row whose codes include the code, or -1.
+export function rowForCode(rows: CodeRow[], code: string): number {
+  const c = code.trim();
+  if (!/^\d+$/.test(c)) return -1;
+  const n = BigInt(c);
+  return rows.findIndex((r) => {
+    const range = codeRange(r);
+    return range !== null && n >= range[0] && n <= range[1];
+  });
+}
+
+// overlappingRows returns, for each row whose codes overlap an EARLIER row's codes, the index
+// of that earlier row. Two rows must not make the same code.
+export function overlappingRows(rows: CodeRow[]): Map<number, number> {
+  const out = new Map<number, number>();
+  const ranges = rows.map(codeRange);
+  ranges.forEach((b, i) => {
+    if (!b) return;
+    const j = ranges.findIndex((a, k) => k < i && a !== null && a[0] <= b[1] && b[0] <= a[1]);
+    if (j >= 0) out.set(i, j);
+  });
+  return out;
+}

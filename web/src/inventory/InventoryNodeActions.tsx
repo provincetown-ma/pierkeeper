@@ -7,7 +7,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { formatDay } from "../lib/format";
 import { ActionMenu, type ActionMenuOption } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
-import { codeAfter, heldUnitsUnder, moveTargets, nextCode, topRetiredAncestor } from "./admin";
+import { codeAfter, heldUnitsUnder, moveTargets, nextCode, overlappingRows, rowForCode, topRetiredAncestor } from "./admin";
 import { pathLabel } from "./tree";
 
 type Step = "menu" | "addGroup" | "addUnits" | "duplicate" | "move" | "retire" | "delete";
@@ -62,7 +62,16 @@ export function InventoryNodeActions({
           // A message "Row 2: …" names the row; otherwise it is the first row.
           const msg = serverMessage(err) ?? "Check this value.";
           const m = /^Row (\d+):\s*/.exec(msg);
-          const row = m ? Number(m[1]) - 1 : 0;
+          let row = m ? Number(m[1]) - 1 : 0;
+          // A code clash with no row number: the row whose codes include the code.
+          const named = !m && f === "code" ? /\bCode (\S+)/.exec(msg) : null;
+          if (named) {
+            const hit = rowForCode(
+              rows.map((r) => ({ codeStart: r.codeStart, count: Number(r.count) })),
+              named[1],
+            );
+            if (hit >= 0) row = hit;
+          }
           const key = f === "code" ? "codeStart" : f;
           fe.setFieldError(`${key}-${row}`, m ? msg.slice(m[0].length) : msg);
           return true;
@@ -209,6 +218,9 @@ export function InventoryNodeActions({
         if (r.codeStart.trim() !== "") row.codeStart = r.codeStart.trim();
         if (Object.keys(traits).length > 0) row.traits = traits;
         return row;
+      });
+      overlappingRows(rows.map((r) => ({ codeStart: r.codeStart, count: Number(r.count) }))).forEach((earlier, i) => {
+        errs[`codeStart-${i}`] ??= `These codes overlap the codes of row ${earlier + 1}.`;
       });
       const total = body.reduce((t, r) => t + (Number.isInteger(r.count) ? r.count : 0), 0);
       if (Object.keys(errs).length === 0 && total > MAX_UNITS) errs[`count-${rows.length - 1}`] = `Add at most 500 units at a time. These rows add ${total}.`;

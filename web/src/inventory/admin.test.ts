@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { codeAfter, heldUnitsUnder, nextCode, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
+import { codeAfter, heldUnitsUnder, nextCode, overlappingRows, rowForCode, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
 
 const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Partial<InventoryNode> = {}): InventoryNode => ({
   id,
@@ -81,5 +81,23 @@ describe("nextCode / codeAfter", () => {
     expect(codeAfter("0097", 3)).toBe("0100");
     expect(codeAfter("99", 1)).toBe("100");
     expect(codeAfter("A1", 1)).toBe("");
+  });
+});
+
+describe("rowForCode / overlappingRows", () => {
+  const rows = [
+    { codeStart: "0240", count: 4 }, // 0240–0243
+    { codeStart: "", count: 3 },
+    { codeStart: "0250", count: 2 }, // 0250–0251
+  ];
+  it("finds the row that makes a code", () => {
+    expect(rowForCode(rows, "0242")).toBe(0);
+    expect(rowForCode(rows, "0251")).toBe(2);
+    expect(rowForCode(rows, "0245")).toBe(-1);
+    expect(rowForCode(rows, "A1")).toBe(-1);
+  });
+  it("names the earlier row a row overlaps", () => {
+    expect(overlappingRows(rows).size).toBe(0);
+    expect([...overlappingRows([...rows, { codeStart: "243", count: 1 }])]).toEqual([[3, 0]]);
   });
 });

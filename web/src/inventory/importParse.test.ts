@@ -8,7 +8,10 @@ import {
   distinctValues,
   extractCode,
   groupFromCode,
+  guessCode,
   guessMapping,
+  looksPersonal,
+  smallGroups,
   hasLeadingCode,
   matchChoice,
   parseCsv,
@@ -33,6 +36,12 @@ describe("parseCsv", () => {
       ["a", "b", "c"],
       ["x, y", "2", 'say "hi"'],
     ]);
+  });
+  it("keeps blank rows inside the sheet, so an index is still the sheet line", () => {
+    const { all } = sheet();
+    expect(all[8].every((c) => c === "")).toBe(true); // line 9 is ",,,,"
+    expect(all[9][0]).toBe("006 - Bay St. Top"); // line 10
+    expect(parseCsv("a,b\n,\n\nc,d\n\n")).toEqual([["a", "b"], ["", ""], [""], ["c", "d"]]);
   });
 });
 
@@ -72,7 +81,7 @@ describe("columnLabels", () => {
 describe("distinctValues", () => {
   it("lists each non-empty value once, in order", () => {
     const { data, col } = sheet();
-    expect(distinctValues(data, col("Type"))).toEqual(["Kayak Rack", "Dock", "Trailer"]);
+    expect(distinctValues(data, col("Type"))).toEqual(["Kayak Rack", "Dock", "Trailer", "Mooring"]);
   });
 });
 
@@ -166,7 +175,9 @@ describe("buildImport", () => {
     expect(request.rootName).toBe("Kayak racks");
     expect(request.rootId).toBeUndefined();
     expect(request.traitDefs).toEqual([{ key: "level", label: "Level", fieldType: "select", options: LEVELS }]);
-    expect(request.units.map((u) => u.code)).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
+    expect(request.units.map((u) => u.code)).toEqual([
+      "001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014",
+    ]);
     expect(request.units[0]).toEqual({ code: "001", group: "Harbor Rd", traits: { level: "Top" } });
     expect(request.units[1].traits).toEqual({ level: "Middle Upper" });
     expect(request.units[2].traits).toEqual({ level: "Middle Lower" });
@@ -174,15 +185,17 @@ describe("buildImport", () => {
     expect(request.units[9].point).toBeDefined();
     expect(request.units[9].traits).toBeUndefined();
 
-    expect(preview.total).toBe(10);
+    expect(preview.total).toBe(14);
     expect(preview.groups).toEqual([
-      { name: "Harbor Rd", count: 5 },
-      { name: "Bay St.", count: 4 },
-      { name: "Bay - St", count: 1 },
+      { name: "Harbor Rd", count: 6 },
+      { name: "Bay St.", count: 6 },
+      { name: "Bay - St", count: 2 },
     ]);
-    expect(preview.singletonGroups).toEqual(["Bay - St"]);
-    expect(preview.skipped.map((s) => s.reason)).toEqual(["test row", "empty code"]);
-    expect(preview.unmatched).toEqual([{ row: 9, code: "010", trait: "Level", cell: "010 - Bay St. Sideways" }]);
+    expect(preview.smallGroups).toEqual([{ name: "Bay - St", count: 2 }]);
+    // The blank row (data row 5) is neither a unit nor a skipped row.
+    expect(preview.skipped.map((s) => [s.row, s.reason])).toEqual([[15, "test row"], [16, "empty code"]]);
+    expect(preview.unmatched).toEqual([{ row: 10, code: "010", trait: "Level", cell: "010 - Bay St. Sideways" }]);
+    expect(preview.unitRows.slice(4, 7)).toEqual([4, 6, 7]);
     expect(preview.badGps).toEqual([]);
     expect(preview.duplicateCodes).toEqual([]);
   });
@@ -209,8 +222,8 @@ describe("buildImport", () => {
     expect(request.units[0].point![1]).toBeCloseTo(42 + 3.087 / 60, 6);
     expect(request.units[1].point).toEqual([-70.1908, 42.04354]);
     expect(request.units[2].point).toBeUndefined();
-    expect(preview.badGps).toEqual([{ row: 14, code: "S. Fixed 0.5", cell: "not a place" }]);
-    expect(preview.unitRows).toEqual([12, 13, 14]);
+    expect(preview.badGps).toEqual([{ row: 19, code: "S. Fixed 0.5", cell: "not a place" }]);
+    expect(preview.unitRows).toEqual([17, 18, 19]);
   });
 
   it("flags duplicate codes and puts units without a group under the root", () => {
@@ -267,11 +280,12 @@ describe("buildImport", () => {
 });
 
 describe("guessMapping", () => {
-  it("guesses the code, type, location and GPS columns of the fixture", () => {
+  it("guesses the type, location and GPS columns of the fixture; over every row the leading code is off", () => {
     const { header, data } = sheet();
+    // Docks, the trailer lot and moorings outnumber the kayak rows and have no " - ".
     expect(guessMapping(header, data)).toEqual({
       codeCol: 0,
-      leadingCode: true,
+      leadingCode: false,
       filterCol: header.indexOf("Type"),
       group: { kind: "column", col: header.indexOf("Location") },
       gpsCol: header.indexOf("GPS"),
@@ -285,5 +299,32 @@ describe("guessMapping", () => {
       group: { kind: "fromCode" },
       gpsCol: null,
     });
+  });
+});
+
+describe("guessCode", () => {
+  it("turns the leading code on for the kayak rows only", () => {
+    const { header, data, col } = sheet();
+    const kayak = data.filter((r) => r[col("Type")] === "Kayak Rack");
+    expect(guessCode(header, kayak)).toEqual({ codeCol: 0, leadingCode: true });
+    expect(guessCode(header, data)).toEqual({ codeCol: 0, leadingCode: false });
+  });
+});
+
+describe("smallGroups", () => {
+  it("flags a group under half the median size, and any group of 1", () => {
+    const g = (name: string, count: number) => ({ name, count });
+    // The Provincetown case: the typo group has 4 places, the others 6 to 36 (median 12).
+    expect(smallGroups([g("A", 36), g("B", 6), g("Middle - Upper", 4), g("C", 12), g("D", 20)])).toEqual([g("Middle - Upper", 4)]);
+    expect(smallGroups([g("A", 10), g("B", 8), g("C", 6), g("D", 12)])).toEqual([]);
+    expect(smallGroups([g("A", 1)])).toEqual([g("A", 1)]);
+    expect(smallGroups([])).toEqual([]);
+  });
+});
+
+describe("looksPersonal", () => {
+  it("knows person headers", () => {
+    for (const h of ["Owner", "Name", "Email", "E-mail", "Primary Phone", "Address", "Balance", "Occupant"]) expect(looksPersonal(h)).toBe(true);
+    for (const h of ["Property", "Location", "Type", "GPS", "Harbor"]) expect(looksPersonal(h)).toBe(false);
   });
 });

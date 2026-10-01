@@ -43,16 +43,45 @@ export type ImportPreview = {
   unmatched: UnmatchedRow[];
   badGps: BadGpsRow[];
   duplicateCodes: string[];
-  singletonGroups: string[];
+  // Groups much smaller than the others: maybe a typo in the group name.
+  smallGroups: { name: string; count: number }[];
   // unitRows[i] is the data row of request.units[i]; a server row error names a unit index.
   unitRows: number[];
 };
 
 // parseCsv reads CSV text with a real parser: quoted fields, embedded commas, CRLF. Every
-// cell is trimmed. Fully blank lines are dropped.
+// cell is trimmed. Blank rows stay, so a row's index stays its line in the sheet (line =
+// index + 1); only blank rows at the end are dropped. detectHeaderRow and buildImport skip
+// blank rows.
 export function parseCsv(text: string): string[][] {
-  const out = Papa.parse<string[]>(text, { skipEmptyLines: "greedy" });
-  return out.data.map((r) => r.map((c) => (c ?? "").trim()));
+  const out = Papa.parse<string[]>(text, { skipEmptyLines: false });
+  const rows = out.data.map((r) => r.map((c) => (c ?? "").trim()));
+  while (rows.length > 0 && isBlankRow(rows[rows.length - 1])) rows.pop();
+  return rows;
+}
+
+// isBlankRow tells whether every cell of a row is empty (",,,,").
+export function isBlankRow(row: string[]): boolean {
+  return row.every((c) => c.trim() === "");
+}
+
+// smallGroups returns the groups that are much smaller than the others: fewer units than
+// half the median group size, and always a group of 1. A typo in a group name ("Middle -
+// Upper" for "Middle Upper") makes such a group.
+export function smallGroups(groups: { name: string; count: number }[]): { name: string; count: number }[] {
+  if (groups.length === 0) return [];
+  const sizes = groups.map((g) => g.count).sort((a, b) => a - b);
+  const mid = Math.floor(sizes.length / 2);
+  const median = sizes.length % 2 === 1 ? sizes[mid] : (sizes[mid - 1] + sizes[mid]) / 2;
+  return groups.filter((g) => g.count === 1 || g.count < median / 2);
+}
+
+const PERSON_HEADER = /\b(owners?|names?|e-?mails?|phones?|address(es)?|balances?|occupants?)\b/i;
+
+// looksPersonal tells whether a column header looks like a person field (owner, name, email,
+// phone, address, balance, occupant). The wizard warns when such a column is mapped.
+export function looksPersonal(header: string): boolean {
+  return PERSON_HEADER.test(header);
 }
 
 // detectHeaderRow returns the index of the first row with at least 2 filled cells that fills
@@ -123,17 +152,25 @@ export function groupFromCode(code: string): string {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// matchChoice returns the longest choice found in the cell (case-insensitive, on word
-// boundaries), as the choice is written. "Middle Upper" wins over "Middle". The words of a
-// choice may be joined by spaces or hyphens in the cell ("Middle-Upper"). No match → null.
+// choiceMatcher builds the regexes for a list of choices once and returns a function that
+// gives the longest choice found in a cell (case-insensitive, on word boundaries), as the
+// choice is written. "Middle Upper" wins over "Middle". The words of a choice may be joined by
+// spaces or hyphens in the cell ("Middle-Upper"). No match → null.
+export function choiceMatcher(choices: string[]): (cell: string) => string | null {
+  const res = choices
+    .map(collapse)
+    .filter((c) => c !== "")
+    .sort((a, b) => b.length - a.length)
+    .map((choice) => {
+      const body = choice.split(" ").map(escapeRe).join("[\\s-]+");
+      return { choice, re: new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, "i") };
+    });
+  return (cell) => res.find((r) => r.re.test(cell))?.choice ?? null;
+}
+
+// matchChoice is choiceMatcher for one cell.
 export function matchChoice(cell: string, choices: string[]): string | null {
-  const sorted = choices.map(collapse).filter((c) => c !== "").sort((a, b) => b.length - a.length);
-  for (const choice of sorted) {
-    const body = choice.split(" ").map(escapeRe).join("[\\s-]+");
-    const re = new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, "i");
-    if (re.test(cell)) return choice;
-  }
-  return null;
+  return choiceMatcher(choices)(cell);
 }
 
 const round7 = (n: number) => Math.round(n * 1e7) / 1e7;
@@ -202,13 +239,15 @@ export function buildImport(
     unmatched: [],
     badGps: [],
     duplicateCodes: [],
-    singletonGroups: [],
+    smallGroups: [],
     unitRows: [],
   };
+  const matchers = mapping.traits.map((t) => (t.source.kind === "choices" ? choiceMatcher(t.source.choices) : null));
   const groupCounts = new Map<string, number>();
   const codeCounts = new Map<string, number>();
 
   rows.forEach((r, row) => {
+    if (isBlankRow(r)) return;
     if (mapping.filter && cell(r, mapping.filter.col) !== mapping.filter.value) return;
     const raw = cell(r, mapping.codeCol);
     const code = extractCode(raw, mapping.leadingCode);
@@ -235,7 +274,7 @@ export function buildImport(
       const def = defs[i];
       const src = cell(r, t.source.col);
       if (t.source.kind === "choices") {
-        const hit = matchChoice(src, t.source.choices);
+        const hit = matchers[i]!(src);
         if (hit === null) preview.unmatched.push({ row, code, trait: def.label, cell: src });
         else traits[def.key] = hit;
         return;
@@ -263,7 +302,7 @@ export function buildImport(
 
   preview.total = units.length;
   preview.groups = [...groupCounts].map(([name, count]) => ({ name, count }));
-  preview.singletonGroups = preview.groups.filter((g) => g.count === 1).map((g) => g.name);
+  preview.smallGroups = smallGroups(preview.groups);
   preview.duplicateCodes = [...codeCounts].filter(([, n]) => n > 1).map(([c]) => c);
 
   // A trait with no value in any unit is left out: the server refuses a select trait with
@@ -294,17 +333,24 @@ export function guessMapping(header: string[], rows: string[][]): ImportGuess {
     const i = header.findIndex((h) => h.trim().toLowerCase() === name);
     return i < 0 ? null : i;
   };
-  let codeCol = -1;
-  for (let c = 0; c < header.length && codeCol < 0; c++) {
-    const filled = rows.map((r) => (r[c] ?? "").trim()).filter((v) => v !== "");
-    if (filled.length > 0 && filled.filter(hasLeadingCode).length * 2 > filled.length) codeCol = c;
-  }
   const location = named("location");
   return {
-    codeCol: codeCol < 0 ? 0 : codeCol,
-    leadingCode: codeCol >= 0,
+    ...guessCode(header, rows),
     filterCol: named("type"),
     group: location !== null ? { kind: "column", col: location } : { kind: "fromCode" },
     gpsCol: named("gps"),
   };
+}
+
+// guessCode finds the code column: the first column whose filled cells mostly look like
+// "001 - Harbor Rd Top" (then the leading-code option is on), else the first column. The
+// wizard runs it again on the FILTERED rows when the filter changes, because a sheet may mix
+// kinds of places that use different codes.
+export function guessCode(header: string[], rows: string[][]): { codeCol: number; leadingCode: boolean } {
+  const width = Math.max(header.length, ...rows.map((r) => r.length), 0);
+  for (let c = 0; c < width; c++) {
+    const filled = rows.map((r) => (r[c] ?? "").trim()).filter((v) => v !== "");
+    if (filled.length > 0 && filled.filter(hasLeadingCode).length * 2 > filled.length) return { codeCol: c, leadingCode: true };
+  }
+  return { codeCol: 0, leadingCode: false };
 }

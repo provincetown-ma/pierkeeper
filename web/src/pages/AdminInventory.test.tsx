@@ -581,4 +581,46 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const details = await screen.findByRole("form", { name: "Details" });
     expect(within(details).queryByLabelText("Code")).not.toBeInTheDocument();
   });
+
+  it("puts a code clash with no row number on the row that makes the code", async () => {
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", () =>
+        HttpResponse.json({ message: "Code 0252 is already used by Rack 9 › 0252.", field: "code" }, { status: 409 }),
+      ),
+    );
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
+    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    // Row 1 makes 0240–0249, row 2 makes 0250–0259.
+    expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("First code")).toHaveValue("0250");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    expect(await within(row2).findByText("Code 0252 is already used by Rack 9 › 0252.")).toBeInTheDocument();
+    expect(within(within(form).getByRole("group", { name: "Row 1" })).queryByText(/already used/)).not.toBeInTheDocument();
+  });
+
+  it("refuses rows whose codes overlap before it sends them", async () => {
+    let posted = false;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", () => {
+        posted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
+    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    await user.clear(within(row2).getByLabelText("First code"));
+    await user.type(within(row2).getByLabelText("First code"), "0245");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(row2).getByText("These codes overlap the codes of row 1.")).toBeInTheDocument();
+    expect(posted).toBe(false);
+  });
 });

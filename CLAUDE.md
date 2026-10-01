@@ -2399,20 +2399,30 @@ inventory; they keep their own model (see "Geospatial / maps").
   ' - '", the group: none / a column / the code without its number, the GPS column, and trait
   rows: name, type, and "the whole cell" or "find one of these choices" — the admin types the
   choices, nothing is preset) → **Preview** (unit and group counts, the first units, and the
-  problems: duplicate codes BLOCK the Import button; possible typos (a group of one), rows left
-  out, no trait found, GPS not read; with an existing inventory, how many codes it will update).
-  Lines are the SPREADSHEET's line numbers. A 400 with `rowErrors` lists each with its line
-  (`ImportPreview.unitRows` maps a unit index back to its data row); success shows the counts and
-  a link to the tree. The first guesses come from `guessMapping` (`importParse.ts`: the first
-  column whose cells mostly look like "001 - …", and columns named Type, Location and GPS).
-  `buildImport` drops a trait that has no value in any row (the server refuses a select trait with
-  no choices). The request type is the generated `InventoryImportRequest`. No `<form>` on the page.
+  problems: duplicate codes and two traits with the same key BLOCK the Import button; "Check the
+  group name: X (N places)" for a small group (`smallGroups`: under half the median group size,
+  or 1), rows left out, no trait found, GPS not read — each list capped at 50 lines + "and N
+  more"; with an existing inventory, how many codes it will update). A mapped column whose header
+  looks like a person field (`looksPersonal`: owner, name, email, phone, address, balance,
+  occupant) gets a warning, not a block. **Lines are the SPREADSHEET's line numbers:** `parseCsv`
+  keeps blank rows (`skipEmptyLines: false`; only trailing blank rows go), and only
+  `detectHeaderRow`/`buildImport` skip them. A 400 with `rowErrors` lists each with its line
+  (`ImportPreview.unitRows` maps a unit index back to its data row); any change to the request
+  clears old row errors; success shows the counts and a link to the tree. The first guesses come
+  from `guessMapping` (columns named Type, Location and GPS) and `guessCode` (the first column
+  whose cells mostly look like "001 - …"); **`guessCode` runs again on the FILTERED rows when the
+  filter changes**, because a sheet mixes places with different codes (docks and moorings have no
+  " - "). Choice regexes are built once per mapping (`choiceMatcher`). `buildImport` drops a trait
+  that has no value in any row (the server refuses a select trait with no choices). The request
+  type is the generated `InventoryImportRequest`. No `<form>` on the page.
 - **Add units (web) is rows.** `InventoryNodeActions` → "Add units" shows one fieldset per row
   (Name prefix · First number · How many · First code · one select per SELECT trait of the
   tree) and "+ Add another row"; it always sends `rows`. The first code is pre-filled with the
   code after the highest digits-only code in the tree (`nextCode` in `inventory/admin.ts`, width
-  kept); a new row starts after the last row's codes (`codeAfter`). A server message "Row N: …"
-  shows under that row's field (`code` → the First code field). **Codes in the builder:** the tree
+  kept); a new row starts after the last row's codes (`codeAfter`). Rows whose code ranges
+  overlap are refused before sending (`overlappingRows`). A server message "Row N: …" shows under
+  that row's field (`code` → the First code field); a code clash with no row number goes to the
+  row whose range holds the named code (`rowForCode`). **Codes in the builder:** the tree
   list, `BrowserList` (so `/available` and Apply), the panel heading and breadcrumb, and
   `pathLabel` (so Apply's "Chosen" line) name a unit by `unitTitle` (the code, else the name).
   The node panel has a **Code** input for units, saved with the same `SaveButton` (`""` removes
