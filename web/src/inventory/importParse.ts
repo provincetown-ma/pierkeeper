@@ -23,7 +23,7 @@ export type TraitMapping = {
 };
 export type GroupSource = { kind: "none" } | { kind: "column"; col: number } | { kind: "fromCode" };
 export type ImportMapping = {
-  root: { rootId: string } | { rootName: string };
+  root: { rootId: string } | { rootName: string; rootSlug?: string }; // rootSlug: '' = derived by the server
   filter?: { col: number; value: string }; // keep only rows where this column equals value
   codeCol: number;
   leadingCode: boolean; // take the code before " - "
@@ -312,7 +312,12 @@ export function buildImport(
   const request: InventoryImportRequest =
     "rootId" in mapping.root
       ? { rootId: mapping.root.rootId, traitDefs, units }
-      : { rootName: mapping.root.rootName.trim(), traitDefs, units };
+      : {
+          rootName: mapping.root.rootName.trim(),
+          ...(mapping.root.rootSlug?.trim() ? { rootSlug: mapping.root.rootSlug.trim().toLowerCase() } : {}),
+          traitDefs,
+          units,
+        };
   return { request, preview };
 }
 

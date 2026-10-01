@@ -5,6 +5,13 @@ import AdminInventoryTree from "./AdminInventoryTree";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { act } from "@testing-library/react";
+import { useLocation } from "react-router-dom";
+
+// LocationProbe shows the router's location, so a test can see a redirect.
+function LocationProbe() {
+  const l = useLocation();
+  return <span data-testid="location">{l.pathname + l.search}</span>;
+}
 
 // MapLibre and Terra Draw cannot run in jsdom (convention #17's carve-out). The map module is
 // stubbed, and useMapEditor is replaced by a fake that keeps the features the page passes, so
@@ -70,11 +77,13 @@ const node = (o: Record<string, unknown>) => ({
   markerPoint: null,
   status: null,
   holder: null,
+  code: "",
+  slug: "",
   ...o,
 });
 
 function makeTree() {
-  const root = node({ id: ROOT, parentId: null, kind: "group", name: "Town Beach", openCount: 1, totalCount: 2 });
+  const root = node({ id: ROOT, parentId: null, kind: "group", name: "Town Beach", slug: "town-beach", openCount: 1, totalCount: 2 });
   return {
     root,
     traitDefs: [{ rootId: ROOT, key: "level", label: "Level", fieldType: "select", options: ["Ground", "Top"], position: 0 }],
@@ -98,8 +107,10 @@ function makeTree() {
 }
 
 let treeReads = 0;
+let slugReads: string[] = [];
 beforeEach(() => {
   treeReads = 0;
+  slugReads = [];
   editor.target = null;
   editor.dragged = null;
   editor.startEdit.mockReset();
@@ -107,6 +118,10 @@ beforeEach(() => {
     http.get("*/api/v1/admin/inventory/:rootId", () => {
       treeReads++;
       return HttpResponse.json(makeTree());
+    }),
+    http.get("*/api/v1/admin/inventory/by-slug/:slug", ({ params }) => {
+      slugReads.push(String(params.slug));
+      return params.slug === "town-beach" ? HttpResponse.json(makeTree()) : HttpResponse.json({ message: "not found" }, { status: 404 });
     }),
     http.get("*/api/v1/map", () =>
       HttpResponse.json({
@@ -122,7 +137,7 @@ beforeEach(() => {
 function renderTree(route = `/admin/inventory/${ROOT}`) {
   return renderWithProviders(<AdminInventoryTree />, {
     routes: [
-      { path: "/admin/inventory/:rootId", element: <AdminInventoryTree /> },
+      { path: "/admin/inventory/:slug", element: <AdminInventoryTree /> },
       { path: "/admin/inventory", element: <p>The inventory list</p> },
     ],
     route,
@@ -140,30 +155,122 @@ describe("AdminInventory (the list)", () => {
     let posted: unknown = null;
     server.use(
       http.get("*/api/v1/admin/inventory", () =>
-        HttpResponse.json([{ id: ROOT, name: "Town Beach", active: true, openCount: 3, totalCount: 24 }]),
+        HttpResponse.json([{ id: ROOT, name: "Town Beach", slug: "town-beach", active: true, openCount: 3, totalCount: 24 }]),
       ),
       http.post("*/api/v1/admin/inventory", async ({ request }) => {
         posted = await request.json();
-        return HttpResponse.json({ id: "00000000-0000-0000-0000-0000000000ff", name: "Dinghy dock", active: true, openCount: 0, totalCount: 0 });
+        return HttpResponse.json({ id: "00000000-0000-0000-0000-0000000000ff", name: "Dinghy dock", slug: "dinghy-dock", active: true, openCount: 0, totalCount: 0 });
       }),
     );
     const { user } = renderWithProviders(<AdminInventory />, {
       routes: [
         { path: "/admin/inventory", element: <AdminInventory /> },
-        { path: "/admin/inventory/:rootId", element: <p>Opened the tree</p> },
+        { path: "/admin/inventory/dinghy-dock", element: <p>Opened the tree</p> },
       ],
       route: "/admin/inventory",
     });
 
-    expect(await screen.findByRole("link", { name: /Town Beach/ })).toHaveAttribute("href", `/admin/inventory/${ROOT}`);
+    expect(await screen.findByRole("link", { name: /Town Beach/ })).toHaveAttribute("href", "/admin/inventory/town-beach");
     expect(screen.getByText("3 of 24 open")).toBeInTheDocument();
     expect(document.title).toMatch(/^Inventory/);
 
     await user.click(screen.getByRole("button", { name: "New inventory" }));
     await user.type(screen.getByLabelText("Name"), "Dinghy dock");
+    // The link fills itself from the name.
+    expect(screen.getByLabelText("Link")).toHaveValue("dinghy-dock");
     await user.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByText("Opened the tree")).toBeInTheDocument();
-    expect(posted).toEqual({ name: "Dinghy dock" });
+    expect(posted).toEqual({ name: "Dinghy dock", slug: "dinghy-dock" });
+  });
+
+  it("keeps an edited link and shows a taken link under the field", async () => {
+    let posted: unknown = null;
+    server.use(
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/inventory", async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json({ message: "beach is already used by Town Beach.", field: "slug" }, { status: 409 });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminInventory />, { path: "/admin/inventory", route: "/admin/inventory" });
+    await user.click(await screen.findByRole("button", { name: "New inventory" }));
+    await user.type(screen.getByLabelText("Link"), "beach");
+    await user.type(screen.getByLabelText("Name"), "North Beach");
+    expect(screen.getByLabelText("Link")).toHaveValue("beach");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    const form = screen.getByRole("form", { name: "New inventory" });
+    expect(await within(form).findByText("beach is already used by Town Beach.")).toBeInTheDocument();
+    expect(posted).toEqual({ name: "North Beach", slug: "beach" });
+  });
+});
+
+describe("AdminInventoryTree (slug URLs)", () => {
+  it("reads a tree by its slug", async () => {
+    renderTree("/admin/inventory/town-beach");
+    expect(await screen.findByRole("list", { name: "Inventory tree" })).toBeInTheDocument();
+    expect(slugReads).toEqual(["town-beach"]);
+    expect(treeReads).toBe(0);
+  });
+
+  it("reads an old id link by id and moves to the slug URL, keeping the query", async () => {
+    renderWithProviders(<AdminInventoryTree />, {
+      routes: [
+        { path: "/admin/inventory/:slug", element: <><AdminInventoryTree /><LocationProbe /></> },
+      ],
+      route: `/admin/inventory/${ROOT}?node=${RACK1}`,
+    });
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(`/admin/inventory/town-beach?node=${RACK1}`));
+    expect(await screen.findByRole("list", { name: "Inventory tree" })).toBeInTheDocument();
+    expect(treeReads).toBe(1);
+    expect(slugReads).toEqual([]);
+  });
+
+  it("says so when no tree has the slug", async () => {
+    renderTree("/admin/inventory/nowhere");
+    expect(await screen.findByText(/We could not find this inventory/)).toBeInTheDocument();
+  });
+
+  it("saves the root's link, shows the public page, and moves to the new URL; a taken link shows under the field", async () => {
+    const bodies: unknown[] = [];
+    let slug = "town-beach";
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
+        const b = (await request.json()) as { slug?: string };
+        bodies.push(b);
+        if (b.slug === "taken") return HttpResponse.json({ message: "taken is already used by Dinghy dock.", field: "slug" }, { status: 409 });
+        slug = b.slug ?? slug;
+        return HttpResponse.json(node({ id: ROOT, parentId: null, kind: "group", name: "Town Beach", slug }));
+      }),
+      http.get("*/api/v1/admin/inventory/:rootId", () => {
+        treeReads++;
+        const t = makeTree();
+        t.root.slug = slug;
+        t.nodes[0] = t.root;
+        return HttpResponse.json(t);
+      }),
+    );
+    const { user } = renderWithProviders(<AdminInventoryTree />, {
+      routes: [{ path: "/admin/inventory/:slug", element: <><AdminInventoryTree /><LocationProbe /></> }],
+      route: "/admin/inventory/town-beach",
+    });
+    const details = await screen.findByRole("form", { name: "Details" });
+    expect(within(details).getByRole("link", { name: "/inventory/town-beach" })).toHaveAttribute("href", "/inventory/town-beach");
+    expect(within(details).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    const link = within(details).getByLabelText("Link");
+    const save = within(details).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+
+    await user.clear(link);
+    await user.type(link, "taken");
+    await user.click(save);
+    expect(await within(details).findByText("taken is already used by Dinghy dock.")).toBeInTheDocument();
+
+    await user.clear(link);
+    await user.type(link, "Beach");
+    await user.click(save);
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/admin/inventory/beach"));
+    expect(bodies).toEqual([{ slug: "taken" }, { slug: "beach" }]);
+    expect(await within(screen.getByRole("form", { name: "Details" })).findByRole("link", { name: "/inventory/beach" })).toBeInTheDocument();
   });
 });
 

@@ -62,8 +62,10 @@ func truncSlug(s string, n int) string {
 }
 
 // slugTaken is the refusal for a slug that another tree uses. holder is that tree's name; ""
-// when it is not known.
+// when it is not known. A name that ends in "." ("Ryder St.") loses that period, so the
+// sentence does not end in "..".
 func slugTaken(field, s, holder string) error {
+	holder = strings.TrimSuffix(holder, ".")
 	if holder == "" {
 		holder = "another inventory"
 	}

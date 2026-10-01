@@ -16,7 +16,7 @@ const kayak: AvailableInventory = {
   slug: "kayak-rack",
   traitDefs: [{ rootId: "beach", key: "level", label: "Level", fieldType: "select", options: ["ground", "top"], position: 0 }],
   nodes: [
-    node({ id: "beach", kind: "group", name: "Town Beach", openCount: 4, totalCount: 5 }),
+    node({ id: "beach", kind: "group", name: "Town Beach", slug: "town-beach", openCount: 4, totalCount: 5 }),
     node({ id: "r1", parentId: "beach", kind: "group", name: "Rack 1", position: 0, openCount: 3, totalCount: 4 }),
     node({ id: "r2", parentId: "beach", kind: "group", name: "Rack 2", position: 1, openCount: 1, totalCount: 1 }),
     node({ id: "s1", parentId: "r1", name: "Slot 1", position: 0, status: "open", traits: { level: "ground" } }),
@@ -30,7 +30,7 @@ const kayak: AvailableInventory = {
 };
 const dinghy: AvailableInventory = {
   permitTypeId: "t-dinghy", permitTypeName: "Dinghy dock", slug: "dinghy", traitDefs: [],
-  nodes: [node({ id: "dock", rootId: "dock", kind: "group", name: "Main dock" })],
+  nodes: [node({ id: "dock", rootId: "dock", kind: "group", name: "Main dock", slug: "main-dock" })],
 };
 
 beforeEach(() => {
@@ -88,8 +88,19 @@ describe("What's available", () => {
     expect(screen.getByText("Slot 2")).toBeInTheDocument();
     expect(screen.queryByText(/Pat Holder/)).not.toBeInTheDocument();
     await user.click(await screen.findByRole("radio", { name: "Dinghy dock" }));
-    expect(await screen.findByText("Main dock")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Main dock"));
     expect(screen.queryByText(/Held by/)).not.toBeInTheDocument();
+  });
+
+  it("links each tree of the chosen type to its own page", async () => {
+    const { user } = renderWithProviders(<Available />);
+    const nav = await screen.findByRole("navigation", { name: "Places pages" });
+    expect(within(nav).getByRole("link", { name: "Town Beach" })).toHaveAttribute("href", "/inventory/town-beach");
+    await user.click(screen.getByRole("radio", { name: "Dinghy dock" }));
+    expect(within(screen.getByRole("navigation", { name: "Places pages" })).getByRole("link", { name: "Main dock" })).toHaveAttribute(
+      "href",
+      "/inventory/main-dock",
+    );
   });
 
   it("says so when there is nothing to show", async () => {

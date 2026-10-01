@@ -90,6 +90,7 @@ type route struct {
 // their list title. The root "/" is intentionally absent (keeps the marketing title).
 var routeTable = []route{
 	{[]string{"available"}, "What's available", "See which places are open in {M} and apply for one."},
+	{[]string{"inventory", ":slug"}, "Places", "See which places are open in {M} and apply for one."},
 	{[]string{"apply"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
 	{[]string{"apply", ":slug"}, "Apply for a permit", "Apply for a mooring or permit in {M}."},
 	{[]string{"login"}, "Sign in", "Sign in to your {M} harbor account."},
@@ -124,8 +125,8 @@ var routeTable = []route{
 	{[]string{"admin", "profile-fields"}, "Applicant info", "Harbor administration — {M}."},
 	{[]string{"admin", "finances"}, "Finances", "Harbor administration — {M}."},
 	{[]string{"admin", "inventory"}, "Inventory", "Harbor administration — {M}."},
-	{[]string{"admin", "inventory", "import"}, "Import places", "Harbor administration — {M}."}, // before :rootId (first match wins)
-	{[]string{"admin", "inventory", ":rootId"}, "Inventory", "Harbor administration — {M}."},
+	{[]string{"admin", "inventory", "import"}, "Import places", "Harbor administration — {M}."}, // before :slug (first match wins)
+	{[]string{"admin", "inventory", ":slug"}, "Inventory", "Harbor administration — {M}."},
 	{[]string{"invoices", ":id"}, "Invoice", "Permits, moorings & payments — {M}."},
 	{[]string{"admin", "invoices", ":id"}, "Invoice", "Harbor administration — {M}."},
 	{[]string{"checkout", "return"}, "Payment", "Permits, moorings & payments — {M}."},

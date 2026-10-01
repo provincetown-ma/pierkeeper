@@ -2389,9 +2389,26 @@ inventory; they keep their own model (see "Geospatial / maps").
   active ones), so the web knows which types sell a unit. Unknown slug, a retired root, or no
   active type selling an active node of the tree → 404. Tests:
   `db/migrate_inventory_slugs_test.go`, `inventory/slugs_test.go`,
-  `api/inventory_slugs_e2e_test.go`. (The web pages — `/admin/inventory/:slug` and the public
-  `/inventory/:slug` — are the next step; see the spec
-  `docs/superpowers/specs/2026-10-01-inventory-slugs-design.md`.)
+  `api/inventory_slugs_e2e_test.go`. A taken-slug message drops one trailing "." from the
+  holder's name, so "Ryder St." does not end in "..".
+  **Web.** The builder is at **`/admin/inventory/:slug`**: `AdminInventoryTree` reads by slug;
+  a UUID in the path (old links) reads by id and `navigate(replace)`s to the slug URL (query
+  kept). A reload of the same tree reads by id, so a slug change keeps working and moves the
+  page to the new URL. Every in-app link to a tree uses the slug (list rows, New inventory, the
+  import result, which reads the list back because the server may add `-2`). The root's panel
+  (`InventoryNodePanel`) has a **Link** field saved with the same `SaveButton` (400/409
+  inline) and "Public page: /inventory/{slug}" with a **Copy** button. New inventory and the
+  import wizard's new root fill the slug from the name (`lib/slugify`) until the admin edits
+  it (`slug` / `rootSlug`). The public page **`/inventory/:slug`** (`pages/InventoryPage.tsx`,
+  title = the root name, "Places" while loading and in the webui `routeTable`) shows the
+  `InventoryBrowser` (public mode, harbor map) and, on an open unit, one link per permit type
+  that sells it (`typesForUnit` in `inventory/tree.ts`: the type links the unit or a group
+  above it): "Apply for this" for one type, "Apply · {type}" for several → `/apply/{typeSlug}?unit={id}`.
+  404 → "We could not find these places" with a link to `/available`. `/available` links each
+  tree of the chosen type to its page ("Each place has its own page"). Tests:
+  `pages/AdminInventory.test.tsx` (slug + UUID redirect, link save + 409, New inventory slug),
+  `pages/InventoryPage.test.tsx`, `pages/Available.test.tsx`, `pages/AdminInventoryImport.test.tsx`,
+  `internal/webui/embed_test.go`.
 - **Spreadsheet import (`inventory/import.go`).** **`POST /admin/inventory/import`** (admin)
   takes `InventoryImportRequest {rootId | rootName (exactly one), traitDefs, units: [{code,
   group?, traits?, point?: [lng, lat]}]}` (≤ **5000** units; the web parses the CSV and sends
@@ -2498,7 +2515,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   no pointer cursor), and `choose` to another type clears the mooring state. Test:
   `pages/Harbor.inventory.test.tsx` (MapView stubbed). **Admin:**
   `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
-  `/admin/inventory/:rootId` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
+  `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
   Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,
   traits via `DynamicField`, `InventoryShapeEditor` via `useMapEditor`, `SaveButton`, a holder

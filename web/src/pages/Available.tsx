@@ -13,7 +13,8 @@ import { unitOpen } from "../inventory/tree";
 
 // Available is the public "What's available" page: for each permit type that sells places
 // (kayak-rack slots, dinghy-dock spaces, …), the places and how many are open. An open place
-// links to the apply form with that place chosen. The page never shows who holds a place.
+// links to the apply form with that place chosen. Each tree links to its own public page
+// (/inventory/kayak-racks). The page never shows who holds a place.
 export default function Available() {
   usePageTitle("What's available");
   const brand = useBrand();
@@ -38,6 +39,8 @@ export default function Available() {
   }, []);
 
   const chosen = list?.find((t) => t.permitTypeId === typeId) ?? null;
+  // The trees of the chosen type: its root nodes that have a slug.
+  const trees = chosen ? chosen.nodes.filter((n) => n.parentId == null && n.slug) : [];
 
   return (
     <PageShell
@@ -69,6 +72,16 @@ export default function Available() {
               );
             })}
           </div>
+          {trees.length > 0 && (
+            <nav aria-label="Places pages" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="text-slate-500">Each place has its own page:</span>
+              {trees.map((r) => (
+                <Link key={r.id} to={`/inventory/${r.slug}`} className="font-medium hover:underline" style={{ color: brand }}>
+                  {r.name}
+                </Link>
+              ))}
+            </nav>
+          )}
           {chosen && (
             <InventoryBrowser
               nodes={chosen.nodes}

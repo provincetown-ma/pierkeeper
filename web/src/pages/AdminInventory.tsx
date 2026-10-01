@@ -10,9 +10,11 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { RowLink } from "../ui/RowLink";
+import { slugify } from "../lib/slugify";
 
 // AdminInventory lists the municipality's inventory trees (a beach, a dock, a rack area). A
-// row opens the tree builder. "New inventory" asks for a name, creates the root, and opens it.
+// row opens the tree builder. "New inventory" asks for a name and a link (the URL slug, filled
+// from the name until the admin edits it), creates the root, and opens it.
 export default function AdminInventory() {
   usePageTitle("Inventory");
   const brand = useBrand();
@@ -24,6 +26,8 @@ export default function AdminInventory() {
   const [loadError, setLoadError] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -47,14 +51,18 @@ export default function AdminInventory() {
       return;
     }
     setBusy(true);
-    await apiCall(() => api.POST("/admin/inventory", { body: { name: name.trim() } }), {
+    const s = slug.trim().toLowerCase();
+    await apiCall(() => api.POST("/admin/inventory", { body: s ? { name: name.trim(), slug: s } : { name: name.trim() } }), {
       flash,
       success: "Inventory created.",
       onSuccess: (root) => {
-        if (root) nav(`/admin/inventory/${root.id}`);
+        if (root) nav(`/admin/inventory/${root.slug || root.id}`);
       },
       onError: (_status, body) => {
-        if (serverField(body) === "name") fe.setFieldError("name", serverMessage(body) ?? "Check the name.");
+        const f = serverField(body);
+        if (f === "name" || f === "slug") {
+          fe.setFieldError(f, serverMessage(body) ?? "Check this value.");
+        }
         return false;
       },
     });
@@ -81,10 +89,29 @@ export default function AdminInventory() {
                 onChange={(e) => {
                   fe.clearField("name");
                   setName(e.target.value);
+                  if (!slugEdited) setSlug(slugify(e.target.value));
                 }}
               />
               <FieldError msg={fe.errors.name} />
             </label>
+            <div className="text-sm">
+              <label className="block">
+                <span className="block text-slate-600 mb-1">Link</span>
+                <input
+                  id="inv-new-slug"
+                  className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
+                  placeholder="town-beach"
+                  value={slug}
+                  onChange={(e) => {
+                    fe.clearField("slug");
+                    setSlugEdited(true);
+                    setSlug(e.target.value);
+                  }}
+                />
+              </label>
+              <span className="block text-xs text-slate-500 mt-1">The public page is /inventory/{slug.trim() || "…"}.</span>
+              <FieldError msg={fe.errors.slug} />
+            </div>
             <div className="flex gap-2">
               <Button type="submit" size="sm" disabled={busy}>
                 {busy ? "Creating…" : "Create"}
@@ -115,7 +142,7 @@ export default function AdminInventory() {
       ) : (
         <ul className="divide-y rounded-xl border bg-white">
           {roots.map((r) => (
-            <RowLink key={r.id} to={`/admin/inventory/${r.id}`}>
+            <RowLink key={r.id} to={`/admin/inventory/${r.slug || r.id}`}>
               <span className="font-medium" style={{ color: brand }}>
                 {r.name}
               </span>

@@ -125,3 +125,10 @@ export function heldUnder(nodes: InventoryNode[], nodeId: string): number {
   }
   return n;
 }
+
+// typesForUnit returns the permit types that sell a unit. A type sells every unit under one
+// of its linked nodes, so it sells the unit when it links the unit or a group above it.
+export function typesForUnit<T extends { nodeIds: string[] }>(nodes: InventoryNode[], types: T[], unitId: string): T[] {
+  const path = new Set(pathTo(nodes, unitId).map((n) => n.id));
+  return types.filter((t) => t.nodeIds.some((id) => path.has(id)));
+}

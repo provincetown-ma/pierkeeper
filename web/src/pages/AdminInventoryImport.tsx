@@ -5,7 +5,9 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall, serverMessage } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { slugify } from "../lib/slugify";
+import { FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { traitKey } from "../inventory/admin";
@@ -73,6 +75,9 @@ export default function AdminInventoryImport() {
   const [filterValue, setFilterValue] = useState("");
   const [rootId, setRootId] = useState(""); // "" = a new inventory
   const [rootName, setRootName] = useState("");
+  const [rootSlug, setRootSlug] = useState(""); // filled from the name until the admin edits it
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [slugError, setSlugError] = useState("");
   const [codeCol, setCodeCol] = useState(0);
   const [leadingCode, setLeadingCode] = useState(false);
   const [group, setGroup] = useState<GroupSource>({ kind: "none" });
@@ -82,6 +87,7 @@ export default function AdminInventoryImport() {
   const [busy, setBusy] = useState(false);
   const [rowErrors, setRowErrors] = useState<InventoryImportRowError[]>([]);
   const [result, setResult] = useState<InventoryImportResult | null>(null);
+  const [resultSlug, setResultSlug] = useState(""); // the imported tree's slug, for its link
 
   useEffect(() => {
     void api.GET("/admin/inventory").then(({ data }) => setRoots(data ?? []));
@@ -160,7 +166,7 @@ export default function AdminInventoryImport() {
             : { kind: "column", col: t.col },
       }));
     return {
-      root: rootId ? { rootId } : { rootName },
+      root: rootId ? { rootId } : { rootName, rootSlug },
       filter: filterCol >= 0 && filterValue !== "" ? { col: filterCol, value: filterValue } : undefined,
       codeCol,
       leadingCode,
@@ -168,7 +174,7 @@ export default function AdminInventoryImport() {
       traits: tm,
       gpsCol: gpsCol >= 0 ? gpsCol : undefined,
     };
-  }, [all, rootId, rootName, traits, filterCol, filterValue, codeCol, leadingCode, group, gpsCol]);
+  }, [all, rootId, rootName, rootSlug, traits, filterCol, filterValue, codeCol, leadingCode, group, gpsCol]);
 
   const built = useMemo(() => (mapping ? buildImport(data, mapping) : null), [data, mapping]);
 
@@ -199,9 +205,16 @@ export default function AdminInventoryImport() {
       flash,
       success: "Places imported.",
       onSuccess: (r) => {
-        if (r) setResult(r);
+        if (!r) return;
+        setResult(r);
+        // The server may have changed the slug (kayak-racks-2), so read it back for the link.
+        void api.GET("/admin/inventory").then(({ data }) => setResultSlug(data?.find((x) => x.id === r.rootId)?.slug ?? ""));
       },
       onError: (_status, body) => {
+        if (serverField(body) === "rootSlug") {
+          setSlugError(serverMessage(body) ?? "Check the link.");
+          return false;
+        }
         const errs = (body as InventoryImportError | undefined)?.rowErrors;
         if (errs && errs.length > 0) {
           setRowErrors(errs);
@@ -238,7 +251,7 @@ export default function AdminInventoryImport() {
   const setTrait = (i: number, patch: Partial<TraitRow>) => setTraits((cur) => cur.map((t, j) => (j === i ? { ...t, ...patch } : t)));
 
   if (result) {
-    const root = result.rootId;
+    const root = resultSlug || result.rootId;
     return (
       <PageShell title="Import places" backLink={{ to: "/admin/inventory", label: "Inventory" }} maxWidth="max-w-3xl">
         <section aria-label="Import result" role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-2 text-sm">
@@ -351,8 +364,34 @@ export default function AdminInventoryImport() {
               {!rootId && (
                 <label className="block">
                   <span className="block text-slate-600 mb-1">Name of the new inventory</span>
-                  <input className={input} placeholder="Kayak racks" value={rootName} onChange={(e) => setRootName(e.target.value)} />
+                  <input
+                    className={input}
+                    placeholder="Kayak racks"
+                    value={rootName}
+                    onChange={(e) => {
+                      setRootName(e.target.value);
+                      if (!slugEdited) setRootSlug(slugify(e.target.value));
+                    }}
+                  />
                 </label>
+              )}
+              {!rootId && (
+                <div>
+                  <label className="block">
+                    <span className="block text-slate-600 mb-1">Link of the new inventory</span>
+                    <input
+                      className={slugError ? "w-full rounded border border-red-500 px-2 py-1" : input}
+                      placeholder="kayak-racks"
+                      value={rootSlug}
+                      onChange={(e) => {
+                        setSlugError("");
+                        setSlugEdited(true);
+                        setRootSlug(e.target.value);
+                      }}
+                    />
+                  </label>
+                  <FieldError msg={slugError} />
+                </div>
               )}
               {colSelect(codeCol, setCodeCol, "Code column")}
               <label className="flex items-end gap-2 pb-1">

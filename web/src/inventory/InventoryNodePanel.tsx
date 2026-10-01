@@ -14,7 +14,8 @@ import { InventoryShapeEditor } from "./InventoryShapeEditor";
 
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
 // its traits (units only), its map shape, who holds it, and which permit types sell it.
-// Name and traits save in place (convention #18); the shape saves on its own.
+// Name and traits save in place (convention #18); the shape saves on its own. A root also has
+// its Link (the URL slug) and the address of its public page.
 export function InventoryNodePanel({
   node,
   tree,
@@ -32,32 +33,37 @@ export function InventoryNodePanel({
   const fe = useFormErrors();
   const defs = useMemo(() => [...tree.traitDefs].sort((a, b) => a.position - b.position), [tree.traitDefs]);
   const isUnit = node.kind === "unit";
+  const isRoot = node.id === tree.root.id;
 
   // The last accepted values; the form is dirty when it differs from them.
   const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}, node.traits ?? {}));
   const nodeCode = node.code ?? "";
-  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, traits: savedTraits });
+  const nodeSlug = node.slug ?? "";
+  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits });
   const [name, setName] = useState(node.name);
   const [code, setCode] = useState(nodeCode);
+  const [slug, setSlug] = useState(nodeSlug);
   const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
   const [busy, setBusy] = useState(false);
 
   // A different node, or fresh data from the server, resets the form.
   const { clearAll } = fe;
   useEffect(() => {
-    setSaved({ name: node.name, code: nodeCode, traits: savedTraits });
+    setSaved({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits });
     setName(node.name);
     setCode(nodeCode);
+    setSlug(nodeSlug);
     setValues(node.traits ?? {});
     clearAll();
     // savedTraits stands for node.traits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id, node.name, nodeCode, savedTraits]);
+  }, [node.id, node.name, nodeCode, nodeSlug, savedTraits]);
 
   const traits = traitsForSave(defs, values, node.traits ?? {});
   const nameDirty = name.trim() !== saved.name;
   const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
   const codeDirty = isUnit && code.trim() !== saved.code;
+  const slugDirty = isRoot && slug.trim().toLowerCase() !== saved.slug;
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -66,22 +72,32 @@ export function InventoryNodePanel({
       fe.setFieldError("name", "Give it a name.");
       return;
     }
-    const body: { name?: string; code?: string; traits?: Record<string, unknown> } = {};
+    if (slugDirty && !slug.trim()) {
+      fe.setFieldError("slug", "Give it a link, for example kayak-racks.");
+      return;
+    }
+    const body: { name?: string; code?: string; slug?: string; traits?: Record<string, unknown> } = {};
     if (nameDirty) body.name = name.trim();
     // An empty code removes the code.
     if (codeDirty) body.code = code.trim();
+    if (slugDirty) body.slug = slug.trim().toLowerCase();
     if (traitsDirty) body.traits = traits;
     setBusy(true);
     await apiCall(() => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: node.id } }, body }), {
       flash,
       success: "Saved.",
       onSuccess: () => {
-        setSaved({ name: name.trim(), code: isUnit ? code.trim() : saved.code, traits: JSON.stringify(traits) });
+        setSaved({
+          name: name.trim(),
+          code: isUnit ? code.trim() : saved.code,
+          slug: isRoot ? slug.trim().toLowerCase() : saved.slug,
+          traits: JSON.stringify(traits),
+        });
         onChanged();
       },
       onError: (_status, err) => {
         const f = serverField(err);
-        if (f === "name" || f === "traits" || f === "code") {
+        if (f === "name" || f === "traits" || f === "code" || f === "slug") {
           fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
           return true;
         }
@@ -156,6 +172,25 @@ export function InventoryNodePanel({
           />
           <FieldError msg={fe.errors.name} />
         </label>
+        {isRoot && (
+          <div>
+            <label className="block">
+              <span className="block text-slate-600 mb-1">Link</span>
+              <input
+                id="inv-node-slug"
+                className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
+                value={slug}
+                placeholder="kayak-racks"
+                onChange={(e) => {
+                  fe.clearField("slug");
+                  setSlug(e.target.value);
+                }}
+              />
+            </label>
+            <FieldError msg={fe.errors.slug} />
+            {saved.slug && <PublicPageLink slug={saved.slug} brand={brand} />}
+          </div>
+        )}
         {isUnit && (
           <label className="block">
             <span className="block text-slate-600 mb-1">Code</span>
@@ -194,7 +229,7 @@ export function InventoryNodePanel({
             <FieldError msg={fe.errors.traits} />
           </fieldset>
         )}
-        <SaveButton dirty={nameDirty || codeDirty || traitsDirty} busy={busy} size="sm" />
+        <SaveButton dirty={nameDirty || codeDirty || slugDirty || traitsDirty} busy={busy} size="sm" />
       </form>
 
       <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} />
@@ -215,5 +250,32 @@ export function InventoryNodePanel({
         )}
       </section>
     </div>
+  );
+}
+
+// PublicPageLink shows where the public finds this tree, with a button that copies the address.
+function PublicPageLink({ slug, brand }: { slug: string; brand: string }) {
+  const flash = useFlash();
+  const path = `/inventory/${slug}`;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
+      flash.success("Address copied.");
+    } catch {
+      flash.error("Couldn't copy the address. Select it and copy it by hand.");
+    }
+  }
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+      <span>
+        Public page:{" "}
+        <a href={path} target="_blank" rel="noreferrer" className="underline" style={{ color: brand }}>
+          {path}
+        </a>
+      </span>
+      <button type="button" className="rounded border px-1.5 py-0.5 text-slate-600 hover:bg-slate-50" onClick={() => void copy()}>
+        Copy
+      </button>
+    </p>
   );
 }

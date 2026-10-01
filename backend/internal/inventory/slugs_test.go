@@ -48,4 +48,7 @@ func TestSlugTakenMessage(t *testing.T) {
 	if got := slugTaken("slug", "x", "").Error(); got != "x is already used by another inventory." {
 		t.Fatalf("slugTaken without holder = %q", got)
 	}
+	if got := slugTaken("slug", "ryder-st", "Ryder St.").Error(); got != "ryder-st is already used by Ryder St." {
+		t.Fatalf("slugTaken with a period = %q", got)
+	}
 }

@@ -10,16 +10,23 @@ const ROOT = "00000000-0000-0000-0000-0000000000a0";
 
 let bodies: unknown[] = [];
 let answers: (() => Response)[] = [];
+let imported = false;
 
 beforeEach(() => {
   bodies = [];
   answers = [];
+  imported = false;
   server.use(
-    http.get("*/api/v1/admin/inventory", () => HttpResponse.json([])),
+    // After an import, the list has the new tree (the server may have added -2 to its slug).
+    http.get("*/api/v1/admin/inventory", () =>
+      HttpResponse.json(imported ? [{ id: ROOT, name: "Kayak racks", slug: "kayak-racks-2", active: true, openCount: 10, totalCount: 10 }] : []),
+    ),
     http.post("*/api/v1/admin/inventory/import", async ({ request }) => {
       bodies.push(await request.json());
       const next = answers.shift();
-      return next ? next() : HttpResponse.json({ rootId: ROOT, created: 10, updated: 0, groupsCreated: 3 });
+      if (next) return next();
+      imported = true;
+      return HttpResponse.json({ rootId: ROOT, created: 10, updated: 0, groupsCreated: 3 });
     }),
   );
 });
@@ -28,7 +35,7 @@ function renderWizard() {
   return renderWithProviders(<AdminInventoryImport />, {
     routes: [
       { path: "/admin/inventory/import", element: <AdminInventoryImport /> },
-      { path: "/admin/inventory/:rootId", element: <p>The tree</p> },
+      { path: "/admin/inventory/:slug", element: <p>The tree</p> },
     ],
     route: "/admin/inventory/import",
   });
@@ -102,8 +109,10 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(errs).toHaveTextContent("Line 10 (006): Code 006 is in another inventory.");
 
     // The request holds only place data: no person column value.
-    const body = bodies[0] as { rootName: string; traitDefs: unknown[]; units: { code: string }[] };
+    const body = bodies[0] as { rootName: string; rootSlug?: string; traitDefs: unknown[]; units: { code: string }[] };
     expect(body.rootName).toBe("Kayak racks");
+    // The link of the new inventory fills itself from the name.
+    expect(body.rootSlug).toBe("kayak-racks");
     expect(body.traitDefs).toEqual([
       { key: "level", label: "Level", fieldType: "select", options: ["Top", "Middle Upper", "Middle Lower", "Middle", "Bottom"] },
     ]);
@@ -124,8 +133,28 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const done = await screen.findByRole("status", { name: "Import result" });
     expect(done).toHaveTextContent("10 new units");
     expect(done).toHaveTextContent("3 new groups");
-    expect(within(done).getByRole("link", { name: "Open the inventory" })).toHaveAttribute("href", `/admin/inventory/${ROOT}`);
+    await waitFor(() =>
+      expect(within(done).getByRole("link", { name: "Open the inventory" })).toHaveAttribute("href", "/admin/inventory/kayak-racks-2"),
+    );
     expect(bodies).toHaveLength(2);
+  });
+
+  it("sends an edited link and shows a taken link under its field", async () => {
+    answers.push(() => HttpResponse.json({ message: "docks is already used by Docks.", field: "rootSlug", rowErrors: [] }, { status: 409 }));
+    const { user } = renderWizard();
+    const csv = "Space,Location\nA 1,North\nB 2,South\n";
+    await user.upload(await screen.findByLabelText("CSV file"), new File([csv], "docks.csv", { type: "text/csv" }));
+    const cols = await screen.findByRole("region", { name: "Columns" });
+    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Town Docks");
+    const link = within(cols).getByLabelText("Link of the new inventory");
+    expect(link).toHaveValue("town-docks");
+    await user.clear(link);
+    await user.type(link, "docks");
+    await user.type(within(cols).getByLabelText("Name of the new inventory"), " 2");
+    expect(link).toHaveValue("docks");
+    await user.click(within(screen.getByRole("region", { name: "Preview" })).getByRole("button", { name: "Import 2 units" }));
+    expect(await within(cols).findByText("docks is already used by Docks.")).toBeInTheDocument();
+    expect((bodies[0] as { rootName: string; rootSlug: string })).toMatchObject({ rootName: "Town Docks 2", rootSlug: "docks" });
   });
 
   it("blocks the import while the file has duplicate codes", async () => {

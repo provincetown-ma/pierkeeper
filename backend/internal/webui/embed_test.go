@@ -108,10 +108,12 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/admin/users/abc/extra", "", false}, // too many segments
 		{"/account/vessels", "My vessels", true},
 		{"/available", "What's available", true},
+		{"/inventory/kayak-racks", "Places", true},
 		{"/admin/vessel-types", "Vessel types", true},
 		{"/admin/vessel-types/powerboat", "Vessel types", true},
 		{"/admin/inventory", "Inventory", true},
 		{"/admin/inventory/abc-123", "Inventory", true},
+		{"/admin/inventory/kayak-racks", "Inventory", true},
 		{"/admin/inventory/import", "Import places", true},
 		{"/", "", false},     // root excluded
 		{"/nope", "", false}, // unknown

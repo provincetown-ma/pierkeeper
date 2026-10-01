@@ -38,6 +38,7 @@ import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
 import Available from "./pages/Available";
+import InventoryPage from "./pages/InventoryPage";
 import MyApplications from "./pages/MyApplications";
 import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
@@ -73,6 +74,7 @@ export default function App() {
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
           <Route path="/available" element={<Available />} />
+          <Route path="/inventory/:slug" element={<InventoryPage />} />
           <Route path="/apply" element={<Apply />} />
           <Route path="/apply/:slug" element={<Apply />} />
           <Route path="/login" element={<Login />} />
@@ -233,7 +235,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/inventory/:rootId"
+            path="/admin/inventory/:slug"
             element={
               <RequireAdmin>
                 <AdminInventoryTree />
