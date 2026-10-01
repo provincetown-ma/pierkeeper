@@ -1,0 +1,266 @@
+import Papa from "papaparse";
+import { traitKey } from "./admin";
+
+// Pure parsing for the "Import places" wizard. All parsing happens in the browser, and the
+// request carries ONLY place data: the code, the group, the traits and the point. No person
+// column (name, email, phone, balance) is ever read into the request.
+
+// The request body of POST /admin/inventory/import. It mirrors the server contract in
+// docs/superpowers/specs/2026-10-01-inventory-import-design.md §2 "Server". A later task
+// replaces it with the generated type from @harbor/core.
+export type ImportFieldType = "text" | "number" | "select" | "boolean";
+export type ImportTraitDef = { key: string; label: string; fieldType: ImportFieldType; options: string[] };
+export type ImportUnit = {
+  code: string;
+  group?: string;
+  traits?: Record<string, string | number | boolean>;
+  point?: [number, number];
+};
+export type InventoryImportRequest = {
+  rootId?: string;
+  rootName?: string;
+  traitDefs: ImportTraitDef[];
+  units: ImportUnit[];
+};
+
+// Where a trait takes its value: a whole column, or the longest of a list of choices found
+// in a column ("Middle Upper" wins over "Middle").
+export type TraitSource = { kind: "column"; col: number } | { kind: "choices"; col: number; choices: string[] };
+export type TraitMapping = {
+  key?: string; // empty: taken from the label
+  label: string;
+  fieldType: ImportFieldType;
+  source: TraitSource;
+};
+export type GroupSource = { kind: "none" } | { kind: "column"; col: number } | { kind: "fromCode" };
+export type ImportMapping = {
+  root: { rootId: string } | { rootName: string };
+  filter?: { col: number; value: string }; // keep only rows where this column equals value
+  codeCol: number;
+  leadingCode: boolean; // take the code before " - "
+  group: GroupSource;
+  traits: TraitMapping[];
+  gpsCol?: number;
+};
+
+// Problems shown in the preview. row is the index in the data rows given to buildImport.
+export type SkippedRow = { row: number; cell: string; reason: "empty code" | "test row" };
+export type UnmatchedRow = { row: number; code: string; trait: string; cell: string };
+export type BadGpsRow = { row: number; code: string; cell: string };
+export type ImportPreview = {
+  total: number;
+  groups: { name: string; count: number }[];
+  skipped: SkippedRow[];
+  unmatched: UnmatchedRow[];
+  badGps: BadGpsRow[];
+  duplicateCodes: string[];
+  singletonGroups: string[];
+};
+
+// parseCsv reads CSV text with a real parser: quoted fields, embedded commas, CRLF. Every
+// cell is trimmed. Fully blank lines are dropped.
+export function parseCsv(text: string): string[][] {
+  const out = Papa.parse<string[]>(text, { skipEmptyLines: "greedy" });
+  return out.data.map((r) => r.map((c) => (c ?? "").trim()));
+}
+
+// detectHeaderRow returns the index of the first row whose cells are mostly non-empty and
+// unique. A title row such as "Table 1" fails that test. It returns 0 when no row passes.
+export function detectHeaderRow(rows: string[][]): number {
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  for (let i = 0; i < rows.length; i++) {
+    const filled = rows[i].filter((c) => c !== "");
+    if (filled.length < 2 || filled.length * 2 <= width) continue;
+    const lower = filled.map((c) => c.toLowerCase());
+    if (new Set(lower).size === lower.length) return i;
+  }
+  return 0;
+}
+
+// distinctValues lists the non-empty values of a column, in order of first appearance.
+export function distinctValues(rows: string[][], col: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of rows) {
+    const v = (r[col] ?? "").trim();
+    if (v !== "" && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+const collapse = (s: string) => s.trim().replace(/\s+/g, " ");
+const LEADING_CODE = /^(\S+)\s+-\s+/;
+
+// hasLeadingCode tells whether a cell looks like "001 - Harbor Rd Top".
+export function hasLeadingCode(cell: string): boolean {
+  return LEADING_CODE.test(cell.trim());
+}
+
+// extractCode returns the unit code of a cell. With leadingCode, "001 - Harbor Rd Top" → "001";
+// a cell without " - " keeps the whole cell. Whitespace runs collapse to one space.
+export function extractCode(cell: string, leadingCode: boolean): string {
+  const c = cell.trim();
+  if (leadingCode) {
+    const m = LEADING_CODE.exec(c);
+    if (m) return m[1];
+  }
+  return collapse(c);
+}
+
+// groupFromCode returns the code without its trailing number: "N. Floating 3" → "N. Floating",
+// "S. Fixed 0.5" → "S. Fixed", "Float Space 10W" → "Float Space". A bare number gives "".
+export function groupFromCode(code: string): string {
+  return collapse(code).replace(/\s*\d+(?:\.\d+)?[A-Za-z]?$/, "").trim();
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// matchChoice returns the longest choice found in the cell (case-insensitive, on word
+// boundaries), as the choice is written. "Middle Upper" wins over "Middle". No match → null.
+export function matchChoice(cell: string, choices: string[]): string | null {
+  const sorted = choices.map(collapse).filter((c) => c !== "").sort((a, b) => b.length - a.length);
+  for (const choice of sorted) {
+    const body = choice.split(" ").map(escapeRe).join("\\s+");
+    const re = new RegExp(`(?<![A-Za-z0-9])${body}(?![A-Za-z0-9])`, "i");
+    if (re.test(cell)) return choice;
+  }
+  return null;
+}
+
+const round7 = (n: number) => Math.round(n * 1e7) / 1e7;
+const validPoint = (lng: number, lat: number) =>
+  Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+// parseGps reads a GPS cell and returns [lng, lat], or null when it cannot. Formats:
+// degrees and decimal minutes "N 42 3.087 , W 70 10.996" (also "N 42 02.390 W 070 11.256"),
+// and decimal degrees "42.04354, -70.19080" (a stray space inside a number is allowed).
+export function parseGps(cell: string): [number, number] | null {
+  const s = cell.replace(/[°'"′″]/g, " ").trim();
+  if (s === "") return null;
+  const dm = /^([NS])\s*(\d{1,3})\s+(\d{1,2}(?:\.\d+)?)\s*,?\s*([EW])\s*(\d{1,3})\s+(\d{1,2}(?:\.\d+)?)$/i.exec(s);
+  if (dm) {
+    const latMin = Number(dm[3]);
+    const lngMin = Number(dm[6]);
+    if (latMin >= 60 || lngMin >= 60) return null;
+    let lat = Number(dm[2]) + latMin / 60;
+    let lng = Number(dm[5]) + lngMin / 60;
+    if (dm[1].toUpperCase() === "S") lat = -lat;
+    if (dm[4].toUpperCase() === "W") lng = -lng;
+    return validPoint(lng, lat) ? [round7(lng), round7(lat)] : null;
+  }
+  const parts = s.includes(",") ? s.split(",") : s.split(/\s+/);
+  if (parts.length !== 2) return null;
+  const nums = parts.map((p) => p.replace(/\s+/g, ""));
+  const num = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  if (!nums.every((n) => num.test(n))) return null;
+  const [lat, lng] = nums.map(Number);
+  return validPoint(lng, lat) ? [round7(lng), round7(lat)] : null;
+}
+
+function traitValue(raw: string, fieldType: ImportFieldType): string | number | boolean | undefined {
+  if (raw === "") return undefined;
+  if (fieldType === "number") {
+    const n = Number(raw.replace(/[$,\s]/g, ""));
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (fieldType === "boolean") {
+    const v = raw.toLowerCase();
+    if (["yes", "y", "true", "1"].includes(v)) return true;
+    if (["no", "n", "false", "0"].includes(v)) return false;
+    return undefined;
+  }
+  return raw;
+}
+
+// buildImport turns the data rows (the rows after the header) into the import request and
+// the preview. The request holds only code, group, traits and point for each unit.
+export function buildImport(
+  rows: string[][],
+  mapping: ImportMapping,
+): { request: InventoryImportRequest; preview: ImportPreview } {
+  const cell = (r: string[], col: number) => (r[col] ?? "").trim();
+  const defs: ImportTraitDef[] = mapping.traits.map((t) => ({
+    key: t.key || traitKey(t.label),
+    label: t.label.trim(),
+    fieldType: t.fieldType,
+    options: t.source.kind === "choices" && t.fieldType === "select" ? t.source.choices.map(collapse).filter(Boolean) : [],
+  }));
+  const units: ImportUnit[] = [];
+  const preview: ImportPreview = {
+    total: 0,
+    groups: [],
+    skipped: [],
+    unmatched: [],
+    badGps: [],
+    duplicateCodes: [],
+    singletonGroups: [],
+  };
+  const groupCounts = new Map<string, number>();
+  const codeCounts = new Map<string, number>();
+
+  rows.forEach((r, row) => {
+    if (mapping.filter && cell(r, mapping.filter.col) !== mapping.filter.value) return;
+    const raw = cell(r, mapping.codeCol);
+    const code = extractCode(raw, mapping.leadingCode);
+    if (code === "") {
+      preview.skipped.push({ row, cell: raw, reason: "empty code" });
+      return;
+    }
+    if (code.toLowerCase() === "test") {
+      preview.skipped.push({ row, cell: raw, reason: "test row" });
+      return;
+    }
+    const unit: ImportUnit = { code };
+
+    let group = "";
+    if (mapping.group.kind === "column") group = collapse(cell(r, mapping.group.col));
+    else if (mapping.group.kind === "fromCode") group = groupFromCode(code);
+    if (group !== "") {
+      unit.group = group;
+      groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1);
+    }
+
+    const traits: Record<string, string | number | boolean> = {};
+    mapping.traits.forEach((t, i) => {
+      const def = defs[i];
+      const src = cell(r, t.source.col);
+      if (t.source.kind === "choices") {
+        const hit = matchChoice(src, t.source.choices);
+        if (hit === null) preview.unmatched.push({ row, code, trait: def.label, cell: src });
+        else traits[def.key] = hit;
+        return;
+      }
+      const v = traitValue(src, t.fieldType);
+      if (v === undefined) return;
+      traits[def.key] = v;
+      if (def.fieldType === "select" && typeof v === "string" && !def.options.includes(v)) def.options.push(v);
+    });
+    if (Object.keys(traits).length > 0) unit.traits = traits;
+
+    if (mapping.gpsCol !== undefined) {
+      const g = cell(r, mapping.gpsCol);
+      if (g !== "") {
+        const p = parseGps(g);
+        if (p) unit.point = p;
+        else preview.badGps.push({ row, code, cell: g });
+      }
+    }
+
+    codeCounts.set(code, (codeCounts.get(code) ?? 0) + 1);
+    units.push(unit);
+  });
+
+  preview.total = units.length;
+  preview.groups = [...groupCounts].map(([name, count]) => ({ name, count }));
+  preview.singletonGroups = preview.groups.filter((g) => g.count === 1).map((g) => g.name);
+  preview.duplicateCodes = [...codeCounts].filter(([, n]) => n > 1).map(([c]) => c);
+
+  const request: InventoryImportRequest =
+    "rootId" in mapping.root
+      ? { rootId: mapping.root.rootId, traitDefs: defs, units }
+      : { rootName: mapping.root.rootName.trim(), traitDefs: defs, units };
+  return { request, preview };
+}
