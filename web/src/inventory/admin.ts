@@ -34,11 +34,14 @@ export function heldUnitsUnder(nodes: InventoryNode[], id: string): InventoryNod
   return nodes.filter((n) => ids.has(n.id) && n.kind === "unit" && n.holder);
 }
 
-// moveTargets returns the groups a node can move under: every group of the tree except the
-// node itself, the groups under it, and its current parent.
+// moveTargets returns the groups a node can move under: every active group of the tree except
+// the node itself, the groups under it, and its current parent. A retired group (or one under a
+// retired group) is left out.
 export function moveTargets(nodes: InventoryNode[], node: InventoryNode): InventoryNode[] {
   const own = subtreeIds(nodes, node.id);
-  return nodes.filter((n) => n.kind === "group" && !own.has(n.id) && n.id !== node.parentId);
+  return nodes.filter(
+    (n) => n.kind === "group" && !own.has(n.id) && n.id !== node.parentId && n.active && !retiredByAncestor(nodes, n.id),
+  );
 }
 
 // traitKey makes a trait key from a label: lowercase letters, digits and "_".
@@ -56,8 +59,13 @@ export function traitField(def: InventoryTraitDef): DynField {
 }
 
 // traitsForSave turns the form values into the traits the server stores: a number field
-// becomes a number, and an empty value is left out.
-export function traitsForSave(defs: InventoryTraitDef[], values: Record<string, unknown>): Record<string, unknown> {
+// becomes a number, and an empty value is left out. A boolean that is false is left out when
+// the saved value was unset, so ticking a box and clearing it again changes nothing.
+export function traitsForSave(
+  defs: InventoryTraitDef[],
+  values: Record<string, unknown>,
+  saved: Record<string, unknown> = {},
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const d of defs) {
     const v = values[d.key];
@@ -66,10 +74,43 @@ export function traitsForSave(defs: InventoryTraitDef[], values: Record<string, 
       const n = Number(v);
       if (!Number.isNaN(n)) out[d.key] = n;
     } else if (d.fieldType === "boolean") {
-      out[d.key] = v === true || v === "true";
+      const on = v === true || v === "true";
+      if (!on && (saved[d.key] === undefined || saved[d.key] === null)) continue;
+      out[d.key] = on;
     } else {
       out[d.key] = String(v);
     }
   }
   return out;
+}
+
+export type ShapeKind = "point" | "area";
+
+// shapeKind names a node's shape: a point, an area (a polygon or a multipolygon), or none.
+export function shapeKind(geom: unknown): ShapeKind | null {
+  const t = (geom as { type?: string } | null | undefined)?.type;
+  if (t === "Point") return "point";
+  if (t === "Polygon" || t === "MultiPolygon") return "area";
+  return null;
+}
+
+// multiPart reports whether an area has more than one ring: several polygons, or a polygon
+// with holes. The map editor drags only one outer ring, so it must not load such a shape (a
+// save would drop the other parts).
+export function multiPart(geom: unknown): boolean {
+  const g = geom as { type?: string; coordinates?: unknown[] } | null | undefined;
+  if (!g || !Array.isArray(g.coordinates)) return false;
+  if (g.type === "Polygon") return g.coordinates.length > 1;
+  if (g.type === "MultiPolygon") {
+    return g.coordinates.length > 1 || g.coordinates.some((p) => Array.isArray(p) && p.length > 1);
+  }
+  return false;
+}
+
+// topRetiredAncestor returns the highest retired ancestor of a node, or undefined. That one
+// must be restored first.
+export function topRetiredAncestor(nodes: InventoryNode[], id: string): InventoryNode | undefined {
+  return pathTo(nodes, id)
+    .slice(0, -1)
+    .find((n) => !n.active);
 }

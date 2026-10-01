@@ -11,7 +11,10 @@ import { act } from "@testing-library/react";
 // a test can finish a "drawing" and check the PATCH the page sends.
 vi.mock("maplibre-gl", () => {
   class FakeMap {
-    on() {}
+    // The map "loads" at once, so the shape editor becomes ready and loads the node's shape.
+    on(event: string, cb: () => void) {
+      if (event === "load") cb();
+    }
     addControl() {}
     remove() {}
     jumpTo() {}
@@ -20,18 +23,27 @@ vi.mock("maplibre-gl", () => {
 });
 vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
 vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
-const editor = vi.hoisted(() => ({ features: {} as Record<string, { onCreate: (g: unknown) => Promise<void> }> }));
-vi.mock("../map/useMapEditor", () => {
+const editor = vi.hoisted(() => ({
+  features: {} as Record<string, { onCreate: (g: unknown) => Promise<void> }>,
+  target: null as { kind: string; id: string } | null,
+  dragged: null as unknown,
+  startEdit: undefined as unknown as import("vitest").Mock,
+}));
+vi.mock("../map/useMapEditor", async () => {
+  const { vi: v } = await import("vitest");
+  editor.startEdit = v.fn();
   const stable = {
-    target: null,
+    get target() {
+      return editor.target;
+    },
     coordText: "",
     setCoordText: () => {},
     startDraw: () => {},
-    startEdit: () => {},
+    startEdit: (...args: unknown[]) => editor.startEdit(...args),
     exitEdit: () => {},
     saveDragged: async () => true,
     applyCoordText: async () => true,
-    draggedGeometry: () => null,
+    draggedGeometry: () => editor.dragged,
   };
   return {
     useMapEditor: (opts: { features: typeof editor.features }) => {
@@ -88,6 +100,9 @@ function makeTree() {
 let treeReads = 0;
 beforeEach(() => {
   treeReads = 0;
+  editor.target = null;
+  editor.dragged = null;
+  editor.startEdit.mockReset();
   server.use(
     http.get("*/api/v1/admin/inventory/:rootId", () => {
       treeReads++;
@@ -338,5 +353,138 @@ describe("AdminInventoryTree (the builder)", () => {
     );
     const list = screen.getByRole("list", { name: "Trait list" });
     expect(await within(list).findByText("Units still use the trait Color.")).toBeInTheDocument();
+  });
+});
+
+// serveTree serves the default tree with some nodes changed (by index in makeTree().nodes).
+function serveTree(changes: Record<number, Record<string, unknown>>) {
+  const tree = makeTree();
+  for (const [i, c] of Object.entries(changes)) tree.nodes[Number(i)] = { ...tree.nodes[Number(i)], ...c } as never;
+  server.use(http.get("*/api/v1/admin/inventory/:rootId", () => HttpResponse.json(tree)));
+}
+
+const SQUARE = { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+describe("AdminInventoryTree (shapes, restore, checks)", () => {
+  it("starts fresh on another node: no stale area choice and no drawing in progress", async () => {
+    serveTree({ 2: { geom: SQUARE } });
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    await user.click(within(shape).getByRole("button", { name: "Draw a new area" }));
+    expect(within(shape).getByText(/add corners/)).toBeInTheDocument();
+
+    await user.click(within(screen.getByRole("list", { name: "Inventory tree" })).getByText("Rack 1"));
+    await waitFor(() => expect(within(shape).getByRole("button", { name: "Draw a point" })).toBeInTheDocument());
+    expect(within(shape).queryByText(/add corners/)).not.toBeInTheDocument();
+    expect(within(shape).getByLabelText("Shape")).toHaveValue("point");
+  });
+
+  it("does not drag-edit an area with several parts; it offers to draw a new one or remove it", async () => {
+    const multi = { type: "MultiPolygon", coordinates: [SQUARE.coordinates, [[[2, 2], [3, 2], [3, 3], [2, 2]]]] };
+    serveTree({ 2: { geom: multi } });
+    renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    expect(within(shape).getByText("This area has several parts; draw a new area to replace it.")).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Draw a new area" })).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Remove shape" })).toBeInTheDocument();
+    expect(editor.startEdit).not.toHaveBeenCalled();
+  });
+
+  it("loads a one-part area for editing, and loads it again after Save shape", async () => {
+    serveTree({ 2: { geom: SQUARE } });
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", () =>
+        HttpResponse.json(node({ id: RACK2, parentId: ROOT, kind: "group", name: "Rack 2" })),
+      ),
+    );
+    editor.target = { kind: "inv-area", id: RACK2 };
+    editor.dragged = SQUARE;
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    await waitFor(() => expect(editor.startEdit).toHaveBeenCalledWith("inv-area", RACK2, SQUARE));
+    editor.startEdit.mockClear();
+    await user.click(within(shape).getByRole("button", { name: "Save shape" }));
+    await waitFor(() => expect(editor.startEdit).toHaveBeenCalledWith("inv-area", RACK2, SQUARE));
+  });
+
+  it("a unit has no Point/Area choice and draws only points, also when it has an area", async () => {
+    serveTree({ 3: { geom: SQUARE } });
+    renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    expect(within(shape).queryByLabelText("Shape")).not.toBeInTheDocument();
+    expect(within(shape).getByText("An area")).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Draw a new point" })).toBeInTheDocument();
+  });
+
+  it("asks to restore the retired parent first, and sends nothing", async () => {
+    let patched = false;
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", () => {
+        patched = true;
+        return HttpResponse.json({});
+      }),
+    );
+    serveTree({ 1: { active: false }, 3: { active: false } });
+    const { user } = renderTree();
+    const menu = await openActions(user, "Slot 1");
+    await user.click(within(menu).getByRole("button", { name: /Restore/ }));
+    expect(await screen.findByText("Restore Rack 1 first; this place stays retired while its parent is retired.")).toBeInTheDocument();
+    expect(patched).toBe(false);
+  });
+
+  it("shows the server's reason when a restore is refused", async () => {
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", () =>
+        HttpResponse.json({ message: "Restore Town Beach first.", field: "active" }, { status: 400 }),
+      ),
+    );
+    serveTree({ 2: { active: false } });
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 2");
+    await user.click(within(menu).getByRole("button", { name: /Restore/ }));
+    expect(await screen.findByText("Restore Town Beach first.")).toBeInTheDocument();
+  });
+
+  it("checks Add units on the client: a first number below 0 and a count above 500", async () => {
+    let posted = false;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", () => {
+        posted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
+    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    await user.clear(within(form).getByLabelText("First number"));
+    await user.type(within(form).getByLabelText("First number"), "-1");
+    await user.clear(within(form).getByLabelText("How many"));
+    await user.type(within(form).getByLabelText("How many"), "501");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(form).getByText("Start at 0 or more.")).toBeInTheDocument();
+    expect(within(form).getByText("Add between 1 and 500 units at a time.")).toBeInTheDocument();
+    expect(posted).toBe(false);
+  });
+
+  it("keeps a trait's error on that trait when another row is removed", async () => {
+    const { user } = renderTree(`/admin/inventory/${ROOT}?tab=traits`);
+    const form = await screen.findByRole("form", { name: "Traits" });
+    await user.click(within(form).getByRole("button", { name: "+ Add trait" }));
+    await user.click(within(form).getByRole("button", { name: "+ Add trait" }));
+    const names = within(form).getAllByLabelText("Trait name");
+    await user.type(names[1], "Row");
+    await user.selectOptions(within(form).getAllByLabelText("Trait type")[1], "select");
+    await user.click(within(form).getByRole("button", { name: "Save traits" }));
+    // Row 2 ("Row") has no choices; row 3 has no name.
+    expect(within(form).getByText("Add at least one choice.")).toBeInTheDocument();
+    expect(within(form).getByText("Give the trait a name.")).toBeInTheDocument();
+
+    // Remove row 2. The name error stays with row 3, which is now row 2.
+    await user.click(within(form).getAllByRole("button", { name: "remove" })[1]);
+    expect(within(form).queryByText("Add at least one choice.")).not.toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Trait list" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]).getByText("Give the trait a name.")).toBeInTheDocument();
   });
 });

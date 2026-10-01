@@ -18,14 +18,19 @@ const FIELD_TYPES: [FieldType, string][] = [
 
 // One row of the editor. A saved trait keeps its key (units store values by key); a new one
 // takes its key from the label. options is the comma-separated text of the input.
-type Row = { key: string; label: string; fieldType: FieldType; options: string; saved: boolean };
+// uid is a local id that stays with the row when rows move or go away; it keys the React
+// list and the error messages.
+type Row = { uid: number; key: string; label: string; fieldType: FieldType; options: string; saved: boolean };
+
+let nextUid = 1;
+const newUid = () => nextUid++;
 
 const splitCSV = (s: string): string[] => s.split(",").map((o) => o.trim()).filter(Boolean);
 
 function toRows(defs: InventoryTraitDef[]): Row[] {
   return [...defs]
     .sort((a, b) => a.position - b.position)
-    .map((d) => ({ key: d.key, label: d.label, fieldType: d.fieldType, options: (d.options ?? []).join(", "), saved: true }));
+    .map((d) => ({ uid: newUid(), key: d.key, label: d.label, fieldType: d.fieldType, options: (d.options ?? []).join(", "), saved: true }));
 }
 
 // toInput builds the request body. The server orders the traits as the list orders them.
@@ -77,11 +82,12 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
     const errs: Record<string, string> = {};
     const keys = new Set<string>();
     input.forEach((d, i) => {
-      if (!d.label) errs[`trait.${i}.label`] = "Give the trait a name.";
-      else if (!d.key) errs[`trait.${i}.label`] = "Use at least one letter or digit.";
-      else if (keys.has(d.key)) errs[`trait.${i}.label`] = "Two traits have the same name.";
+      const u = rows[i].uid;
+      if (!d.label) errs[`trait.${u}.label`] = "Give the trait a name.";
+      else if (!d.key) errs[`trait.${u}.label`] = "Use at least one letter or digit.";
+      else if (keys.has(d.key)) errs[`trait.${u}.label`] = "Two traits have the same name.";
       keys.add(d.key);
-      if (d.fieldType === "select" && (d.options ?? []).length === 0) errs[`trait.${i}.options`] = "Add at least one choice.";
+      if (d.fieldType === "select" && (d.options ?? []).length === 0) errs[`trait.${u}.options`] = "Add at least one choice.";
     });
     if (Object.keys(errs).length > 0) {
       fe.setErrors(errs);
@@ -116,15 +122,15 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
       <div role="list" aria-label="Trait list" className="space-y-2">
         <FieldError msg={fe.errors.traitDefs} />
         {rows.map((r, i) => (
-          <div role="listitem" key={i} className="rounded-lg border border-slate-200 p-2 space-y-2">
+          <div role="listitem" key={r.uid} className="rounded-lg border border-slate-200 p-2 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <input
                 aria-label="Trait name"
-                className={`min-w-0 flex-1 rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${i}.label`])}`}
+                className={`min-w-0 flex-1 rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.label`])}`}
                 placeholder="Trait name (e.g. Level)"
                 value={r.label}
                 onChange={(e) => {
-                  fe.clearField(`trait.${i}.label`);
+                  fe.clearField(`trait.${r.uid}.label`);
                   upd(i, { label: e.target.value });
                 }}
               />
@@ -149,28 +155,28 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
               <button
                 type="button"
                 onClick={() => {
-                  fe.clearAll();
-                  setRows((rs) => rs.filter((_, j) => j !== i));
+                  fe.clearPrefix(`trait.${r.uid}.`);
+                  setRows((rs) => rs.filter((x) => x.uid !== r.uid));
                 }}
                 className="text-xs text-red-600 hover:underline"
               >
                 remove
               </button>
             </div>
-            <FieldError msg={fe.errors[`trait.${i}.label`]} />
+            <FieldError msg={fe.errors[`trait.${r.uid}.label`]} />
             {r.fieldType === "select" && (
               <>
                 <input
                   aria-label="Choices"
-                  className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${i}.options`])}`}
+                  className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.options`])}`}
                   placeholder="Choices, comma-separated (e.g. Ground, Middle, Top)"
                   value={r.options}
                   onChange={(e) => {
-                    fe.clearField(`trait.${i}.options`);
+                    fe.clearField(`trait.${r.uid}.options`);
                     upd(i, { options: e.target.value });
                   }}
                 />
-                <FieldError msg={fe.errors[`trait.${i}.options`]} />
+                <FieldError msg={fe.errors[`trait.${r.uid}.options`]} />
               </>
             )}
           </div>
@@ -182,7 +188,7 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
           type="button"
           className="text-sm hover:underline"
           style={{ color: brand }}
-          onClick={() => setRows((rs) => [...rs, { key: "", label: "", fieldType: "text", options: "", saved: false }])}
+          onClick={() => setRows((rs) => [...rs, { uid: newUid(), key: "", label: "", fieldType: "text", options: "", saved: false }])}
         >
           + Add trait
         </button>

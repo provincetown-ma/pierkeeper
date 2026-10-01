@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { heldUnitsUnder, moveTargets, retiredByAncestor, subtreeIds, traitKey, traitsForSave } from "./admin";
+import { heldUnitsUnder, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
 
 const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Partial<InventoryNode> = {}): InventoryNode => ({
   id,
@@ -32,9 +32,27 @@ describe("inventory admin helpers", () => {
     expect(retiredByAncestor(nodes, "a")).toBe(false);
   });
 
-  it("offers move targets outside the node's own subtree and not its current parent", () => {
-    expect(moveTargets(nodes, nodes[3]).map((x) => x.id)).toEqual(["a"]);
-    expect(moveTargets(nodes, nodes[4]).map((x) => x.id)).toEqual(["r", "a"]);
+  it("offers move targets outside the node's own subtree, not its current parent, and not retired", () => {
+    expect(moveTargets(nodes, nodes[3]).map((x) => x.id)).toEqual([]);
+    expect(moveTargets(nodes, nodes[4]).map((x) => x.id)).toEqual(["r"]);
+    expect(moveTargets(nodes, nodes[2]).map((x) => x.id)).toEqual(["r", "b", "b1"]);
+  });
+
+  it("finds the top retired ancestor", () => {
+    expect(topRetiredAncestor(nodes, "a1")?.id).toBe("a");
+    expect(topRetiredAncestor(nodes, "b1")).toBeUndefined();
+  });
+
+  it("names shapes and spots areas with several parts", () => {
+    const ring = [[0, 0], [1, 0], [1, 1], [0, 0]];
+    expect(shapeKind({ type: "Point", coordinates: [0, 0] })).toBe("point");
+    expect(shapeKind({ type: "MultiPolygon", coordinates: [[ring]] })).toBe("area");
+    expect(shapeKind(null)).toBeNull();
+    expect(multiPart({ type: "Polygon", coordinates: [ring] })).toBe(false);
+    expect(multiPart({ type: "Polygon", coordinates: [ring, ring] })).toBe(true);
+    expect(multiPart({ type: "MultiPolygon", coordinates: [[ring]] })).toBe(false);
+    expect(multiPart({ type: "MultiPolygon", coordinates: [[ring], [ring]] })).toBe(true);
+    expect(multiPart({ type: "MultiPolygon", coordinates: [[ring, ring]] })).toBe(true);
   });
 
   it("makes trait keys and the traits to save", () => {
@@ -44,6 +62,9 @@ describe("inventory admin helpers", () => {
       { rootId: "r", key: "roof", label: "Roof", fieldType: "boolean", options: [], position: 1 },
       { rootId: "r", key: "note", label: "Note", fieldType: "text", options: [], position: 2 },
     ];
-    expect(traitsForSave(defs, { len: "14", roof: false, note: "", extra: "x" })).toEqual({ len: 14, roof: false });
+    expect(traitsForSave(defs, { len: "14", roof: false, note: "", extra: "x" }, { roof: false })).toEqual({ len: 14, roof: false });
+    // A false box whose saved value was unset is left out, so ticking and clearing it is no change.
+    expect(traitsForSave(defs, { len: 14, roof: false }, { len: 14 })).toEqual({ len: 14 });
+    expect(traitsForSave(defs, { roof: true }, {})).toEqual({ roof: true });
   });
 });

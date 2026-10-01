@@ -10,20 +10,16 @@ import { renderHarborLayers } from "../map/MapView";
 import { useMapData } from "../map/useMapData";
 import { useMapEditor } from "../map/useMapEditor";
 import { Button } from "../ui/Button";
+import { multiPart, shapeKind as shapeOf, type ShapeKind } from "./admin";
 
-type Shape = "point" | "area";
+type Shape = ShapeKind;
 const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
-
-function shapeOf(geom: InventoryNode["geom"]): Shape | null {
-  const t = (geom as { type?: string } | null | undefined)?.type;
-  if (t === "Point") return "point";
-  if (t === "Polygon" || t === "MultiPolygon") return "area";
-  return null;
-}
 
 // InventoryShapeEditor places one inventory node on the map: a point for a unit, a point or an
 // area for a group. It uses the shared Terra Draw controller (useMapEditor) with the node as
 // its one feature. A drawn shape saves at once; a dragged shape saves with "Save shape".
+// A unit draws only points (a unit that already has an area may still drag it). An area with
+// several parts is not loaded for dragging, because a save would keep only one part.
 // The MapLibre drawing is the jsdom carve-out (convention #17); tests mock the editor.
 export function InventoryShapeEditor({ node, brand, onChanged }: { node: InventoryNode; brand: string; onChanged: () => void }) {
   const flash = useFlash();
@@ -32,8 +28,21 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const current = shapeOf(node.geom);
+  const multi = multiPart(node.geom);
+  const isUnit = node.kind === "unit";
   const [shape, setShape] = useState<Shape>(current ?? "point");
   const [drawing, setDrawing] = useState(false);
+
+  // A different node starts fresh: its own shape kind, and no drawing in progress.
+  useEffect(() => {
+    setShape(shapeOf(node.geom) ?? "point");
+    setDrawing(false);
+    // Only a change of node resets; node.geom is read for the new node.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node.id]);
+
+  // A unit draws points only. The shape to draw for a group follows the toggle.
+  const drawShape: Shape = isUnit ? "point" : shape;
 
   const nodeId = node.id;
   const saveGeom = useCallback(
@@ -88,8 +97,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
   useEffect(() => {
     if (!ready) return;
     const s = shapeOf(node.geom);
-    if (node.geom && s) {
-      setShape(s);
+    if (node.geom && s && !multiPart(node.geom)) {
       startEdit(KIND[s], node.id, node.geom as unknown as Geometry);
     } else {
       exitEdit();
@@ -102,8 +110,17 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
   }, [ready, node.id, geomKey, startEdit, exitEdit]);
 
   function draw() {
-    editor.startDraw(KIND[shape]);
+    editor.startDraw(KIND[drawShape]);
     setDrawing(true);
+  }
+
+  // saveShape saves the dragged shape, then loads it again so it stays on the map (the
+  // reload does not restart editing when the geometry did not change).
+  async function saveShape() {
+    const t = editor.target;
+    const g = editor.draggedGeometry();
+    const ok = await editor.saveDragged();
+    if (ok && t && g) startEdit(t.kind, t.id, g);
   }
 
   async function removeShape() {
@@ -114,13 +131,13 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
     });
   }
 
-  const canArea = node.kind === "group" || current === "area";
+  const drawLabel = drawShape === "point" ? (current ? "Draw a new point" : "Draw a point") : current ? "Draw a new area" : "Draw an area";
   return (
     <section aria-label="Map shape" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-slate-700">Map shape</span>
         <span className="text-slate-500">{current === "point" ? "A point" : current === "area" ? "An area" : "No shape yet"}</span>
-        {canArea && (
+        {!isUnit && (
           <label className="ml-auto flex items-center gap-1 text-xs text-slate-600">
             Shape
             <select aria-label="Shape" className="rounded border border-slate-300 px-1 py-0.5" value={shape} onChange={(e) => setShape(e.target.value as Shape)}>
@@ -131,21 +148,28 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
         )}
       </div>
       <div ref={containerRef} className="h-64 w-full rounded-lg border bg-slate-100" />
+      {multi && !drawing && (
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+          This area has several parts; draw a new area to replace it.
+        </p>
+      )}
       <p className="text-xs text-slate-500">
         {drawing
-          ? shape === "point"
+          ? drawShape === "point"
             ? "Click the map to place the point."
             : "Click the map to add corners. Click the first corner to finish."
           : editor.target
             ? "Drag the shape, then save it."
-            : "Draw a shape so the place shows on the map."}
+            : current
+              ? ""
+              : "Draw a shape so the place shows on the map."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" onClick={draw}>
-          {shape === "point" ? (current ? "Draw a new point" : "Draw a point") : current ? "Draw a new area" : "Draw an area"}
+          {drawLabel}
         </Button>
         {editor.target && !drawing && (
-          <Button type="button" size="sm" onClick={() => void editor.saveDragged()}>
+          <Button type="button" size="sm" onClick={() => void saveShape()}>
             Save shape
           </Button>
         )}

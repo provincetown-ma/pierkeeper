@@ -2,11 +2,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import type { InventoryNode } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { formatDay } from "../lib/format";
 import { ActionMenu, type ActionMenuOption } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
-import { heldUnitsUnder, moveTargets } from "./admin";
+import { heldUnitsUnder, moveTargets, topRetiredAncestor } from "./admin";
 import { pathLabel } from "./tree";
 
 type Step = "menu" | "addGroup" | "addUnits" | "duplicate" | "move" | "retire" | "delete";
@@ -31,6 +32,7 @@ export function InventoryNodeActions({
   onDeleted: (node: InventoryNode) => void;
 }) {
   const flash = useFlash();
+  const fe = useFormErrors();
   const [step, setStep] = useState<Step>("menu");
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -40,11 +42,36 @@ export function InventoryNodeActions({
   const [parentId, setParentId] = useState("");
 
   const id = node.id;
+  // run sends one request. A refusal that names a field of the open form shows under that
+  // field; any other refusal shows in a flash.
   const run = async <T,>(fn: () => Promise<{ data?: T; error?: unknown; response: Response }>, success: string, after: (data?: T) => void) => {
     setBusy(true);
-    await apiCall(fn, { flash, success, onSuccess: after });
+    await apiCall(fn, {
+      flash,
+      success,
+      onSuccess: after,
+      onError: (_status, err) => {
+        const f = serverField(err);
+        if (step === "addUnits" && (f === "start" || f === "count" || f === "prefix")) {
+          fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
+          return true;
+        }
+        return false;
+      },
+    });
     setBusy(false);
   };
+
+  // restore restores the node. While a group above it is retired, the node stays retired,
+  // so the person must restore that group first (the server refuses it too).
+  function restore() {
+    const blocker = topRetiredAncestor(nodes, id);
+    if (blocker) {
+      flash.error(`Restore ${blocker.name} first; this place stays retired while its parent is retired.`);
+      return;
+    }
+    void patchActive(true);
+  }
 
   const patchActive = (active: boolean) =>
     run(
@@ -85,7 +112,7 @@ export function InventoryNodeActions({
     options.push(
       node.active
         ? { label: "Retire", description: "Stop selling it. Permits on it stay valid.", tone: "danger", onSelect: () => choose("retire") }
-        : { label: "Restore", description: "Sell it again.", tone: "neutral", onSelect: () => void patchActive(true) },
+        : { label: "Restore", description: "Sell it again.", tone: "neutral", onSelect: restore },
       { label: "Delete", description: "Remove it for good. Only when nothing uses it.", tone: "danger", onSelect: () => choose("delete") },
     );
     return (
@@ -157,9 +184,16 @@ export function InventoryNodeActions({
         },
       );
     } else if (step === "addUnits") {
+      fe.clearAll();
       const s = Number(start);
       const c = Number(count);
-      if (!Number.isInteger(s) || !Number.isInteger(c) || c < 1 || c > 500) return flash.error("Enter a whole first number and a count from 1 to 500.");
+      const errs: Record<string, string> = {};
+      if (start.trim() === "" || !Number.isInteger(s) || s < 0) errs.start = "Start at 0 or more.";
+      if (count.trim() === "" || !Number.isInteger(c) || c < 1 || c > 500) errs.count = "Add between 1 and 500 units at a time.";
+      if (Object.keys(errs).length > 0) {
+        fe.setErrors(errs);
+        return;
+      }
       await run(
         () => api.POST("/admin/inventory/nodes/bulk", { body: { parentId: id, prefix, start: s, count: c } }),
         `${c} unit${c === 1 ? "" : "s"} added.`,
@@ -197,13 +231,14 @@ export function InventoryNodeActions({
     duplicate: `Duplicate ${node.name}`,
     move: `Move ${node.name}`,
   };
-  const input = "w-full rounded border border-slate-300 px-2 py-1";
+  const input = "w-full rounded border px-2 py-1";
+  const plain = `${input} border-slate-300`;
   let fields: ReactNode = null;
   if (step === "addGroup" || step === "duplicate") {
     fields = (
       <label className="block">
         <span className="block text-slate-600 mb-1">{step === "duplicate" ? "Name of the copy" : "Group name"}</span>
-        <input autoFocus className={input} value={name} onChange={(e) => setName(e.target.value)} />
+        <input autoFocus className={plain} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
     );
   } else if (step === "addUnits") {
@@ -211,15 +246,18 @@ export function InventoryNodeActions({
       <div className="grid grid-cols-3 gap-2">
         <label className="block">
           <span className="block text-slate-600 mb-1">Name prefix</span>
-          <input autoFocus className={input} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+          <input autoFocus className={`${input} ${fieldBorder(fe.errors.prefix)}`} value={prefix} onChange={(e) => { fe.clearField("prefix"); setPrefix(e.target.value); }} />
+          <FieldError msg={fe.errors.prefix} />
         </label>
         <label className="block">
           <span className="block text-slate-600 mb-1">First number</span>
-          <input type="number" className={input} value={start} onChange={(e) => setStart(e.target.value)} />
+          <input type="number" min={0} className={`${input} ${fieldBorder(fe.errors.start)}`} value={start} onChange={(e) => { fe.clearField("start"); setStart(e.target.value); }} />
+          <FieldError msg={fe.errors.start} />
         </label>
         <label className="block">
           <span className="block text-slate-600 mb-1">How many</span>
-          <input type="number" min={1} max={500} className={input} value={count} onChange={(e) => setCount(e.target.value)} />
+          <input type="number" min={1} max={500} className={`${input} ${fieldBorder(fe.errors.count)}`} value={count} onChange={(e) => { fe.clearField("count"); setCount(e.target.value); }} />
+          <FieldError msg={fe.errors.count} />
         </label>
         <p className="col-span-3 text-xs text-slate-500">
           For example "{prefix.trim() || "Slot"} {start || 1}" to "{prefix.trim() || "Slot"} {(Number(start) || 1) + Math.max(Number(count) || 1, 1) - 1}".
@@ -231,7 +269,7 @@ export function InventoryNodeActions({
     fields = (
       <label className="block">
         <span className="block text-slate-600 mb-1">New parent group</span>
-        <select autoFocus className={input} value={parentId} onChange={(e) => setParentId(e.target.value)}>
+        <select autoFocus className={plain} value={parentId} onChange={(e) => setParentId(e.target.value)}>
           <option value="">Choose a group…</option>
           {targets.map((t) => (
             <option key={t.id} value={t.id}>
@@ -244,7 +282,7 @@ export function InventoryNodeActions({
   }
 
   return (
-    <form onSubmit={submit} aria-label={titles[step]} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-sm">
+    <form noValidate onSubmit={submit} aria-label={titles[step]} className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-sm">
       <div className="font-medium text-slate-800">{titles[step]}</div>
       {fields}
       <div className="flex gap-2">

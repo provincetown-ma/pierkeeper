@@ -34,7 +34,7 @@ export function InventoryNodePanel({
   const isUnit = node.kind === "unit";
 
   // The last accepted values; the form is dirty when it differs from them.
-  const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}));
+  const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}, node.traits ?? {}));
   const [saved, setSaved] = useState({ name: node.name, traits: savedTraits });
   const [name, setName] = useState(node.name);
   const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
@@ -51,7 +51,7 @@ export function InventoryNodePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node.id, node.name, savedTraits]);
 
-  const traits = traitsForSave(defs, values);
+  const traits = traitsForSave(defs, values, node.traits ?? {});
   const nameDirty = name.trim() !== saved.name;
   const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
 
