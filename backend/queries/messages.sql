@@ -4,6 +4,20 @@
 -- name: GetMemberPermissions :one
 SELECT id, role, status, email, permissions FROM users WHERE id = $1;
 
+-- name: LockMemberForRole :one
+SELECT id, role, status, email FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: LockOtherActiveAdmins :many
+-- The other active admins, locked, so two demotions cannot remove the last admin together.
+SELECT id FROM users WHERE role = 'admin' AND status = 'active' AND id <> $1 FOR UPDATE;
+
+-- name: SetMemberRole :exec
+-- A member who stops being an admin loses their permissions (only an admin holds one).
+UPDATE users SET
+  role = sqlc.arg(role)::text,
+  permissions = CASE WHEN sqlc.arg(role)::text = 'admin' THEN permissions ELSE '{}'::text[] END
+WHERE id = sqlc.arg(id);
+
 -- name: SetMemberPermissions :one
 -- Only an admin membership holds permissions; a resident's row is never changed.
 UPDATE users SET permissions = sqlc.arg(permissions)::text[]

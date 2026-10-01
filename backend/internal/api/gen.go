@@ -3037,6 +3037,12 @@ type MemberPermissions struct {
 	Role        string           `json:"role"`
 }
 
+// MemberRole defines model for MemberRole.
+type MemberRole struct {
+	Id   openapi_types.UUID `json:"id"`
+	Role string             `json:"role"`
+}
+
 // Membership defines model for Membership.
 type Membership struct {
 	// Host the tenant's primary hostname
@@ -3794,6 +3800,17 @@ type RevokeResult struct {
 	RefundedCount int `json:"refundedCount"`
 }
 
+// RoleInfo defines model for RoleInfo.
+type RoleInfo struct {
+	Description string `json:"description"`
+
+	// Key the stored role, e.g. admin
+	Key string `json:"key"`
+
+	// Label the name shown to people, e.g. Admin
+	Label string `json:"label"`
+}
+
 // SendInvoiceRequest defines model for SendInvoiceRequest.
 type SendInvoiceRequest struct {
 	// Note shown above the invoice, as a note from the harbormaster
@@ -4195,6 +4212,12 @@ type SaveAdminUserProfileJSONBody struct {
 	Values map[string]interface{} `json:"values"`
 }
 
+// SetMemberRoleJSONBody defines parameters for SetMemberRole.
+type SetMemberRoleJSONBody struct {
+	// Role a key from GET /admin/roles
+	Role string `json:"role"`
+}
+
 // GetWaitlistParams defines parameters for GetWaitlist.
 type GetWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
@@ -4385,6 +4408,9 @@ type SetMemberPermissionsJSONRequestBody SetMemberPermissionsJSONBody
 
 // SaveAdminUserProfileJSONRequestBody defines body for SaveAdminUserProfile for application/json ContentType.
 type SaveAdminUserProfileJSONRequestBody SaveAdminUserProfileJSONBody
+
+// SetMemberRoleJSONRequestBody defines body for SetMemberRole for application/json ContentType.
+type SetMemberRoleJSONRequestBody SetMemberRoleJSONBody
 
 // CreateVesselTypeJSONRequestBody defines body for CreateVesselType for application/json ContentType.
 type CreateVesselTypeJSONRequestBody = VesselTypeInput
@@ -4682,6 +4708,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The roles a member can hold at this municipality, in display order (admin)
+	// (GET /admin/roles)
+	ListRoles(w http.ResponseWriter, r *http.Request)
 	// Remove the tenant's sonar survey (admin)
 	// (DELETE /admin/sonar-survey)
 	DeleteSonarSurvey(w http.ResponseWriter, r *http.Request)
@@ -4760,6 +4789,9 @@ type ServerInterface interface {
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Change a member's role (admin)
+	// (PUT /admin/users/{id}/role)
+	SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// One user's vessels (admin)
 	// (GET /admin/users/{id}/vessels)
 	GetAdminUserVessels(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5416,6 +5448,12 @@ func (_ Unimplemented) UpdateRestrictedArea(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The roles a member can hold at this municipality, in display order (admin)
+// (GET /admin/roles)
+func (_ Unimplemented) ListRoles(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Remove the tenant's sonar survey (admin)
 // (DELETE /admin/sonar-survey)
 func (_ Unimplemented) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
@@ -5567,6 +5605,12 @@ func (_ Unimplemented) SaveAdminUserProfile(w http.ResponseWriter, r *http.Reque
 
 // (POST /admin/users/{id}/reactivate)
 func (_ Unimplemented) ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Change a member's role (admin)
+// (PUT /admin/users/{id}/role)
+func (_ Unimplemented) SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7653,6 +7697,20 @@ func (siw *ServerInterfaceWrapper) UpdateRestrictedArea(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListRoles operation middleware
+func (siw *ServerInterfaceWrapper) ListRoles(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRoles(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteSonarSurvey operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
 
@@ -8274,6 +8332,32 @@ func (siw *ServerInterfaceWrapper) ReactivateAdmin(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReactivateAdmin(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMemberRole operation middleware
+func (siw *ServerInterfaceWrapper) SetMemberRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMemberRole(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10043,6 +10127,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/restricted-areas/{id}", wrapper.UpdateRestrictedArea)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/roles", wrapper.ListRoles)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/sonar-survey", wrapper.DeleteSonarSurvey)
 	})
 	r.Group(func(r chi.Router) {
@@ -10119,6 +10206,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/reactivate", wrapper.ReactivateAdmin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/users/{id}/role", wrapper.SetMemberRole)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}/vessels", wrapper.GetAdminUserVessels)
@@ -13614,6 +13704,43 @@ func (response UpdateRestrictedArea204Response) VisitUpdateRestrictedAreaRespons
 	return nil
 }
 
+type ListRolesRequestObject struct {
+}
+
+type ListRolesResponseObject interface {
+	VisitListRolesResponse(w http.ResponseWriter) error
+}
+
+type ListRoles200JSONResponse []RoleInfo
+
+func (response ListRoles200JSONResponse) VisitListRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRoles401Response struct {
+}
+
+func (response ListRoles401Response) VisitListRolesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListRoles403Response struct {
+}
+
+func (response ListRoles403Response) VisitListRolesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type DeleteSonarSurveyRequestObject struct {
 }
 
@@ -14776,6 +14903,87 @@ type ReactivateAdmin403Response struct {
 func (response ReactivateAdmin403Response) VisitReactivateAdminResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type SetMemberRoleRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetMemberRoleJSONRequestBody
+}
+
+type SetMemberRoleResponseObject interface {
+	VisitSetMemberRoleResponse(w http.ResponseWriter) error
+}
+
+type SetMemberRole200JSONResponse MemberRole
+
+func (response SetMemberRole200JSONResponse) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberRole400JSONResponse ErrorResponse
+
+func (response SetMemberRole400JSONResponse) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberRole401Response struct {
+}
+
+func (response SetMemberRole401Response) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetMemberRole403Response struct {
+}
+
+func (response SetMemberRole403Response) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetMemberRole404JSONResponse ErrorResponse
+
+func (response SetMemberRole404JSONResponse) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMemberRole409JSONResponse ErrorResponse
+
+func (response SetMemberRole409JSONResponse) VisitSetMemberRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetAdminUserVesselsRequestObject struct {
@@ -17530,6 +17738,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(ctx context.Context, request UpdateRestrictedAreaRequestObject) (UpdateRestrictedAreaResponseObject, error)
+	// The roles a member can hold at this municipality, in display order (admin)
+	// (GET /admin/roles)
+	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
 	// Remove the tenant's sonar survey (admin)
 	// (DELETE /admin/sonar-survey)
 	DeleteSonarSurvey(ctx context.Context, request DeleteSonarSurveyRequestObject) (DeleteSonarSurveyResponseObject, error)
@@ -17608,6 +17819,9 @@ type StrictServerInterface interface {
 
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
+	// Change a member's role (admin)
+	// (PUT /admin/users/{id}/role)
+	SetMemberRole(ctx context.Context, request SetMemberRoleRequestObject) (SetMemberRoleResponseObject, error)
 	// One user's vessels (admin)
 	// (GET /admin/users/{id}/vessels)
 	GetAdminUserVessels(ctx context.Context, request GetAdminUserVesselsRequestObject) (GetAdminUserVesselsResponseObject, error)
@@ -20083,6 +20297,30 @@ func (sh *strictHandler) UpdateRestrictedArea(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// ListRoles operation middleware
+func (sh *strictHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
+	var request ListRolesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListRoles(ctx, request.(ListRolesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRoles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRolesResponseObject); ok {
+		if err := validResponse.VisitListRolesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteSonarSurvey operation middleware
 func (sh *strictHandler) DeleteSonarSurvey(w http.ResponseWriter, r *http.Request) {
 	var request DeleteSonarSurveyRequestObject
@@ -20803,6 +21041,39 @@ func (sh *strictHandler) ReactivateAdmin(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReactivateAdminResponseObject); ok {
 		if err := validResponse.VisitReactivateAdminResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetMemberRole operation middleware
+func (sh *strictHandler) SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetMemberRoleRequestObject
+
+	request.Id = id
+
+	var body SetMemberRoleJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetMemberRole(ctx, request.(SetMemberRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMemberRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMemberRoleResponseObject); ok {
+		if err := validResponse.VisitSetMemberRoleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

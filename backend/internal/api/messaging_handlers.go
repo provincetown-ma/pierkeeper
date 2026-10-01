@@ -317,3 +317,38 @@ func (s *Server) SetMemberPermissions(ctx context.Context, req SetMemberPermissi
 	}
 	return SetMemberPermissions200JSONResponse(memberPermissionsToAPI(id, auth.RoleAdmin, granted)), nil
 }
+
+// ListRoles returns the role catalog for the admin users page.
+func (s *Server) ListRoles(ctx context.Context, _ ListRolesRequestObject) (ListRolesResponseObject, error) {
+	out := make([]RoleInfo, 0, len(auth.Roles))
+	for _, r := range auth.Roles {
+		out = append(out, RoleInfo{Key: r.Key, Label: r.Label, Description: r.Description})
+	}
+	return ListRoles200JSONResponse(out), nil
+}
+
+// SetMemberRole changes a member's role (admin). Refusals say why.
+func (s *Server) SetMemberRole(ctx context.Context, req SetMemberRoleRequestObject) (SetMemberRoleResponseObject, error) {
+	id, ok := auth.IdentityFrom(ctx)
+	tid, okT := adminTenant(ctx)
+	if !ok {
+		return SetMemberRole401Response{}, nil
+	}
+	if !okT || req.Body == nil {
+		return SetMemberRole404JSONResponse{Message: "This person is not a member here."}, nil
+	}
+	err := s.auth.SetMemberRole(ctx, tid, id, req.Id, req.Body.Role)
+	switch {
+	case errors.Is(err, auth.ErrUnknownRole):
+		return SetMemberRole400JSONResponse{Message: "That role does not exist.", Field: fieldPtr("role")}, nil
+	case errors.Is(err, auth.ErrMemberNotFound):
+		return SetMemberRole404JSONResponse{Message: "This person is not a member here."}, nil
+	case errors.Is(err, auth.ErrOwnRole):
+		return SetMemberRole409JSONResponse{Message: "You cannot change your own role. Ask another admin to do it.", Field: fieldPtr("role")}, nil
+	case errors.Is(err, auth.ErrLastAdmin):
+		return SetMemberRole409JSONResponse{Message: "This is the last admin. Make another person an admin first.", Field: fieldPtr("role")}, nil
+	case err != nil:
+		return nil, err
+	}
+	return SetMemberRole200JSONResponse{Id: req.Id, Role: req.Body.Role}, nil
+}

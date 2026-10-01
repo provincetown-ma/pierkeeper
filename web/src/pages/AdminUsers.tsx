@@ -12,12 +12,13 @@ import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
 type AdminUser = components["schemas"]["AdminUser"];
+type RoleInfo = components["schemas"]["RoleInfo"];
 
 type RoleFilter = "all" | "admin" | "user";
 const ROLE_FILTERS: { value: RoleFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "admin", label: "Admins" },
-  { value: "user", label: "Boaters" },
+  { value: "user", label: "Members" },
 ];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,6 +34,8 @@ export default function AdminUsers() {
   const [admins, setAdmins] = useState<AdminUser[]>([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<RoleFilter>("all");
+  // The role catalog (GET /admin/roles): the dropdown's options and the labels in each row.
+  const [roles, setRoles] = useState<RoleInfo[]>([]);
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/users", {
@@ -47,6 +50,19 @@ export default function AdminUsers() {
   useEffect(() => {
     if (!isPlatform) void load();
   }, [isPlatform, load]);
+
+  useEffect(() => {
+    void api.GET("/admin/roles").then(({ data }) => setRoles(data ?? []));
+  }, []);
+
+  const roleLabel = (key: string) => roles.find((r) => r.key === key)?.label ?? key;
+
+  async function changeRole(u: AdminUser, next: string) {
+    await apiCall(
+      () => api.PUT("/admin/users/{id}/role", { params: { path: { id: u.id } }, body: { role: next } }),
+      { flash, success: `${u.email} is now ${roleLabel(next)}.`, onSuccess: () => void load() },
+    );
+  }
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -144,7 +160,7 @@ export default function AdminUsers() {
         <Button className="mb-4">Add admin</Button>
       </form>
 
-      {/* Role filter — All / Admins / Boaters. */}
+      {/* Role filter — All / Admins / Members. */}
       <div className="mb-4 inline-flex rounded-lg border bg-white p-0.5 text-sm">
         {ROLE_FILTERS.map((f) => (
           <button
@@ -167,14 +183,32 @@ export default function AdminUsers() {
             key={a.id}
             to={`/admin/users/${a.id}`}
             actions={
-              a.status === "active" && (
-                <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
-              )
+              <div className="flex items-center gap-3">
+                {roles.length > 0 && (
+                  <select
+                    aria-label={`Role for ${a.email}`}
+                    value={a.role}
+                    disabled={a.id === me?.id}
+                    title={a.id === me?.id ? "You cannot change your own role." : undefined}
+                    onChange={(e) => void changeRole(a, e.target.value)}
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:text-slate-400"
+                  >
+                    {roles.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {a.status === "active" && (
+                  <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
+                )}
+              </div>
             }
           >
             <div className="font-medium text-slate-800">{a.email}</div>
             <div className="text-xs text-slate-400">
-              {a.role}
+              {roleLabel(a.role)}
               {" · "}
               {(a.vesselCount ?? 0)} vessel{(a.vesselCount ?? 0) === 1 ? "" : "s"}
               {" · "}

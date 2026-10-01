@@ -224,6 +224,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/users/{id}/profile", si.GetAdminUserProfile)
 			r.Get("/admin/users/{id}/permissions", si.GetMemberPermissions)
 			r.Put("/admin/users/{id}/permissions", si.SetMemberPermissions)
+			r.Put("/admin/users/{id}/role", si.SetMemberRole)
+			r.Get("/admin/roles", si.ListRoles)
 			// Messages to customers: gated by the messages.send permission, not only the role.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequirePermission(auth.PermissionSendMessages))

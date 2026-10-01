@@ -1603,6 +1603,40 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/roles:
+    get:
+      operationId: listRoles
+      summary: The roles a member can hold at this municipality, in display order (admin)
+      responses:
+        "200": { description: roles, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/RoleInfo" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/users/{id}/role:
+    put:
+      operationId: setMemberRole
+      summary: Change a member's role (admin)
+      description: >
+        Changes one member's role at this municipality. You cannot change your own role, and
+        the last active admin cannot be made a member. A member who stops being an admin loses
+        their permissions. Every change is written to the admin audit log. The new role applies
+        on the member's next request.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, description: "a key from GET /admin/roles" }
+      responses:
+        "200": { description: the member's role now, content: { application/json: { schema: { $ref: "#/components/schemas/MemberRole" } } } }
+        "400": { description: unknown role, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: your own role, or the last admin, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/users/{id}/permissions:
     get:
       operationId: getMemberPermissions
@@ -3102,6 +3136,19 @@ components:
         body: { type: string }
         createdAt: { type: string, format: date-time }
         readAt: { type: string, format: date-time, nullable: true }
+    RoleInfo:
+      type: object
+      required: [key, label, description]
+      properties:
+        key: { type: string, description: "the stored role, e.g. admin" }
+        label: { type: string, description: "the name shown to people, e.g. Admin" }
+        description: { type: string }
+    MemberRole:
+      type: object
+      required: [id, role]
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string }
     PermissionInfo:
       type: object
       required: [key, label, description, granted, canChange]

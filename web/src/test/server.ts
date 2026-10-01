@@ -50,6 +50,13 @@ export const handlers = [
   http.get(`${API}/admin/users/:id/permissions`, () =>
     HttpResponse.json({ role: "admin", permissions: [] }),
   ),
+  // The users list reads the role catalog on mount (fire-and-forget): the real two roles.
+  http.get(`${API}/admin/roles`, () =>
+    HttpResponse.json([
+      { key: "user", label: "Member", description: "A resident or boater." },
+      { key: "admin", label: "Admin", description: "Works for the municipality." },
+    ]),
+  ),
   // Likewise the async sonar-ingest job poll on mount: default "no job" (404).
   http.get(`${API}/admin/sonar-survey/job`, () => new HttpResponse(null, { status: 404 })),
   // PermitRecord loads the correspondence thread whenever a record has a linked application.

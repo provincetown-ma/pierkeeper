@@ -3479,6 +3479,19 @@ with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
   **super-admin** creates (`POST /admin/users`, usually a municipality's first) gets every
   permission (`GrantAllPermissions`); an admin a tenant admin creates gets none until a
   holder grants it.
+- **Roles are a catalog too** (`internal/auth/roles.go`, `auth.Roles`): `user` (shown as
+  **Member**) and `admin` (**Admin**). The stored key never changes; the label is what people
+  read. To add a role: add it to `auth.Roles` AND widen `users_role_check` in a migration.
+  `GET /admin/roles` returns the catalog; **`PUT /admin/users/{id}/role {role}`** (admin) →
+  `{id, role}` changes a member's role. Refusals are `ErrorResponse` with `field: role`: an
+  unknown role → 400; **your own role → 409** (you could lock yourself out); **the last active
+  admin → 409** (the other active admins are locked `FOR UPDATE`, so two demotions cannot race
+  past it); unknown member → 404. A member who stops being an admin **loses their
+  permissions** (`SetMemberRole` clears them), so they do not come back with a later
+  promotion. Every change writes `admin_audit_log` (`action='member.role'`, `{from, to}`).
+  The role is read on every request, so it applies on the member's next request. **Web:**
+  each row of `/admin/users` has a **role dropdown** (disabled on your own row), and the
+  filter reads All / Admins / **Members**. Test: `api/member_role_e2e_test.go`.
 - **Web:** the admin person page (`PersonPage`, admin mode) shows a **Permissions** section
   for an admin member (`people/MemberPermissions.tsx`): one checkbox per permission, saved
   on change, read-only with a reason when the viewer lacks it.

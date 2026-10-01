@@ -445,6 +445,54 @@ func (q *Queries) ListMyBroadcasts(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const lockMemberForRole = `-- name: LockMemberForRole :one
+SELECT id, role, status, email FROM users WHERE id = $1 FOR UPDATE
+`
+
+type LockMemberForRoleRow struct {
+	ID     uuid.UUID `json:"id"`
+	Role   string    `json:"role"`
+	Status string    `json:"status"`
+	Email  string    `json:"email"`
+}
+
+func (q *Queries) LockMemberForRole(ctx context.Context, id uuid.UUID) (LockMemberForRoleRow, error) {
+	row := q.db.QueryRow(ctx, lockMemberForRole, id)
+	var i LockMemberForRoleRow
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.Status,
+		&i.Email,
+	)
+	return i, err
+}
+
+const lockOtherActiveAdmins = `-- name: LockOtherActiveAdmins :many
+SELECT id FROM users WHERE role = 'admin' AND status = 'active' AND id <> $1 FOR UPDATE
+`
+
+// The other active admins, locked, so two demotions cannot remove the last admin together.
+func (q *Queries) LockOtherActiveAdmins(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockOtherActiveAdmins, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markBroadcastRead = `-- name: MarkBroadcastRead :execrows
 UPDATE broadcast_recipients r SET read_at = now()
 WHERE r.broadcast_id = $1 AND r.user_id = $2 AND r.read_at IS NULL
@@ -589,4 +637,22 @@ func (q *Queries) SetMemberPermissions(ctx context.Context, arg SetMemberPermiss
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setMemberRole = `-- name: SetMemberRole :exec
+UPDATE users SET
+  role = $1::text,
+  permissions = CASE WHEN $1::text = 'admin' THEN permissions ELSE '{}'::text[] END
+WHERE id = $2
+`
+
+type SetMemberRoleParams struct {
+	Role string    `json:"role"`
+	ID   uuid.UUID `json:"id"`
+}
+
+// A member who stops being an admin loses their permissions (only an admin holds one).
+func (q *Queries) SetMemberRole(ctx context.Context, arg SetMemberRoleParams) error {
+	_, err := q.db.Exec(ctx, setMemberRole, arg.Role, arg.ID)
+	return err
 }
