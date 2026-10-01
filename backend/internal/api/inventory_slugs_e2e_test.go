@@ -159,6 +159,30 @@ func TestInventorySlugsE2E(t *testing.T) {
 		if er.Field != "rootSlug" || !strings.HasPrefix(er.Message, "ryder-st is already used by Ryder St.") {
 			t.Fatalf("import taken slug: %+v", er)
 		}
+
+		// A rootSlug with an existing rootId is refused (400, field rootSlug); nothing is written.
+		var before, after []slugRoot
+		decodeStatus(t, admin.get("/api/v1/admin/inventory"), 200, &before)
+		var treeBefore, treeAfter invTree
+		decodeStatus(t, admin.get("/api/v1/admin/inventory/"+imp.RootId), 200, &treeBefore)
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/import", obj("rootId", imp.RootId, "rootSlug", "new-slug", "traitDefs", []any{},
+			"units", []any{obj("code", "B-2")})), 400, &er)
+		if er.Field != "rootSlug" {
+			t.Fatalf("rootSlug with rootId: %+v", er)
+		}
+		decodeStatus(t, admin.get("/api/v1/admin/inventory"), 200, &after)
+		decodeStatus(t, admin.get("/api/v1/admin/inventory/"+imp.RootId), 200, &treeAfter)
+		if len(after) != len(before) || len(treeAfter.Nodes) != len(treeBefore.Nodes) || treeAfter.Root.Name != treeBefore.Root.Name {
+			t.Fatalf("a refused import wrote: roots %d→%d, nodes %d→%d", len(before), len(after), len(treeBefore.Nodes), len(treeAfter.Nodes))
+		}
+		if r := admin.get("/api/v1/admin/inventory/by-slug/new-slug"); r.StatusCode != 404 {
+			t.Fatalf("the refused slug exists: %d", r.StatusCode)
+		}
+		for _, n := range treeAfter.Nodes {
+			if n.Code == "B-2" {
+				t.Fatal("a refused import created unit B-2")
+			}
+		}
 	}
 
 	// 7. The public page. No type sells from the tree yet → 404.
