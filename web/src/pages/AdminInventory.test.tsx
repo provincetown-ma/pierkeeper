@@ -305,7 +305,7 @@ describe("AdminInventoryTree (the builder)", () => {
     await user.type(within(form).getByLabelText("How many"), "12");
     // A tree with no numeric code opens with the name fields.
     expect(within(form).getByRole("button", { name: /Give them names too/ })).toHaveAttribute("aria-expanded", "true");
-    expect(within(form).getByText("→ Slot 1 … Slot 12")).toBeInTheDocument();
+    expect(within(form).getByText("Makes Slot 1 to Slot 12")).toBeInTheDocument();
     const reads = treeReads;
     await user.click(within(form).getByRole("button", { name: "Add 12 places" }));
 
@@ -678,7 +678,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.type(within(row2).getByLabelText("Start number"), "5");
     await user.clear(within(row2).getByLabelText("How many"));
     await user.type(within(row2).getByLabelText("How many"), "2");
-    expect(within(row2).getByText("→ Low 5 … Low 6 · 0300 · 0301")).toBeInTheDocument();
+    expect(within(row2).getByText("Makes 0300 · 0301 — named Low 5 to Low 6")).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Add 5 places" }));
     await waitFor(() =>
       expect(body).toEqual({

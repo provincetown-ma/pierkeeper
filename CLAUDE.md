@@ -2374,7 +2374,10 @@ inventory; they keep their own model (see "Geospatial / maps").
   `initialStep` so a row button opens its form at once. The **Add places** form is ONE grid with
   a label row (labels never wrap): How many · Codes from · [Name prefix · Start] · each select
   trait ("(optional)") · a preview ("→ 241 · 242 · 243", or "241 … 250" over 4,
-  `codePreview`) · ✕. "Codes from" starts at the next free code (`nextCode`); a row the admin
+  `codePreview`) · ✕. Nothing is cut: the preview sits in the row only with names closed and
+  at most one select trait; otherwise it is a line under the row ("Makes 241 · 242 · 243 —
+  named Slot 1 to Slot 3"). With names open and two or more select traits, the selects also
+  go on a line under the fields ("Level (optional)"). "Codes from" starts at the next free code (`nextCode`); a row the admin
   did not type continues from the row above (`chainCodes`, pure, tested), also after a count
   change or a removed row. **"Give them names too (optional)"** is folded when the tree has a
   numeric code: then no prefix is sent and each place is named by its code. The button says

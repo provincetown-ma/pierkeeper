@@ -338,15 +338,20 @@ export function InventoryNodeActions({
     const traitWords = selects.map((d) => d.label.toLowerCase());
     // One grid for the label row and every row, so each label sits over its input and never
     // wraps: How many · Codes from · [Name prefix · Start number] · each select trait ·
-    // preview · remove.
-    // The widths fit the tree panel (about 430px inside the form at 1280px) with one select
-    // trait; the preview takes what is left and truncates. A narrower screen scrolls the rows.
+    // [preview] · remove. The widths fit the tree panel (about 430px inside the form at
+    // 1280px). Nothing is cut:
+    // - names closed, at most one select trait: the preview sits in the row;
+    // - otherwise the preview is a sentence on its own line under the row;
+    // - names open with two or more select traits: the selects also move to their own line
+    //   under the fields, each saying its name in its empty choice.
+    const inlinePreview = !names && selects.length <= 1;
+    const traitsBelow = names && selects.length >= 2;
     const cols = [
       "4rem",
       "4.5rem",
       ...(names ? ["4.5rem", "3.5rem"] : []),
-      ...selects.map(() => "minmax(6rem, 7rem)"),
-      "minmax(0, 1fr)",
+      ...(traitsBelow ? [] : selects.map(() => "minmax(6rem, 7rem)")),
+      ...(inlinePreview ? ["minmax(0, 1fr)"] : []),
       "1.25rem",
     ].join(" ");
     const head = "truncate whitespace-nowrap text-xs font-medium text-slate-600";
@@ -368,24 +373,50 @@ export function InventoryNodeActions({
                 <span className={head} aria-hidden="true" title="Start number">Start</span>
               </>
             )}
-            {selects.map((d) => (
-              <span key={d.key} className={head} aria-hidden="true">
-                {d.label}
-              </span>
-            ))}
-            <span className={head} aria-hidden="true">Makes</span>
+            {!traitsBelow &&
+              selects.map((d) => (
+                <span key={d.key} className={head} aria-hidden="true">
+                  {d.label}
+                </span>
+              ))}
+            {inlinePreview && <span className={head} aria-hidden="true">Makes</span>}
             <span aria-hidden="true" />
             {rows.map((r, i) => {
               const count = Number(r.count);
               const codes = codePreview(r.codeStart, count);
-              let preview = codes;
-              if (names && r.prefix.trim() !== "" && Number.isInteger(count) && count >= 1) {
-                const p = r.prefix.trim();
-                const sep = /[\p{L}\p{N}]$/u.test(p) ? " " : "";
-                const s0 = Number(r.start) || 0;
-                const label = count === 1 ? `${p}${sep}${s0}` : `${p}${sep}${s0} … ${p}${sep}${s0 + count - 1}`;
-                preview = codes !== "" ? `${label} · ${codes}` : label;
+              // The preview on its own line is a sentence:
+              // "Makes 241 · 242 · 243 — named Slot 1 to Slot 3".
+              let line = "";
+              if (!inlinePreview && Number.isInteger(count) && count >= 1) {
+                const p = names ? r.prefix.trim() : "";
+                let named = "";
+                if (p !== "") {
+                  const sep = /[\p{L}\p{N}]$/u.test(p) ? " " : "";
+                  const s0 = Number(r.start) || 0;
+                  named = count === 1 ? `${p}${sep}${s0}` : `${p}${sep}${s0} to ${p}${sep}${s0 + count - 1}`;
+                }
+                if (codes !== "" && named !== "") line = `Makes ${codes} — named ${named}`;
+                else if (codes !== "") line = `Makes ${codes}`;
+                else if (named !== "") line = `Makes ${named}`;
               }
+              // traitSelect is the choice of one select trait for this row. Below the fields,
+              // its empty choice names the trait ("Level (optional)").
+              const traitSelect = (d: (typeof selects)[number], extra: string) => (
+                <select
+                  key={d.key}
+                  aria-label={d.label}
+                  className={`${plain} h-8 min-w-0 px-1 ${extra} ${r.traits[d.key] ? "" : "text-slate-400"}`}
+                  value={r.traits[d.key] ?? ""}
+                  onChange={(e) => setRow(i, { traits: { ...r.traits, [d.key]: e.target.value } })}
+                >
+                  <option value="">{traitsBelow ? `${d.label} (optional)` : "(optional)"}</option>
+                  {(d.options ?? []).map((o) => (
+                    <option key={o} value={o} className="text-slate-800">
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              );
               const rowErrors = ["count", "codeStart", "prefix", "start", "traits"]
                 .map((k) => fe.errors[`${k}-${i}`])
                 .filter((m): m is string => !!m);
@@ -433,25 +464,12 @@ export function InventoryNodeActions({
                       />
                     </>
                   )}
-                  {selects.map((d) => (
-                    <select
-                      key={d.key}
-                      aria-label={d.label}
-                      className={`${plain} h-8 min-w-0 px-1 ${r.traits[d.key] ? "" : "text-slate-400"}`}
-                      value={r.traits[d.key] ?? ""}
-                      onChange={(e) => setRow(i, { traits: { ...r.traits, [d.key]: e.target.value } })}
-                    >
-                      <option value="">(optional)</option>
-                      {(d.options ?? []).map((o) => (
-                        <option key={o} value={o} className="text-slate-800">
-                          {o}
-                        </option>
-                      ))}
-                    </select>
-                  ))}
-                  <span className="truncate text-xs text-slate-500" title={preview}>
-                    {preview !== "" ? `→ ${preview}` : ""}
-                  </span>
+                  {!traitsBelow && selects.map((d) => traitSelect(d, ""))}
+                  {inlinePreview && (
+                    <span className="truncate text-xs text-slate-500" title={codes}>
+                      {codes !== "" ? `→ ${codes}` : ""}
+                    </span>
+                  )}
                   {rows.length > 1 ? (
                     <button
                       type="button"
@@ -464,6 +482,16 @@ export function InventoryNodeActions({
                     </button>
                   ) : (
                     <span aria-hidden="true" />
+                  )}
+                  {traitsBelow && (
+                    <div className="flex gap-1.5" style={{ gridColumn: "1 / -1" }}>
+                      {selects.map((d) => traitSelect(d, "flex-1"))}
+                    </div>
+                  )}
+                  {line !== "" && (
+                    <p className="text-xs text-slate-500" style={{ gridColumn: "1 / -1" }}>
+                      {line}
+                    </p>
                   )}
                   {rowErrors.length > 0 && (
                     <div style={{ gridColumn: "1 / -1" }}>
