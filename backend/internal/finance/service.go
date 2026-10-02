@@ -181,7 +181,11 @@ func (s *Service) ListGLCodes(ctx context.Context, tid uuid.UUID) ([]GLCode, err
 func (s *Service) UpsertGLCode(ctx context.Context, tid uuid.UUID, code, description string) (GLCode, error) {
 	code = strings.TrimSpace(code)
 	if code == "" {
-		return GLCode{}, ErrBadRequest
+		return GLCode{}, &GLCodeInputError{Field: "code", Message: "Enter a code."}
+	}
+	// The 0061 placeholder means "no GL code". It is reserved: no one may create it.
+	if strings.EqualFold(code, billing.PlaceholderGLCode) {
+		return GLCode{}, &GLCodeInputError{Field: "code", Message: "UNASSIGNED is reserved."}
 	}
 	var out GLCode
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {

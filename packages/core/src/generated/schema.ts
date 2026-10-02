@@ -7425,12 +7425,14 @@ export interface operations {
                     "application/json": components["schemas"]["GLCode"];
                 };
             };
-            /** @description invalid input */
+            /** @description invalid input (an empty code, or the reserved code UNASSIGNED) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

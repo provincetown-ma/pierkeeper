@@ -774,7 +774,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GLCodeInput" } } } }
       responses:
         "200": { description: the (existing or new) registry entry, content: { application/json: { schema: { $ref: "#/components/schemas/GLCode" } } } }
-        "400": { description: invalid input }
+        "400": { description: "invalid input (an empty code, or the reserved code UNASSIGNED)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
   /admin/gl-codes/{id}:

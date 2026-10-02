@@ -12580,12 +12580,18 @@ func (response CreateGLCode200JSONResponse) VisitCreateGLCodeResponse(w http.Res
 	return err
 }
 
-type CreateGLCode400Response struct {
-}
+type CreateGLCode400JSONResponse ErrorResponse
 
-func (response CreateGLCode400Response) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+func (response CreateGLCode400JSONResponse) VisitCreateGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateGLCode401Response struct {

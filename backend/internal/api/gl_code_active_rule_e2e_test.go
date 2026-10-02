@@ -117,8 +117,8 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+kayak.ID, typeBody("Kayak Rack", offGL, true)), 400); msg != activeMsg || field != "glCodeId" {
 		t.Fatalf("an active type onto an inactive code: %q %q", msg, field)
 	}
-	// A body with no "active" field: the handler reads it as active, so a GL swap onto an
-	// unusable code is refused the same way.
+	// A body with no "active" field keeps the stored value (active here), so a GL swap onto
+	// an unusable code is refused the same way.
 	noActive := typeBody("Kayak Rack", placeholder, true)
 	delete(noActive, "active")
 	if msg, _ := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+kayak.ID, noActive), 400); msg != activeMsg {
@@ -165,6 +165,26 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 		if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+offGL, obj("code", name)), 400); msg != "UNASSIGNED is reserved." || field != "code" {
 			t.Fatalf("rename to %q: %q %q", name, msg, field)
 		}
+	}
+	// Nor may the find-or-create make it.
+	for _, name := range []string{"UNASSIGNED", "Unassigned"} {
+		if msg, field := refusalOf(t, admin.post("/api/v1/admin/gl-codes", obj("code", name)), 400); msg != "UNASSIGNED is reserved." || field != "code" {
+			t.Fatalf("create %q: %q %q", name, msg, field)
+		}
+	}
+	// A PUT with no "active" field leaves an inactive type inactive.
+	var draftType struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", typeBody("Quiet draft", offGL, false)), &draftType)
+	noActiveDraft := typeBody("Quiet draft", offGL, false)
+	delete(noActiveDraft, "active")
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+draftType.ID, noActiveDraft); r.StatusCode != 200 {
+		t.Fatalf("PUT without active on an inactive type: %d", r.StatusCode)
+	}
+	var draftActive bool
+	if err := e.superPool.QueryRow(ctx, `SELECT active FROM permit_types WHERE id=$1`, draftType.ID).Scan(&draftActive); err != nil || draftActive {
+		t.Fatalf("a PUT without active must leave the type inactive: active=%v %v", draftActive, err)
 	}
 	// A rename of a code in use is still fine.
 	if r := putJSON(admin, "/api/v1/admin/gl-codes/"+kayakGL, obj("description", "Kayak racks")); r.StatusCode != 200 {

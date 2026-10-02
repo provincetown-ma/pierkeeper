@@ -45,8 +45,12 @@ func (s *Server) CreateGLCode(ctx context.Context, req CreateGLCodeRequestObject
 		return nil, errNoTenant
 	}
 	g, err := s.finance.UpsertGLCode(ctx, tid, req.Body.Code, strOrEmpty(req.Body.Description))
+	var bad *finance.GLCodeInputError
+	if errors.As(err, &bad) {
+		return CreateGLCode400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
+	}
 	if errors.Is(err, finance.ErrBadRequest) {
-		return CreateGLCode400Response{}, nil
+		return CreateGLCode400JSONResponse{Message: "Check the GL code and try again."}, nil
 	}
 	if err != nil {
 		return nil, err

@@ -2995,7 +2995,8 @@ Cart/instant purchase and reports remain future work.
     permit type active." (`permits.ErrGLCodeNotUsable`). When the type was ALREADY active
     before the save, the message is "This active permit type needs a real GL code. Choose
     one, or turn Active off." (`permits.ErrActiveTypeNeedsGLCode`; `Update` reads the prior
-    state first). Note: the HTTP PUT reads an omitted `active` as `true`. The service checks the RESULTING
+    state first). The HTTP PUT leaves the stored `active` unchanged when the body omits it
+    (create still defaults it to `true`); the builder always sends it. The service checks the RESULTING
     row after the write, in the same tx (`requireUsableGLCode` → `GetPermitTypeGLState`,
     which reads the GL code `FOR SHARE`), so a refusal rolls the write back. An inactive
     type may keep any existing GL code; deactivating is always allowed. The built-in mooring
@@ -3011,8 +3012,9 @@ Cart/instant purchase and reports remain future work.
     GL code required): "Used as the processing-fee GL code. Choose another fee GL code
     first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). A code used
     only by inactive types with nothing open may go. A rename collision is also a 409, with
-    a message (field `code`). Renaming any code to `UNASSIGNED` (any case) → 400 field
-    `code`, "UNASSIGNED is reserved." (`finance.GLCodeInputError`). Delete keeps its stricter
+    a message (field `code`). `UNASSIGNED` is fully reserved: renaming a code to it, or
+    creating it with the find-or-create POST (any case) → 400 field `code`, "UNASSIGNED is
+    reserved." (`finance.GLCodeInputError`). Only migration 0061 made such entries. Delete keeps its stricter
     rule (nothing may use the code).
   - **Locking contract.** A deactivation locks the entry `FOR UPDATE` before its checks.
     Every write that points at or charges an entry reads it `FOR SHARE`: the permit-type

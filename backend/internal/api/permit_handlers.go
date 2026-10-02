@@ -454,9 +454,15 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 	if req.Body.Slug != nil {
 		slug = req.Body.Slug
 	}
+	// A missing "active" leaves the stored value unchanged (buildPermitInput defaults it to
+	// true for a create only). Reading it as true once turned an inactive type on silently.
+	var activePtr *bool
+	if req.Body.Active != nil {
+		activePtr = &active
+	}
 	err := s.permits.Update(ctx, tid, req.Id, permits.UpdateInput{
 		Name: &name, Slug: slug, Description: &desc, GLCodeID: &gl, PriceCents: &price, WaitlistFeeCents: &waitlistFee,
-		Active: &active, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
+		Active: activePtr, BillingPeriod: &bp, SpatialMode: &sm, AreaGeomJSON: in.AreaGeomJSON,
 		WaitlistMode: &wlMode, CapacityMode: &capMode, Capacity: &capacity, WaitlistAutoOffer: &autoOffer,
 		ExpirationMode: &expMode, ExpirationIntervalMonths: &expInterval, Renewable: &renewable, RenewalGraceDays: &graceDays,
 		RequiresVessel: &requiresVessel, PricingMode: &pricingMode, MinimumChargeCents: &minimumCharge,
