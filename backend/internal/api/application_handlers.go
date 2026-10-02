@@ -373,12 +373,13 @@ func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return GetPermitView200JSONResponse(permitRecordToAPI(rec, charges, balance, activity)), nil
+	return GetPermitView200JSONResponse(permitRecordToAPI(rec, charges, balance, activity, isAdmin)), nil
 }
 
 // permitRecordToAPI maps a service PermitRecord (+ the composed charges/balance/activity) to the
 // generated PermitView model. The activity list is always present in the response, possibly empty.
-func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int, activity []applications.ActivityEntry) PermitView {
+// forAdmin adds what only an admin reads (the charges' GL codes).
+func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, balance int, activity []applications.ActivityEntry, forAdmin bool) PermitView {
 	out := PermitView{
 		Phase:          rec.Phase,
 		PermitTypeName: rec.PermitTypeName,
@@ -448,7 +449,7 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 		out.Outstanding = &items
 	}
 	for _, c := range charges {
-		out.Charges = append(out.Charges, chargeToAPI(c))
+		out.Charges = append(out.Charges, chargeToAPI(c, forAdmin))
 	}
 	if rec.PermitID != nil {
 		u := openapi_types.UUID(*rec.PermitID)

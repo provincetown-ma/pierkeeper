@@ -21,3 +21,22 @@ func TestGLCodeInUseMessage(t *testing.T) {
 		t.Error("an empty usage is not in use")
 	}
 }
+
+func TestGLCodeNeededMessage(t *testing.T) {
+	cases := []struct {
+		names []string
+		fee   bool
+		want  string
+	}{
+		{[]string{"Kayak Rack"}, false, "Used by Kayak Rack. Give it another GL code first."},
+		{[]string{"Kayak Rack", "Shed"}, false, "Used by Kayak Rack and Shed. Give it another GL code first."},
+		{[]string{"A", "B", "C"}, false, "Used by A, B and C. Give it another GL code first."},
+		{nil, true, "Used as the processing-fee GL code. Choose another fee GL code first."},
+		{[]string{"Kayak Rack"}, true, "Used by Kayak Rack. Give it another GL code first. Used as the processing-fee GL code. Choose another fee GL code first."},
+	}
+	for _, c := range cases {
+		if got := GLCodeNeededMessage(c.names, c.fee); got != c.want {
+			t.Errorf("%v %v:\n got %q\nwant %q", c.names, c.fee, got, c.want)
+		}
+	}
+}

@@ -790,7 +790,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown id }
-        "409": { description: code already in use }
+        "409": { description: "the code is already used by another entry, or (deactivating) an active permit type or the fee setting still needs it", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
     delete:
       operationId: deleteGLCode
       summary: Delete a GL code that nothing uses (admin)
@@ -1414,7 +1414,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateInvoiceRequest" } } } }
       responses:
         "200": { description: the created invoice, content: { application/json: { schema: { $ref: "#/components/schemas/Invoice" } } } }
-        "400": { description: invalid input }
+        "400": { description: "invalid input; a refused line names it in field, e.g. lines[1].glCodeId (an inactive GL code)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
   /admin/invoices/{id}/resend:
@@ -3628,13 +3628,13 @@ components:
         lines: { type: array, items: { $ref: "#/components/schemas/ReportLine" } }
     Charge:
       type: object
-      required: [id, kind, description, amountCents, glCode, status, createdAt]
+      required: [id, kind, description, amountCents, status, createdAt]
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [permit_fee, waitlist_fee, convenience_fee, manual] }
         description: { type: string }
         amountCents: { type: integer }
-        glCode: { type: string }
+        glCode: { type: string, description: "the accounting code; admin reads only. GL codes are internal, so a resident's read omits it" }
         status: { type: string, enum: [owed, paid, void, refunded] }
         method: { type: string }
         reference: { type: string }

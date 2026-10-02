@@ -62,13 +62,16 @@ func (s *Server) UpdateGLCode(ctx context.Context, req UpdateGLCodeRequestObject
 		return nil, errNoTenant
 	}
 	g, err := s.finance.UpdateGLCode(ctx, tid, req.Id, req.Body.Code, req.Body.Description, req.Body.Active)
+	var needed *finance.GLCodeNeededError
 	switch {
+	case errors.As(err, &needed):
+		return UpdateGLCode409JSONResponse{Message: needed.Message, Field: fieldPtr("active")}, nil
 	case errors.Is(err, finance.ErrBadRequest):
 		return UpdateGLCode400Response{}, nil
 	case errors.Is(err, finance.ErrNotFound):
 		return UpdateGLCode404Response{}, nil
 	case errors.Is(err, finance.ErrDuplicateCode):
-		return UpdateGLCode409Response{}, nil
+		return UpdateGLCode409JSONResponse{Message: "Another GL code already uses that code.", Field: fieldPtr("code")}, nil
 	case err != nil:
 		return nil, err
 	}

@@ -4553,7 +4553,8 @@ export interface components {
             kind: "permit_fee" | "waitlist_fee" | "convenience_fee" | "manual";
             description: string;
             amountCents: number;
-            glCode: string;
+            /** @description the accounting code; admin reads only. GL codes are internal, so a resident's read omits it */
+            glCode?: string;
             /** @enum {string} */
             status: "owed" | "paid" | "void" | "refunded";
             method?: string;
@@ -7499,12 +7500,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code already in use */
+            /** @description the code is already used by another entry, or (deactivating) an active permit type or the fee setting still needs it */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -9805,12 +9808,14 @@ export interface operations {
                     "application/json": components["schemas"]["Invoice"];
                 };
             };
-            /** @description invalid input */
+            /** @description invalid input; a refused line names it in field, e.g. lines[1].glCodeId (an inactive GL code) */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

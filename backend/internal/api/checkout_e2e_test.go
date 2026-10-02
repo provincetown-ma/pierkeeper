@@ -352,7 +352,8 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("pass-through should append one fee line of %d: %+v", wantFee, feeSess.Lines)
 	}
 	var feeInv apiInvoice
-	decode(t, holder2.get("/api/v1/invoices/"+inv2.ID), &feeInv)
+	// Read as the admin: the fee line's GL code is internal, so the holder's read omits it.
+	decode(t, admin.get("/api/v1/invoices/"+inv2.ID), &feeInv)
 	if feeInv.BalanceCents != 35000+wantFee {
 		t.Fatalf("invoice should include the fee: balance=%d want=%d", feeInv.BalanceCents, 35000+wantFee)
 	}
@@ -1401,7 +1402,7 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("bank fee line: %+v", bankSess.Lines)
 	}
 	var bankInv apiInvoice
-	decode(t, holderM.get("/api/v1/invoices/"+invM.ID), &bankInv)
+	decode(t, admin.get("/api/v1/invoices/"+invM.ID), &bankInv)
 	owedFeeLines := 0
 	for _, c := range bankInv.Charges {
 		if c.Kind == "convenience_fee" && c.Status == "owed" {

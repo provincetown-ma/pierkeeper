@@ -32,6 +32,7 @@ function baseHandlers(overrides: {
   onCreate?: (body: Record<string, unknown>) => void;
   recordStatus?: number;
   voidStatus?: number;
+  createRefusal?: { message: string; field: string };
 }) {
   server.use(
     http.get("*/api/v1/admin/invoices", () => HttpResponse.json(overrides.invoices ?? [openInvoice])),
@@ -39,6 +40,7 @@ function baseHandlers(overrides: {
     http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json(users)),
     http.post("*/api/v1/admin/invoices", async ({ request }) => {
       overrides.onCreate?.((await request.json()) as Record<string, unknown>);
+      if (overrides.createRefusal) return HttpResponse.json(overrides.createRefusal, { status: 400 });
       return HttpResponse.json({ ...openInvoice, id: "inv-new", reference: "2026-0043" });
     }),
     http.post("*/api/v1/admin/invoices/:id/record-payment", async ({ params, request }) => {
@@ -192,6 +194,21 @@ describe("AdminInvoices (InvoicesView)", () => {
       sendEmail: true,
       lines: [{ description: "Cleat replacement", amountCents: 2500, glCodeId: "gl-1" }],
     });
+  });
+
+  it("shows the server's reason when a line has an inactive GL code", async () => {
+    const message = "Line 1: 6000-MISC is not an active GL code. Choose another one.";
+    baseHandlers({ createRefusal: { message, field: "lines[0].glCodeId" } });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    await screen.findByText("2026-0042");
+    await user.click(screen.getByRole("button", { name: /new invoice/i }));
+    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
+    await user.type(screen.getByLabelText("Line 1 amount"), "25");
+    await user.type(document.getElementById("inv-line-0-gl") as HTMLInputElement, "6000-MISC");
+    await user.click(await screen.findByRole("button", { name: /6000-MISC/ }));
+    await user.click(screen.getByRole("button", { name: "Create and email" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("creates an invoice without emailing it", async () => {

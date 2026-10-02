@@ -1994,7 +1994,8 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
     gl_code_id` (**an FK into the `gl_codes` registry since migration 0061** — the old
     free-text `gl_code` column is gone; reads JOIN the registry and expose both `glCodeId`
     + the resolved `glCode` text, writes take `glCodeId`; see "Finance — GL registry +
-    Stripe Connect"),
+    Stripe Connect"; an ACTIVE type needs an active, non-placeholder GL code, else 400
+    field `glCodeId` — the town's rule, see that section),
     active` **plus** `slug text` (migration 0031; `UNIQUE(tenant_id, slug)` — a URL slug for
     deep linking, mirroring the tenant slug; 0031 backfills it from the name — dedup loop on
     collision: `permit`/`permit-2`/… — and the built-in Mooring type → `mooring-permit`),
@@ -2984,6 +2985,45 @@ Cart/instant purchase and reports remain future work.
   **Delete** (click twice) on one that is not. Test: `api/gl_code_delete_e2e_test.go`. A permit-type
   create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
   RLS-scoped `GetGLCode` pre-check in the same tx).
+- **The town's rule: every active product or service has a real GL code. GL codes are
+  internal, and residents never see them.** One pure test decides "real":
+  **`billing.GLCodeUsable(code, active)`** — the registry entry is active AND its code is
+  not the 0061 placeholder `UNASSIGNED` (any case). The web mirror is `lib/glCode.ts`
+  (`glCodeUsable`). The rule applies in five places:
+  - **Permit types.** A create or update that leaves a type `active=true` with an unusable
+    GL code → **400** `ErrorResponse` field `glCodeId`, "Choose a GL code before making this
+    permit type active." (`permits.ErrGLCodeNotUsable`). The service checks the RESULTING
+    row after the write, in the same tx (`requireUsableGLCode` → `GetPermitTypeGLState`,
+    which reads the GL code `FOR SHARE`), so a refusal rolls the write back. An inactive
+    type may keep any existing GL code; deactivating is always allowed. The built-in mooring
+    type follows the same rule.
+  - **Deactivating a GL code.** `PUT /admin/gl-codes/{id} {active:false}` → **409**
+    `ErrorResponse` field `active` when an ACTIVE permit type uses it ("Used by Kayak Rack.
+    Give it another GL code first.") or when the fee setting uses it while a payer may pay a
+    fee (pass_through, or absorb with a cap — `payerMayPayFee`, the rule that makes the fee
+    GL code required): "Used as the processing-fee GL code. Choose another fee GL code
+    first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). The entry
+    is locked `FOR UPDATE` first. A code used only by inactive types may go. A rename
+    collision is also a 409 now, with a message (field `code`). Delete keeps its stricter
+    rule (nothing may use the code).
+  - **Finance settings.** A required fee GL code that is not usable → 400
+    (`SettingsError`, field `convenienceFeeGlCodeId`).
+  - **Manual invoice lines.** A line with an unusable GL code → 400 `ErrorResponse`, field
+    `lines[<0-based index>].glCodeId`, "Line 2: 9500-OFF is not an active GL code. Choose
+    another one." (`billing.ManualLineError`; nothing is written).
+  - **Resident reads omit `glCode`.** `Charge.glCode` is optional in the contract.
+    `chargeToAPI(c, withGLCode)` and `invoiceToAPI(…, forAdmin)` leave the field OUT (not
+    `""`) for `GET /charges/mine`, `GET /invoices/mine`, `GET /invoices/{id}` and the charges
+    on `GET /permits/view/{key}` when the viewer is not an admin (`IsAdminHere()`). Admin
+    reads keep it. Existing permit types that were active on `UNASSIGNED` or on an inactive
+    code stay active, but the next save refuses until the admin picks a real code.
+  - **Web.** The permit-type builder disables **Active** with the hint "Choose a GL code
+    first." until a usable code is chosen (Active can always be turned off). A NEW type turns
+    Active on by itself when a usable code is chosen, until the admin sets it by hand. A 400
+    on `glCodeId` shows under the GL code input. `AdminFinances` and `AdminInvoices` show the
+    server's 409/400 message. Tests: `api/gl_code_active_rule_e2e_test.go`,
+    `billing/glcode_test.go`, `finance/gl_code_usage_test.go`, web `AdminPermitTypes`,
+    `AdminFinances`, `AdminInvoices`, `lib/glCode.test.ts`.
 - **`finance_settings` (migration 0062; tenant-scoped, RLS forced, one row per tenant):**
   `convenience_fee_mode` (`absorb`|`pass_through`), `convenience_fee_percent_bp` (default
   290 = 2.9%), `convenience_fee_fixed_cents` (default 30), `convenience_fee_gl_code_id`
@@ -3736,8 +3776,9 @@ takes a `*billing.Service` in `NewService`.
   mutation returns 409 while the invoice has a pending Checkout. Manual invoices
   (`kind='manual'` lines) first verify the
   holder through tenant-scoped RLS, then validate each
-  line (description, amount > 0, registry `glCodeId` resolved under RLS → 400) and
-  snapshot the GL code text.
+  line (description, amount > 0, registry `glCodeId` resolved under RLS → 400; an inactive
+  or placeholder GL code → 400 field `lines[i].glCodeId`) and snapshot the GL code text.
+  The holder's invoice and charge reads omit `glCode` (internal); admin reads keep it.
 - **Endpoints:** boater `GET /invoices/mine` + `GET /invoices/{id}` (**holder-or-admin;
   anything else 404 — the permit-show no-leak rule**); admin `GET /admin/invoices`
   (`?status=`), `POST /admin/invoices` (manual, creates + emails),

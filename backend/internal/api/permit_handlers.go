@@ -15,6 +15,9 @@ import (
 
 // ---- service <-> API mapping ----
 
+// glCodeNotUsableMsg is the refusal for an active type without a real, active GL code.
+const glCodeNotUsableMsg = "Choose a GL code before making this permit type active."
+
 func permitTypeToAPI(p permits.PermitType) PermitType {
 	desc := p.Description
 	out := PermitType{
@@ -384,6 +387,11 @@ func (s *Server) CreatePermitType(ctx context.Context, req CreatePermitTypeReque
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
 		}, nil
+	case errors.Is(err, permits.ErrGLCodeNotUsable):
+		return CreatePermitType400JSONResponse{
+			Message: glCodeNotUsableMsg,
+			Field:   fieldPtr("glCodeId"),
+		}, nil
 	case errors.Is(err, permits.ErrGLCodeUnknown):
 		return CreatePermitType400JSONResponse{
 			Message: "That GL code isn't in this municipality's registry.",
@@ -459,6 +467,11 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 		return UpdatePermitType400JSONResponse{
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, permits.ErrGLCodeNotUsable):
+		return UpdatePermitType400JSONResponse{
+			Message: glCodeNotUsableMsg,
+			Field:   fieldPtr("glCodeId"),
 		}, nil
 	case errors.Is(err, permits.ErrGLCodeUnknown):
 		return UpdatePermitType400JSONResponse{

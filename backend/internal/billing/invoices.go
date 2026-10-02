@@ -354,6 +354,17 @@ func (s *Service) ListMyInvoices(ctx context.Context, tid, holder uuid.UUID) ([]
 	return out, err
 }
 
+// ManualLineError refuses one line of a manual invoice. errors.Is matches it to
+// ErrBadInvoiceInput, so callers that only check for bad input still work.
+type ManualLineError struct {
+	Index   int    // 0-based line index
+	Field   string // the line's input, e.g. glCodeId
+	Message string
+}
+
+func (e *ManualLineError) Error() string        { return e.Message }
+func (e *ManualLineError) Is(target error) bool { return target == ErrBadInvoiceInput }
+
 // CreateManualInvoice creates an HM ad-hoc invoice: one kind='manual' charge per line
 // (gl_code = the registry entry's code text — the snapshot rule), wrapped via
 // CreateInvoiceTx (createdBy = the acting admin). Validation → ErrBadInvoiceInput.
@@ -376,13 +387,18 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 			return e
 		}
 		chargeIDs := make([]uuid.UUID, 0, len(lines))
-		for _, l := range lines {
+		for i, l := range lines {
 			gl, e := q.GetGLCode(ctx, l.GLCodeID)
 			if errors.Is(e, pgx.ErrNoRows) {
 				return ErrBadInvoiceInput
 			}
 			if e != nil {
 				return e
+			}
+			// A new charge is booked to this code, so it must be a real, active one.
+			if !GLCodeUsable(gl.Code, gl.Active) {
+				return &ManualLineError{Index: i, Field: "glCodeId",
+					Message: fmt.Sprintf("Line %d: %s is not an active GL code. Choose another one.", i+1, gl.Code)}
 			}
 			cid, e := q.CreateCharge(ctx, gen.CreateChargeParams{
 				TenantID: tid, HolderUserID: holderID, Kind: "manual",

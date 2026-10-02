@@ -572,4 +572,79 @@ describe("AdminPermitTypes", () => {
     expect(posted!.expirationIntervalMonths).toBe(0);
     expect(posted!.renewable).toBe(false);
   });
+  it("keeps Active off until a usable GL code is chosen", async () => {
+    let posted: { active?: boolean } | undefined;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json(aPermitType);
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+
+    const active = await screen.findByRole("checkbox", { name: "Active" });
+    expect(active).toBeDisabled();
+    expect(active).not.toBeChecked();
+    expect(screen.getByText("Choose a GL code first.")).toBeInTheDocument();
+
+    await fillRequired(user);
+    // A usable code turns Active on for a new type, and the hint goes away.
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
+    expect(screen.queryByText("Choose a GL code first.")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
+    expect(posted?.active).toBe(true);
+  });
+
+  it("lets an active type on an inactive GL code be deactivated, but not turned back on", async () => {
+    const onOldCode = { ...aPermitType, glCodeId: "gl-old", glCode: "1000-OLD" };
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([onOldCode])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(onOldCode)),
+      http.get("*/api/v1/admin/gl-codes", () =>
+        HttpResponse.json([
+          { id: "gl-old", code: "1000-OLD", description: "", active: false },
+          { id: "gl-1", code: "4200-KAYAK", description: "Kayak fees", active: true },
+        ])),
+      mapHandler,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /edit permit type/i });
+
+    const active = screen.getByRole("checkbox", { name: "Active" });
+    expect(active).toBeChecked();
+    expect(active).toBeEnabled();
+    expect(screen.getByText("Choose a GL code first.")).toBeInTheDocument();
+
+    await user.click(active);
+    expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeDisabled();
+  });
+
+  it("shows the server's GL code refusal under the GL code input", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json(
+          { message: "Choose a GL code before making this permit type active.", field: "glCodeId" },
+          { status: 400 },
+        )),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await fillRequired(user);
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+
+    expect(await screen.findByText("Choose a GL code before making this permit type active.")).toBeInTheDocument();
+    expect(document.getElementById("pt-glCode")).toHaveFocus();
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+  });
 });

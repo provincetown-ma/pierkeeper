@@ -70,6 +70,7 @@ function useHandlers(overrides: {
   onSettingsPut?: (body: Record<string, unknown>) => void;
   onGLDelete?: (id: string) => void;
   glDeleteRefusal?: string;
+  glPutRefusal?: string;
 }) {
   server.use(
     http.get("*/api/v1/admin/finance/status", () => HttpResponse.json(overrides.status ?? statusNotConnected)),
@@ -90,6 +91,9 @@ function useHandlers(overrides: {
     http.put("*/api/v1/admin/gl-codes/:id", async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       overrides.onGLPut?.(params.id as string, body);
+      if (overrides.glPutRefusal) {
+        return HttpResponse.json({ message: overrides.glPutRefusal, field: "active" }, { status: 409 });
+      }
       const base = glList.find((g) => g.id === params.id) ?? glList[0];
       return HttpResponse.json({ ...base, ...body });
     }),
@@ -297,6 +301,19 @@ describe("AdminFinances", () => {
     const toggles = screen.getAllByRole("checkbox", { name: /active/i });
     await user.click(toggles[0]);
     await waitFor(() => expect(puts).toContainEqual(["gl-1", { active: false }]));
+  });
+
+  it("shows the server's reason when a GL code an active permit type uses cannot be deactivated", async () => {
+    const reason = "Used by Kayak Rack. Give it another GL code first.";
+    useHandlers({ glPutRefusal: reason });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+
+    await screen.findByText("4200-KAYAK");
+    await user.click(screen.getAllByRole("checkbox", { name: /active/i })[0]);
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(/something went wrong/i)).toBeNull();
+    // The reload shows the code still active.
+    await waitFor(() => expect(screen.getAllByRole("checkbox", { name: /active/i })[0]).toBeChecked());
   });
 
   it("deletes a GL code that nothing uses, after a second click", async () => {

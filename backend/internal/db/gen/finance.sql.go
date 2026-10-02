@@ -12,6 +12,31 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activePermitTypeNamesForGLCode = `-- name: ActivePermitTypeNamesForGLCode :many
+SELECT name FROM permit_types WHERE gl_code_id = $1 AND active ORDER BY name
+`
+
+// The active permit types that use a registry entry. Such an entry cannot be deactivated.
+func (q *Queries) ActivePermitTypeNamesForGLCode(ctx context.Context, glCodeID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, activePermitTypeNamesForGLCode, glCodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteGLCode = `-- name: DeleteGLCode :execrows
 DELETE FROM gl_codes WHERE id = $1
 `

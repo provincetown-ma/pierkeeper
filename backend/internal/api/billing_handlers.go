@@ -13,13 +13,19 @@ import (
 
 // ---- service <-> API mapping ----
 
-func chargeToAPI(c billing.Charge) Charge {
+// chargeToAPI maps a charge for the wire. withGLCode is true only for an admin read: a GL
+// code is internal, so a resident's read omits it (the field is absent, not "").
+func chargeToAPI(c billing.Charge, withGLCode bool) Charge {
 	method, reference := c.Method, c.Reference
 	out := Charge{
 		Id: c.ID, Kind: ChargeKind(c.Kind), Description: c.Description, AmountCents: c.AmountCents,
-		GlCode: c.GLCode, Status: ChargeStatus(c.Status), Method: &method, Reference: &reference,
+		Status: ChargeStatus(c.Status), Method: &method, Reference: &reference,
 		PaidAt: c.PaidAt, CreatedAt: c.CreatedAt,
 		CardBrand: c.CardBrand, CardLast4: c.CardLast4,
+	}
+	if withGLCode {
+		gl := c.GLCode
+		out.GlCode = &gl
 	}
 	if c.PermitID != nil {
 		id := openapi_types.UUID(*c.PermitID)
@@ -61,7 +67,7 @@ func (s *Server) ListCharges(ctx context.Context, req ListChargesRequestObject) 
 	}
 	out := make([]Charge, 0, len(rows))
 	for _, c := range rows {
-		out = append(out, chargeToAPI(c))
+		out = append(out, chargeToAPI(c, true))
 	}
 	return ListCharges200JSONResponse(out), nil
 }
@@ -126,7 +132,7 @@ func (s *Server) GetMyCharges(ctx context.Context, _ GetMyChargesRequestObject) 
 		if c.Status == "owed" {
 			balance += c.AmountCents
 		}
-		out = append(out, chargeToAPI(c))
+		out = append(out, chargeToAPI(c, false))
 	}
 	return GetMyCharges200JSONResponse{Charges: out, BalanceCents: balance}, nil
 }

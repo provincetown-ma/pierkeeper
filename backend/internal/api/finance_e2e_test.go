@@ -78,7 +78,8 @@ func TestGLCodeRegistryE2E(t *testing.T) {
 		GlCode string `json:"glCode"`
 	}
 	decode(t, admin.post("/api/v1/admin/permit-types", obj(
-		"name", "Kayak rack GL", "priceCents", 100, "glCodeId", kayak.Id, "active", true,
+		// Inactive, so the code can be deactivated below (an active type would block it).
+		"name", "Kayak rack GL", "priceCents", 100, "glCodeId", kayak.Id, "active", false,
 		"billingPeriod", "annual", "spatialMode", "none",
 	)), &pt)
 	if pt.GlCode != "4200-KAYAK" {

@@ -206,6 +206,13 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 	}
 	var out GLCode
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if active != nil && !*active {
+			if e := checkCanDeactivate(ctx, q, tid, id); errors.Is(e, pgx.ErrNoRows) {
+				return ErrNotFound
+			} else if e != nil {
+				return e
+			}
+		}
 		r, e := q.UpdateGLCode(ctx, gen.UpdateGLCodeParams{ID: id, Code: code, Description: description, Active: active})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -220,6 +227,55 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 		return GLCode{}, ErrDuplicateCode
 	}
 	return out, err
+}
+
+// GLCodeNeededError refuses to deactivate an entry that an active product or service
+// still needs (→ 409, field active). Message names what needs it.
+type GLCodeNeededError struct{ Message string }
+
+func (e *GLCodeNeededError) Error() string { return e.Message }
+
+// GLCodeNeededMessage says what still needs the entry and what to do first. names are the
+// active permit types that use it; fee is true when the fee setting needs it.
+func GLCodeNeededMessage(names []string, fee bool) string {
+	var parts []string
+	if len(names) > 0 {
+		parts = append(parts, "Used by "+joinAnd(names)+". Give it another GL code first.")
+	}
+	if fee {
+		parts = append(parts, "Used as the processing-fee GL code. Choose another fee GL code first.")
+	}
+	return strings.Join(parts, " ")
+}
+
+func joinAnd(items []string) string {
+	if len(items) <= 1 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// checkCanDeactivate refuses to deactivate an entry that an ACTIVE permit type uses, or
+// that the fee setting uses while a payer may pay a fee (the same rule that makes the fee
+// GL code required). It locks the entry first, so a concurrent permit-type write (which
+// reads it FOR SHARE) cannot activate a type on it between the check and the update.
+func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) error {
+	if _, e := q.GetGLCodeForDelete(ctx, id); e != nil {
+		return e // pgx.ErrNoRows → the caller maps it to ErrNotFound
+	}
+	names, e := q.ActivePermitTypeNamesForGLCode(ctx, id)
+	if e != nil {
+		return e
+	}
+	fs, e := loadSettingsTx(ctx, q, tid)
+	if e != nil {
+		return e
+	}
+	fee := fs.GLCodeID != nil && *fs.GLCodeID == id && fs.payerMayPayFee()
+	if len(names) > 0 || fee {
+		return &GLCodeNeededError{Message: GLCodeNeededMessage(names, fee)}
+	}
+	return nil
 }
 
 // DeleteGLCode deletes an entry that nothing uses, and writes the deletion to the admin

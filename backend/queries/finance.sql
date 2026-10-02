@@ -63,3 +63,7 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   ach_fee_cap_cents           = EXCLUDED.ach_fee_cap_cents,
   contribution_cap_cents      = EXCLUDED.contribution_cap_cents,
   updated_at = now();
+
+-- name: ActivePermitTypeNamesForGLCode :many
+-- The active permit types that use a registry entry. Such an entry cannot be deactivated.
+SELECT name FROM permit_types WHERE gl_code_id = $1 AND active ORDER BY name;

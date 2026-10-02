@@ -2388,7 +2388,9 @@ type Charge struct {
 	CardLast4   *string   `json:"cardLast4,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 	Description string    `json:"description"`
-	GlCode      string    `json:"glCode"`
+
+	// GlCode the accounting code; admin reads only. GL codes are internal, so a resident's read omits it
+	GlCode *string `json:"glCode,omitempty"`
 
 	// HolderEmail the admin list only
 	HolderEmail *string `json:"holderEmail,omitempty"`
@@ -12717,12 +12719,18 @@ func (response UpdateGLCode404Response) VisitUpdateGLCodeResponse(w http.Respons
 	return nil
 }
 
-type UpdateGLCode409Response struct {
-}
+type UpdateGLCode409JSONResponse ErrorResponse
 
-func (response UpdateGLCode409Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+func (response UpdateGLCode409JSONResponse) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type PutHarborSettingsRequestObject struct {
@@ -13714,12 +13722,18 @@ func (response CreateInvoice200JSONResponse) VisitCreateInvoiceResponse(w http.R
 	return err
 }
 
-type CreateInvoice400Response struct {
-}
+type CreateInvoice400JSONResponse ErrorResponse
 
-func (response CreateInvoice400Response) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+func (response CreateInvoice400JSONResponse) VisitCreateInvoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateInvoice401Response struct {

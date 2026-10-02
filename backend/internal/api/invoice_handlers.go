@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,7 +19,8 @@ import (
 // invoiceToAPI maps an invoice for the wire. cardsEnabled is the tenant's Stripe
 // readiness, threaded in by the caller (the mapper has no service access) so the web can
 // decide whether to offer "Pay online" without a second round-trip.
-func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice {
+// forAdmin adds what only an admin reads (the lines' GL codes).
+func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled, forAdmin bool) Invoice {
 	payable := inv.Status == "open" && inv.BalanceCents > 0 && cardsEnabled
 	out := Invoice{
 		Id: inv.ID, Reference: inv.Reference, Status: InvoiceStatus(inv.Status), Memo: inv.Memo,
@@ -56,7 +58,7 @@ func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled bool) Invoice
 	if len(inv.Charges) > 0 {
 		charges := make([]Charge, 0, len(inv.Charges))
 		for _, c := range inv.Charges {
-			charges = append(charges, chargeToAPI(c))
+			charges = append(charges, chargeToAPI(c, forAdmin))
 		}
 		out.Charges = &charges
 	}
@@ -77,7 +79,7 @@ func (s *Server) ListMyInvoices(ctx context.Context, _ ListMyInvoicesRequestObje
 	cards := s.cardsEnabled(ctx, t.ID)
 	out := make([]Invoice, 0, len(rows))
 	for _, inv := range rows {
-		out = append(out, invoiceToAPI(inv, false, cards))
+		out = append(out, invoiceToAPI(inv, false, cards, false))
 	}
 	return ListMyInvoices200JSONResponse{Invoices: out}, nil
 }
@@ -99,7 +101,7 @@ func (s *Server) GetInvoice(ctx context.Context, req GetInvoiceRequestObject) (G
 	if !id.IsAdminHere() && inv.HolderUserID != id.MembershipID {
 		return GetInvoice404Response{}, nil // not yours: indistinguishable from unknown
 	}
-	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID))
+	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID), id.IsAdminHere())
 	// The delivery record is the harbormaster's: the holder does not see it.
 	if id.IsAdminHere() {
 		emails, err := s.apps.InvoiceEmails(ctx, t.ID, inv.ID)
@@ -138,7 +140,7 @@ func (s *Server) ListInvoices(ctx context.Context, req ListInvoicesRequestObject
 	}
 	out := make([]Invoice, 0, len(rows))
 	for _, inv := range rows {
-		a := invoiceToAPI(inv, true, cards)
+		a := invoiceToAPI(inv, true, cards, true)
 		if l, ok := last[inv.ID]; ok {
 			at := l.SentAt
 			a.LastEmailedAt = &at
@@ -162,15 +164,20 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 		})
 	}
 	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.MembershipID)
+	var lineErr *billing.ManualLineError
+	if errors.As(err, &lineErr) {
+		return CreateInvoice400JSONResponse{Message: lineErr.Message,
+			Field: fieldPtr(fmt.Sprintf("lines[%d].%s", lineErr.Index, lineErr.Field))}, nil
+	}
 	if errors.Is(err, billing.ErrBadInvoiceInput) {
-		return CreateInvoice400Response{}, nil
+		return CreateInvoice400JSONResponse{Message: "Check the invoice: each line needs a description, an amount above $0.00 and a GL code, and the customer must belong to this municipality."}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	// Email it now unless the harbormaster chose to send it later (best-effort; the send
 	// endpoint covers a failed send).
-	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid))
+	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
 		_ = s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note))
 		now := time.Now()

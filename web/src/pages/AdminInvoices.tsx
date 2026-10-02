@@ -85,7 +85,7 @@ export function InvoicesView({ brand }: { brand: string }) {
       {
         flash,
         success: sendNow ? "Invoice created and emailed." : "Invoice created. Email it when you are ready.",
-        errors: { 400: "Check the invoice lines and try again." },
+        // A 400 carries the server's reason, e.g. which line has an inactive GL code.
         onSuccess: () => {
           setShowNew(false);
           setHolderId("");

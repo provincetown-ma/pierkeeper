@@ -198,6 +198,29 @@ func (q *Queries) GetPermitTypeBySlug(ctx context.Context, slug string) (GetPerm
 	return i, err
 }
 
+const getPermitTypeGLState = `-- name: GetPermitTypeGLState :one
+SELECT pt.active, g.code AS gl_code, g.active AS gl_active
+FROM permit_types pt JOIN gl_codes g ON g.id = pt.gl_code_id
+WHERE pt.id = $1
+FOR SHARE OF g
+`
+
+type GetPermitTypeGLStateRow struct {
+	Active   bool   `json:"active"`
+	GlCode   string `json:"gl_code"`
+	GlActive bool   `json:"gl_active"`
+}
+
+// The resulting state of a type after a write: is it active, and is its GL code usable?
+// Read inside the write's transaction, so a refusal rolls the write back. FOR SHARE on the
+// GL code waits for a concurrent deactivation (which locks it FOR UPDATE) to finish.
+func (q *Queries) GetPermitTypeGLState(ctx context.Context, id uuid.UUID) (GetPermitTypeGLStateRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeGLState, id)
+	var i GetPermitTypeGLStateRow
+	err := row.Scan(&i.Active, &i.GlCode, &i.GlActive)
+	return i, err
+}
+
 const insertPermitTypeField = `-- name: InsertPermitTypeField :exec
 INSERT INTO permit_type_fields (tenant_id, permit_type_id, label, field_type, requirement, options, config, hm_assigned, position)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

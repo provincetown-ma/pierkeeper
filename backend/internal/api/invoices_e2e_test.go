@@ -135,10 +135,11 @@ func TestInvoicesE2E(t *testing.T) {
 		t.Fatalf("want the grant email recorded with the invoice, got %d", trackedRows)
 	}
 
-	// --- 2. detail read scoping: holder 200 (with lines), stranger 404, admin 200, unknown 404 ---
+	// --- 2. detail read scoping: holder 200 (with lines, but no GL code: it is internal),
+	// stranger 404, admin 200, unknown 404 ---
 	var detail apiInvoice
 	decode(t, holder.get("/api/v1/invoices/"+inv.ID), &detail)
-	if len(detail.Charges) != 1 || detail.Charges[0].Kind != "permit_fee" || detail.Charges[0].GlCode != "7300-DOCK" || detail.Charges[0].InvoiceID != inv.ID {
+	if len(detail.Charges) != 1 || detail.Charges[0].Kind != "permit_fee" || detail.Charges[0].GlCode != "" || detail.Charges[0].InvoiceID != inv.ID {
 		t.Fatalf("invoice detail lines: %+v", detail.Charges)
 	}
 	stranger := mkUser("inv-stranger@x.test")

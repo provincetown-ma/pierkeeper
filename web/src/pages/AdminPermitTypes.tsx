@@ -9,6 +9,7 @@ import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
+import { glCodeUsable } from "../lib/glCode";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
@@ -53,6 +54,9 @@ type Draft = {
 
   glCodeId: string | null; // a gl_codes registry entry (picked/created via GLCodeSelect)
   active: boolean;
+  // A new type turns Active on by itself when a usable GL code is chosen, until the admin
+  // sets Active by hand. An existing type never changes by itself.
+  activeTouched: boolean;
   billingPeriod: string;
   spatialMode: SpatialMode;
   areaGeom: Geom | null;
@@ -97,7 +101,7 @@ const waitlistLabel = (m: WaitlistMode) =>
 
 function blankDraft(): Draft {
   return {
-    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: true,
+    id: null, name: "", slug: "", slugTouched: false, description: "", priceDollars: "", waitlistFeeDollars: "", glCodeId: null, active: false, activeTouched: false,
     requiresVessel: false, pricingMode: "flat", minimumChargeDollars: "",
     billingPeriod: "one_time", spatialMode: "none", areaGeom: null,
     capacityMode: "unlimited", capacity: "1", waitlistEnabled: false, waitlistMode: "always", waitlistAutoOffer: false,
@@ -113,7 +117,7 @@ function toDraft(p: PermitType): Draft {
     pricingMode: p.pricingMode ?? "flat",
     minimumChargeDollars: centsToDollars(p.minimumChargeCents ?? 0),
     waitlistFeeDollars: centsToDollars(p.waitlistFeeCents ?? 0),
-    glCodeId: p.glCodeId, active: p.active, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
+    glCodeId: p.glCodeId, active: p.active, activeTouched: true, billingPeriod: p.billingPeriod, spatialMode: p.spatialMode,
     areaGeom: p.areaGeom ?? null,
     capacityMode: p.capacityMode,
     capacity: (p.capacity > 0 ? p.capacity : 1).toString(),
@@ -161,7 +165,10 @@ export default function AdminPermitTypes() {
       flash.error("Couldn't create that GL code.");
       return null;
     }
-    setGlCodes((prev) => (prev.some((c) => c.id === data.id) ? prev : [...prev, data].sort((a, b) => a.code.localeCompare(b.code))));
+    // The upsert can reactivate an existing entry, so replace it rather than keep the stale copy.
+    setGlCodes((prev) => (prev.some((c) => c.id === data.id)
+      ? prev.map((c) => (c.id === data.id ? data : c))
+      : [...prev, data].sort((a, b) => a.code.localeCompare(b.code))));
     return data;
   }, [flash]);
 
@@ -282,6 +289,9 @@ export default function AdminPermitTypes() {
     const priceCents = dollarsToCents(draft.priceDollars);
     if (!draft.name.trim()) errs.name = "Name is required.";
     if (!draft.glCodeId) errs.glCode = "GL code is required.";
+    else if (draft.active && !glCodeUsable(glCodes.find((c) => c.id === draft.glCodeId))) {
+      errs.glCode = "Choose a GL code before making this permit type active.";
+    }
     if (Number.isNaN(priceCents) || priceCents < 0) {
       errs.priceDollars = draft.pricingMode === "per_foot"
         ? "Enter a valid per-foot rate (0 or more)."
@@ -413,7 +423,9 @@ export default function AdminPermitTypes() {
           // to translate back into a form field themselves.
           if (status === 400) {
             const msg = serverMessage(data);
-            const field = serverField(data);
+            const raw = serverField(data);
+            // The server names the GL code input glCodeId; the form calls it glCode.
+            const field = raw === "glCodeId" ? "glCode" : raw;
             if (field && msg) {
               fe.setFieldError(field, msg);
               const el = document.getElementById(`pt-${field}`);
@@ -613,15 +625,39 @@ export default function AdminPermitTypes() {
                   id="pt-glCode"
                   codes={glCodes}
                   value={draft.glCodeId}
-                  onChange={(id) => { fe.clearField("glCode"); up({ glCodeId: id }); }}
+                  onChange={(id, code) => {
+                    fe.clearField("glCode");
+                    // A code just created is active; otherwise read it from the registry.
+                    const entry = glCodes.find((c) => c.id === id) ?? (id ? { code, active: true } : null);
+                    const turnOn = draft.id === null && !draft.activeTouched && glCodeUsable(entry);
+                    up(turnOn ? { glCodeId: id, active: true } : { glCodeId: id });
+                  }}
                   onCreate={createGLCode}
                   error={fe.errors.glCode}
                 />
                 <FieldError msg={fe.errors.glCode} />
               </label>
-              <label className="flex items-end gap-2 text-sm text-slate-600 pb-2">
-                <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
-              </label>
+              {(() => {
+                // Every active product or service needs a real GL code (the town's rule).
+                // Active can always be turned OFF; it can be turned ON only with a usable code.
+                const glOk = glCodeUsable(glCodes.find((c) => c.id === draft.glCodeId));
+                return (
+                  <div className="flex flex-col justify-end pb-2">
+                    <label className="flex items-center gap-2 text-sm text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={draft.active}
+                        disabled={!glOk && !draft.active}
+                        aria-describedby={glOk ? undefined : "pt-active-hint"}
+                        onChange={(e) => up({ active: e.target.checked, activeTouched: true })}
+                      /> Active
+                    </label>
+                    {!glOk && (
+                      <span id="pt-active-hint" className="text-xs text-slate-500">Choose a GL code first.</span>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="col-span-2">
                 <TextField
                   label="Description (optional)"

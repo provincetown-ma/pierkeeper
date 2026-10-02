@@ -37,6 +37,10 @@ var (
 	// ErrGLCodeUnknown is returned when the supplied gl_code_id isn't in this
 	// municipality's GL registry (RLS makes a cross-tenant id invisible too) → 400.
 	ErrGLCodeUnknown = errors.New("unknown GL code")
+	// ErrGLCodeNotUsable is returned when a write leaves a type active while its GL code is
+	// inactive or the 0061 placeholder. The town requires a real GL code on every active
+	// product or service (→ 400, field glCodeId).
+	ErrGLCodeNotUsable = errors.New("an active permit type needs an active GL code")
 	// ErrInventoryRequired is returned when an inventory type links to no inventory node.
 	ErrInventoryRequired = errors.New("an inventory permit type needs at least one inventory node")
 	// ErrInventoryNodeUnknown is returned when a linked node id is not in this municipality's
@@ -520,6 +524,9 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 			return e
 		}
 		id = newID
+		if e := requireUsableGLCode(ctx, q, newID); e != nil {
+			return e
+		}
 		if e := writeFields(ctx, q, tid, newID, in.Fields); e != nil {
 			return e
 		}
@@ -611,6 +618,11 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}); e != nil {
 			return e
 		}
+		// Check the RESULTING state: a partial update can activate a type whose stored GL
+		// code is inactive. An unknown id has no row; the caller's read reports it.
+		if e := requireUsableGLCode(ctx, q, id); e != nil && !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
 		// When the mode is explicitly not 'area', drop any stored area geometry.
 		if in.SpatialMode != nil && *in.SpatialMode != "area" {
 			if e := q.ClearPermitTypeArea(ctx, id); e != nil {
@@ -653,6 +665,20 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		return ErrDuplicateSlug
 	}
 	return err
+}
+
+// requireUsableGLCode refuses a type that is active after the write while its GL code
+// is not usable (billing.GLCodeUsable). It runs in the write's transaction, so the
+// refusal rolls the write back. An inactive type may keep any existing GL code.
+func requireUsableGLCode(ctx context.Context, q *gen.Queries, id uuid.UUID) error {
+	st, err := q.GetPermitTypeGLState(ctx, id)
+	if err != nil {
+		return err
+	}
+	if st.Active && !billing.GLCodeUsable(st.GlCode, st.GlActive) {
+		return ErrGLCodeNotUsable
+	}
+	return nil
 }
 
 func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {

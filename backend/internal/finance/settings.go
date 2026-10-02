@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
@@ -160,11 +161,16 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if in.GLCodeID != nil {
-			if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
-				if errors.Is(e, pgx.ErrNoRows) {
-					return settingsErr("convenienceFeeGlCodeId", "That GL code does not exist.")
-				}
+			g, e := q.GetGLCode(ctx, *in.GLCodeID)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return settingsErr("convenienceFeeGlCodeId", "That GL code does not exist.")
+			}
+			if e != nil {
 				return e
+			}
+			// A fee the payer may pay is booked to this code, so it must be a real, active one.
+			if in.payerMayPayFee() && !billing.GLCodeUsable(g.Code, g.Active) {
+				return settingsErr("convenienceFeeGlCodeId", "That GL code is not active. Choose an active GL code for the fee the payer covers.")
 			}
 		}
 		return q.UpsertFinanceSettings(ctx, gen.UpsertFinanceSettingsParams{

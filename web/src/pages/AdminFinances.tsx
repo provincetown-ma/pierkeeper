@@ -208,8 +208,14 @@ export default function AdminFinances() {
   async function updateCode(id: string, body: { code?: string; description?: string; active?: boolean }) {
     await apiCall(() => api.PUT("/admin/gl-codes/{id}", { params: { path: { id } }, body }), {
       flash,
-      errors: { 409: "That code already exists.", 400: "Enter a valid code." },
+      // A 409 carries the server's reason: the code is taken, or an active permit type or
+      // the fee setting still needs it. apiCall flashes it; reload to show the code unchanged.
+      errors: { 400: "Enter a valid code." },
       onSuccess: () => void load(),
+      onError: () => {
+        void load();
+        return false;
+      },
     });
   }
 
