@@ -12,31 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const activePermitTypeNamesForGLCode = `-- name: ActivePermitTypeNamesForGLCode :many
-SELECT name FROM permit_types WHERE gl_code_id = $1 AND active ORDER BY name
-`
-
-// The active permit types that use a registry entry. Such an entry cannot be deactivated.
-func (q *Queries) ActivePermitTypeNamesForGLCode(ctx context.Context, glCodeID uuid.UUID) ([]string, error) {
-	rows, err := q.db.Query(ctx, activePermitTypeNamesForGLCode, glCodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		items = append(items, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deleteGLCode = `-- name: DeleteGLCode :execrows
 DELETE FROM gl_codes WHERE id = $1
 `
@@ -157,6 +132,33 @@ func (q *Queries) GetGLCodeForDelete(ctx context.Context, id uuid.UUID) (GetGLCo
 	return i, err
 }
 
+const getGLCodeForShare = `-- name: GetGLCodeForShare :one
+SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 FOR SHARE
+`
+
+type GetGLCodeForShareRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Code        string             `json:"code"`
+	Description string             `json:"description"`
+	Active      bool               `json:"active"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+// Reads an entry that a write is about to charge or point at. FOR SHARE waits for a
+// concurrent deactivation (which locks the entry FOR UPDATE), so the write sees the result.
+func (q *Queries) GetGLCodeForShare(ctx context.Context, id uuid.UUID) (GetGLCodeForShareRow, error) {
+	row := q.db.QueryRow(ctx, getGLCodeForShare, id)
+	var i GetGLCodeForShareRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Description,
+		&i.Active,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listGLCodes = `-- name: ListGLCodes :many
 
 SELECT id, code, description, active, created_at FROM gl_codes ORDER BY code
@@ -186,6 +188,51 @@ func (q *Queries) ListGLCodes(ctx context.Context) ([]ListGLCodesRow, error) {
 			&i.Description,
 			&i.Active,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const permitTypeUsesOfGLCode = `-- name: PermitTypeUsesOfGLCode :many
+SELECT pt.name, pt.active,
+  (SELECT count(*) FROM permits p WHERE p.permit_type_id = pt.id AND p.status = 'active')::int AS active_permits,
+  (SELECT count(*) FROM permit_applications a WHERE a.permit_type_id = pt.id
+     AND a.status IN ('submitted','under_review','awaiting_applicant','approved','proposed','waitlisted','offered'))::int AS open_applications
+FROM permit_types pt
+WHERE pt.gl_code_id = $1
+ORDER BY pt.name
+`
+
+type PermitTypeUsesOfGLCodeRow struct {
+	Name             string `json:"name"`
+	Active           bool   `json:"active"`
+	ActivePermits    int32  `json:"active_permits"`
+	OpenApplications int32  `json:"open_applications"`
+}
+
+// Every permit type that uses a registry entry, with what still depends on it: active
+// permits (a renewal charges this code) and open applications (a grant charges it). The
+// open statuses are every status that can still lead to a grant.
+func (q *Queries) PermitTypeUsesOfGLCode(ctx context.Context, glCodeID uuid.UUID) ([]PermitTypeUsesOfGLCodeRow, error) {
+	rows, err := q.db.Query(ctx, permitTypeUsesOfGLCode, glCodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PermitTypeUsesOfGLCodeRow
+	for rows.Next() {
+		var i PermitTypeUsesOfGLCodeRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Active,
+			&i.ActivePermits,
+			&i.OpenApplications,
 		); err != nil {
 			return nil, err
 		}

@@ -2992,20 +2992,32 @@ Cart/instant purchase and reports remain future work.
   (`glCodeUsable`). The rule applies in five places:
   - **Permit types.** A create or update that leaves a type `active=true` with an unusable
     GL code → **400** `ErrorResponse` field `glCodeId`, "Choose a GL code before making this
-    permit type active." (`permits.ErrGLCodeNotUsable`). The service checks the RESULTING
+    permit type active." (`permits.ErrGLCodeNotUsable`). When the type was ALREADY active
+    before the save, the message is "This active permit type needs a real GL code. Choose
+    one, or turn Active off." (`permits.ErrActiveTypeNeedsGLCode`; `Update` reads the prior
+    state first). Note: the HTTP PUT reads an omitted `active` as `true`. The service checks the RESULTING
     row after the write, in the same tx (`requireUsableGLCode` → `GetPermitTypeGLState`,
     which reads the GL code `FOR SHARE`), so a refusal rolls the write back. An inactive
     type may keep any existing GL code; deactivating is always allowed. The built-in mooring
     type follows the same rule.
   - **Deactivating a GL code.** `PUT /admin/gl-codes/{id} {active:false}` → **409**
-    `ErrorResponse` field `active` when an ACTIVE permit type uses it ("Used by Kayak Rack.
-    Give it another GL code first.") or when the fee setting uses it while a payer may pay a
+    `ErrorResponse` field `active` when a permit type that uses it is active, OR has an
+    active permit (a renewal charges the code, even on an inactive type) OR an open
+    application (`submitted`, `under_review`, `awaiting_applicant`, `approved`, `proposed`,
+    `waitlisted`, `offered` — a grant charges it): "Used by Kayak Rack (12 active permits,
+    3 open applications). Give it another GL code first." (`PermitTypeUsesOfGLCode`;
+    `GLCodeTypeUse`). Or when the fee setting uses it while a payer may pay a
     fee (pass_through, or absorb with a cap — `payerMayPayFee`, the rule that makes the fee
     GL code required): "Used as the processing-fee GL code. Choose another fee GL code
-    first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). The entry
-    is locked `FOR UPDATE` first. A code used only by inactive types may go. A rename
-    collision is also a 409 now, with a message (field `code`). Delete keeps its stricter
+    first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). A code used
+    only by inactive types with nothing open may go. A rename collision is also a 409, with
+    a message (field `code`). Renaming any code to `UNASSIGNED` (any case) → 400 field
+    `code`, "UNASSIGNED is reserved." (`finance.GLCodeInputError`). Delete keeps its stricter
     rule (nothing may use the code).
+  - **Locking contract.** A deactivation locks the entry `FOR UPDATE` before its checks.
+    Every write that points at or charges an entry reads it `FOR SHARE`: the permit-type
+    write (`GetPermitTypeGLState`), the finance-settings save and each manual invoice line
+    (`GetGLCodeForShare`). So no such write slips in between the check and the update.
   - **Finance settings.** A required fee GL code that is not usable → 400
     (`SettingsError`, field `convenienceFeeGlCodeId`).
   - **Manual invoice lines.** A line with an unusable GL code → 400 `ErrorResponse`, field
@@ -3019,7 +3031,12 @@ Cart/instant purchase and reports remain future work.
     code stay active, but the next save refuses until the admin picks a real code.
   - **Web.** The permit-type builder disables **Active** with the hint "Choose a GL code
     first." until a usable code is chosen (Active can always be turned off). A NEW type turns
-    Active on by itself when a usable code is chosen, until the admin sets it by hand. A 400
+    Active on by itself when a usable code is chosen, until the admin sets it by hand (it
+    reads the code the find-or-create returned, not the stale list entry). A new type saved
+    inactive flashes "Saved as inactive: choose a GL code to put it on sale." (or "Saved as
+    inactive." when its code is usable). The list shows a **"Needs a GL code"** badge on an
+    active type whose code is unusable. `docs/prod-launch-checklist.md` (section B) has the
+    SQL to find such types before a production push. A 400
     on `glCodeId` shows under the GL code input. `AdminFinances` and `AdminInvoices` show the
     server's 409/400 message. Tests: `api/gl_code_active_rule_e2e_test.go`,
     `billing/glcode_test.go`, `finance/gl_code_usage_test.go`, web `AdminPermitTypes`,

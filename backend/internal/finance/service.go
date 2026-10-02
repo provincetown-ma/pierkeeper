@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
@@ -200,7 +201,11 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 	if code != nil {
 		c := strings.TrimSpace(*code)
 		if c == "" {
-			return GLCode{}, ErrBadRequest
+			return GLCode{}, &GLCodeInputError{Field: "code", Message: "Enter a code."}
+		}
+		// The 0061 placeholder means "no GL code". A real code may never take its name.
+		if strings.EqualFold(c, billing.PlaceholderGLCode) {
+			return GLCode{}, &GLCodeInputError{Field: "code", Message: "UNASSIGNED is reserved."}
 		}
 		code = &c
 	}
@@ -229,18 +234,55 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 	return out, err
 }
 
+// GLCodeInputError refuses one input of a registry edit (→ 400). errors.Is matches it to
+// ErrBadRequest, so callers that only check for a bad request still work.
+type GLCodeInputError struct {
+	Field   string
+	Message string
+}
+
+func (e *GLCodeInputError) Error() string        { return e.Message }
+func (e *GLCodeInputError) Is(target error) bool { return target == ErrBadRequest }
+
 // GLCodeNeededError refuses to deactivate an entry that an active product or service
 // still needs (→ 409, field active). Message names what needs it.
 type GLCodeNeededError struct{ Message string }
 
 func (e *GLCodeNeededError) Error() string { return e.Message }
 
-// GLCodeNeededMessage says what still needs the entry and what to do first. names are the
-// active permit types that use it; fee is true when the fee setting needs it.
-func GLCodeNeededMessage(names []string, fee bool) string {
+// GLCodeTypeUse is one permit type that still needs a registry entry: it is active, or it
+// has active permits (a renewal charges the code) or open applications (a grant charges it).
+type GLCodeTypeUse struct {
+	Name             string
+	ActivePermits    int
+	OpenApplications int
+}
+
+// label is "Kayak Rack", or "Kayak Rack (12 active permits, 3 open applications)".
+func (u GLCodeTypeUse) label() string {
 	var parts []string
-	if len(names) > 0 {
-		parts = append(parts, "Used by "+joinAnd(names)+". Give it another GL code first.")
+	if u.ActivePermits > 0 {
+		parts = append(parts, plural(u.ActivePermits, "active permit", "active permits"))
+	}
+	if u.OpenApplications > 0 {
+		parts = append(parts, plural(u.OpenApplications, "open application", "open applications"))
+	}
+	if len(parts) == 0 {
+		return u.Name
+	}
+	return u.Name + " (" + strings.Join(parts, ", ") + ")"
+}
+
+// GLCodeNeededMessage says what still needs the entry and what to do first. types are the
+// permit types that need it; fee is true when the fee setting needs it.
+func GLCodeNeededMessage(types []GLCodeTypeUse, fee bool) string {
+	var parts []string
+	if len(types) > 0 {
+		labels := make([]string, 0, len(types))
+		for _, u := range types {
+			labels = append(labels, u.label())
+		}
+		parts = append(parts, "Used by "+joinAnd(labels)+". Give it another GL code first.")
 	}
 	if fee {
 		parts = append(parts, "Used as the processing-fee GL code. Choose another fee GL code first.")
@@ -255,25 +297,33 @@ func joinAnd(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// checkCanDeactivate refuses to deactivate an entry that an ACTIVE permit type uses, or
-// that the fee setting uses while a payer may pay a fee (the same rule that makes the fee
-// GL code required). It locks the entry first, so a concurrent permit-type write (which
-// reads it FOR SHARE) cannot activate a type on it between the check and the update.
+// checkCanDeactivate refuses to deactivate an entry that a permit type still needs (the type
+// is active, or it has active permits or open applications, which will charge the code), or
+// that the fee setting uses while a payer may pay a fee (the same rule that makes the fee GL
+// code required). Locking contract: it locks the entry FOR UPDATE first; every write that
+// points at or charges an entry reads it FOR SHARE (GetPermitTypeGLState, GetGLCodeForShare),
+// so no such write can slip in between this check and the update.
 func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) error {
 	if _, e := q.GetGLCodeForDelete(ctx, id); e != nil {
 		return e // pgx.ErrNoRows → the caller maps it to ErrNotFound
 	}
-	names, e := q.ActivePermitTypeNamesForGLCode(ctx, id)
+	rows, e := q.PermitTypeUsesOfGLCode(ctx, id)
 	if e != nil {
 		return e
+	}
+	var uses []GLCodeTypeUse
+	for _, r := range rows {
+		if r.Active || r.ActivePermits > 0 || r.OpenApplications > 0 {
+			uses = append(uses, GLCodeTypeUse{Name: r.Name, ActivePermits: int(r.ActivePermits), OpenApplications: int(r.OpenApplications)})
+		}
 	}
 	fs, e := loadSettingsTx(ctx, q, tid)
 	if e != nil {
 		return e
 	}
 	fee := fs.GLCodeID != nil && *fs.GLCodeID == id && fs.payerMayPayFee()
-	if len(names) > 0 || fee {
-		return &GLCodeNeededError{Message: GLCodeNeededMessage(names, fee)}
+	if len(uses) > 0 || fee {
+		return &GLCodeNeededError{Message: GLCodeNeededMessage(uses, fee)}
 	}
 	return nil
 }

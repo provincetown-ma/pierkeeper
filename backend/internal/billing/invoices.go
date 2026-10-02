@@ -388,7 +388,9 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 		}
 		chargeIDs := make([]uuid.UUID, 0, len(lines))
 		for i, l := range lines {
-			gl, e := q.GetGLCode(ctx, l.GLCodeID)
+			// Locking contract: read the entry FOR SHARE, so a concurrent deactivation (which
+			// locks it FOR UPDATE) waits for this charge, or this charge sees it inactive.
+			gl, e := q.GetGLCodeForShare(ctx, l.GLCodeID)
 			if errors.Is(e, pgx.ErrNoRows) {
 				return ErrBadInvoiceInput
 			}

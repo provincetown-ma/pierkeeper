@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components, InventoryRoot, InventoryTree } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router-dom";
@@ -159,12 +159,16 @@ export default function AdminPermitTypes() {
     setGlCodes(gl.data ?? []);
   }, []);
   // The combobox's inline create: find-or-create the registry entry, refresh the list.
+  // The last code the find-or-create returned. GLCodeSelect calls onChange right after the
+  // create, before the list state updates, so the list may still hold a stale inactive copy.
+  const createdGL = useRef<GLCode | null>(null);
   const createGLCode = useCallback(async (code: string): Promise<GLCode | null> => {
     const { data, response } = await api.POST("/admin/gl-codes", { body: { code } });
     if (!response.ok || !data) {
       flash.error("Couldn't create that GL code.");
       return null;
     }
+    createdGL.current = data;
     // The upsert can reactivate an existing entry, so replace it rather than keep the stale copy.
     setGlCodes((prev) => (prev.some((c) => c.id === data.id)
       ? prev.map((c) => (c.id === data.id ? data : c))
@@ -403,7 +407,12 @@ export default function AdminPermitTypes() {
           : api.POST("/admin/permit-types", { body }),
       {
         flash,
-        success: "Permit type saved.",
+        // A new type saved inactive is not on sale. Say why when the GL code is the reason.
+        success: draft.id === null && !draft.active
+          ? (glCodeUsable(glCodes.find((c) => c.id === draft.glCodeId))
+            ? "Saved as inactive."
+            : "Saved as inactive: choose a GL code to put it on sale.")
+          : "Permit type saved.",
         onSuccess: () => {
           // Refresh the list, then return to it. The URL-effect closes the editor
           // since the slug param is now absent (setDraft(null)).
@@ -478,6 +487,10 @@ export default function AdminPermitTypes() {
                     <div className="font-medium text-slate-800">
                       {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
                       {!p.active && <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
+                      {/* Only once the registry has loaded, so the badge never flickers. */}
+                      {p.active && glCodes.some((c) => c.id === p.glCodeId) && !glCodeUsable(glCodes.find((c) => c.id === p.glCodeId)) && (
+                        <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Needs a GL code</span>
+                      )}
                       {p.spatialMode === "mooring" && (
                         <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
                       )}
@@ -627,8 +640,10 @@ export default function AdminPermitTypes() {
                   value={draft.glCodeId}
                   onChange={(id, code) => {
                     fe.clearField("glCode");
-                    // A code just created is active; otherwise read it from the registry.
-                    const entry = glCodes.find((c) => c.id === id) ?? (id ? { code, active: true } : null);
+                    // Prefer the code the find-or-create just returned (it may have reactivated a
+                    // stale inactive entry); otherwise read it from the registry.
+                    const entry = (createdGL.current?.id === id ? createdGL.current : null)
+                      ?? glCodes.find((c) => c.id === id) ?? (id ? { code, active: true } : null);
                     const turnOn = draft.id === null && !draft.activeTouched && glCodeUsable(entry);
                     up(turnOn ? { glCodeId: id, active: true } : { glCodeId: id });
                   }}

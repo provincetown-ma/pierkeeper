@@ -41,6 +41,10 @@ var (
 	// inactive or the 0061 placeholder. The town requires a real GL code on every active
 	// product or service (→ 400, field glCodeId).
 	ErrGLCodeNotUsable = errors.New("an active permit type needs an active GL code")
+	// ErrActiveTypeNeedsGLCode is the same refusal for a type that was ALREADY active before
+	// the write and stays active: the admin did not ask to activate it, so the message says
+	// to choose a code or turn Active off (→ 400, field glCodeId).
+	ErrActiveTypeNeedsGLCode = errors.New("an already-active permit type needs an active GL code")
 	// ErrInventoryRequired is returned when an inventory type links to no inventory node.
 	ErrInventoryRequired = errors.New("an inventory permit type needs at least one inventory node")
 	// ErrInventoryNodeUnknown is returned when a linked node id is not in this municipality's
@@ -601,6 +605,13 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 				return e
 			}
 		}
+		// Was the type active before this write? It decides which refusal the admin reads.
+		wasActive := false
+		if before, e := q.GetPermitTypeGLState(ctx, id); e == nil {
+			wasActive = before.Active
+		} else if !errors.Is(e, pgx.ErrNoRows) {
+			return e
+		}
 		mode := ""
 		if in.SpatialMode != nil {
 			mode = *in.SpatialMode
@@ -620,7 +631,9 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		}
 		// Check the RESULTING state: a partial update can activate a type whose stored GL
 		// code is inactive. An unknown id has no row; the caller's read reports it.
-		if e := requireUsableGLCode(ctx, q, id); e != nil && !errors.Is(e, pgx.ErrNoRows) {
+		if e := requireUsableGLCode(ctx, q, id); errors.Is(e, ErrGLCodeNotUsable) && wasActive {
+			return ErrActiveTypeNeedsGLCode
+		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
 		// When the mode is explicitly not 'area', drop any stored area geometry.

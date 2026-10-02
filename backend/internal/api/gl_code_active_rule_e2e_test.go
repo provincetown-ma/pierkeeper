@@ -2,10 +2,15 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/permits"
 )
 
 // The town's rule: every product or service must have a GL code to be active. These tests
@@ -106,6 +111,29 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+kayak.ID, typeBody("Kayak Rack", kayakGL, true)); r.StatusCode != 200 {
 		t.Fatalf("reactivate: %d", r.StatusCode)
 	}
+	// An ALREADY-active type saved onto an unusable code, still active: a different message,
+	// because the admin did not ask to activate it.
+	const activeMsg = "This active permit type needs a real GL code. Choose one, or turn Active off."
+	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+kayak.ID, typeBody("Kayak Rack", offGL, true)), 400); msg != activeMsg || field != "glCodeId" {
+		t.Fatalf("an active type onto an inactive code: %q %q", msg, field)
+	}
+	// A body with no "active" field: the handler reads it as active, so a GL swap onto an
+	// unusable code is refused the same way.
+	noActive := typeBody("Kayak Rack", placeholder, true)
+	delete(noActive, "active")
+	if msg, _ := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+kayak.ID, noActive), 400); msg != activeMsg {
+		t.Fatalf("a GL swap with no active field: %q", msg)
+	}
+	// The service's own partial update (only the GL code) is refused too, and changes nothing.
+	kayakUUID := uuid.MustParse(kayak.ID)
+	offUUID := uuid.MustParse(offGL)
+	if err := permits.NewService(e.store).Update(ctx, e.tenantID, kayakUUID, permits.UpdateInput{GLCodeID: &offUUID}); !errors.Is(err, permits.ErrActiveTypeNeedsGLCode) {
+		t.Fatalf("partial GL swap on an active type: %v", err)
+	}
+	var storedGL string
+	if err := e.superPool.QueryRow(ctx, `SELECT gl_code_id::text FROM permit_types WHERE id=$1`, kayak.ID).Scan(&storedGL); err != nil || storedGL != kayakGL {
+		t.Fatalf("a refused partial update keeps the GL code: %q %v", storedGL, err)
+	}
 
 	// The built-in mooring type follows the same rule.
 	var types []struct {
@@ -122,15 +150,21 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 	if mooringID == "" {
 		t.Fatal("no built-in mooring type")
 	}
-	if _, field := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+mooringID, obj(
+	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/permit-types/"+mooringID, obj(
 		"name", "Mooring permit", "priceCents", 0, "glCodeId", offGL, "active", true,
-		"billingPeriod", "seasonal", "spatialMode", "mooring", "requiresVessel", true)), 400); field != "glCodeId" {
-		t.Fatalf("mooring type onto an inactive code: field %q", field)
+		"billingPeriod", "seasonal", "spatialMode", "mooring", "requiresVessel", true)), 400); field != "glCodeId" || !strings.HasPrefix(msg, "This active permit type") {
+		t.Fatalf("mooring type onto an inactive code: %q %q", msg, field)
 	}
 
 	// --- 2. GL codes: deactivating a code an active type uses is refused, naming it ---
 	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+kayakGL, obj("active", false)), 409); msg != "Used by Kayak Rack. Give it another GL code first." || field != "active" {
 		t.Fatalf("deactivate a code an active type uses: %q %q", msg, field)
+	}
+	// No code may be renamed to the reserved placeholder, in any case.
+	for _, name := range []string{"UNASSIGNED", " unassigned "} {
+		if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+offGL, obj("code", name)), 400); msg != "UNASSIGNED is reserved." || field != "code" {
+			t.Fatalf("rename to %q: %q %q", name, msg, field)
+		}
 	}
 	// A rename of a code in use is still fine.
 	if r := putJSON(admin, "/api/v1/admin/gl-codes/"+kayakGL, obj("description", "Kayak racks")); r.StatusCode != 200 {
@@ -262,5 +296,89 @@ func TestResidentReadsHideGLCodeE2E(t *testing.T) {
 		if b := raw(admin, path); !strings.Contains(b, `"glCode":"7700-DINGHY"`) {
 			t.Fatalf("admin %s must carry the GL code: %s", path, b)
 		}
+	}
+}
+
+// TestGLCodeNeededByPermitsE2E: a GL code stays active while a permit type that uses it
+// still has active permits or open applications, even when the type itself is inactive,
+// because a renewal or a grant will charge that code. A renewal on an inactive type still
+// raises its charge, on a code that therefore cannot have been deactivated.
+func TestGLCodeNeededByPermitsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "provincetown.localhost"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	mkUser := func(email string) *client {
+		c := e.client(t, ptown)
+		c.ensureCSRF()
+		if r := c.post("/api/v1/auth/register", obj("email", email, "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+			t.Fatalf("register %s: %d", email, r.StatusCode)
+		}
+		completeProfile(t, c)
+		return c
+	}
+
+	slipGL := glCodeID(t, admin, "7800-SLIP")
+	slipBody := func(active bool) map[string]any {
+		return obj("name", "Slip", "priceCents", 20000, "glCodeId", slipGL, "active", active,
+			"billingPeriod", "annual", "spatialMode", "none",
+			"expirationMode", "calendar_year_end", "renewable", true, "renewalGraceDays", 30,
+			"fields", []any{obj("label", "Notes", "type", "text", "requirement", "optional")})
+	}
+	var slip struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", slipBody(true)), &slip)
+	if slip.ID == "" {
+		t.Fatal("create slip type")
+	}
+	apply := func(c *client) string {
+		var res struct{ Id string }
+		decode(t, c.post("/api/v1/applications", obj("permitTypeId", slip.ID)), &res)
+		if res.Id == "" {
+			t.Fatal("apply: empty id")
+		}
+		return res.Id
+	}
+	holder := mkUser("slip-holder@x.test")
+	if r := admin.post("/api/v1/admin/applications/"+apply(holder)+"/grant", obj("permitNumber", "SL-1")); r.StatusCode != 204 {
+		t.Fatalf("grant: %d", r.StatusCode)
+	}
+	apply(mkUser("slip-applicant@x.test")) // one open application (submitted)
+
+	// Take the type off sale. It still has one active permit and one open application.
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+slip.ID, slipBody(false)); r.StatusCode != 200 {
+		t.Fatalf("deactivate the type: %d", r.StatusCode)
+	}
+	want := "Used by Slip (1 active permit, 1 open application). Give it another GL code first."
+	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+slipGL, obj("active", false)), 409); msg != want || field != "active" {
+		t.Fatalf("deactivate a code an inactive type with permits uses: %q %q", msg, field)
+	}
+
+	// The holder renews on the inactive type: it still raises its renewal charge on 7800-SLIP.
+	var permitID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE permit_number='SL-1'`).Scan(&permitID); err != nil {
+		t.Fatalf("permit id: %v", err)
+	}
+	if r := holder.post("/api/v1/permits/"+permitID+"/renew", nil); r.StatusCode != 204 {
+		t.Fatalf("renew on an inactive type: %d", r.StatusCode)
+	}
+	var renewals int
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT count(*) FROM charges WHERE permit_id=$1 AND kind='permit_fee' AND gl_code='7800-SLIP'`, permitID).Scan(&renewals); err != nil || renewals != 2 {
+		t.Fatalf("grant + renewal charges on 7800-SLIP: %d %v", renewals, err)
+	}
+
+	// With the type active again AND the permit still active, both reasons are named.
+	if r := putJSON(admin, "/api/v1/admin/permit-types/"+slip.ID, slipBody(true)); r.StatusCode != 200 {
+		t.Fatalf("reactivate the type: %d", r.StatusCode)
+	}
+	if msg, _ := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+slipGL, obj("active", false)), 409); msg != want {
+		t.Fatalf("an active type with permits: %q", msg)
 	}
 }

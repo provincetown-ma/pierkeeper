@@ -786,7 +786,7 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/GLCodeUpdate" } } } }
       responses:
         "200": { description: updated entry, content: { application/json: { schema: { $ref: "#/components/schemas/GLCode" } } } }
-        "400": { description: invalid input }
+        "400": { description: "invalid input (an empty code, or the reserved code UNASSIGNED)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown id }

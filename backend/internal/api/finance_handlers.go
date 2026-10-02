@@ -63,11 +63,14 @@ func (s *Server) UpdateGLCode(ctx context.Context, req UpdateGLCodeRequestObject
 	}
 	g, err := s.finance.UpdateGLCode(ctx, tid, req.Id, req.Body.Code, req.Body.Description, req.Body.Active)
 	var needed *finance.GLCodeNeededError
+	var bad *finance.GLCodeInputError
 	switch {
+	case errors.As(err, &bad):
+		return UpdateGLCode400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
 	case errors.As(err, &needed):
 		return UpdateGLCode409JSONResponse{Message: needed.Message, Field: fieldPtr("active")}, nil
 	case errors.Is(err, finance.ErrBadRequest):
-		return UpdateGLCode400Response{}, nil
+		return UpdateGLCode400JSONResponse{Message: "Check the GL code and try again."}, nil
 	case errors.Is(err, finance.ErrNotFound):
 		return UpdateGLCode404Response{}, nil
 	case errors.Is(err, finance.ErrDuplicateCode):

@@ -64,6 +64,19 @@ ON CONFLICT (tenant_id) DO UPDATE SET
   contribution_cap_cents      = EXCLUDED.contribution_cap_cents,
   updated_at = now();
 
--- name: ActivePermitTypeNamesForGLCode :many
--- The active permit types that use a registry entry. Such an entry cannot be deactivated.
-SELECT name FROM permit_types WHERE gl_code_id = $1 AND active ORDER BY name;
+-- name: PermitTypeUsesOfGLCode :many
+-- Every permit type that uses a registry entry, with what still depends on it: active
+-- permits (a renewal charges this code) and open applications (a grant charges it). The
+-- open statuses are every status that can still lead to a grant.
+SELECT pt.name, pt.active,
+  (SELECT count(*) FROM permits p WHERE p.permit_type_id = pt.id AND p.status = 'active')::int AS active_permits,
+  (SELECT count(*) FROM permit_applications a WHERE a.permit_type_id = pt.id
+     AND a.status IN ('submitted','under_review','awaiting_applicant','approved','proposed','waitlisted','offered'))::int AS open_applications
+FROM permit_types pt
+WHERE pt.gl_code_id = $1
+ORDER BY pt.name;
+
+-- name: GetGLCodeForShare :one
+-- Reads an entry that a write is about to charge or point at. FOR SHARE waits for a
+-- concurrent deactivation (which locks the entry FOR UPDATE), so the write sees the result.
+SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 FOR SHARE;

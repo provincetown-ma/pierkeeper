@@ -161,7 +161,9 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if in.GLCodeID != nil {
-			g, e := q.GetGLCode(ctx, *in.GLCodeID)
+			// Locking contract: read the entry FOR SHARE, so a concurrent deactivation
+			// (which locks it FOR UPDATE and checks the fee setting) cannot slip through.
+			g, e := q.GetGLCodeForShare(ctx, *in.GLCodeID)
 			if errors.Is(e, pgx.ErrNoRows) {
 				return settingsErr("convenienceFeeGlCodeId", "That GL code does not exist.")
 			}

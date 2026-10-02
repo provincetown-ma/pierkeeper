@@ -102,6 +102,17 @@ Human validation (Arel), on staging:
       identify the Sessions in Stripe and expire/refund/reconcile them first. The migration
       intentionally refuses that ambiguous cutover. A 0064 rollback also refuses any
       session-less pending attempt; resolve or fail it before dropping its recovery fields.
+- [ ] **GL code on every active product (the town's rule).** Before promoting: on each
+      production municipality, find active permit types on the `UNASSIGNED` placeholder or an
+      inactive GL code (the permit-type list shows "Needs a GL code"), and give each a real
+      GL code. Until then, the next save of such a type is refused. Run as superuser to list
+      them across tenants:
+
+      ```sql
+      SELECT t.slug, pt.name, g.code, g.active FROM permit_types pt JOIN gl_codes g ON g.id=pt.gl_code_id JOIN tenants t ON t.id=pt.tenant_id WHERE pt.active AND (NOT g.active OR upper(g.code)='UNASSIGNED');
+      ```
+
+      The result must be empty before the push.
 
 ## C. Prod verification — immediately AFTER the next prod push
 

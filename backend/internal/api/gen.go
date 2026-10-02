@@ -12687,12 +12687,18 @@ func (response UpdateGLCode200JSONResponse) VisitUpdateGLCodeResponse(w http.Res
 	return err
 }
 
-type UpdateGLCode400Response struct {
-}
+type UpdateGLCode400JSONResponse ErrorResponse
 
-func (response UpdateGLCode400Response) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+func (response UpdateGLCode400JSONResponse) VisitUpdateGLCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateGLCode401Response struct {

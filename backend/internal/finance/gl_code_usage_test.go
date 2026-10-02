@@ -23,20 +23,25 @@ func TestGLCodeInUseMessage(t *testing.T) {
 }
 
 func TestGLCodeNeededMessage(t *testing.T) {
+	kayak := GLCodeTypeUse{Name: "Kayak Rack"}
 	cases := []struct {
-		names []string
+		types []GLCodeTypeUse
 		fee   bool
 		want  string
 	}{
-		{[]string{"Kayak Rack"}, false, "Used by Kayak Rack. Give it another GL code first."},
-		{[]string{"Kayak Rack", "Shed"}, false, "Used by Kayak Rack and Shed. Give it another GL code first."},
-		{[]string{"A", "B", "C"}, false, "Used by A, B and C. Give it another GL code first."},
+		{[]GLCodeTypeUse{kayak}, false, "Used by Kayak Rack. Give it another GL code first."},
+		{[]GLCodeTypeUse{kayak, {Name: "Shed"}}, false, "Used by Kayak Rack and Shed. Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "A"}, {Name: "B"}, {Name: "C"}}, false, "Used by A, B and C. Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "Kayak Rack", ActivePermits: 12, OpenApplications: 3}}, false,
+			"Used by Kayak Rack (12 active permits, 3 open applications). Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "Kayak Rack", ActivePermits: 1}, {Name: "Shed", OpenApplications: 1}}, false,
+			"Used by Kayak Rack (1 active permit) and Shed (1 open application). Give it another GL code first."},
 		{nil, true, "Used as the processing-fee GL code. Choose another fee GL code first."},
-		{[]string{"Kayak Rack"}, true, "Used by Kayak Rack. Give it another GL code first. Used as the processing-fee GL code. Choose another fee GL code first."},
+		{[]GLCodeTypeUse{kayak}, true, "Used by Kayak Rack. Give it another GL code first. Used as the processing-fee GL code. Choose another fee GL code first."},
 	}
 	for _, c := range cases {
-		if got := GLCodeNeededMessage(c.names, c.fee); got != c.want {
-			t.Errorf("%v %v:\n got %q\nwant %q", c.names, c.fee, got, c.want)
+		if got := GLCodeNeededMessage(c.types, c.fee); got != c.want {
+			t.Errorf("%v %v:\n got %q\nwant %q", c.types, c.fee, got, c.want)
 		}
 	}
 }

@@ -647,4 +647,72 @@ describe("AdminPermitTypes", () => {
     expect(document.getElementById("pt-glCode")).toHaveFocus();
     expect(screen.queryByText(/something went wrong/i)).toBeNull();
   });
+  it("marks an active type whose GL code is inactive or the placeholder", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([
+        { ...aPermitType, id: "1", name: "Kayak rack", slug: "kayak-rack" },
+        { ...aPermitType, id: "2", name: "Old dock", slug: "old-dock", glCodeId: "gl-old", glCode: "1000-OLD" },
+        { ...aPermitType, id: "3", name: "Shed", slug: "shed", glCodeId: "gl-none", glCode: "UNASSIGNED" },
+        { ...aPermitType, id: "4", name: "Retired", slug: "retired", glCodeId: "gl-old", glCode: "1000-OLD", active: false },
+      ])),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json([
+        { id: "gl-1", code: "4200-KAYAK", description: "", active: true },
+        { id: "gl-old", code: "1000-OLD", description: "", active: false },
+        { id: "gl-none", code: "UNASSIGNED", description: "", active: true },
+      ])),
+      mapHandler,
+    );
+    renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await screen.findByText("Old dock");
+    const badges = await screen.findAllByText("Needs a GL code");
+    expect(badges).toHaveLength(2);
+    expect(screen.getByText("Old dock").closest("div")).toHaveTextContent("Needs a GL code");
+    expect(screen.getByText("Shed").closest("div")).toHaveTextContent("Needs a GL code");
+    expect(screen.getByText("Kayak rack").closest("div")).not.toHaveTextContent("Needs a GL code");
+    expect(screen.getByText("Retired").closest("div")).not.toHaveTextContent("Needs a GL code");
+  });
+
+  it("turns Active on when the find-or-create reactivates a code the list holds as inactive", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/gl-codes", () =>
+        HttpResponse.json([{ id: "gl-old", code: "1000-OLD", description: "", active: false }])),
+      http.post("*/api/v1/admin/gl-codes", () =>
+        HttpResponse.json({ id: "gl-old", code: "1000-OLD", description: "", active: true })),
+      mapHandler,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "1000-OLD");
+    await user.click(await screen.findByRole("button", { name: /create "1000-OLD"/i }));
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeEnabled();
+  });
+
+  it("says a new type saved inactive is not on sale until it has a GL code", async () => {
+    let posted: { active?: boolean } | undefined;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/gl-codes", () =>
+        HttpResponse.json([{ id: "gl-none", code: "UNASSIGNED", description: "", active: true }])),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        posted = (await request.json()) as typeof posted;
+        return HttpResponse.json(aPermitType);
+      }),
+      mapHandler,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.type(document.getElementById("pt-name") as HTMLInputElement, "Shed");
+    await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "UNASSIGNED");
+    await user.click(await screen.findByRole("button", { name: /UNASSIGNED/ }));
+    await user.type(document.getElementById("pt-priceDollars") as HTMLInputElement, "10");
+    // The placeholder is not a real code: Active stays off.
+    expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Active" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    expect(await screen.findByText("Saved as inactive: choose a GL code to put it on sale.")).toBeInTheDocument();
+    expect(posted?.active).toBe(false);
+  });
 });

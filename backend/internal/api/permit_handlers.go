@@ -468,6 +468,11 @@ func (s *Server) UpdatePermitType(ctx context.Context, req UpdatePermitTypeReque
 			Message: "That link/slug isn't valid — use lowercase letters, numbers and hyphens.",
 			Field:   fieldPtr("slug"),
 		}, nil
+	case errors.Is(err, permits.ErrActiveTypeNeedsGLCode):
+		return UpdatePermitType400JSONResponse{
+			Message: "This active permit type needs a real GL code. Choose one, or turn Active off.",
+			Field:   fieldPtr("glCodeId"),
+		}, nil
 	case errors.Is(err, permits.ErrGLCodeNotUsable):
 		return UpdatePermitType400JSONResponse{
 			Message: glCodeNotUsableMsg,
