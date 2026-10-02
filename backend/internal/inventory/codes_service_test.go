@@ -127,6 +127,17 @@ func TestInventoryCodes(t *testing.T) {
 		t.Fatalf("the refused bulk wrote nodes: %d, want %d", len(after.Nodes), len(tree.Nodes)+7)
 	}
 
+	// A row with no prefix: each unit's name is its code.
+	coded, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: wash.ID, Rows: []inventory.BulkRow{
+		{Count: 2, CodeStart: "0300", Traits: map[string]any{"level": "Top"}},
+	}})
+	if err != nil || len(coded) != 2 || coded[0].Name != "0300" || coded[1].Name != "0301" || coded[1].Code != "0301" {
+		t.Fatalf("no-prefix row: %v %+v", err, coded)
+	}
+	if _, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: wash.ID, Rows: []inventory.BulkRow{{Count: 2}}}); fieldOf(err) != "prefix" || messageOf(err) != "Give a code start or a name." {
+		t.Fatalf("no prefix and no code start: %v", err)
+	}
+
 	// The old single-row body still works, with a code start.
 	single, err := svc.BulkCreateUnits(ctx, tid, actor, inventory.BulkInput{ParentID: wash.ID, Prefix: "Slot", Start: 1, Count: 2, CodeStart: "240"})
 	if err != nil || len(single) != 2 || single[1].Code != "241" {

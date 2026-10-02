@@ -2363,6 +2363,23 @@ inventory; they keep their own model (see "Geospatial / maps").
   "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
   → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
   `rows` present but empty → 400 `field: rows` "Add at least one row.".
+  **A row may omit `prefix` (and `start`) when it has a `codeStart`: each unit's name is then its
+  code.** A row with neither → 400 `field: prefix` "Give a code start or a name." (in a
+  `rows` row only `count` is required in the contract).
+  **Web (the builder says "places", never "units"; code and API keep `unit`).** A group row in
+  `InventoryTreeList` has a visible **"+ Add places"** button (the root row: **"+ Add
+  location"**, which adds a group); an empty group shows "No places yet · + Add places". The
+  outlined **"⋯"** ("More actions for X") keeps the rarer actions: Add group (Add places on the
+  root), Duplicate, Move to…, Retire/Restore, Delete. `InventoryNodeActions` takes
+  `initialStep` so a row button opens its form at once. The **Add places** form is ONE grid with
+  a label row (labels never wrap): How many · Codes from · [Name prefix · Start] · each select
+  trait ("(optional)") · a preview ("→ 241 · 242 · 243", or "241 … 250" over 4,
+  `codePreview`) · ✕. "Codes from" starts at the next free code (`nextCode`); a row the admin
+  did not type continues from the row above (`chainCodes`, pure, tested), also after a count
+  change or a removed row. **"Give them names too (optional)"** is folded when the tree has a
+  numeric code: then no prefix is sent and each place is named by its code. The button says
+  "Add N places". The tree and detail panels are half and half (`md:grid-cols` 1fr/1fr) so
+  the form fits on one line.
 - **Tree slugs (migration 0081, `inventory/slugs.go`).** Every tree (a root) has a URL slug,
   like a permit type: "Kayak racks" → `kayak-racks`. `inventory_nodes.slug text NOT NULL
   DEFAULT ''`; roots only (a group or a unit keeps ''). The partial unique index

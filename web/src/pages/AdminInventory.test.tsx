@@ -146,8 +146,14 @@ function renderTree(route = `/admin/inventory/${ROOT}`) {
 
 // openActions opens the "⋯" menu of a row and returns the menu.
 async function openActions(user: ReturnType<typeof renderTree>["user"], name: string) {
-  await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+  await user.click(await screen.findByRole("button", { name: `More actions for ${name}` }));
   return screen.getByRole("group", { name: `Actions for ${name}` });
+}
+
+// openAddPlaces clicks the row's visible "+ Add places" button and returns the form.
+async function openAddPlaces(user: ReturnType<typeof renderTree>["user"], name: string) {
+  await user.click(await screen.findByRole("button", { name: `Add places to ${name}` }));
+  return screen.getByRole("form", { name: `Add places to ${name}` });
 }
 
 describe("AdminInventory (the list)", () => {
@@ -289,18 +295,19 @@ describe("AdminInventoryTree (the builder)", () => {
     expect(within(tree).getByText("Taken · Jane Doe")).toBeInTheDocument();
     expect(document.title).toMatch(/^Inventory/);
 
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    const form = await openAddPlaces(user, "Rack 1");
     const prefix = within(form).getByLabelText("Name prefix");
     await user.clear(prefix);
     await user.type(prefix, "Slot ");
-    await user.clear(within(form).getByLabelText("First number"));
-    await user.type(within(form).getByLabelText("First number"), "1");
+    await user.clear(within(form).getByLabelText("Start number"));
+    await user.type(within(form).getByLabelText("Start number"), "1");
     await user.clear(within(form).getByLabelText("How many"));
     await user.type(within(form).getByLabelText("How many"), "12");
+    // A tree with no numeric code opens with the name fields.
+    expect(within(form).getByRole("button", { name: /Give them names too/ })).toHaveAttribute("aria-expanded", "true");
+    expect(within(form).getByText("→ Slot 1 … Slot 12")).toBeInTheDocument();
     const reads = treeReads;
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await user.click(within(form).getByRole("button", { name: "Add 12 places" }));
 
     await waitFor(() => expect(body).toEqual({ parentId: RACK1, rows: [{ prefix: "Slot ", start: 1, count: 12 }] }));
     await waitFor(() => expect(treeReads).toBeGreaterThan(reads));
@@ -552,7 +559,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     expect(await screen.findByText("Restore Town Beach first.")).toBeInTheDocument();
   });
 
-  it("checks Add units on the client: a first number below 0 and a count above 500", async () => {
+  it("checks Add places on the client: a first number below 0 and a count above 500", async () => {
     let posted = false;
     server.use(
       http.post("*/api/v1/admin/inventory/nodes/bulk", () => {
@@ -561,16 +568,14 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
       }),
     );
     const { user } = renderTree();
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
-    await user.clear(within(form).getByLabelText("First number"));
-    await user.type(within(form).getByLabelText("First number"), "-1");
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.clear(within(form).getByLabelText("Start number"));
+    await user.type(within(form).getByLabelText("Start number"), "-1");
     await user.clear(within(form).getByLabelText("How many"));
     await user.type(within(form).getByLabelText("How many"), "501");
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await user.click(within(form).getByRole("button", { name: "Add 501 places" }));
     expect(within(form).getByText("Start at 0 or more.")).toBeInTheDocument();
-    expect(within(form).getByText("Add between 1 and 500 units at a time.")).toBeInTheDocument();
+    expect(within(form).getByText("Add between 1 and 500 places at a time.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
 
@@ -595,7 +600,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     expect(within(rows[1]).getByText("Give the trait a name.")).toBeInTheDocument();
   });
 
-  it("adds two rows of units with codes in one request; the first code follows the highest code", async () => {
+  it("adds two rows of places with codes and no names; the codes follow the highest code and the row above", async () => {
     let body: unknown = null;
     server.use(
       http.post("*/api/v1/admin/inventory/nodes/bulk", async ({ request }) => {
@@ -609,34 +614,147 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     // A unit with a code shows its code.
     expect(within(tree).getByText("0239")).toBeInTheDocument();
 
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
+    const form = await openAddPlaces(user, "Rack 1");
+    expect(within(form).getByText("Each row adds places with one level. Use a row per level.")).toBeInTheDocument();
+    // The names are folded away: no name fields.
+    expect(within(form).getByRole("button", { name: /Give them names too/ })).toHaveAttribute("aria-expanded", "false");
+    expect(within(form).queryByLabelText("Name prefix")).not.toBeInTheDocument();
     const row1 = within(form).getByRole("group", { name: "Row 1" });
-    expect(within(row1).getByLabelText("First code")).toHaveValue("0240");
+    expect(within(row1).getByLabelText("Codes from")).toHaveValue("0240");
+    expect(within(row1).getByText("→ 0240 … 0249")).toBeInTheDocument();
+    expect(within(row1).getByRole("option", { name: "(optional)" })).toBeInTheDocument();
+    // The only row has no remove button.
+    expect(within(form).queryByRole("button", { name: "Remove row 1" })).not.toBeInTheDocument();
+
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    expect(within(row2).getByLabelText("Codes from")).toHaveValue("0250");
+    // A new count on row 1 moves row 2's suggested codes.
     await user.clear(within(row1).getByLabelText("How many"));
     await user.type(within(row1).getByLabelText("How many"), "4");
+    expect(within(row1).getByText("→ 0240 · 0241 · 0242 · 0243")).toBeInTheDocument();
+    expect(within(row2).getByLabelText("Codes from")).toHaveValue("0244");
     await user.selectOptions(within(row1).getByLabelText("Level"), "Top");
-
-    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
-    const row2 = within(form).getByRole("group", { name: "Row 2" });
-    expect(within(row2).getByLabelText("First code")).toHaveValue("0244");
-    await user.clear(within(row2).getByLabelText("Name prefix"));
-    await user.type(within(row2).getByLabelText("Name prefix"), "Low ");
     await user.clear(within(row2).getByLabelText("How many"));
     await user.type(within(row2).getByLabelText("How many"), "2");
     await user.selectOptions(within(row2).getByLabelText("Level"), "Ground");
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await user.click(within(form).getByRole("button", { name: "Add 6 places" }));
 
     await waitFor(() =>
       expect(body).toEqual({
         parentId: RACK1,
         rows: [
-          { prefix: "Slot ", start: 1, count: 4, codeStart: "0240", traits: { level: "Top" } },
-          { prefix: "Low ", start: 1, count: 2, codeStart: "0244", traits: { level: "Ground" } },
+          { count: 4, codeStart: "0240", traits: { level: "Top" } },
+          { count: 2, codeStart: "0244", traits: { level: "Ground" } },
         ],
       }),
     );
+  });
+
+  it("keeps a typed code when the row above changes, and sends names when they are open", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json([]);
+      }),
+    );
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
+    const row1 = within(form).getByRole("group", { name: "Row 1" });
+    const row2 = within(form).getByRole("group", { name: "Row 2" });
+    await user.clear(within(row2).getByLabelText("Codes from"));
+    await user.type(within(row2).getByLabelText("Codes from"), "0300");
+    await user.clear(within(row1).getByLabelText("How many"));
+    await user.type(within(row1).getByLabelText("How many"), "3");
+    expect(within(row2).getByLabelText("Codes from")).toHaveValue("0300");
+
+    await user.click(within(form).getByRole("button", { name: /Give them names too/ }));
+    await user.clear(within(row2).getByLabelText("Name prefix"));
+    await user.type(within(row2).getByLabelText("Name prefix"), "Low");
+    await user.clear(within(row2).getByLabelText("Start number"));
+    await user.type(within(row2).getByLabelText("Start number"), "5");
+    await user.clear(within(row2).getByLabelText("How many"));
+    await user.type(within(row2).getByLabelText("How many"), "2");
+    expect(within(row2).getByText("→ Low 5 … Low 6 · 0300 · 0301")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Add 5 places" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        parentId: RACK1,
+        rows: [
+          { prefix: "Slot ", start: 1, count: 3, codeStart: "0240" },
+          { prefix: "Low", start: 5, count: 2, codeStart: "0300" },
+        ],
+      }),
+    );
+  });
+
+  it("removes a row; the rows below follow the codes again", async () => {
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
+    expect(within(within(form).getByRole("group", { name: "Row 3" })).getByLabelText("Codes from")).toHaveValue("0260");
+    expect(within(form).getByRole("button", { name: "Add 30 places" })).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Remove row 2" }));
+    expect(within(form).queryByRole("group", { name: "Row 3" })).not.toBeInTheDocument();
+    expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("Codes from")).toHaveValue("0250");
+    expect(within(form).getByRole("button", { name: "Add 20 places" })).toBeInTheDocument();
+  });
+
+  it("asks for a code start or a name before it sends a row with neither", async () => {
+    let posted = false;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", () => {
+        posted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    serveTree({ 3: { code: "0239" } });
+    const { user } = renderTree();
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.clear(within(form).getByLabelText("Codes from"));
+    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    expect(within(form).getByText("Give a code start or a name.")).toBeInTheDocument();
+    expect(posted).toBe(false);
+  });
+
+  it("shows + Add places on a group, + Add location on the root, an empty group line, and a named ⋯ button", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(node({ id: "00000000-0000-0000-0000-0000000000a9", parentId: ROOT, kind: "group", name: "Dock" }));
+      }),
+    );
+    const { user } = renderTree();
+    const tree = await screen.findByRole("list", { name: "Inventory tree" });
+    expect(within(tree).getByRole("button", { name: "Add places to Rack 1" })).toHaveTextContent("+ Add places");
+    expect(within(tree).queryByRole("button", { name: "Add places to Town Beach" })).not.toBeInTheDocument();
+    const more = within(tree).getByRole("button", { name: "More actions for Rack 1" });
+    expect(more).toHaveAttribute("title", "More actions for Rack 1");
+    expect(within(tree).getByRole("button", { name: "More actions for Slot 1" })).toBeInTheDocument();
+
+    // Rack 2 has nothing under it.
+    const empty = within(tree).getByText(/No places yet/);
+    await user.click(within(empty).getByRole("button", { name: "+ Add places" }));
+    expect(screen.getByRole("form", { name: "Add places to Rack 2" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // The ⋯ menu of a group keeps Add group, not Add places.
+    const menu = await openActions(user, "Rack 1");
+    expect(within(menu).getByRole("button", { name: /Add group/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole("button", { name: /Add places/ })).not.toBeInTheDocument();
+    await user.click(within(menu).getByRole("button", { name: "Close" }));
+
+    await user.click(within(tree).getByRole("button", { name: "Add location to Town Beach" }));
+    const form = screen.getByRole("form", { name: "Add a location under Town Beach" });
+    await user.type(within(form).getByLabelText("Location name"), "Dock");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(body).toEqual({ parentId: ROOT, kind: "group", name: "Dock" }));
   });
 
   it("shows a server refusal on the row it names", async () => {
@@ -647,11 +765,9 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     );
     serveTree({ 3: { code: "0239" } });
     const { user } = renderTree();
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
-    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
+    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
     const row2 = within(form).getByRole("group", { name: "Row 2" });
     expect(await within(row2).findByText("Code 0244 is already used by Slot 9.")).toBeInTheDocument();
   });
@@ -697,13 +813,11 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     );
     serveTree({ 3: { code: "0239" } });
     const { user } = renderTree();
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
-    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
     // Row 1 makes 0240–0249, row 2 makes 0250–0259.
-    expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("First code")).toHaveValue("0250");
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("Codes from")).toHaveValue("0250");
+    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
     const row2 = within(form).getByRole("group", { name: "Row 2" });
     expect(await within(row2).findByText("Code 0252 is already used by Rack 9 › 0252.")).toBeInTheDocument();
     expect(within(within(form).getByRole("group", { name: "Row 1" })).queryByText(/already used/)).not.toBeInTheDocument();
@@ -719,14 +833,12 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     );
     serveTree({ 3: { code: "0239" } });
     const { user } = renderTree();
-    const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Add units/ }));
-    const form = screen.getByRole("form", { name: "Add units under Rack 1" });
-    await user.click(within(form).getByRole("button", { name: "+ Add another row" }));
+    const form = await openAddPlaces(user, "Rack 1");
+    await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
     const row2 = within(form).getByRole("group", { name: "Row 2" });
-    await user.clear(within(row2).getByLabelText("First code"));
-    await user.type(within(row2).getByLabelText("First code"), "0245");
-    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await user.clear(within(row2).getByLabelText("Codes from"));
+    await user.type(within(row2).getByLabelText("Codes from"), "0245");
+    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
     expect(within(row2).getByText("These codes overlap the codes of row 1.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });

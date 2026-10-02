@@ -2885,7 +2885,7 @@ type InventoryBulkInput struct {
 	Traits *map[string]interface{} `json:"traits,omitempty"`
 }
 
-// InventoryBulkRow One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …).
+// InventoryBulkRow One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …). A row with no prefix needs a codeStart, and each unit's name is then its code. A row with neither is refused (400, field prefix).
 type InventoryBulkRow struct {
 	// CodeStart optional: the first code, digits only ("240", "0097")
 	CodeStart *string `json:"codeStart,omitempty"`
@@ -2893,11 +2893,11 @@ type InventoryBulkRow struct {
 	// Count how many units
 	Count int `json:"count"`
 
-	// Prefix name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1".
-	Prefix string `json:"prefix"`
+	// Prefix optional name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". Omit it to name each unit by its code.
+	Prefix *string `json:"prefix,omitempty"`
 
-	// Start the first number
-	Start  int                     `json:"start"`
+	// Start the first number of the names (used only with a prefix; default 0)
+	Start  *int                    `json:"start,omitempty"`
 	Traits *map[string]interface{} `json:"traits,omitempty"`
 }
 

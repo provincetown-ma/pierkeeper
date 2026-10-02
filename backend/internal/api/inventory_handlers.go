@@ -291,7 +291,7 @@ func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInv
 	if b.Rows != nil {
 		in.Rows = make([]inventory.BulkRow, 0, len(*b.Rows)) // present but empty is refused
 		for _, r := range *b.Rows {
-			in.Rows = append(in.Rows, inventory.BulkRow{Prefix: r.Prefix, Start: r.Start, Count: r.Count,
+			in.Rows = append(in.Rows, inventory.BulkRow{Prefix: strOr(r.Prefix), Start: intOr(r.Start), Count: r.Count,
 				CodeStart: strOr(r.CodeStart), Traits: traitsArg(r.Traits)})
 		}
 	}

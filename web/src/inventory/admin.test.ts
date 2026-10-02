@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { codeAfter, heldUnitsUnder, nextCode, overlappingRows, rowForCode, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
+import { chainCodes, codeAfter, codePreview, heldUnitsUnder, nextCode, overlappingRows, rowForCode, moveTargets, multiPart, retiredByAncestor, shapeKind, subtreeIds, topRetiredAncestor, traitKey, traitsForSave } from "./admin";
 
 const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Partial<InventoryNode> = {}): InventoryNode => ({
   id,
@@ -100,5 +100,26 @@ describe("rowForCode / overlappingRows", () => {
   it("names the earlier row a row overlaps", () => {
     expect(overlappingRows(rows).size).toBe(0);
     expect([...overlappingRows([...rows, { codeStart: "243", count: 1 }])]).toEqual([[3, 0]]);
+  });
+
+  it("previews the codes of a row", () => {
+    expect(codePreview("241", 3)).toBe("241 · 242 · 243");
+    expect(codePreview("241", 4)).toBe("241 · 242 · 243 · 244");
+    expect(codePreview("0241", 10)).toBe("0241 … 0250");
+    expect(codePreview("", 3)).toBe("");
+    expect(codePreview("24a", 3)).toBe("");
+    expect(codePreview("241", 0)).toBe("");
+  });
+
+  it("chains the codes of the rows the person did not type", () => {
+    const rows = chainCodes([
+      { codeStart: "241", count: "5", codeEdited: false },
+      { codeStart: "251", count: "3", codeEdited: false },
+      { codeStart: "300", count: "2", codeEdited: true },
+      { codeStart: "", count: "1", codeEdited: false },
+    ]);
+    expect(rows.map((r) => r.codeStart)).toEqual(["241", "246", "300", "302"]);
+    // A row above with no code leaves the next row as it is.
+    expect(chainCodes([{ codeStart: "", count: "5", codeEdited: false }, { codeStart: "9", count: "1", codeEdited: false }])[1].codeStart).toBe("9");
   });
 });

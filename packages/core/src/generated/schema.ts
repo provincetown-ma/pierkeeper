@@ -3468,12 +3468,12 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** @description One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …). */
+        /** @description One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …). A row with no prefix needs a codeStart, and each unit's name is then its code. A row with neither is refused (400, field prefix). */
         InventoryBulkRow: {
-            /** @description name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". */
-            prefix: string;
-            /** @description the first number */
-            start: number;
+            /** @description optional name prefix (at most 100 characters), trimmed. A prefix that ends in a letter or a digit gets a space before the number: "Slot" gives "Slot 1", "A-" gives "A-1". Omit it to name each unit by its code. */
+            prefix?: string;
+            /** @description the first number of the names (used only with a prefix; default 0) */
+            start?: number;
             /** @description how many units */
             count: number;
             /** @description optional: the first code, digits only ("240", "0097") */

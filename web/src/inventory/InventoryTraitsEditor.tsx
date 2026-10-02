@@ -117,7 +117,7 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
   return (
     <form onSubmit={save} aria-label="Traits" className="rounded-xl border bg-white p-4 space-y-3 text-sm">
       <p className="text-slate-500">
-        Traits describe the units of this tree, for example "Level: ground, middle, top". People can filter by them when they choose a place.
+        Traits describe the places of this tree, for example "Level: ground, middle, top". People can filter by them when they choose a place.
       </p>
       <div role="list" aria-label="Trait list" className="space-y-2">
         <FieldError msg={fe.errors.traitDefs} />

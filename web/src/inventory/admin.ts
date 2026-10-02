@@ -170,3 +170,32 @@ export function overlappingRows(rows: CodeRow[]): Map<number, number> {
   });
   return out;
 }
+
+// codePreview lists the codes a row makes: every code when there are 4 or fewer
+// ("241 · 242 · 243"), else the first and the last ("241 … 250"). A row with no
+// digits-only first code or no valid count gives "".
+export function codePreview(codeStart: string, count: number): string {
+  const first = codeAfter(codeStart, 0);
+  if (first === "" || !Number.isInteger(count) || count < 1) return "";
+  if (count <= 4) return Array.from({ length: count }, (_, i) => codeAfter(codeStart, i)).join(" · ");
+  return `${first} … ${codeAfter(codeStart, count - 1)}`;
+}
+
+// ChainRow is the part of an "Add places" row that the code chain reads and writes.
+// codeEdited is true when the person typed the first code of the row.
+export type ChainRow = { codeStart: string; count: string; codeEdited: boolean };
+
+// chainCodes makes each row whose first code the person did not type continue from the row
+// above it ("241", 10 → "251"). The first row and the typed rows stay as they are. A row above
+// with no digits-only code or no valid count leaves the row as it is.
+export function chainCodes<T extends ChainRow>(rows: T[]): T[] {
+  const out = rows.slice();
+  for (let i = 1; i < out.length; i++) {
+    if (out[i].codeEdited) continue;
+    const prev = out[i - 1];
+    const c = Number(prev.count);
+    const next = Number.isInteger(c) && c >= 1 ? codeAfter(prev.codeStart, c) : "";
+    if (next !== "" && next !== out[i].codeStart) out[i] = { ...out[i], codeStart: next };
+  }
+  return out;
+}

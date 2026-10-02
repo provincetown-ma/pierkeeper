@@ -60,6 +60,16 @@ func TestPlanBulk(t *testing.T) {
 	if !errors.As(err, &fe) || fe.Field != "count" {
 		t.Fatalf("over the total limit: %v", err)
 	}
+	// A row with no prefix names each unit by its code.
+	plans, err = planBulk([]BulkRow{{Count: 3, CodeStart: "241"}})
+	if err != nil || plans[0].names[0] != "241" || plans[0].names[2] != "243" {
+		t.Fatalf("no prefix: %v %+v", err, plans)
+	}
+	// A row with neither a prefix nor a code start is refused on field prefix.
+	_, err = planBulk([]BulkRow{{Prefix: "A", Start: 1, Count: 1}, {Prefix: "  ", Start: 1, Count: 2}})
+	if !errors.As(err, &fe) || fe.Field != "prefix" || fe.Message != "Row 2: Give a code start or a name." {
+		t.Fatalf("no prefix, no code: %v", err)
+	}
 	// A bad row is named.
 	_, err = planBulk([]BulkRow{{Prefix: "A", Start: 1, Count: 1}, {Prefix: "B", Start: 1, Count: 1, CodeStart: "x"}})
 	if !errors.As(err, &fe) || fe.Field != "codeStart" || fe.Message[:7] != "Row 2: " {

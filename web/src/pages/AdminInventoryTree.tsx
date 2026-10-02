@@ -116,7 +116,7 @@ export default function AdminInventoryTree() {
   return (
     <PageShell title={tree.root.name} backLink={{ to: "/admin/inventory", label: "Inventory" }} maxWidth="max-w-6xl">
       <p className="mb-4 text-sm text-slate-500">
-        {tree.root.openCount} of {tree.root.totalCount} units open
+        {tree.root.openCount} of {tree.root.totalCount} places open
       </p>
       <Tabs
         label="Inventory sections"
@@ -130,7 +130,7 @@ export default function AdminInventoryTree() {
       />
       <div className="mt-4">
         {tab === "places" ? (
-          <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <InventoryTreeList
               nodes={tree.nodes}
               rootId={tree.root.id}

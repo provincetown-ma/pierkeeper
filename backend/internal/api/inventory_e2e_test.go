@@ -213,6 +213,18 @@ func TestInventoryE2E(t *testing.T) {
 		if got := len(t3.Nodes); got != 1+2+24+1+3 {
 			t.Fatalf("a refused bulk wrote nodes: %d nodes", got)
 		}
+		// A row with no prefix names each unit by its code; a row with neither is refused.
+		var coded []invNode
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes/bulk", obj("parentId", row3.Id, "rows", []any{
+			obj("count", 2, "codeStart", "0500"),
+		})), 200, &coded)
+		if len(coded) != 2 || coded[0].Name != "0500" || coded[1].Name != "0501" || coded[1].Code != "0501" {
+			t.Fatalf("no-prefix row: %+v", coded)
+		}
+		decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes/bulk", obj("parentId", row3.Id, "rows", []any{obj("count", 2)})), 400, &er)
+		if er.Field != "prefix" || er.Message != "Give a code start or a name." {
+			t.Fatalf("no prefix and no code start: %+v", er)
+		}
 		// Rack 3 is not under type B and its units stay open; delete it so the counts below hold.
 		if r := admin.del("/api/v1/admin/inventory/nodes/" + row3.Id); r.StatusCode != 204 {
 			t.Fatalf("delete Rack 3: %d", r.StatusCode)

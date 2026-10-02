@@ -44,7 +44,8 @@ type NodeInput struct {
 // BulkRow is one row of units to add: Count units named Prefix + number from Start. The
 // prefix is trimmed; when it ends in a letter or a digit, a space separates it from the number
 // ("Slot" → "Slot 1", "A-" → "A-1"). CodeStart, when set, gives the units the codes
-// CodeStart, CodeStart+1, … with the same width ("0097" → "0098").
+// CodeStart, CodeStart+1, … with the same width ("0097" → "0098"). A row with no prefix
+// needs a CodeStart: each unit's name is then its code, and Start is not used.
 type BulkRow struct {
 	Prefix    string
 	Start     int
@@ -225,6 +226,8 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 			return nil, invalid("start", where+"Start at 0 or more.")
 		case utf8.RuneCountInString(r.Prefix) > MaxPrefixLen:
 			return nil, invalid("prefix", fmt.Sprintf("%sUse a prefix of %d characters or fewer.", where, MaxPrefixLen))
+		case r.Prefix == "" && strings.TrimSpace(r.CodeStart) == "":
+			return nil, invalid("prefix", where+"Give a code start or a name.")
 		}
 		total += r.Count
 		if total > MaxBulkUnits {
@@ -247,7 +250,11 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 		}
 		p := bulkPlan{row: r, codes: codes, names: make([]string, r.Count)}
 		for j := range p.names {
-			p.names[j] = bulkName(r.Prefix, r.Start+j)
+			if r.Prefix == "" {
+				p.names[j] = codes[j] // no name given: the name is the code
+			} else {
+				p.names[j] = bulkName(r.Prefix, r.Start+j)
+			}
 		}
 		plans = append(plans, p)
 	}
