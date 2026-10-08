@@ -35,6 +35,10 @@ type Account struct {
 	UnbilledCount int
 	UnpaidCents   int
 	Lines         []AccountLine
+	// DueCents and OpenInvoiceCount are set by MyAccount only: what the person owes now, on
+	// every kind of charge (permits, products, manual invoices), and on how many invoices.
+	DueCents         int
+	OpenInvoiceCount int
 }
 
 func loadAccount(ctx context.Context, q *gen.Queries, member uuid.UUID) (Account, error) {
@@ -79,12 +83,17 @@ func (s *Service) GetAccount(ctx context.Context, tid, member uuid.UUID) (Accoun
 	return out, err
 }
 
-// MyAccount reads the signed-in customer's own account purchases (no GL codes).
+// MyAccount reads the signed-in customer's own account: what is due now on every invoice, and
+// the account purchases not billed yet (no GL codes).
 func (s *Service) MyAccount(ctx context.Context, tid, holder uuid.UUID) (Account, error) {
 	var out Account
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		var e error
-		out, e = loadAccount(ctx, q, holder)
+		if out, e = loadAccount(ctx, q, holder); e != nil {
+			return e
+		}
+		d, e := q.HolderDueTotals(ctx, holder)
+		out.DueCents, out.OpenInvoiceCount = int(d.DueCents), int(d.OpenInvoiceCount)
 		return e
 	})
 	return out, err

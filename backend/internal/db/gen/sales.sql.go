@@ -298,6 +298,28 @@ func (q *Queries) GetProductGLState(ctx context.Context, id uuid.UUID) (GetProdu
 	return i, err
 }
 
+const holderDueTotals = `-- name: HolderDueTotals :one
+SELECT
+  COALESCE(SUM(amount_cents), 0)::int AS due_cents,
+  (count(DISTINCT invoice_id))::int AS open_invoice_count
+FROM charges
+WHERE holder_user_id = $1 AND status = 'owed' AND NOT (on_account AND invoice_id IS NULL)
+`
+
+type HolderDueTotalsRow struct {
+	DueCents         int32 `json:"due_cents"`
+	OpenInvoiceCount int32 `json:"open_invoice_count"`
+}
+
+// What a person owes now: every owed line except an unbilled account purchase (that one is
+// billed later). The same rule as the balance of GET /charges/mine.
+func (q *Queries) HolderDueTotals(ctx context.Context, holderUserID uuid.UUID) (HolderDueTotalsRow, error) {
+	row := q.db.QueryRow(ctx, holderDueTotals, holderUserID)
+	var i HolderDueTotalsRow
+	err := row.Scan(&i.DueCents, &i.OpenInvoiceCount)
+	return i, err
+}
+
 const listProducts = `-- name: ListProducts :many
 
 SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,

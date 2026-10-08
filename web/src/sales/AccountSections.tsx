@@ -135,11 +135,13 @@ export function CustomerAccountSection({ userId }: { userId: string }) {
 
 // MyAccountSection is the resident's own account: what they bought on account and have not
 // been billed for yet. It is not part of "Balance due"; it becomes an invoice when billed.
-export function MyAccountSection() {
-  const [acct, setAcct] = useState<MyAccount | null>(null);
+// `account` is the caller's copy when it has one (the Payments page); otherwise it reads it.
+export function MyAccountSection({ account }: { account?: MyAccount | null } = {}) {
+  const [own, setOwn] = useState<MyAccount | null>(null);
   useEffect(() => {
-    void api.GET("/me/account").then(({ data }) => setAcct(data ?? null));
-  }, []);
+    if (account === undefined) void api.GET("/me/account").then(({ data }) => setOwn(data ?? null));
+  }, [account]);
+  const acct = account === undefined ? own : account;
   if (!acct || acct.unbilledCount === 0) return null;
   return (
     <PersonSection title="On account">

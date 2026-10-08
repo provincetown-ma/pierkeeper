@@ -90,7 +90,7 @@ export const handlers = [
   http.get(`${API}/admin/users/:id/account`, () =>
     HttpResponse.json({ allowed: false, limitCents: null, unbilledCents: 0, unbilledCount: 0, unpaidCents: 0, lines: [] }),
   ),
-  http.get(`${API}/me/account`, () => HttpResponse.json({ unbilledCents: 0, unbilledCount: 0, lines: [] })),
+  http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

@@ -103,6 +103,7 @@ var routeTable = []route{
 	{[]string{"account", "profile"}, "My profile", "Manage your contact details on your {M} account."},
 	{[]string{"account", "vessels"}, "My vessels", "Add and manage the vessels on your {M} account."},
 	{[]string{"account", "insurance"}, "My insurance", "Manage your insurance policies in {M}."},
+	{[]string{"account", "payments"}, "Payments", "See and pay everything you owe in {M}."},
 	{[]string{"permits", ":key"}, "Permit", "Permit details in {M}."},
 	{[]string{"account", "permits", ":id"}, "Permit", "Your permit details in {M}."}, // legacy → redirects to /permits/:key
 	{[]string{"admin", "users"}, "Users", "Harbor administration — {M}."},

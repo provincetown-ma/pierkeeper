@@ -7,6 +7,8 @@ import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
 import { NotificationBell } from "./NotificationBell";
+import { useMyBalance } from "./useMyBalance";
+import { balanceButton } from "../payments/balanceText";
 
 // ResidentBar is the white top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
@@ -28,6 +30,8 @@ export function ResidentBar() {
       ? { to: "/admin/municipalities", label: "Platform admin" }
       : null;
   const openCount = useOpenCount(isTenantAdmin);
+  const balance = useMyBalance(!!me && !!tenant);
+  const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
   const linkClass = (item: NavItem) =>
     `rounded-md px-3 py-1.5 text-sm font-medium ${
@@ -57,6 +61,21 @@ export function ResidentBar() {
             >
               {admin.label}
               <CountBadge count={openCount} label="applications awaiting review" />
+            </Link>
+          )}
+          {/* What the person owes here, at every width: one click to the Payments page. */}
+          {owed && (
+            <Link
+              to="/account/payments"
+              aria-label={owed.label}
+              aria-current={pathname === "/account/payments" ? "page" : undefined}
+              className={`inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold tabular-nums ${
+                owed.due
+                  ? "bg-amber-100 text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              {owed.text}
             </Link>
           )}
           {/* One bell for every width: the person's own action items. */}

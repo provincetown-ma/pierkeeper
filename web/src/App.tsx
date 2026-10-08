@@ -45,6 +45,7 @@ import MyApplications from "./pages/MyApplications";
 import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
 import MyInsurance from "./pages/MyInsurance";
+import MyPayments from "./payments/MyPayments";
 
 // The root path depends on host context:
 //   - a municipality host always shows its harbor map;
@@ -313,6 +314,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyVessels />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/payments"
+            element={
+              <RequireAuth>
+                <MyPayments />
               </RequireAuth>
             }
           />

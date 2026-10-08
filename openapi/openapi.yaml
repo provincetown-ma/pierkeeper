@@ -2224,7 +2224,7 @@ paths:
   /me/account:
     get:
       operationId: getMyAccount
-      summary: My unbilled account purchases at this municipality
+      summary: My balance due and my unbilled account purchases at this municipality
       responses:
         "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
         "401": { description: unauth }
@@ -2861,8 +2861,10 @@ components:
         createdAt: { type: string, format: date-time }
     MyAccount:
       type: object
-      required: [unbilledCents, unbilledCount, lines]
+      required: [dueCents, openInvoiceCount, unbilledCents, unbilledCount, lines]
       properties:
+        dueCents: { type: integer, description: "what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)" }
+        openInvoiceCount: { type: integer, description: the invoices that carry the money due now }
         unbilledCents: { type: integer }
         unbilledCount: { type: integer }
         lines: { type: array, items: { $ref: "#/components/schemas/MyAccountLine" } }

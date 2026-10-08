@@ -69,6 +69,30 @@ describe("resident bar", () => {
     expect(screen.queryByRole("navigation", { name: "Admin" })).not.toBeInTheDocument();
   });
 
+  it("shows a boater what they owe, linked to Payments", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
+      http.get("*/api/v1/me/account", () =>
+        HttpResponse.json({ dueCents: 4200, openInvoiceCount: 2, unbilledCents: 500, unbilledCount: 1, lines: [] }),
+      ),
+    );
+    const { user } = app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    const owed = await within(bar).findByRole("link", { name: "Balance due $42.00. See your payments." });
+    expect(owed).toHaveTextContent("$42.00 due");
+    expect(owed).toHaveAttribute("href", "/account/payments");
+    await user.click(within(bar).getByRole("button", { name: /Pat Boater/ }));
+    expect(within(bar).getByRole("link", { name: "Payments" })).toHaveAttribute("href", "/account/payments");
+  });
+
+  it("shows no balance button when nothing is owed", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })));
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    await within(bar).findByRole("button", { name: /Pat Boater/ });
+    expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
+  });
+
   it("gives an admin a Manage harbor door with the open count", async () => {
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });

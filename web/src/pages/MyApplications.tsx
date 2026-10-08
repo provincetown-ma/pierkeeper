@@ -126,6 +126,9 @@ export default function MyApplications() {
                       ? "Use the Pay button on each permit below to pay online, or pay the harbormaster directly."
                       : "Pay your harbormaster directly (check or cash)."}
                   </p>
+                  <Link to="/account/payments" className="mt-1 inline-block text-sm font-medium underline text-amber-900">
+                    See everything you owe →
+                  </Link>
                 </div>
               );
             })()}

@@ -2733,7 +2733,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My unbilled account purchases at this municipality */
+        /** My balance due and my unbilled account purchases at this municipality */
         get: operations["getMyAccount"];
         put?: never;
         post?: never;
@@ -3483,6 +3483,10 @@ export interface components {
             createdAt: string;
         };
         MyAccount: {
+            /** @description what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents) */
+            dueCents: number;
+            /** @description the invoices that carry the money due now */
+            openInvoiceCount: number;
             unbilledCents: number;
             unbilledCount: number;
             lines: components["schemas"]["MyAccountLine"][];

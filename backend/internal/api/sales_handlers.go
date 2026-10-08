@@ -319,7 +319,8 @@ func (s *Server) SetCustomerAccount(ctx context.Context, req SetCustomerAccountR
 	return SetCustomerAccount200JSONResponse(accountToAPI(a)), nil
 }
 
-// GetMyAccount returns the signed-in customer's unbilled account purchases (no GL codes).
+// GetMyAccount returns the signed-in customer's balance due and unbilled account purchases
+// (no GL codes). The resident bar reads it for the balance button.
 func (s *Server) GetMyAccount(ctx context.Context, _ GetMyAccountRequestObject) (GetMyAccountResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
@@ -330,7 +331,7 @@ func (s *Server) GetMyAccount(ctx context.Context, _ GetMyAccountRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	out := MyAccount{UnbilledCents: a.UnbilledCents, UnbilledCount: a.UnbilledCount, Lines: []MyAccountLine{}}
+	out := MyAccount{DueCents: a.DueCents, OpenInvoiceCount: a.OpenInvoiceCount, UnbilledCents: a.UnbilledCents, UnbilledCount: a.UnbilledCount, Lines: []MyAccountLine{}}
 	for _, l := range a.Lines {
 		out.Lines = append(out.Lines, MyAccountLine{Description: l.Description, AmountCents: l.AmountCents, CreatedAt: l.CreatedAt})
 	}

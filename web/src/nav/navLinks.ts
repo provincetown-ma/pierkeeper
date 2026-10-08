@@ -25,6 +25,7 @@ export const RESIDENT_SIGNED_IN_LINKS: NavItem[] = [
 // The account menu (a signed-in person on a municipality host).
 export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account", label: "My account" },
+  { to: "/account/payments", label: "Payments" },
   { to: "/account/messages", label: "Messages" },
   { to: "/account/profile", label: "My profile" },
   { to: "/account/vessels", label: "My vessels" },

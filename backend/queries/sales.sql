@@ -123,3 +123,12 @@ FROM charges c
 WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
   AND c.created_at < sqlc.arg(before)
 ORDER BY c.holder_user_id, c.created_at, c.id;
+
+-- name: HolderDueTotals :one
+-- What a person owes now: every owed line except an unbilled account purchase (that one is
+-- billed later). The same rule as the balance of GET /charges/mine.
+SELECT
+  COALESCE(SUM(amount_cents), 0)::int AS due_cents,
+  (count(DISTINCT invoice_id))::int AS open_invoice_count
+FROM charges
+WHERE holder_user_id = $1 AND status = 'owed' AND NOT (on_account AND invoice_id IS NULL);

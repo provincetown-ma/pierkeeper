@@ -241,7 +241,7 @@ func TestSalesE2E(t *testing.T) {
 		return string(b)
 	}
 	mine := raw(jane, "/api/v1/me/account")
-	if !strings.Contains(mine, `"unbilledCents":1000`) || !strings.Contains(mine, "Ice × 2") || strings.Contains(mine, "glCode") || strings.Contains(mine, "4500") {
+	if !strings.Contains(mine, `"dueCents":0`) || !strings.Contains(mine, `"openInvoiceCount":0`) || !strings.Contains(mine, `"unbilledCents":1000`) || !strings.Contains(mine, "Ice × 2") || strings.Contains(mine, "glCode") || strings.Contains(mine, "4500") {
 		t.Fatalf("/me/account: %s", mine)
 	}
 	if b := raw(bob, "/api/v1/charges/mine"); strings.Contains(b, "glCode") || strings.Contains(b, "4500") {
@@ -358,7 +358,9 @@ func TestSalesE2E(t *testing.T) {
 	}
 	wantErr(sale(obj("customerUserId", janeID, "lines", iceLine(4), "settlement", "account")), 409, "settlement",
 		"Jane Doe's account is at $15.00 of $30.00. This sale would make it $35.00.")
-	if mine := raw(jane, "/api/v1/me/account"); !strings.Contains(mine, `"unbilledCents":0`) {
+	// The billed purchases are due now, on one invoice; nothing is left unbilled.
+	if mine := raw(jane, "/api/v1/me/account"); !strings.Contains(mine, `"unbilledCents":0`) ||
+		!strings.Contains(mine, `"dueCents":1500`) || !strings.Contains(mine, `"openInvoiceCount":1`) {
 		t.Fatalf("/me/account after billing: %s", mine)
 	}
 

@@ -3676,9 +3676,14 @@ type MunicipalityDetail struct {
 
 // MyAccount defines model for MyAccount.
 type MyAccount struct {
-	Lines         []MyAccountLine `json:"lines"`
-	UnbilledCents int             `json:"unbilledCents"`
-	UnbilledCount int             `json:"unbilledCount"`
+	// DueCents what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)
+	DueCents int             `json:"dueCents"`
+	Lines    []MyAccountLine `json:"lines"`
+
+	// OpenInvoiceCount the invoices that carry the money due now
+	OpenInvoiceCount int `json:"openInvoiceCount"`
+	UnbilledCents    int `json:"unbilledCents"`
+	UnbilledCount    int `json:"unbilledCount"`
 }
 
 // MyAccountLine defines model for MyAccountLine.
@@ -5747,7 +5752,7 @@ type ServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
-	// My unbilled account purchases at this municipality
+	// My balance due and my unbilled account purchases at this municipality
 	// (GET /me/account)
 	GetMyAccount(w http.ResponseWriter, r *http.Request)
 	// What the signed-in person must act on at this municipality (the personal notification bell)
@@ -6839,7 +6844,7 @@ func (_ Unimplemented) GetSonarTile(w http.ResponseWriter, r *http.Request, z in
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// My unbilled account purchases at this municipality
+// My balance due and my unbilled account purchases at this municipality
 // (GET /me/account)
 func (_ Unimplemented) GetMyAccount(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -20911,7 +20916,7 @@ type StrictServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(ctx context.Context, request GetSonarTileRequestObject) (GetSonarTileResponseObject, error)
-	// My unbilled account purchases at this municipality
+	// My balance due and my unbilled account purchases at this municipality
 	// (GET /me/account)
 	GetMyAccount(ctx context.Context, request GetMyAccountRequestObject) (GetMyAccountResponseObject, error)
 	// What the signed-in person must act on at this municipality (the personal notification bell)

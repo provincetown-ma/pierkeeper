@@ -269,7 +269,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
 20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
     the layout route that frames EVERY page (`App.tsx`). The **resident area** has a white
     top bar (`ResidentBar`): the municipality name (→ the map), **Map · Available · Apply · My permits**,
-    and an account menu (**My account · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
+    a **balance button** (what the person owes here, → `/account/payments`; see "Payments page"), and an account menu (**My account · Payments · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
@@ -4122,6 +4122,35 @@ reader, no stock count and no sales tax.
     Sell nav cases in `nav/AppLayout.test.tsx`, the on-account case in
     `pages/MyApplications.test.tsx`; `internal/webui` routeTable has `/admin/sell` +
     `/admin/products`.
+
+## Payments page — one view of everything a person owes (built; `web/src/payments/`)
+
+A resident sees what they owe here in ONE place, whatever it is for: permit fees, counter
+sales (ice, bait), waitlist fees, manual invoices. Every one of them is an invoice, so the
+page is built on invoices; nothing new is stored.
+
+- **`GET /me/account`** (`MyAccount`) also returns **`dueCents`** and **`openInvoiceCount`**:
+  every owed line except an unbilled account purchase (`HolderDueTotals` in
+  `queries/sales.sql`), the same rule as `GET /charges/mine` `balanceCents`. Unbilled account
+  purchases stay apart (`unbilledCents`): they are not due until the harbormaster bills them.
+- **The balance button** in the resident bar (`ResidentBar`, every width, beside the bell):
+  "$42.00 due" (amber) when money is due, else "$10.00 on account" (slate) when only unbilled
+  purchases exist, else no button (`balanceButton` in `payments/balanceText.ts`, pure +
+  tested). It links to `/account/payments`. `nav/useMyBalance.ts` reads `/me/account` and
+  reads again on navigation, on window focus and on `ACTION_ITEMS_CHANGED` (a payment sends
+  it), like the bell.
+- **`/account/payments`** ("Payments", `payments/MyPayments.tsx`, `RequireAuth`; in the
+  account menu and the webui `routeTable`): the balance due and how many invoices carry it;
+  **Due now** — each open invoice with a balance, oldest first, as a card with its owed lines
+  (from `GET /charges/mine`, grouped by `invoiceId`), what is paid so far, a **"Pay $X"**
+  button that opens the shared `InvoicePayPanel` in the card (card or bank, whole or part),
+  and "View invoice". A card whose panel is open stays on the page after it is paid ("Paid ✓",
+  "Done"), so the result stays in view. Then **On account** (the shared `MyAccountSection`,
+  which now takes the page's `account`), then **Paid** (paid and refunded invoices, newest
+  first, linked to `/invoices/:id`). The My permits balance banner links here ("See
+  everything you owe →").
+- Tests: the `/me/account` totals in `api/sales_e2e_test.go`, `payments/MyPayments.test.tsx`,
+  `payments/balanceText.test.ts`, the balance button cases in `nav/AppLayout.test.tsx`.
 
 ## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
 
