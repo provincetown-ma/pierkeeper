@@ -207,12 +207,21 @@ func (s *Server) RecordSale(ctx context.Context, req RecordSaleRequestObject) (R
 }
 
 // BillAccounts bills every customer's unbilled account purchases, one invoice each (admin).
+// The cut-off is the end of throughDate in the tz time zone (default UTC, and today there).
 func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject) (BillAccountsResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
 		return nil, errNoTenant
 	}
-	through := time.Now().UTC()
+	loc := time.UTC
+	if req.Params.Tz != nil && *req.Params.Tz != "" {
+		l, err := time.LoadLocation(*req.Params.Tz)
+		if err != nil {
+			return BillAccounts400JSONResponse(ErrorResponse{Message: "Choose a known time zone, such as America/New_York.", Field: fieldPtr("tz")}), nil
+		}
+		loc = l
+	}
+	through := time.Now().In(loc)
 	note := ""
 	if req.Body != nil {
 		if req.Body.ThroughDate != nil {
@@ -224,7 +233,7 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 		return BillAccounts400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
 	}
 	dry := req.Params.DryRun != nil && *req.Params.DryRun
-	res, err := s.sales.BillAccounts(ctx, tid, salesActor(ctx), through, dry)
+	res, err := s.sales.BillAccounts(ctx, tid, salesActor(ctx), through, loc, dry)
 	if status, body, ok := salesRefusal(err); ok {
 		if status == 409 {
 			return BillAccounts409JSONResponse(body), nil
@@ -234,17 +243,25 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	if err != nil {
 		return nil, err
 	}
-	// Email each invoice after the commit (best-effort; the Payments tab can send it again).
-	host := hostFrom(ctx)
 	ids := make([]openapi_types.UUID, 0, len(res.InvoiceIDs))
-	for _, id := range res.InvoiceIDs {
-		ids = append(ids, id)
-		if e := s.apps.SendInvoice(ctx, tid, id, host, note); e != nil {
-			log.Printf("sales: email account invoice %s: %v", id, e)
-		}
+	ids = append(ids, res.InvoiceIDs...)
+	// Email the invoices after the commit, in the background, so the request returns at once.
+	// Best-effort: a failure is logged, and the Payments tab can send an invoice again.
+	if len(res.InvoiceIDs) > 0 {
+		bg, host := context.WithoutCancel(ctx), hostFrom(ctx)
+		invoices := append([]uuid.UUID(nil), res.InvoiceIDs...)
+		go func() {
+			for _, id := range invoices {
+				if e := s.apps.SendInvoice(bg, tid, id, host, note); e != nil {
+					log.Printf("sales: email account invoice %s: %v", id, e)
+				}
+			}
+		}()
 	}
+	day := time.Date(through.Year(), through.Month(), through.Day(), 0, 0, 0, 0, time.UTC)
 	return BillAccounts200JSONResponse(BillAccountsResult{
 		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, DryRun: dry,
+		ThroughDate: openapi_types.Date{Time: day}, TimeZone: loc.String(),
 	}), nil
 }
 

@@ -1,3 +1,6 @@
+-- Down drops what 0082 added: every product (an unsold one is lost; a sold one blocks the
+-- down below), every sales row, and the account settings on the memberships (account_allowed,
+-- account_limit_cents), plus the sales.record permission.
 -- Refuse while a product line exists: dropping the columns would lose what was sold.
 DO $$
 BEGIN

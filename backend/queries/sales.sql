@@ -115,3 +115,11 @@ FOR UPDATE;
 
 -- name: GetChargeKind :one
 SELECT id, kind, invoice_id, holder_user_id, amount_cents, description, status, on_account FROM charges WHERE id = $1;
+
+-- name: ListUnbilledAccountLinesThroughForRead :many
+-- The dry run of a billing run: the same lines, read without a lock.
+SELECT c.id, c.holder_user_id, c.amount_cents
+FROM charges c
+WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
+  AND c.created_at < sqlc.arg(before)
+ORDER BY c.holder_user_id, c.created_at, c.id;

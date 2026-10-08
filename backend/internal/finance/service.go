@@ -262,14 +262,20 @@ func (e *GLCodeNeededError) Error() string { return e.Message }
 // GLCodeTypeUse is one permit type that still needs a registry entry: it is active, or it
 // has active permits (a renewal charges the code) or open applications (a grant charges it).
 type GLCodeTypeUse struct {
-	Name             string
+	Name string
+	// Kind says what the user is: "permit type" or "product". It is shown in the label.
+	Kind             string
 	ActivePermits    int
 	OpenApplications int
 }
 
-// label is "Kayak Rack", or "Kayak Rack (12 active permits, 3 open applications)".
+// label is "Kayak Rack (permit type)", "Kayak Rack (permit type, 12 active permits, 3 open
+// applications)" or "Ice (product)".
 func (u GLCodeTypeUse) label() string {
 	var parts []string
+	if u.Kind != "" {
+		parts = append(parts, u.Kind)
+	}
 	if u.ActivePermits > 0 {
 		parts = append(parts, plural(u.ActivePermits, "active permit", "active permits"))
 	}
@@ -324,7 +330,7 @@ func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) 
 	var uses []GLCodeTypeUse
 	for _, r := range rows {
 		if r.Active || r.ActivePermits > 0 || r.OpenApplications > 0 {
-			uses = append(uses, GLCodeTypeUse{Name: r.Name, ActivePermits: int(r.ActivePermits), OpenApplications: int(r.OpenApplications)})
+			uses = append(uses, GLCodeTypeUse{Name: r.Name, Kind: "permit type", ActivePermits: int(r.ActivePermits), OpenApplications: int(r.OpenApplications)})
 		}
 	}
 	// An active product sells under this code. An inactive product does not charge it, so it
@@ -334,7 +340,7 @@ func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) 
 		return e
 	}
 	for _, name := range products {
-		uses = append(uses, GLCodeTypeUse{Name: name})
+		uses = append(uses, GLCodeTypeUse{Name: name, Kind: "product"})
 	}
 	fs, e := loadSettingsTx(ctx, q, tid)
 	if e != nil {

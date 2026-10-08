@@ -279,26 +279,32 @@ func (s *Service) RecordSale(ctx context.Context, tid uuid.UUID, actor Actor, in
 // VoidLine voids a product line (the existing per-charge void) and audits it as
 // sale.void_line. handled is false when the charge is not a product line: the caller then
 // voids it the ordinary way. A billed line follows the invoice rules (its invoice is synced).
+// billing.VoidChargeTx locks the invoice, then the line; the audit row is written from the
+// LOCKED row. If a billing run moved the line onto an invoice in between, the whole tx runs
+// again, so the locks are taken in order.
 func (s *Service) VoidLine(ctx context.Context, tid, chargeID uuid.UUID, actor Actor) (handled bool, err error) {
-	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		c, e := q.GetChargeKind(ctx, chargeID)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		if c.Kind != "product" {
-			return nil
-		}
-		handled = true
-		voided, e := billing.VoidChargeTx(ctx, q, chargeID)
-		if e != nil || !voided {
-			return e
-		}
-		return audit(ctx, q, tid, actor, "sale.void_line", &c.HolderUserID, map[string]any{
-			"chargeId": chargeID, "description": c.Description, "amountCents": c.AmountCents,
-			"onAccount": c.OnAccount, "invoiceId": uuidPtr(c.InvoiceID),
+	err = billing.RetryOnLockOrder(func() error {
+		handled = false
+		return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			c, e := q.GetChargeKind(ctx, chargeID)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return nil
+			}
+			if e != nil {
+				return e
+			}
+			if c.Kind != "product" {
+				return nil
+			}
+			handled = true
+			row, voided, e := billing.VoidChargeTx(ctx, q, chargeID)
+			if e != nil || !voided {
+				return e
+			}
+			return audit(ctx, q, tid, actor, "sale.void_line", &row.HolderUserID, map[string]any{
+				"chargeId": row.ID, "description": row.Description, "amountCents": row.AmountCents,
+				"onAccount": row.OnAccount, "invoiceId": row.InvoiceID,
+			})
 		})
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {

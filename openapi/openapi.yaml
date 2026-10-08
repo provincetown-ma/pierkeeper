@@ -2181,11 +2181,14 @@ paths:
       operationId: billAccounts
       summary: Bill every customer's unbilled account purchases, one invoice per customer (admin)
       description: >
-        Bills every unbilled account purchase made before the end of throughDate (a calendar
-        day read in UTC; default today). Each invoice is emailed with the note. A second run
-        finds nothing new. With dryRun=true nothing is written and nothing is sent: the result
-        says how many invoices a run would create.
-      parameters: [{ in: query, name: dryRun, required: false, schema: { type: boolean } }]
+        Bills every unbilled account purchase made before the end of throughDate, a calendar
+        day in the time zone tz (default UTC; default day today in that zone). Each invoice is
+        emailed with the note in the background after the response. A second run finds nothing
+        new. With dryRun=true nothing is written and nothing is sent: the result says how many
+        invoices a run would create.
+      parameters:
+        - { in: query, name: dryRun, required: false, schema: { type: boolean } }
+        - { in: query, name: tz, required: false, schema: { type: string }, description: "IANA time zone for the day boundary (default UTC); unknown → 400 field tz" }
       requestBody:
         required: false
         content: { application/json: { schema: { $ref: "#/components/schemas/BillAccountsRequest" } } }
@@ -2836,12 +2839,14 @@ components:
     BillAccountsRequest:
       type: object
       properties:
-        throughDate: { type: string, format: date, description: "bill purchases made on or before this day (UTC); default today" }
+        throughDate: { type: string, format: date, description: "bill purchases made on or before this day, in the tz time zone; default today there" }
         note: { type: string, description: added above each invoice email }
     BillAccountsResult:
       type: object
-      required: [invoices, customers, totalCents, invoiceIds, dryRun]
+      required: [invoices, customers, totalCents, invoiceIds, dryRun, throughDate, timeZone]
       properties:
+        throughDate: { type: string, format: date, description: the day the run billed through }
+        timeZone: { type: string, description: "the time zone of that day (IANA name)" }
         invoices: { type: integer, description: invoices created (or that a dry run would create) }
         customers: { type: integer }
         totalCents: { type: integer }
@@ -3891,6 +3896,7 @@ components:
         holderUserId: { type: string, format: uuid, description: "the admin list only: whose charge this is" }
         holderEmail: { type: string, description: "the admin list only" }
         holderName: { type: string, nullable: true, description: "the admin list only" }
+        onAccount: { type: boolean, description: "GET /charges/mine only: a counter sale on the customer's account. An unbilled one (no invoiceId) is not in balanceCents; GET /me/account lists it" }
     Application:
       type: object
       required: [id, kind, status]

@@ -46,7 +46,7 @@ func (q *Queries) CreateCharge(ctx context.Context, arg CreateChargeParams) (uui
 }
 
 const getChargeForPayment = `-- name: GetChargeForPayment :one
-SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1
+SELECT id, holder_user_id, amount_cents, invoice_id, status, kind, description, on_account FROM charges WHERE id = $1
 FOR UPDATE
 `
 
@@ -56,6 +56,9 @@ type GetChargeForPaymentRow struct {
 	AmountCents  int32       `json:"amount_cents"`
 	InvoiceID    pgtype.UUID `json:"invoice_id"`
 	Status       string      `json:"status"`
+	Kind         string      `json:"kind"`
+	Description  string      `json:"description"`
+	OnAccount    bool        `json:"on_account"`
 }
 
 // Locked: a part-payment can shrink this line's amount, so the payment must record the amount
@@ -69,6 +72,9 @@ func (q *Queries) GetChargeForPayment(ctx context.Context, id uuid.UUID) (GetCha
 		&i.AmountCents,
 		&i.InvoiceID,
 		&i.Status,
+		&i.Kind,
+		&i.Description,
+		&i.OnAccount,
 	)
 	return i, err
 }
@@ -107,7 +113,7 @@ func (q *Queries) GetPermitTypeWaitlistFee(ctx context.Context, id uuid.UUID) (G
 
 const listChargesByHolder = `-- name: ListChargesByHolder :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
-       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4, c.on_account
 FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE c.holder_user_id = $1
 ORDER BY c.created_at DESC
@@ -130,6 +136,7 @@ type ListChargesByHolderRow struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	CardBrand     *string            `json:"card_brand"`
 	CardLast4     *string            `json:"card_last4"`
+	OnAccount     bool               `json:"on_account"`
 }
 
 func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUID) ([]ListChargesByHolderRow, error) {
@@ -158,6 +165,7 @@ func (q *Queries) ListChargesByHolder(ctx context.Context, holderUserID uuid.UUI
 			&i.CreatedAt,
 			&i.CardBrand,
 			&i.CardLast4,
+			&i.OnAccount,
 		); err != nil {
 			return nil, err
 		}

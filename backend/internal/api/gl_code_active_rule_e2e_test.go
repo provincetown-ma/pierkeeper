@@ -157,7 +157,7 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 	}
 
 	// --- 2. GL codes: deactivating a code an active type uses is refused, naming it ---
-	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+kayakGL, obj("active", false)), 409); msg != "Used by Kayak Rack. Give it another GL code first." || field != "active" {
+	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+kayakGL, obj("active", false)), 409); msg != "Used by Kayak Rack (permit type). Give it another GL code first." || field != "active" {
 		t.Fatalf("deactivate a code an active type uses: %q %q", msg, field)
 	}
 	// No code may be renamed to the reserved placeholder, in any case.
@@ -375,7 +375,7 @@ func TestGLCodeNeededByPermitsE2E(t *testing.T) {
 	if r := putJSON(admin, "/api/v1/admin/permit-types/"+slip.ID, slipBody(false)); r.StatusCode != 200 {
 		t.Fatalf("deactivate the type: %d", r.StatusCode)
 	}
-	want := "Used by Slip (1 active permit, 1 open application). Give it another GL code first."
+	want := "Used by Slip (permit type, 1 active permit, 1 open application). Give it another GL code first."
 	if msg, field := refusalOf(t, putJSON(admin, "/api/v1/admin/gl-codes/"+slipGL, obj("active", false)), 409); msg != want || field != "active" {
 		t.Fatalf("deactivate a code an inactive type with permits uses: %q %q", msg, field)
 	}

@@ -52,6 +52,8 @@ type Charge struct {
 	CardBrand *string   `json:"cardBrand"`
 	CardLast4 *string   `json:"cardLast4"`
 	CreatedAt time.Time `json:"createdAt"`
+	// OnAccount marks a counter sale put on the customer's account. Read by ListMine only.
+	OnAccount bool `json:"onAccount"`
 	// Whose charge this is: set on the admin list only, so it can say so.
 	HolderUserID *uuid.UUID `json:"holderUserId"`
 	HolderEmail  string     `json:"holderEmail"`
@@ -98,7 +100,7 @@ func (s *Service) ListMine(ctx context.Context, tid, holder uuid.UUID) ([]Charge
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
-				CreatedAt: r.CreatedAt.Time,
+				CreatedAt: r.CreatedAt.Time, OnAccount: r.OnAccount,
 			})
 		}
 		return nil
@@ -152,37 +154,43 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 	default:
 		return ErrInvalidMethod
 	}
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := lockChargeInvoice(ctx, q, id); e != nil {
-			return e
-		}
-		c, e := q.GetChargeForPayment(ctx, id)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // unknown id: preserve the guarded-update no-op
-		}
-		if e != nil {
-			return e
-		}
-		if c.Status != "owed" {
-			return nil
-		}
-		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
-			TenantID: tid, HolderUserID: c.HolderUserID, AmountCents: c.AmountCents,
-			Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+	err := RetryOnLockOrder(func() error {
+		return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			locked, e := lockChargeInvoice(ctx, q, id)
+			if e != nil {
+				return e
+			}
+			c, e := q.GetChargeForPayment(ctx, id)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return nil // unknown id: preserve the guarded-update no-op
+			}
+			if e != nil {
+				return e
+			}
+			if uuidOr(c.InvoiceID) != locked {
+				return ErrLockOrderChanged
+			}
+			if c.Status != "owed" {
+				return nil
+			}
+			payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
+				TenantID: tid, HolderUserID: c.HolderUserID, AmountCents: c.AmountCents,
+				Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+			})
+			if e != nil {
+				return e
+			}
+			updated, e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
+				ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID), PaymentID: pgUUID(&payID),
+			})
+			if e != nil {
+				return e
+			}
+			if updated != 1 {
+				return errChargeSettlementRace
+			}
+			return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 		})
-		if e != nil {
-			return e
-		}
-		updated, e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
-			ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID), PaymentID: pgUUID(&payID),
-		})
-		if e != nil {
-			return e
-		}
-		if updated != 1 {
-			return errChargeSettlementRace
-		}
-		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 	})
 	if errors.Is(err, errChargeSettlementRace) {
 		return nil
@@ -195,9 +203,11 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 
 // Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
 func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		_, e := VoidChargeTx(ctx, q, id)
-		return e
+	err := RetryOnLockOrder(func() error {
+		return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			_, _, e := VoidChargeTx(ctx, q, id)
+			return e
+		})
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
 		return ErrCheckoutPending
@@ -205,46 +215,85 @@ func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 	return err
 }
 
+// ErrLockOrderChanged: a charge moved onto an invoice (a billing run) between the unlocked
+// read of its invoice and the line lock. The line must be locked AFTER its invoice (every
+// payment path takes invoice, then lines), so the caller rolls the tx back and runs it again
+// (RetryOnLockOrder); the next run locks the new invoice first.
+var ErrLockOrderChanged = errors.New("the charge moved onto an invoice; run again")
+
+// RetryOnLockOrder runs a whole transaction again (up to 3 times) when it ended with
+// ErrLockOrderChanged.
+func RetryOnLockOrder(run func() error) error {
+	var err error
+	for i := 0; i < 3; i++ {
+		if err = run(); !errors.Is(err, ErrLockOrderChanged) {
+			return err
+		}
+	}
+	return err
+}
+
+// VoidedCharge is the locked row a void acted on, for the caller's audit record.
+type VoidedCharge struct {
+	ID           uuid.UUID
+	Kind         string
+	Description  string
+	AmountCents  int
+	HolderUserID uuid.UUID
+	InvoiceID    *uuid.UUID
+	OnAccount    bool
+}
+
 // VoidChargeTx voids one owed charge inside the CALLER'S tenant tx and syncs its invoice. It
-// reports whether it voided the charge (false for an unknown or already-settled charge). The
-// caller maps the charges_no_active_checkout violation (pgerr) to ErrCheckoutPending.
-func VoidChargeTx(ctx context.Context, q *gen.Queries, id uuid.UUID) (bool, error) {
-	if e := lockChargeInvoice(ctx, q, id); e != nil {
-		return false, e
+// locks the charge's invoice, then the charge, and returns the locked row and whether it voided
+// it (false for an unknown or already-settled charge). When the charge moved onto another
+// invoice between the two, it returns ErrLockOrderChanged: run the tx again (RetryOnLockOrder).
+// The caller maps the charges_no_active_checkout violation (pgerr) to ErrCheckoutPending.
+func VoidChargeTx(ctx context.Context, q *gen.Queries, id uuid.UUID) (VoidedCharge, bool, error) {
+	locked, e := lockChargeInvoice(ctx, q, id)
+	if e != nil {
+		return VoidedCharge{}, false, e
 	}
 	c, e := q.GetChargeForPayment(ctx, id)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return false, nil
+		return VoidedCharge{}, false, nil
 	}
 	if e != nil {
-		return false, e
+		return VoidedCharge{}, false, e
 	}
+	if uuidOr(c.InvoiceID) != locked {
+		return VoidedCharge{}, false, ErrLockOrderChanged
+	}
+	row := VoidedCharge{ID: c.ID, Kind: c.Kind, Description: c.Description, AmountCents: int(c.AmountCents),
+		HolderUserID: c.HolderUserID, InvoiceID: uuidPtr(c.InvoiceID), OnAccount: c.OnAccount}
 	if c.Status != "owed" {
-		return false, nil
+		return row, false, nil
 	}
 	if e := q.VoidCharge(ctx, id); e != nil {
-		return false, e
+		return row, false, e
 	}
-	return true, SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
+	return row, true, SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 }
 
 // lockChargeInvoice locks the invoice a charge is on, BEFORE the charge. Every payment path
 // takes invoice then lines (settlement, invoice-level payment); a per-charge path that took
 // the line first could deadlock against them. An unknown charge or one with no invoice locks
-// nothing, and the caller's own read decides what to do.
-func lockChargeInvoice(ctx context.Context, q *gen.Queries, chargeID uuid.UUID) error {
+// nothing, and the caller's own read decides what to do. It returns the invoice it locked
+// (uuid.Nil for none), so the caller can check the locked line is still on it.
+func lockChargeInvoice(ctx context.Context, q *gen.Queries, chargeID uuid.UUID) (uuid.UUID, error) {
 	inv, e := q.GetChargeInvoice(ctx, chargeID)
 	if errors.Is(e, pgx.ErrNoRows) || (e == nil && !inv.Valid) {
-		return nil
+		return uuid.Nil, nil
 	}
 	if e != nil {
-		return e
+		return uuid.Nil, e
 	}
-	_, e = q.GetInvoiceForCheckout(ctx, uuid.UUID(inv.Bytes))
+	id := uuid.UUID(inv.Bytes)
+	_, e = q.GetInvoiceForCheckout(ctx, id)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return nil
+		return uuid.Nil, nil
 	}
-	return e
+	return id, e
 }
 
 // uuidOr unwraps a nullable pg uuid to uuid.Nil when absent.

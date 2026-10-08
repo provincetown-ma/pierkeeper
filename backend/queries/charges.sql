@@ -16,7 +16,7 @@ ORDER BY c.created_at DESC;
 
 -- name: ListChargesByHolder :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
-       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4
+       c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4, c.on_account
 FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 WHERE c.holder_user_id = $1
 ORDER BY c.created_at DESC;
@@ -65,5 +65,5 @@ SELECT invoice_id FROM charges WHERE id = $1;
 -- name: GetChargeForPayment :one
 -- Locked: a part-payment can shrink this line's amount, so the payment must record the amount
 -- the line has when it is marked paid, not an earlier reading.
-SELECT id, holder_user_id, amount_cents, invoice_id, status FROM charges WHERE id = $1
+SELECT id, holder_user_id, amount_cents, invoice_id, status, kind, description, on_account FROM charges WHERE id = $1
 FOR UPDATE;

@@ -3009,9 +3009,10 @@ Cart/instant purchase and reports remain future work.
     application (`submitted`, `under_review`, `awaiting_applicant`, `approved`, `proposed`,
     `waitlisted`, `offered` — a grant charges it): "Used by Kayak Rack (12 active permits,
     3 open applications). Give it another GL code first." (`PermitTypeUsesOfGLCode`;
-    `GLCodeTypeUse`). Or when an ACTIVE product books to it (a counter sale charges it):
-    "Used by Ice. Give it another GL code first." (`ActiveProductsUsingGLCode`; an inactive
-    product does not hold the code). Or when the fee setting uses it while a payer may pay a
+    `GLCodeTypeUse`). Or when an ACTIVE product books to it (a counter sale charges it;
+    `ActiveProductsUsingGLCode`; an inactive product does not hold the code). The message
+    labels each user with its kind: "Used by Ice (product) and Kayak Rack (permit type, 12
+    active permits). Give it another GL code first." (`GLCodeTypeUse.Kind`). Or when the fee setting uses it while a payer may pay a
     fee (pass_through, or absorb with a cap — `payerMayPayFee`, the rule that makes the fee
     GL code required): "Used as the processing-fee GL code. Choose another fee GL code
     first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). A code used
@@ -3978,7 +3979,7 @@ reader, no stock count and no sales tax.
   `idx_charges_unbilled_account` (owed, on account, no invoice). `users` (the membership)
   gains `account_allowed` (default false) and `account_limit_cents` (NULL = no limit). It
   grants `sales.record` to every existing admin. **Down** refuses while a product charge
-  exists. Test: `db/migrate_products_sales_test.go`.
+  exists; otherwise it drops every (unsold) product, the sales rows and the account settings. Test: `db/migrate_products_sales_test.go`.
 - **Products** (admin): `GET/POST /admin/products`, `PUT /admin/products/{id}` (partial;
   omitted fields are kept), `DELETE /admin/products/{id}`. Reads return `Product {id, name,
   unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount}`. Rules:
@@ -4025,9 +4026,22 @@ reader, no stock count and no sales tax.
   A pending online checkout of the customer (the `charges_no_active_checkout` trigger) → 409.
 - **Void an account line:** the existing `POST /admin/charges/{id}/void`. For a product
   line the handler calls `sales.Service.VoidLine` first, which voids it with
-  **`billing.VoidChargeTx`** (the tx form of `billing.Void`) and audits `sale.void_line`. An
-  unbilled line has no invoice to sync; a billed line follows the invoice rules. Any other
-  kind of charge is voided as before.
+  **`billing.VoidChargeTx`** (the tx form of `billing.Void`) and audits `sale.void_line` from
+  the LOCKED row's values. An unbilled line has no invoice to sync; a billed line follows the
+  invoice rules. Any other kind of charge is voided as before.
+- **Lock order: invoice, then line.** `VoidChargeTx` and the per-charge `RecordPayment` read
+  the line's invoice without a lock, lock that invoice, then lock the line. If a billing run
+  put the line on an invoice in between, they return **`billing.ErrLockOrderChanged`** and
+  the caller runs the whole tx again (**`billing.RetryOnLockOrder`**, up to 3 runs), so the
+  new invoice is locked first.
+- **A split product line stays a whole product line.** A part-payment splits an owed line
+  (`InsertPaidPortion` + `ShrinkOwedCharge`). The paid portion copies `product_id`,
+  `quantity`, `unit_price_cents`, `sale_id`, `on_account` and `sold_by_user_id`, so
+  `charges_product_line_check` holds (`ReraiseRefundedPermitFees` copies them too). On a
+  split line, `quantity` and `unit_price_cents` describe the ORIGINAL sale line and
+  `amount_cents` is that portion only; the CHECK does not tie the amount to quantity × unit
+  price. Before this, every part-payment of an invoice with a product line failed (a 500
+  offline; on the card path, after Stripe had taken the money).
 - **Customer accounts** (admin): `GET /admin/users/{id}/account` and `PUT
   /admin/users/{id}/account {allowed, limitCents?}` → `CustomerAccount {allowed,
   limitCents, unbilledCents, unbilledCount, unpaidCents, lines: [AccountLine {id (the charge
@@ -4038,16 +4052,22 @@ reader, no stock count and no sales tax.
 - **Bill the accounts** (admin) — **`POST /admin/sales/bill-accounts?dryRun=`
   `{throughDate?, note?}`** → `BillAccountsResult {invoices, customers, totalCents,
   invoiceIds, dryRun}`. ONE tx: every unbilled owed `on_account` product line with
-  `created_at < throughDate + 1 day`, locked `FOR UPDATE` (a second run at the same time
-  waits, then finds the lines on an invoice), grouped by customer → ONE invoice per customer
-  (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026"). **`throughDate` is a
-  calendar day read in UTC** (default: today in UTC); the web sends the admin's chosen ISO
-  date as it is. After the commit the handler emails each invoice with the note
-  (best-effort). Audit `sale.bill_accounts`. A run that finds nothing returns zeros and
-  writes nothing (no audit row). `dryRun=true` counts and writes nothing, sends nothing.
+  `created_at <` the start of the next day, locked `FOR UPDATE` (a second run at the same
+  time waits, then finds the lines on an invoice), grouped by customer → ONE invoice per
+  customer (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026").
+  **`throughDate` is a calendar day in the `tz` query time zone** (IANA, default UTC, like
+  `GET /admin/accounting/earned`; unknown → 400 field `tz`); default day = today in that
+  zone. The result echoes `throughDate` and `timeZone`. After the commit the handler emails
+  each invoice with the note **in a goroutine** (`context.WithoutCancel`; best-effort,
+  failures logged), so the request returns at once. Audit `sale.bill_accounts`. A run that
+  finds nothing returns zeros and writes nothing (no audit row). `dryRun=true` counts with a
+  read that takes NO lock (`ListUnbilledAccountLinesThroughForRead`), writes nothing and
+  sends nothing.
 - **Resident read** — **`GET /me/account`** → `MyAccount {unbilledCents, unbilledCount,
   lines: [{description, amountCents, createdAt}]}` (no GL code). Billed purchases are on the
-  person's invoices, as any other invoice.
+  person's invoices, as any other invoice. **`GET /charges/mine`'s `balanceCents` leaves out
+  UNBILLED account lines** (`on_account` and no invoice): they are not due until billed.
+  Each such line carries `Charge.onAccount: true` (set only on that read).
 - **GL codes stay out of resident reads:** a product line goes through `chargeToAPI`, which
   omits `glCode` for a resident (see "Finance").
 - **Errors:** `sales.Error {Status, Field, Message}`; the handlers turn it into

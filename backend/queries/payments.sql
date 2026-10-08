@@ -426,10 +426,14 @@ ORDER BY r.created_at, r.id;
 -- ACTIVE permit qualify: "refund and cancel" revokes the permit first, so its lines stay
 -- refunded. The card processing fee is never re-raised; a new payment prices its own.
 -- Returns the invoice ids to re-derive.
+-- Only permit lines qualify (the JOIN), but the product columns are copied too, so a future
+-- widening cannot make a product line that breaks charges_product_line_check.
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
-                     description, amount_cents, gl_code, reraised_from)
+                     description, amount_cents, gl_code, reraised_from,
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
 SELECT c.tenant_id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id,
-       c.description, c.amount_cents, c.gl_code, c.id
+       c.description, c.amount_cents, c.gl_code, c.id,
+       c.product_id, c.quantity, c.unit_price_cents, c.sale_id, c.on_account, c.sold_by_user_id
 FROM charges c
 JOIN permits p ON p.id = c.permit_id
 WHERE c.payment_id = $1 AND c.status = 'refunded' AND c.kind <> 'convenience_fee'
@@ -499,12 +503,18 @@ WHERE id = sqlc.arg(id) AND status = 'owed' AND amount_cents > sqlc.arg(paid_cen
 -- The paid part of a split line: a copy of the owed line for the amount paid, settled by this
 -- payment. Every line stays wholly paid or wholly owed, which the refund and re-owe logic rely on.
 -- reraised_from is copied, so a paid part of a re-owed line still traces to its refund.
+-- A counter-sale line (kind 'product') keeps its product, quantity, unit price, sale, account
+-- flag and seller, so charges_product_line_check holds. On a split product line, quantity and
+-- unit_price_cents describe the ORIGINAL sale line; amount_cents is this portion only (the
+-- CHECK does not tie amount to quantity × unit price).
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, status, method, reference, paid_at,
-                     recorded_by, payment_id, reraised_from)
+                     recorded_by, payment_id, reraised_from,
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
 SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
        src.description, sqlc.arg(paid_cents), src.gl_code, 'paid', sqlc.arg(method), sqlc.arg(reference), now(),
-       sqlc.narg(recorded_by), sqlc.arg(payment_id), src.reraised_from
+       sqlc.narg(recorded_by), sqlc.arg(payment_id), src.reraised_from,
+       src.product_id, src.quantity, src.unit_price_cents, src.sale_id, src.on_account, src.sold_by_user_id
 FROM charges src WHERE src.id = sqlc.arg(id);
 
 -- name: MarkPaymentFeePaid :execrows

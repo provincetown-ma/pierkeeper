@@ -28,21 +28,24 @@ func TestGLCodeInUseMessage(t *testing.T) {
 }
 
 func TestGLCodeNeededMessage(t *testing.T) {
-	kayak := GLCodeTypeUse{Name: "Kayak Rack"}
+	kayak := GLCodeTypeUse{Name: "Kayak Rack", Kind: "permit type"}
+	ice := GLCodeTypeUse{Name: "Ice", Kind: "product"}
 	cases := []struct {
 		types []GLCodeTypeUse
 		fee   bool
 		want  string
 	}{
-		{[]GLCodeTypeUse{kayak}, false, "Used by Kayak Rack. Give it another GL code first."},
-		{[]GLCodeTypeUse{kayak, {Name: "Shed"}}, false, "Used by Kayak Rack and Shed. Give it another GL code first."},
-		{[]GLCodeTypeUse{{Name: "A"}, {Name: "B"}, {Name: "C"}}, false, "Used by A, B and C. Give it another GL code first."},
-		{[]GLCodeTypeUse{{Name: "Kayak Rack", ActivePermits: 12, OpenApplications: 3}}, false,
-			"Used by Kayak Rack (12 active permits, 3 open applications). Give it another GL code first."},
-		{[]GLCodeTypeUse{{Name: "Kayak Rack", ActivePermits: 1}, {Name: "Shed", OpenApplications: 1}}, false,
-			"Used by Kayak Rack (1 active permit) and Shed (1 open application). Give it another GL code first."},
+		{[]GLCodeTypeUse{kayak}, false, "Used by Kayak Rack (permit type). Give it another GL code first."},
+		{[]GLCodeTypeUse{ice}, false, "Used by Ice (product). Give it another GL code first."},
+		{[]GLCodeTypeUse{ice, kayak}, false, "Used by Ice (product) and Kayak Rack (permit type). Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "A", Kind: "permit type"}, {Name: "B", Kind: "permit type"}, {Name: "C", Kind: "product"}}, false,
+			"Used by A (permit type), B (permit type) and C (product). Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "Kayak Rack", Kind: "permit type", ActivePermits: 12, OpenApplications: 3}}, false,
+			"Used by Kayak Rack (permit type, 12 active permits, 3 open applications). Give it another GL code first."},
+		{[]GLCodeTypeUse{{Name: "Kayak Rack", Kind: "permit type", ActivePermits: 1}, {Name: "Shed", Kind: "permit type", OpenApplications: 1}}, false,
+			"Used by Kayak Rack (permit type, 1 active permit) and Shed (permit type, 1 open application). Give it another GL code first."},
 		{nil, true, "Used as the processing-fee GL code. Choose another fee GL code first."},
-		{[]GLCodeTypeUse{kayak}, true, "Used by Kayak Rack. Give it another GL code first. Used as the processing-fee GL code. Choose another fee GL code first."},
+		{[]GLCodeTypeUse{kayak}, true, "Used by Kayak Rack (permit type). Give it another GL code first. Used as the processing-fee GL code. Choose another fee GL code first."},
 	}
 	for _, c := range cases {
 		if got := GLCodeNeededMessage(c.types, c.fee); got != c.want {

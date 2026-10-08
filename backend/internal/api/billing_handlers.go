@@ -23,6 +23,10 @@ func chargeToAPI(c billing.Charge, withGLCode bool) Charge {
 		PaidAt: c.PaidAt, CreatedAt: c.CreatedAt,
 		CardBrand: c.CardBrand, CardLast4: c.CardLast4,
 	}
+	if c.OnAccount {
+		on := true
+		out.OnAccount = &on
+	}
 	if withGLCode {
 		gl := c.GLCode
 		out.GlCode = &gl
@@ -140,7 +144,9 @@ func (s *Server) GetMyCharges(ctx context.Context, _ GetMyChargesRequestObject) 
 	out := make([]Charge, 0, len(rows))
 	balance := 0
 	for _, c := range rows {
-		if c.Status == "owed" {
+		// An unbilled account purchase is not due yet: it is billed later and listed by
+		// GET /me/account, so it is left out of the balance.
+		if c.Status == "owed" && !(c.OnAccount && c.InvoiceID == nil) {
 			balance += c.AmountCents
 		}
 		out = append(out, chargeToAPI(c, false))

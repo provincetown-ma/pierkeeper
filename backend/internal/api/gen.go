@@ -2400,7 +2400,7 @@ type BillAccountsRequest struct {
 	// Note added above each invoice email
 	Note *string `json:"note,omitempty"`
 
-	// ThroughDate bill purchases made on or before this day (UTC); default today
+	// ThroughDate bill purchases made on or before this day, in the tz time zone; default today there
 	ThroughDate *openapi_types.Date `json:"throughDate,omitempty"`
 }
 
@@ -2413,8 +2413,14 @@ type BillAccountsResult struct {
 	InvoiceIds []openapi_types.UUID `json:"invoiceIds"`
 
 	// Invoices invoices created (or that a dry run would create)
-	Invoices   int `json:"invoices"`
-	TotalCents int `json:"totalCents"`
+	Invoices int `json:"invoices"`
+
+	// ThroughDate the day the run billed through
+	ThroughDate openapi_types.Date `json:"throughDate"`
+
+	// TimeZone the time zone of that day (IANA name)
+	TimeZone   string `json:"timeZone"`
+	TotalCents int    `json:"totalCents"`
 }
 
 // Broadcast defines model for Broadcast.
@@ -2538,7 +2544,10 @@ type Charge struct {
 	InvoiceId    *openapi_types.UUID `json:"invoiceId,omitempty"`
 	Kind         ChargeKind          `json:"kind"`
 	Method       *string             `json:"method,omitempty"`
-	PaidAt       *time.Time          `json:"paidAt,omitempty"`
+
+	// OnAccount GET /charges/mine only: a counter sale on the customer's account. An unbilled one (no invoiceId) is not in balanceCents; GET /me/account lists it
+	OnAccount *bool      `json:"onAccount,omitempty"`
+	PaidAt    *time.Time `json:"paidAt,omitempty"`
 
 	// PaymentId associated payment (pending convenience fee or settled line)
 	PaymentId *openapi_types.UUID `json:"paymentId,omitempty"`
@@ -4874,6 +4883,9 @@ type SaveProfileSchemaJSONBody struct {
 // BillAccountsParams defines parameters for BillAccounts.
 type BillAccountsParams struct {
 	DryRun *bool `form:"dryRun,omitempty" json:"dryRun,omitempty"`
+
+	// Tz IANA time zone for the day boundary (default UTC); unknown → 400 field tz
+	Tz *string `form:"tz,omitempty" json:"tz,omitempty"`
 }
 
 // UploadSonarSurveyMultipartBody defines parameters for UploadSonarSurvey.
@@ -8980,6 +8992,19 @@ func (siw *ServerInterfaceWrapper) BillAccounts(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dryRun"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dryRun", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "tz" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tz", r.URL.Query(), &params.Tz, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tz"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tz", Err: err})
 		}
 		return
 	}

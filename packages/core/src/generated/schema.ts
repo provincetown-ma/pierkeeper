@@ -2699,7 +2699,7 @@ export interface paths {
         put?: never;
         /**
          * Bill every customer's unbilled account purchases, one invoice per customer (admin)
-         * @description Bills every unbilled account purchase made before the end of throughDate (a calendar day read in UTC; default today). Each invoice is emailed with the note. A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
+         * @description Bills every unbilled account purchase made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Each invoice is emailed with the note in the background after the response. A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
          */
         post: operations["billAccounts"];
         delete?: never;
@@ -3454,13 +3454,20 @@ export interface components {
         BillAccountsRequest: {
             /**
              * Format: date
-             * @description bill purchases made on or before this day (UTC); default today
+             * @description bill purchases made on or before this day, in the tz time zone; default today there
              */
             throughDate?: string;
             /** @description added above each invoice email */
             note?: string;
         };
         BillAccountsResult: {
+            /**
+             * Format: date
+             * @description the day the run billed through
+             */
+            throughDate: string;
+            /** @description the time zone of that day (IANA name) */
+            timeZone: string;
             /** @description invoices created (or that a dry run would create) */
             invoices: number;
             customers: number;
@@ -4858,6 +4865,8 @@ export interface components {
             holderEmail?: string;
             /** @description the admin list only */
             holderName?: string | null;
+            /** @description GET /charges/mine only: a counter sale on the customer's account. An unbilled one (no invoiceId) is not in balanceCents; GET /me/account lists it */
+            onAccount?: boolean;
         };
         Application: {
             /** Format: uuid */
@@ -13108,6 +13117,8 @@ export interface operations {
         parameters: {
             query?: {
                 dryRun?: boolean;
+                /** @description IANA time zone for the day boundary (default UTC); unknown → 400 field tz */
+                tz?: string;
             };
             header?: never;
             path?: never;

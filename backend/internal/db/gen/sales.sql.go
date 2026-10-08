@@ -444,6 +444,41 @@ func (q *Queries) ListUnbilledAccountLinesThrough(ctx context.Context, before pg
 	return items, nil
 }
 
+const listUnbilledAccountLinesThroughForRead = `-- name: ListUnbilledAccountLinesThroughForRead :many
+SELECT c.id, c.holder_user_id, c.amount_cents
+FROM charges c
+WHERE c.kind = 'product' AND c.on_account AND c.status = 'owed' AND c.invoice_id IS NULL
+  AND c.created_at < $1
+ORDER BY c.holder_user_id, c.created_at, c.id
+`
+
+type ListUnbilledAccountLinesThroughForReadRow struct {
+	ID           uuid.UUID `json:"id"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+	AmountCents  int32     `json:"amount_cents"`
+}
+
+// The dry run of a billing run: the same lines, read without a lock.
+func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, before pgtype.Timestamptz) ([]ListUnbilledAccountLinesThroughForReadRow, error) {
+	rows, err := q.db.Query(ctx, listUnbilledAccountLinesThroughForRead, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnbilledAccountLinesThroughForReadRow
+	for rows.Next() {
+		var i ListUnbilledAccountLinesThroughForReadRow
+		if err := rows.Scan(&i.ID, &i.HolderUserID, &i.AmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMemberAccount = `-- name: LockMemberAccount :one
 SELECT u.id, u.email, u.role, u.status, u.account_allowed, u.account_limit_cents,
        COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name

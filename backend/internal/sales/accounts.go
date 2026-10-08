@@ -133,13 +133,33 @@ type BillResult struct {
 }
 
 // BillAccounts creates ONE invoice per customer for every unbilled account purchase made
-// before the end of throughDate. throughDate is a calendar date, read as a UTC day: lines
-// with created_at < throughDate + 1 day (00:00 UTC) are billed. A second run finds nothing
-// new. dryRun counts without writing. The caller emails each invoice after the commit.
-func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, throughDate time.Time, dryRun bool) (BillResult, error) {
-	day := time.Date(throughDate.Year(), throughDate.Month(), throughDate.Day(), 0, 0, 0, 0, time.UTC)
+// before the end of throughDay. throughDay is a calendar day in loc (its year, month and day
+// are read; nil loc = UTC): lines with created_at < the next day's 00:00 in loc are billed. A
+// second run finds nothing new. dryRun counts with a read that takes no lock and writes
+// nothing. The caller emails each invoice after the commit.
+func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, throughDay time.Time, loc *time.Location, dryRun bool) (BillResult, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	day := time.Date(throughDay.Year(), throughDay.Month(), throughDay.Day(), 0, 0, 0, 0, loc)
 	before := day.AddDate(0, 0, 1)
 	res := BillResult{InvoiceIDs: []uuid.UUID{}}
+	if dryRun {
+		err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			rows, e := q.ListUnbilledAccountLinesThroughForRead(ctx, pgTime(before))
+			if e != nil {
+				return e
+			}
+			seen := map[uuid.UUID]bool{}
+			for _, r := range rows {
+				seen[r.HolderUserID] = true
+				res.TotalCents += int(r.AmountCents)
+			}
+			res.Customers, res.Invoices = len(seen), len(seen)
+			return nil
+		})
+		return res, err
+	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		rows, e := q.ListUnbilledAccountLinesThrough(ctx, pgTime(before))
 		if e != nil {
@@ -155,7 +175,7 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			res.TotalCents += int(r.AmountCents)
 		}
 		res.Customers, res.Invoices = len(order), len(order)
-		if dryRun || len(order) == 0 {
+		if len(order) == 0 {
 			return nil
 		}
 		memo := "Account purchases through " + day.Format("Jan 2, 2006")
@@ -167,7 +187,7 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			res.InvoiceIDs = append(res.InvoiceIDs, id)
 		}
 		return audit(ctx, q, tid, actor, "sale.bill_accounts", nil, map[string]any{
-			"throughDate": day.Format("2006-01-02"), "invoices": res.Invoices, "customers": res.Customers,
+			"throughDate": day.Format("2006-01-02"), "timeZone": loc.String(), "invoices": res.Invoices, "customers": res.Customers,
 			"totalCents": res.TotalCents, "invoiceIds": res.InvoiceIDs,
 		})
 	})

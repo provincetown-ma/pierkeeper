@@ -91,7 +91,7 @@ func TestSalesE2E(t *testing.T) {
 	}
 
 	// --- 2. The GL code of an active product cannot be deactivated; its usage counts it. ---
-	wantErr(admin.put("/api/v1/admin/gl-codes/"+iceGL, obj("active", false)), 409, "active", "Used by Ice. Give it another GL code first.")
+	wantErr(admin.put("/api/v1/admin/gl-codes/"+iceGL, obj("active", false)), 409, "active", "Used by Ice (product). Give it another GL code first.")
 	var codes []struct {
 		Code         string `json:"code"`
 		ProductCount int    `json:"productCount"`
@@ -247,6 +247,17 @@ func TestSalesE2E(t *testing.T) {
 	if b := raw(bob, "/api/v1/charges/mine"); strings.Contains(b, "glCode") || strings.Contains(b, "4500") {
 		t.Fatalf("/charges/mine carries a GL code: %s", b)
 	}
+	// An unbilled account purchase is not in the balance: it is not due until it is billed.
+	var janeCharges struct {
+		Charges []struct {
+			OnAccount *bool `json:"onAccount"`
+		} `json:"charges"`
+		BalanceCents int `json:"balanceCents"`
+	}
+	decode(t, jane.get("/api/v1/charges/mine"), &janeCharges)
+	if janeCharges.BalanceCents != 0 || len(janeCharges.Charges) != 1 || janeCharges.Charges[0].OnAccount == nil || !*janeCharges.Charges[0].OnAccount {
+		t.Fatalf("/charges/mine with an unbilled account line: %+v", janeCharges)
+	}
 	if b := raw(bob, "/api/v1/invoices/"+*s3.InvoiceID); strings.Contains(b, "glCode") {
 		t.Fatalf("the resident invoice carries a GL code: %s", b)
 	}
@@ -278,14 +289,24 @@ func TestSalesE2E(t *testing.T) {
 		t.Fatalf("bob has no limit: %+v", s1)
 	}
 	type billResult struct {
-		Invoices   int      `json:"invoices"`
-		Customers  int      `json:"customers"`
-		TotalCents int      `json:"totalCents"`
-		InvoiceIDs []string `json:"invoiceIds"`
-		DryRun     bool     `json:"dryRun"`
+		Invoices    int      `json:"invoices"`
+		Customers   int      `json:"customers"`
+		TotalCents  int      `json:"totalCents"`
+		InvoiceIDs  []string `json:"invoiceIds"`
+		DryRun      bool     `json:"dryRun"`
+		ThroughDate string   `json:"throughDate"`
+		TimeZone    string   `json:"timeZone"`
+	}
+	if r := admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true&tz=Mars/Olympus", obj()); r.StatusCode != 400 {
+		t.Fatalf("unknown tz: want 400, got %d", r.StatusCode)
+	} else {
+		wantErr(r, 400, "tz", "time zone")
 	}
 	var dry billResult
-	decode(t, admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true", obj()), &dry)
+	decode(t, admin.post("/api/v1/admin/sales/bill-accounts?dryRun=true&tz=America/New_York", obj()), &dry)
+	if dry.TimeZone != "America/New_York" || dry.ThroughDate != time.Now().In(nyc(t)).Format("2006-01-02") {
+		t.Fatalf("dry run time zone: %+v", dry)
+	}
 	if !dry.DryRun || dry.Invoices != 2 || dry.Customers != 2 || dry.TotalCents != 3500 || len(dry.InvoiceIDs) != 0 {
 		t.Fatalf("dry run: %+v", dry)
 	}
@@ -301,6 +322,11 @@ func TestSalesE2E(t *testing.T) {
 	decode(t, admin.post("/api/v1/admin/sales/bill-accounts", obj("note", "Your October purchases")), &bill)
 	if bill.DryRun || bill.Invoices != 2 || bill.Customers != 2 || bill.TotalCents != 3500 || len(bill.InvoiceIDs) != 2 {
 		t.Fatalf("bill accounts: %+v", bill)
+	}
+	// The emails go out in the background after the response.
+	deadline := time.Now().Add(10 * time.Second)
+	for len(e.mail.to("jane@x.test")) < janeMails+1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
 	}
 	if m := e.mail.to("jane@x.test"); len(m) != janeMails+1 || !strings.Contains(m[len(m)-1].TextBody, "Your October purchases") {
 		t.Fatalf("the account invoice is emailed with the note")
@@ -336,6 +362,12 @@ func TestSalesE2E(t *testing.T) {
 		t.Fatalf("/me/account after billing: %s", mine)
 	}
 
+	// After billing, the billed (open) invoice is in the balance.
+	decode(t, jane.get("/api/v1/charges/mine"), &janeCharges)
+	if janeCharges.BalanceCents != 1500 {
+		t.Fatalf("/charges/mine after billing: %+v", janeCharges)
+	}
+
 	// --- 10. Delete: an unsold product goes; a sold one stays (409). ---
 	wantErr(admin.del("/api/v1/admin/products/"+ice.ID), 409, "", "Ice has been sold")
 	if r := admin.del("/api/v1/admin/products/" + bait.ID); r.StatusCode != 204 {
@@ -349,4 +381,13 @@ func TestSalesE2E(t *testing.T) {
 	if audits("product.delete") != 1 || audits("sale.record") != 6 {
 		t.Fatalf("audits: delete %d record %d", audits("product.delete"), audits("sale.record"))
 	}
+}
+
+func nyc(t *testing.T) *time.Location {
+	t.Helper()
+	l, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
