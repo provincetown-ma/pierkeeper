@@ -462,79 +462,91 @@ func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
 // amountCents 0 pays the whole balance. A smaller amount pays part of it (AllocatePaymentTx):
 // the payment records that amount and applied_cents, and the balance stays open for the rest.
 func (s *Service) RecordInvoicePayment(ctx context.Context, tid, id uuid.UUID, method, reference string, adminID uuid.UUID, amountCents int) error {
-	switch method {
-	case "cash", "check", "other":
-	default:
-		return ErrInvalidMethod
-	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		// Lock the invoice FIRST. A part-payment changes a line's AMOUNT without changing
-		// the number of owed lines, so reading the lines unlocked let a full payment record
-		// more money than the lines it settled. Card settlement takes the same lock.
-		inv, e := q.GetInvoiceForCheckout(ctx, id)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return ErrInvoiceNotFound
-		}
-		if e != nil {
-			return e
-		}
-		lines, e := q.ListChargesForInvoice(ctx, pgUUID(&id))
-		if e != nil {
-			return e
-		}
-		owed, owedLines := 0, 0
-		for _, l := range lines {
-			if l.Status == "owed" {
-				owed += int(l.AmountCents)
-				owedLines++
-			}
-		}
-		if owed == 0 {
-			return ErrNoOwedLines
-		}
-		if amountCents > 0 && amountCents != owed {
-			// A part-payment. Plan first, so a refused amount writes nothing.
-			if _, e := PlanAllocation(ownedLines(lines), amountCents); e != nil {
-				return e
-			}
-			payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
-				TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(amountCents),
-				Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
-			})
-			if e != nil {
-				return e
-			}
-			if e := q.SetPaymentAppliedCents(ctx, gen.SetPaymentAppliedCentsParams{ID: payID, AppliedCents: int32Ptr(amountCents)}); e != nil {
-				return e
-			}
-			if e := AllocatePaymentTx(ctx, q, id, payID, amountCents, method, reference, &adminID); e != nil {
-				return e
-			}
-			return SyncInvoiceStatusTx(ctx, q, id)
-		}
-		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
-			TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(owed),
-			Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
-		})
-		if e != nil {
-			return e
-		}
-		updated, e := q.MarkInvoiceChargesPaid(ctx, gen.MarkInvoiceChargesPaidParams{
-			InvoiceID: pgUUID(&id), Method: method, Reference: reference,
-			PaymentID: pgUUID(&payID), RecordedBy: pgUUID(&adminID),
-		})
-		if e != nil {
-			return e
-		}
-		if updated != int64(owedLines) {
-			return ErrNoOwedLines
-		}
-		return SyncInvoiceStatusTx(ctx, q, id)
+		return RecordInvoicePaymentTx(ctx, q, tid, id, method, reference, adminID, amountCents)
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
 		return ErrCheckoutPending
 	}
 	return err
+}
+
+// RecordInvoicePaymentTx is RecordInvoicePayment inside the CALLER'S tenant tx, so a flow
+// that creates an invoice and takes payment at once (a counter sale paid in cash) does both
+// or neither.
+func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UUID, method, reference string, adminID uuid.UUID, amountCents int) error {
+	switch method {
+	case "cash", "check", "other":
+	default:
+		return ErrInvalidMethod
+	}
+	// A platform super-admin with no membership here records with no recorder.
+	var recorder *uuid.UUID
+	if adminID != uuid.Nil {
+		recorder = &adminID
+	}
+	// Lock the invoice FIRST. A part-payment changes a line's AMOUNT without changing
+	// the number of owed lines, so reading the lines unlocked let a full payment record
+	// more money than the lines it settled. Card settlement takes the same lock.
+	inv, e := q.GetInvoiceForCheckout(ctx, id)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return ErrInvoiceNotFound
+	}
+	if e != nil {
+		return e
+	}
+	lines, e := q.ListChargesForInvoice(ctx, pgUUID(&id))
+	if e != nil {
+		return e
+	}
+	owed, owedLines := 0, 0
+	for _, l := range lines {
+		if l.Status == "owed" {
+			owed += int(l.AmountCents)
+			owedLines++
+		}
+	}
+	if owed == 0 {
+		return ErrNoOwedLines
+	}
+	if amountCents > 0 && amountCents != owed {
+		// A part-payment. Plan first, so a refused amount writes nothing.
+		if _, e := PlanAllocation(ownedLines(lines), amountCents); e != nil {
+			return e
+		}
+		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
+			TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(amountCents),
+			Method: method, Reference: reference, RecordedBy: pgUUID(recorder),
+		})
+		if e != nil {
+			return e
+		}
+		if e := q.SetPaymentAppliedCents(ctx, gen.SetPaymentAppliedCentsParams{ID: payID, AppliedCents: int32Ptr(amountCents)}); e != nil {
+			return e
+		}
+		if e := AllocatePaymentTx(ctx, q, id, payID, amountCents, method, reference, recorder); e != nil {
+			return e
+		}
+		return SyncInvoiceStatusTx(ctx, q, id)
+	}
+	payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
+		TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(owed),
+		Method: method, Reference: reference, RecordedBy: pgUUID(recorder),
+	})
+	if e != nil {
+		return e
+	}
+	updated, e := q.MarkInvoiceChargesPaid(ctx, gen.MarkInvoiceChargesPaidParams{
+		InvoiceID: pgUUID(&id), Method: method, Reference: reference,
+		PaymentID: pgUUID(&payID), RecordedBy: pgUUID(recorder),
+	})
+	if e != nil {
+		return e
+	}
+	if updated != int64(owedLines) {
+		return ErrNoOwedLines
+	}
+	return SyncInvoiceStatusTx(ctx, q, id)
 }
 
 // ownedLines lists an invoice's owed lines, excluding a card processing fee, for the planner.

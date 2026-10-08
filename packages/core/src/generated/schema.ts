@@ -2632,6 +2632,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The counter-sale catalog, in display order (admin) */
+        get: operations["listProducts"];
+        put?: never;
+        /** Add a product (admin). An active product needs a usable GL code. */
+        post: operations["createProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a product; omitted fields are kept (admin) */
+        put: operations["updateProduct"];
+        post?: never;
+        /** Delete a product that was never sold (admin); a sold product is made inactive instead */
+        delete: operations["deleteProduct"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a counter sale for a customer (permission sales.record)
+         * @description One transaction. "account" puts the lines on the customer's account (the customer must be allowed to buy on account, and stay within the limit); "paid" creates an invoice and records the cash or check payment; "pay_on_phone" creates an open invoice and emails it, so the customer pays online on their phone.
+         */
+        post: operations["recordSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/sales/bill-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bill every customer's unbilled account purchases, one invoice per customer (admin)
+         * @description Bills every unbilled account purchase made before the end of throughDate (a calendar day read in UTC; default today). Each invoice is emailed with the note. A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
+         */
+        post: operations["billAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A customer's account - allowed, limit, unbilled and unpaid purchases (admin) */
+        get: operations["getCustomerAccount"];
+        /** Allow or stop buying on account, and set the limit (admin) */
+        put: operations["setCustomerAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My unbilled account purchases at this municipality */
+        get: operations["getMyAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3211,6 +3322,164 @@ export interface components {
             effectiveDate?: string | null;
             expiryDate?: string | null;
         };
+        Product: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description what one is, e.g. "bag"; default "each" */
+            unit: string;
+            /** @description the price of one unit */
+            priceCents: number;
+            /** Format: uuid */
+            glCodeId: string;
+            /** @description the GL code text (admin only) */
+            glCode: string;
+            /** @description the GL code is active and real; an active product needs one */
+            glCodeUsable: boolean;
+            /** @description on sale */
+            active: boolean;
+            position: number;
+            /** @description lines that sold it; a sold product cannot be deleted */
+            saleCount: number;
+        };
+        ProductInput: {
+            name: string;
+            unit?: string;
+            priceCents: number;
+            /** Format: uuid */
+            glCodeId: string;
+            /** @description default true */
+            active?: boolean;
+            position?: number;
+        };
+        ProductUpdate: {
+            name?: string;
+            unit?: string;
+            priceCents?: number;
+            /** Format: uuid */
+            glCodeId?: string;
+            active?: boolean;
+            position?: number;
+        };
+        SaleLineInput: {
+            /** Format: uuid */
+            productId: string;
+            quantity: number;
+        };
+        SaleRequest: {
+            /** Format: uuid */
+            customerUserId: string;
+            lines: components["schemas"]["SaleLineInput"][];
+            /** @enum {string} */
+            settlement: "account" | "paid" | "pay_on_phone";
+            /**
+             * @description required when settlement is paid
+             * @enum {string}
+             */
+            method?: "cash" | "check";
+            /** @description a check number, for example (paid only) */
+            reference?: string;
+            /** @description added above the invoice email (pay_on_phone) */
+            note?: string;
+        };
+        SoldLine: {
+            /** Format: uuid */
+            chargeId: string;
+            /** Format: uuid */
+            productId: string;
+            /** @example Ice × 2 (bag @ $5.00) */
+            description: string;
+            quantity: number;
+            amountCents: number;
+        };
+        SaleResult: {
+            /** Format: uuid */
+            saleId: string;
+            totalCents: number;
+            /** @enum {string} */
+            settlement: "account" | "paid" | "pay_on_phone";
+            /** @enum {string} */
+            method?: "cash" | "check";
+            /**
+             * Format: uuid
+             * @description paid and pay_on_phone
+             */
+            invoiceId?: string;
+            /**
+             * @description paid only: the cash or check payment was recorded
+             * @enum {string}
+             */
+            payment?: "recorded" | "failed";
+            message?: string;
+            /** Format: uuid */
+            customerUserId: string;
+            customerName: string;
+            /** @description account only: the customer's unpaid account total after this sale */
+            accountUnpaidCents?: number;
+            lines: components["schemas"]["SoldLine"][];
+        };
+        AccountLine: {
+            /**
+             * Format: uuid
+             * @description the charge id (void it with POST /admin/charges/{id}/void)
+             */
+            id: string;
+            description: string;
+            amountCents: number;
+            quantity?: number;
+            unitPriceCents?: number;
+            /** Format: uuid */
+            productId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CustomerAccount: {
+            /** @description the customer may buy on account */
+            allowed: boolean;
+            /** @description the most unpaid account purchases may reach; null = no limit */
+            limitCents: number | null;
+            /** @description account purchases not on an invoice yet */
+            unbilledCents: number;
+            unbilledCount: number;
+            /** @description every owed account purchase, billed or not (the limit counts this) */
+            unpaidCents: number;
+            /** @description the unbilled purchases */
+            lines: components["schemas"]["AccountLine"][];
+        };
+        CustomerAccountInput: {
+            allowed: boolean;
+            /** @description absent or null = no limit */
+            limitCents?: number | null;
+        };
+        BillAccountsRequest: {
+            /**
+             * Format: date
+             * @description bill purchases made on or before this day (UTC); default today
+             */
+            throughDate?: string;
+            /** @description added above each invoice email */
+            note?: string;
+        };
+        BillAccountsResult: {
+            /** @description invoices created (or that a dry run would create) */
+            invoices: number;
+            customers: number;
+            totalCents: number;
+            /** @description empty on a dry run */
+            invoiceIds: string[];
+            dryRun: boolean;
+        };
+        MyAccountLine: {
+            description: string;
+            amountCents: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        MyAccount: {
+            unbilledCents: number;
+            unbilledCount: number;
+            lines: components["schemas"]["MyAccountLine"][];
+        };
         GLCode: {
             /** Format: uuid */
             id: string;
@@ -3223,6 +3492,8 @@ export interface components {
             usedByFee: boolean;
             /** @description past charges billed under this code (matched by the code text they keep) */
             chargeCount: number;
+            /** @description the counter-sale products that book to this code */
+            productCount: number;
         };
         GLCodeInput: {
             code: string;
@@ -4550,7 +4821,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "permit_fee" | "waitlist_fee" | "convenience_fee" | "manual";
+            kind: "permit_fee" | "waitlist_fee" | "convenience_fee" | "manual" | "product";
             description: string;
             amountCents: number;
             /** @description the accounting code; admin reads only. GL codes are internal, so a resident's read omits it */
@@ -12561,6 +12832,459 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            /** @description the product */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the name is used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductUpdate"];
+            };
+        };
+        responses: {
+            /** @description the product */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the name is used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description it has been sold */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaleRequest"];
+            };
+        };
+        responses: {
+            /** @description the sale */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaleResult"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not allowed on account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    billAccounts: {
+        parameters: {
+            query?: {
+                dryRun?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BillAccountsRequest"];
+            };
+        };
+        responses: {
+            /** @description the run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillAccountsResult"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description an online payment in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCustomerAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerAccount"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setCustomerAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerAccountInput"];
+            };
+        };
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerAccount"];
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyAccount"];
+                };
+            };
+            /** @description unauth */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

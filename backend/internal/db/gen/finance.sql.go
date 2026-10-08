@@ -12,6 +12,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeProductsUsingGLCode = `-- name: ActiveProductsUsingGLCode :many
+SELECT name FROM products WHERE gl_code_id = $1 AND active ORDER BY lower(name)
+`
+
+// The active products that book to a registry entry: a sale charges this code, so the entry
+// cannot be deactivated while one of them is on sale.
+func (q *Queries) ActiveProductsUsingGLCode(ctx context.Context, glCodeID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, activeProductsUsingGLCode, glCodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteGLCode = `-- name: DeleteGLCode :execrows
 DELETE FROM gl_codes WHERE id = $1
 `
@@ -28,6 +54,7 @@ const gLCodeUsage = `-- name: GLCodeUsage :one
 SELECT
   (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = $1::uuid)::int AS permit_types,
   (SELECT count(*) FROM finance_settings f WHERE f.convenience_fee_gl_code_id = $1::uuid)::int AS fee_settings,
+  (SELECT count(*) FROM products pr WHERE pr.gl_code_id = $1::uuid)::int AS products,
   (SELECT count(*) FROM charges c WHERE c.gl_code = $2::text)::int AS charges
 `
 
@@ -39,6 +66,7 @@ type GLCodeUsageParams struct {
 type GLCodeUsageRow struct {
 	PermitTypes int32 `json:"permit_types"`
 	FeeSettings int32 `json:"fee_settings"`
+	Products    int32 `json:"products"`
 	Charges     int32 `json:"charges"`
 }
 
@@ -47,7 +75,12 @@ type GLCodeUsageRow struct {
 func (q *Queries) GLCodeUsage(ctx context.Context, arg GLCodeUsageParams) (GLCodeUsageRow, error) {
 	row := q.db.QueryRow(ctx, gLCodeUsage, arg.ID, arg.Code)
 	var i GLCodeUsageRow
-	err := row.Scan(&i.PermitTypes, &i.FeeSettings, &i.Charges)
+	err := row.Scan(
+		&i.PermitTypes,
+		&i.FeeSettings,
+		&i.Products,
+		&i.Charges,
+	)
 	return i, err
 }
 

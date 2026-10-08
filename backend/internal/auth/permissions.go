@@ -13,6 +13,9 @@ import (
 // PermissionSendMessages lets an admin send a message to customers (email, in-app, text).
 const PermissionSendMessages = "messages.send"
 
+// PermissionRecordSales lets an admin record counter sales (products sold at the counter).
+const PermissionRecordSales = "sales.record"
+
 // Permission describes one permission for the admin who grants it.
 type Permission struct {
 	Key         string
@@ -26,6 +29,11 @@ var Permissions = []Permission{
 		Key:         PermissionSendMessages,
 		Label:       "Send messages to customers",
 		Description: "Email, notify in the app, or text any group of customers, such as every mooring holder before a storm.",
+	},
+	{
+		Key:         PermissionRecordSales,
+		Label:       "Record counter sales",
+		Description: "Sell products at the counter (ice, bait, a pump-out) and take payment or put the sale on the customer's account.",
 	},
 }
 

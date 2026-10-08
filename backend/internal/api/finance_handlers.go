@@ -17,7 +17,7 @@ import (
 
 func glToAPI(g finance.GLCode) GLCode {
 	return GLCode{Id: g.ID, Code: g.Code, Description: g.Description, Active: g.Active,
-		PermitTypeCount: g.PermitTypeCount, UsedByFee: g.UsedByFee, ChargeCount: g.ChargeCount}
+		PermitTypeCount: g.PermitTypeCount, UsedByFee: g.UsedByFee, ChargeCount: g.ChargeCount, ProductCount: g.ProductCount}
 }
 
 // ListGLCodes returns the municipality's GL-code registry (admin).

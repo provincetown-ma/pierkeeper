@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
@@ -42,6 +43,7 @@ type Server struct {
 	documents *documents.Service
 	finance   *finance.Service
 	inventory *inventory.Service
+	sales     *sales.Service
 	messaging *messaging.Service // set by SetMessaging; nil = messages to customers are off
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
@@ -65,7 +67,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

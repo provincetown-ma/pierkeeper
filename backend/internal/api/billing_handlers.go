@@ -106,6 +106,17 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 	if !ok {
 		return nil, errNoTenant
 	}
+	// A counter-sale line is voided by the sales service, which writes sale.void_line.
+	if handled, err := s.voidProductLine(ctx, tid, req.Id); handled {
+		if errors.Is(err, billing.ErrCheckoutPending) {
+			return VoidCharge409Response{}, nil
+		} else if err != nil {
+			return nil, err
+		}
+		return VoidCharge204Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
 	if err := s.billing.Void(ctx, tid, req.Id); errors.Is(err, billing.ErrCheckoutPending) {
 		return VoidCharge409Response{}, nil
 	} else if err != nil {

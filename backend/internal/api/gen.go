@@ -396,22 +396,25 @@ func (e BuiltInVesselFieldType) Valid() bool {
 
 // Defines values for ChargeKind.
 const (
-	ConvenienceFee ChargeKind = "convenience_fee"
-	Manual         ChargeKind = "manual"
-	PermitFee      ChargeKind = "permit_fee"
-	WaitlistFee    ChargeKind = "waitlist_fee"
+	ChargeKindConvenienceFee ChargeKind = "convenience_fee"
+	ChargeKindManual         ChargeKind = "manual"
+	ChargeKindPermitFee      ChargeKind = "permit_fee"
+	ChargeKindProduct        ChargeKind = "product"
+	ChargeKindWaitlistFee    ChargeKind = "waitlist_fee"
 )
 
 // Valid indicates whether the value is a known member of the ChargeKind enum.
 func (e ChargeKind) Valid() bool {
 	switch e {
-	case ConvenienceFee:
+	case ChargeKindConvenienceFee:
 		return true
-	case Manual:
+	case ChargeKindManual:
 		return true
-	case PermitFee:
+	case ChargeKindPermitFee:
 		return true
-	case WaitlistFee:
+	case ChargeKindProduct:
+		return true
+	case ChargeKindWaitlistFee:
 		return true
 	default:
 		return false
@@ -1528,6 +1531,102 @@ func (e QueueApplicationPaymentState) Valid() bool {
 	}
 }
 
+// Defines values for SaleRequestMethod.
+const (
+	SaleRequestMethodCash  SaleRequestMethod = "cash"
+	SaleRequestMethodCheck SaleRequestMethod = "check"
+)
+
+// Valid indicates whether the value is a known member of the SaleRequestMethod enum.
+func (e SaleRequestMethod) Valid() bool {
+	switch e {
+	case SaleRequestMethodCash:
+		return true
+	case SaleRequestMethodCheck:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaleRequestSettlement.
+const (
+	SaleRequestSettlementAccount    SaleRequestSettlement = "account"
+	SaleRequestSettlementPaid       SaleRequestSettlement = "paid"
+	SaleRequestSettlementPayOnPhone SaleRequestSettlement = "pay_on_phone"
+)
+
+// Valid indicates whether the value is a known member of the SaleRequestSettlement enum.
+func (e SaleRequestSettlement) Valid() bool {
+	switch e {
+	case SaleRequestSettlementAccount:
+		return true
+	case SaleRequestSettlementPaid:
+		return true
+	case SaleRequestSettlementPayOnPhone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaleResultMethod.
+const (
+	SaleResultMethodCash  SaleResultMethod = "cash"
+	SaleResultMethodCheck SaleResultMethod = "check"
+)
+
+// Valid indicates whether the value is a known member of the SaleResultMethod enum.
+func (e SaleResultMethod) Valid() bool {
+	switch e {
+	case SaleResultMethodCash:
+		return true
+	case SaleResultMethodCheck:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaleResultPayment.
+const (
+	Failed   SaleResultPayment = "failed"
+	Recorded SaleResultPayment = "recorded"
+)
+
+// Valid indicates whether the value is a known member of the SaleResultPayment enum.
+func (e SaleResultPayment) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Recorded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SaleResultSettlement.
+const (
+	SaleResultSettlementAccount    SaleResultSettlement = "account"
+	SaleResultSettlementPaid       SaleResultSettlement = "paid"
+	SaleResultSettlementPayOnPhone SaleResultSettlement = "pay_on_phone"
+)
+
+// Valid indicates whether the value is a known member of the SaleResultSettlement enum.
+func (e SaleResultSettlement) Valid() bool {
+	switch e {
+	case SaleResultSettlementAccount:
+		return true
+	case SaleResultSettlementPaid:
+		return true
+	case SaleResultSettlementPayOnPhone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SettingsInputDepthUnit.
 const (
 	SettingsInputDepthUnitFt SettingsInputDepthUnit = "ft"
@@ -1850,6 +1949,19 @@ func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// AccountLine defines model for AccountLine.
+type AccountLine struct {
+	AmountCents int       `json:"amountCents"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Description string    `json:"description"`
+
+	// Id the charge id (void it with POST /admin/charges/{id}/void)
+	Id             openapi_types.UUID  `json:"id"`
+	ProductId      *openapi_types.UUID `json:"productId,omitempty"`
+	Quantity       *int                `json:"quantity,omitempty"`
+	UnitPriceCents *int                `json:"unitPriceCents,omitempty"`
 }
 
 // ActionItem One thing to act on. Derived from the data that records it, so it clears when the person acts.
@@ -2283,6 +2395,28 @@ type AvailableInventoryTree struct {
 	TraitDefs []InventoryTraitDef `json:"traitDefs"`
 }
 
+// BillAccountsRequest defines model for BillAccountsRequest.
+type BillAccountsRequest struct {
+	// Note added above each invoice email
+	Note *string `json:"note,omitempty"`
+
+	// ThroughDate bill purchases made on or before this day (UTC); default today
+	ThroughDate *openapi_types.Date `json:"throughDate,omitempty"`
+}
+
+// BillAccountsResult defines model for BillAccountsResult.
+type BillAccountsResult struct {
+	Customers int  `json:"customers"`
+	DryRun    bool `json:"dryRun"`
+
+	// InvoiceIds empty on a dry run
+	InvoiceIds []openapi_types.UUID `json:"invoiceIds"`
+
+	// Invoices invoices created (or that a dry run would create)
+	Invoices   int `json:"invoices"`
+	TotalCents int `json:"totalCents"`
+}
+
 // Broadcast defines model for Broadcast.
 type Broadcast struct {
 	AudienceSummary string             `json:"audienceSummary"`
@@ -2497,6 +2631,33 @@ type CsrfToken struct {
 	Token string `json:"token"`
 }
 
+// CustomerAccount defines model for CustomerAccount.
+type CustomerAccount struct {
+	// Allowed the customer may buy on account
+	Allowed bool `json:"allowed"`
+
+	// LimitCents the most unpaid account purchases may reach; null = no limit
+	LimitCents *int `json:"limitCents"`
+
+	// Lines the unbilled purchases
+	Lines []AccountLine `json:"lines"`
+
+	// UnbilledCents account purchases not on an invoice yet
+	UnbilledCents int `json:"unbilledCents"`
+	UnbilledCount int `json:"unbilledCount"`
+
+	// UnpaidCents every owed account purchase, billed or not (the limit counts this)
+	UnpaidCents int `json:"unpaidCents"`
+}
+
+// CustomerAccountInput defines model for CustomerAccountInput.
+type CustomerAccountInput struct {
+	Allowed bool `json:"allowed"`
+
+	// LimitCents absent or null = no limit
+	LimitCents *int `json:"limitCents,omitempty"`
+}
+
 // DeclineOfferRequest defines model for DeclineOfferRequest.
 type DeclineOfferRequest struct {
 	// Stay true → keep the place on the waitlist (position preserved); false → leave (withdrawn)
@@ -2709,6 +2870,9 @@ type GLCode struct {
 
 	// PermitTypeCount the permit types that book to this code
 	PermitTypeCount int `json:"permitTypeCount"`
+
+	// ProductCount the counter-sale products that book to this code
+	ProductCount int `json:"productCount"`
 
 	// UsedByFee the processing-fee setting books to this code
 	UsedByFee bool `json:"usedByFee"`
@@ -3501,6 +3665,20 @@ type MunicipalityDetail struct {
 	Slug         string             `json:"slug"`
 }
 
+// MyAccount defines model for MyAccount.
+type MyAccount struct {
+	Lines         []MyAccountLine `json:"lines"`
+	UnbilledCents int             `json:"unbilledCents"`
+	UnbilledCount int             `json:"unbilledCount"`
+}
+
+// MyAccountLine defines model for MyAccountLine.
+type MyAccountLine struct {
+	AmountCents int       `json:"amountCents"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Description string    `json:"description"`
+}
+
 // MyProfile defines model for MyProfile.
 type MyProfile struct {
 	Fields []ProfileField         `json:"fields"`
@@ -3988,6 +4166,52 @@ type PickerUser struct {
 	Id          openapi_types.UUID `json:"id"`
 }
 
+// Product defines model for Product.
+type Product struct {
+	// Active on sale
+	Active bool `json:"active"`
+
+	// GlCode the GL code text (admin only)
+	GlCode   string             `json:"glCode"`
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+
+	// GlCodeUsable the GL code is active and real; an active product needs one
+	GlCodeUsable bool               `json:"glCodeUsable"`
+	Id           openapi_types.UUID `json:"id"`
+	Name         string             `json:"name"`
+	Position     int                `json:"position"`
+
+	// PriceCents the price of one unit
+	PriceCents int `json:"priceCents"`
+
+	// SaleCount lines that sold it; a sold product cannot be deleted
+	SaleCount int `json:"saleCount"`
+
+	// Unit what one is, e.g. "bag"; default "each"
+	Unit string `json:"unit"`
+}
+
+// ProductInput defines model for ProductInput.
+type ProductInput struct {
+	// Active default true
+	Active     *bool              `json:"active,omitempty"`
+	GlCodeId   openapi_types.UUID `json:"glCodeId"`
+	Name       string             `json:"name"`
+	Position   *int               `json:"position,omitempty"`
+	PriceCents int                `json:"priceCents"`
+	Unit       *string            `json:"unit,omitempty"`
+}
+
+// ProductUpdate defines model for ProductUpdate.
+type ProductUpdate struct {
+	Active     *bool               `json:"active,omitempty"`
+	GlCodeId   *openapi_types.UUID `json:"glCodeId,omitempty"`
+	Name       *string             `json:"name,omitempty"`
+	Position   *int                `json:"position,omitempty"`
+	PriceCents *int                `json:"priceCents,omitempty"`
+	Unit       *string             `json:"unit,omitempty"`
+}
+
 // ProfileField defines model for ProfileField.
 type ProfileField struct {
 	BuiltIn bool `json:"builtIn"`
@@ -4186,6 +4410,63 @@ type RoleInfo struct {
 	Label string `json:"label"`
 }
 
+// SaleLineInput defines model for SaleLineInput.
+type SaleLineInput struct {
+	ProductId openapi_types.UUID `json:"productId"`
+	Quantity  int                `json:"quantity"`
+}
+
+// SaleRequest defines model for SaleRequest.
+type SaleRequest struct {
+	CustomerUserId openapi_types.UUID `json:"customerUserId"`
+	Lines          []SaleLineInput    `json:"lines"`
+
+	// Method required when settlement is paid
+	Method *SaleRequestMethod `json:"method,omitempty"`
+
+	// Note added above the invoice email (pay_on_phone)
+	Note *string `json:"note,omitempty"`
+
+	// Reference a check number, for example (paid only)
+	Reference  *string               `json:"reference,omitempty"`
+	Settlement SaleRequestSettlement `json:"settlement"`
+}
+
+// SaleRequestMethod required when settlement is paid
+type SaleRequestMethod string
+
+// SaleRequestSettlement defines model for SaleRequest.Settlement.
+type SaleRequestSettlement string
+
+// SaleResult defines model for SaleResult.
+type SaleResult struct {
+	// AccountUnpaidCents account only: the customer's unpaid account total after this sale
+	AccountUnpaidCents *int               `json:"accountUnpaidCents,omitempty"`
+	CustomerName       string             `json:"customerName"`
+	CustomerUserId     openapi_types.UUID `json:"customerUserId"`
+
+	// InvoiceId paid and pay_on_phone
+	InvoiceId *openapi_types.UUID `json:"invoiceId,omitempty"`
+	Lines     []SoldLine          `json:"lines"`
+	Message   *string             `json:"message,omitempty"`
+	Method    *SaleResultMethod   `json:"method,omitempty"`
+
+	// Payment paid only: the cash or check payment was recorded
+	Payment    *SaleResultPayment   `json:"payment,omitempty"`
+	SaleId     openapi_types.UUID   `json:"saleId"`
+	Settlement SaleResultSettlement `json:"settlement"`
+	TotalCents int                  `json:"totalCents"`
+}
+
+// SaleResultMethod defines model for SaleResult.Method.
+type SaleResultMethod string
+
+// SaleResultPayment paid only: the cash or check payment was recorded
+type SaleResultPayment string
+
+// SaleResultSettlement defines model for SaleResult.Settlement.
+type SaleResultSettlement string
+
 // SendInvoiceRequest defines model for SendInvoiceRequest.
 type SendInvoiceRequest struct {
 	// Note shown above the invoice, as a note from the harbormaster
@@ -4232,6 +4513,15 @@ type SettingsInput struct {
 
 // SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
 type SettingsInputDepthUnit string
+
+// SoldLine defines model for SoldLine.
+type SoldLine struct {
+	AmountCents int                `json:"amountCents"`
+	ChargeId    openapi_types.UUID `json:"chargeId"`
+	Description string             `json:"description"`
+	ProductId   openapi_types.UUID `json:"productId"`
+	Quantity    int                `json:"quantity"`
+}
 
 // SonarSurvey A tenant's active side-scan sonar imagery survey (display-only RGB backdrop).
 type SonarSurvey struct {
@@ -4581,6 +4871,11 @@ type SaveProfileSchemaJSONBody struct {
 	Fields []ProfileFieldInput `json:"fields"`
 }
 
+// BillAccountsParams defines parameters for BillAccounts.
+type BillAccountsParams struct {
+	DryRun *bool `form:"dryRun,omitempty" json:"dryRun,omitempty"`
+}
+
 // UploadSonarSurveyMultipartBody defines parameters for UploadSonarSurvey.
 type UploadSonarSurveyMultipartBody struct {
 	// File The sonar RGB GeoTIFF mosaic.
@@ -4796,6 +5091,12 @@ type RefundPermitJSONRequestBody = RefundRequest
 // RevokePermitJSONRequestBody defines body for RevokePermit for application/json ContentType.
 type RevokePermitJSONRequestBody = RevokeRequest
 
+// CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
+type CreateProductJSONRequestBody = ProductInput
+
+// UpdateProductJSONRequestBody defines body for UpdateProduct for application/json ContentType.
+type UpdateProductJSONRequestBody = ProductUpdate
+
 // SaveProfileSchemaJSONRequestBody defines body for SaveProfileSchema for application/json ContentType.
 type SaveProfileSchemaJSONRequestBody SaveProfileSchemaJSONBody
 
@@ -4804,6 +5105,12 @@ type CreateRestrictedAreaJSONRequestBody = AreaInput
 
 // UpdateRestrictedAreaJSONRequestBody defines body for UpdateRestrictedArea for application/json ContentType.
 type UpdateRestrictedAreaJSONRequestBody = AreaUpdate
+
+// RecordSaleJSONRequestBody defines body for RecordSale for application/json ContentType.
+type RecordSaleJSONRequestBody = SaleRequest
+
+// BillAccountsJSONRequestBody defines body for BillAccounts for application/json ContentType.
+type BillAccountsJSONRequestBody = BillAccountsRequest
 
 // UploadSonarSurveyMultipartRequestBody defines body for UploadSonarSurvey for multipart/form-data ContentType.
 type UploadSonarSurveyMultipartRequestBody UploadSonarSurveyMultipartBody
@@ -4825,6 +5132,9 @@ type SetTenantLocationJSONRequestBody = Location
 
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
+
+// SetCustomerAccountJSONRequestBody defines body for SetCustomerAccount for application/json ContentType.
+type SetCustomerAccountJSONRequestBody = CustomerAccountInput
 
 // SetMemberPermissionsJSONRequestBody defines body for SetMemberPermissions for application/json ContentType.
 type SetMemberPermissionsJSONRequestBody SetMemberPermissionsJSONBody
@@ -5146,6 +5456,18 @@ type ServerInterface interface {
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The counter-sale catalog, in display order (admin)
+	// (GET /admin/products)
+	ListProducts(w http.ResponseWriter, r *http.Request)
+	// Add a product (admin). An active product needs a usable GL code.
+	// (POST /admin/products)
+	CreateProduct(w http.ResponseWriter, r *http.Request)
+	// Delete a product that was never sold (admin); a sold product is made inactive instead
+	// (DELETE /admin/products/{id})
+	DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Change a product; omitted fields are kept (admin)
+	// (PUT /admin/products/{id})
+	UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The tenant's applicant profile-field schema + built-in field menu (admin)
 	// (GET /admin/profile-fields)
 	GetProfileSchema(w http.ResponseWriter, r *http.Request)
@@ -5167,6 +5489,12 @@ type ServerInterface interface {
 	// The roles a member can hold at this municipality, in display order (admin)
 	// (GET /admin/roles)
 	ListRoles(w http.ResponseWriter, r *http.Request)
+	// Record a counter sale for a customer (permission sales.record)
+	// (POST /admin/sales)
+	RecordSale(w http.ResponseWriter, r *http.Request)
+	// Bill every customer's unbilled account purchases, one invoice per customer (admin)
+	// (POST /admin/sales/bill-accounts)
+	BillAccounts(w http.ResponseWriter, r *http.Request, params BillAccountsParams)
 	// Remove the tenant's sonar survey (admin)
 	// (DELETE /admin/sonar-survey)
 	DeleteSonarSurvey(w http.ResponseWriter, r *http.Request)
@@ -5224,6 +5552,12 @@ type ServerInterface interface {
 	// Fetch a single admin user by ID
 	// (GET /admin/users/{id})
 	GetAdminUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// A customer's account - allowed, limit, unbilled and unpaid purchases (admin)
+	// (GET /admin/users/{id}/account)
+	GetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Allow or stop buying on account, and set the limit (admin)
+	// (PUT /admin/users/{id}/account)
+	SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5401,6 +5735,9 @@ type ServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string)
+	// My unbilled account purchases at this municipality
+	// (GET /me/account)
+	GetMyAccount(w http.ResponseWriter, r *http.Request)
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(w http.ResponseWriter, r *http.Request)
@@ -5944,6 +6281,30 @@ func (_ Unimplemented) RevokePermit(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The counter-sale catalog, in display order (admin)
+// (GET /admin/products)
+func (_ Unimplemented) ListProducts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add a product (admin). An active product needs a usable GL code.
+// (POST /admin/products)
+func (_ Unimplemented) CreateProduct(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Delete a product that was never sold (admin); a sold product is made inactive instead
+// (DELETE /admin/products/{id})
+func (_ Unimplemented) DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Change a product; omitted fields are kept (admin)
+// (PUT /admin/products/{id})
+func (_ Unimplemented) UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The tenant's applicant profile-field schema + built-in field menu (admin)
 // (GET /admin/profile-fields)
 func (_ Unimplemented) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
@@ -5979,6 +6340,18 @@ func (_ Unimplemented) UpdateRestrictedArea(w http.ResponseWriter, r *http.Reque
 // The roles a member can hold at this municipality, in display order (admin)
 // (GET /admin/roles)
 func (_ Unimplemented) ListRoles(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Record a counter sale for a customer (permission sales.record)
+// (POST /admin/sales)
+func (_ Unimplemented) RecordSale(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Bill every customer's unbilled account purchases, one invoice per customer (admin)
+// (POST /admin/sales/bill-accounts)
+func (_ Unimplemented) BillAccounts(w http.ResponseWriter, r *http.Request, params BillAccountsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6093,6 +6466,18 @@ func (_ Unimplemented) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 // Fetch a single admin user by ID
 // (GET /admin/users/{id})
 func (_ Unimplemented) GetAdminUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// A customer's account - allowed, limit, unbilled and unpaid purchases (admin)
+// (GET /admin/users/{id}/account)
+func (_ Unimplemented) GetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Allow or stop buying on account, and set the limit (admin)
+// (PUT /admin/users/{id}/account)
+func (_ Unimplemented) SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6439,6 +6824,12 @@ func (_ Unimplemented) GetDepthTile(w http.ResponseWriter, r *http.Request, z in
 // A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 // (GET /map/sonar-tiles/{z}/{x}/{y})
 func (_ Unimplemented) GetSonarTile(w http.ResponseWriter, r *http.Request, z int, x int, y string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// My unbilled account purchases at this municipality
+// (GET /me/account)
+func (_ Unimplemented) GetMyAccount(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8355,6 +8746,86 @@ func (siw *ServerInterfaceWrapper) RevokePermit(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListProducts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProducts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProduct operation middleware
+func (siw *ServerInterfaceWrapper) CreateProduct(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProduct(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProduct operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProduct(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProduct(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProduct operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProduct(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProduct(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetProfileSchema operation middleware
 func (siw *ServerInterfaceWrapper) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
 
@@ -8468,6 +8939,53 @@ func (siw *ServerInterfaceWrapper) ListRoles(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListRoles(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordSale operation middleware
+func (siw *ServerInterfaceWrapper) RecordSale(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordSale(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BillAccounts operation middleware
+func (siw *ServerInterfaceWrapper) BillAccounts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params BillAccountsParams
+
+	// ------------- Optional query parameter "dryRun" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "dryRun", r.URL.Query(), &params.DryRun, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "dryRun"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dryRun", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BillAccounts(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8916,6 +9434,58 @@ func (siw *ServerInterfaceWrapper) GetAdminUser(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAdminUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCustomerAccount operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomerAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomerAccount(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetCustomerAccount operation middleware
+func (siw *ServerInterfaceWrapper) SetCustomerAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetCustomerAccount(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10268,6 +10838,20 @@ func (siw *ServerInterfaceWrapper) GetSonarTile(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetMyAccount operation middleware
+func (siw *ServerInterfaceWrapper) GetMyAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyActionItems operation middleware
 func (siw *ServerInterfaceWrapper) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
 
@@ -10967,6 +11551,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/permits/{id}/revoke", wrapper.RevokePermit)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/products", wrapper.ListProducts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/products", wrapper.CreateProduct)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/products/{id}", wrapper.DeleteProduct)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/products/{id}", wrapper.UpdateProduct)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/profile-fields", wrapper.GetProfileSchema)
 	})
 	r.Group(func(r chi.Router) {
@@ -10986,6 +11582,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/roles", wrapper.ListRoles)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/sales", wrapper.RecordSale)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/sales/bill-accounts", wrapper.BillAccounts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/sonar-survey", wrapper.DeleteSonarSurvey)
@@ -11043,6 +11645,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}", wrapper.GetAdminUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users/{id}/account", wrapper.GetCustomerAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/users/{id}/account", wrapper.SetCustomerAccount)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
@@ -11220,6 +11828,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map/sonar-tiles/{z}/{x}/{y}", wrapper.GetSonarTile)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/account", wrapper.GetMyAccount)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/action-items", wrapper.ListMyActionItems)
@@ -15151,6 +15762,250 @@ func (response RevokePermit503JSONResponse) VisitRevokePermitResponse(w http.Res
 	return err
 }
 
+type ListProductsRequestObject struct {
+}
+
+type ListProductsResponseObject interface {
+	VisitListProductsResponse(w http.ResponseWriter) error
+}
+
+type ListProducts200JSONResponse []Product
+
+func (response ListProducts200JSONResponse) VisitListProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProducts401Response struct {
+}
+
+func (response ListProducts401Response) VisitListProductsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListProducts403Response struct {
+}
+
+func (response ListProducts403Response) VisitListProductsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateProductRequestObject struct {
+	Body *CreateProductJSONRequestBody
+}
+
+type CreateProductResponseObject interface {
+	VisitCreateProductResponse(w http.ResponseWriter) error
+}
+
+type CreateProduct200JSONResponse Product
+
+func (response CreateProduct200JSONResponse) VisitCreateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProduct400JSONResponse ErrorResponse
+
+func (response CreateProduct400JSONResponse) VisitCreateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProduct401Response struct {
+}
+
+func (response CreateProduct401Response) VisitCreateProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateProduct403Response struct {
+}
+
+func (response CreateProduct403Response) VisitCreateProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateProduct409JSONResponse ErrorResponse
+
+func (response CreateProduct409JSONResponse) VisitCreateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProductRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteProductResponseObject interface {
+	VisitDeleteProductResponse(w http.ResponseWriter) error
+}
+
+type DeleteProduct204Response struct {
+}
+
+func (response DeleteProduct204Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteProduct401Response struct {
+}
+
+func (response DeleteProduct401Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteProduct403Response struct {
+}
+
+func (response DeleteProduct403Response) VisitDeleteProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteProduct404JSONResponse ErrorResponse
+
+func (response DeleteProduct404JSONResponse) VisitDeleteProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProduct409JSONResponse ErrorResponse
+
+func (response DeleteProduct409JSONResponse) VisitDeleteProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProductRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateProductJSONRequestBody
+}
+
+type UpdateProductResponseObject interface {
+	VisitUpdateProductResponse(w http.ResponseWriter) error
+}
+
+type UpdateProduct200JSONResponse Product
+
+func (response UpdateProduct200JSONResponse) VisitUpdateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProduct400JSONResponse ErrorResponse
+
+func (response UpdateProduct400JSONResponse) VisitUpdateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProduct401Response struct {
+}
+
+func (response UpdateProduct401Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateProduct403Response struct {
+}
+
+func (response UpdateProduct403Response) VisitUpdateProductResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateProduct404JSONResponse ErrorResponse
+
+func (response UpdateProduct404JSONResponse) VisitUpdateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProduct409JSONResponse ErrorResponse
+
+func (response UpdateProduct409JSONResponse) VisitUpdateProductResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProfileSchemaRequestObject struct {
 }
 
@@ -15345,6 +16200,139 @@ type ListRoles403Response struct {
 func (response ListRoles403Response) VisitListRolesResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type RecordSaleRequestObject struct {
+	Body *RecordSaleJSONRequestBody
+}
+
+type RecordSaleResponseObject interface {
+	VisitRecordSaleResponse(w http.ResponseWriter) error
+}
+
+type RecordSale200JSONResponse SaleResult
+
+func (response RecordSale200JSONResponse) VisitRecordSaleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordSale400JSONResponse ErrorResponse
+
+func (response RecordSale400JSONResponse) VisitRecordSaleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordSale401Response struct {
+}
+
+func (response RecordSale401Response) VisitRecordSaleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordSale403Response struct {
+}
+
+func (response RecordSale403Response) VisitRecordSaleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordSale409JSONResponse ErrorResponse
+
+func (response RecordSale409JSONResponse) VisitRecordSaleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BillAccountsRequestObject struct {
+	Params BillAccountsParams
+	Body   *BillAccountsJSONRequestBody
+}
+
+type BillAccountsResponseObject interface {
+	VisitBillAccountsResponse(w http.ResponseWriter) error
+}
+
+type BillAccounts200JSONResponse BillAccountsResult
+
+func (response BillAccounts200JSONResponse) VisitBillAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BillAccounts400JSONResponse ErrorResponse
+
+func (response BillAccounts400JSONResponse) VisitBillAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BillAccounts401Response struct {
+}
+
+func (response BillAccounts401Response) VisitBillAccountsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BillAccounts403Response struct {
+}
+
+func (response BillAccounts403Response) VisitBillAccountsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type BillAccounts409JSONResponse ErrorResponse
+
+func (response BillAccounts409JSONResponse) VisitBillAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeleteSonarSurveyRequestObject struct {
@@ -16215,6 +17203,125 @@ type GetAdminUser404Response struct {
 func (response GetAdminUser404Response) VisitGetAdminUserResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type GetCustomerAccountRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetCustomerAccountResponseObject interface {
+	VisitGetCustomerAccountResponse(w http.ResponseWriter) error
+}
+
+type GetCustomerAccount200JSONResponse CustomerAccount
+
+func (response GetCustomerAccount200JSONResponse) VisitGetCustomerAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomerAccount401Response struct {
+}
+
+func (response GetCustomerAccount401Response) VisitGetCustomerAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetCustomerAccount403Response struct {
+}
+
+func (response GetCustomerAccount403Response) VisitGetCustomerAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetCustomerAccount404JSONResponse ErrorResponse
+
+func (response GetCustomerAccount404JSONResponse) VisitGetCustomerAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCustomerAccountRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetCustomerAccountJSONRequestBody
+}
+
+type SetCustomerAccountResponseObject interface {
+	VisitSetCustomerAccountResponse(w http.ResponseWriter) error
+}
+
+type SetCustomerAccount200JSONResponse CustomerAccount
+
+func (response SetCustomerAccount200JSONResponse) VisitSetCustomerAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCustomerAccount400JSONResponse ErrorResponse
+
+func (response SetCustomerAccount400JSONResponse) VisitSetCustomerAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCustomerAccount401Response struct {
+}
+
+func (response SetCustomerAccount401Response) VisitSetCustomerAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetCustomerAccount403Response struct {
+}
+
+func (response SetCustomerAccount403Response) VisitSetCustomerAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetCustomerAccount404JSONResponse ErrorResponse
+
+func (response SetCustomerAccount404JSONResponse) VisitSetCustomerAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type DeactivateAdminRequestObject struct {
@@ -18591,6 +19698,35 @@ func (response GetSonarTile404Response) VisitGetSonarTileResponse(w http.Respons
 	return nil
 }
 
+type GetMyAccountRequestObject struct {
+}
+
+type GetMyAccountResponseObject interface {
+	VisitGetMyAccountResponse(w http.ResponseWriter) error
+}
+
+type GetMyAccount200JSONResponse MyAccount
+
+func (response GetMyAccount200JSONResponse) VisitGetMyAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyAccount401Response struct {
+}
+
+func (response GetMyAccount401Response) VisitGetMyAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
 type ListMyActionItemsRequestObject struct {
 }
 
@@ -19471,6 +20607,18 @@ type StrictServerInterface interface {
 	// HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
+	// The counter-sale catalog, in display order (admin)
+	// (GET /admin/products)
+	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
+	// Add a product (admin). An active product needs a usable GL code.
+	// (POST /admin/products)
+	CreateProduct(ctx context.Context, request CreateProductRequestObject) (CreateProductResponseObject, error)
+	// Delete a product that was never sold (admin); a sold product is made inactive instead
+	// (DELETE /admin/products/{id})
+	DeleteProduct(ctx context.Context, request DeleteProductRequestObject) (DeleteProductResponseObject, error)
+	// Change a product; omitted fields are kept (admin)
+	// (PUT /admin/products/{id})
+	UpdateProduct(ctx context.Context, request UpdateProductRequestObject) (UpdateProductResponseObject, error)
 	// The tenant's applicant profile-field schema + built-in field menu (admin)
 	// (GET /admin/profile-fields)
 	GetProfileSchema(ctx context.Context, request GetProfileSchemaRequestObject) (GetProfileSchemaResponseObject, error)
@@ -19492,6 +20640,12 @@ type StrictServerInterface interface {
 	// The roles a member can hold at this municipality, in display order (admin)
 	// (GET /admin/roles)
 	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
+	// Record a counter sale for a customer (permission sales.record)
+	// (POST /admin/sales)
+	RecordSale(ctx context.Context, request RecordSaleRequestObject) (RecordSaleResponseObject, error)
+	// Bill every customer's unbilled account purchases, one invoice per customer (admin)
+	// (POST /admin/sales/bill-accounts)
+	BillAccounts(ctx context.Context, request BillAccountsRequestObject) (BillAccountsResponseObject, error)
 	// Remove the tenant's sonar survey (admin)
 	// (DELETE /admin/sonar-survey)
 	DeleteSonarSurvey(ctx context.Context, request DeleteSonarSurveyRequestObject) (DeleteSonarSurveyResponseObject, error)
@@ -19549,6 +20703,12 @@ type StrictServerInterface interface {
 	// Fetch a single admin user by ID
 	// (GET /admin/users/{id})
 	GetAdminUser(ctx context.Context, request GetAdminUserRequestObject) (GetAdminUserResponseObject, error)
+	// A customer's account - allowed, limit, unbilled and unpaid purchases (admin)
+	// (GET /admin/users/{id}/account)
+	GetCustomerAccount(ctx context.Context, request GetCustomerAccountRequestObject) (GetCustomerAccountResponseObject, error)
+	// Allow or stop buying on account, and set the limit (admin)
+	// (PUT /admin/users/{id}/account)
+	SetCustomerAccount(ctx context.Context, request SetCustomerAccountRequestObject) (SetCustomerAccountResponseObject, error)
 
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
@@ -19726,6 +20886,9 @@ type StrictServerInterface interface {
 	// A side-scan sonar imagery XYZ raster tile from the tenant's sonar survey (public; tenant required)
 	// (GET /map/sonar-tiles/{z}/{x}/{y})
 	GetSonarTile(ctx context.Context, request GetSonarTileRequestObject) (GetSonarTileResponseObject, error)
+	// My unbilled account purchases at this municipality
+	// (GET /me/account)
+	GetMyAccount(ctx context.Context, request GetMyAccountRequestObject) (GetMyAccountResponseObject, error)
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(ctx context.Context, request ListMyActionItemsRequestObject) (ListMyActionItemsResponseObject, error)
@@ -22210,6 +23373,120 @@ func (sh *strictHandler) RevokePermit(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// ListProducts operation middleware
+func (sh *strictHandler) ListProducts(w http.ResponseWriter, r *http.Request) {
+	var request ListProductsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListProducts(ctx, request.(ListProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProducts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProductsResponseObject); ok {
+		if err := validResponse.VisitListProductsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProduct operation middleware
+func (sh *strictHandler) CreateProduct(w http.ResponseWriter, r *http.Request) {
+	var request CreateProductRequestObject
+
+	var body CreateProductJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateProduct(ctx, request.(CreateProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProduct")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProductResponseObject); ok {
+		if err := validResponse.VisitCreateProductResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProduct operation middleware
+func (sh *strictHandler) DeleteProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteProductRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteProduct(ctx, request.(DeleteProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProduct")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProductResponseObject); ok {
+		if err := validResponse.VisitDeleteProductResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProduct operation middleware
+func (sh *strictHandler) UpdateProduct(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateProductRequestObject
+
+	request.Id = id
+
+	var body UpdateProductJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateProduct(ctx, request.(UpdateProductRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProduct")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProductResponseObject); ok {
+		if err := validResponse.VisitUpdateProductResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetProfileSchema operation middleware
 func (sh *strictHandler) GetProfileSchema(w http.ResponseWriter, r *http.Request) {
 	var request GetProfileSchemaRequestObject
@@ -22396,6 +23673,73 @@ func (sh *strictHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListRolesResponseObject); ok {
 		if err := validResponse.VisitListRolesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordSale operation middleware
+func (sh *strictHandler) RecordSale(w http.ResponseWriter, r *http.Request) {
+	var request RecordSaleRequestObject
+
+	var body RecordSaleJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordSale(ctx, request.(RecordSaleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordSale")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordSaleResponseObject); ok {
+		if err := validResponse.VisitRecordSaleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BillAccounts operation middleware
+func (sh *strictHandler) BillAccounts(w http.ResponseWriter, r *http.Request, params BillAccountsParams) {
+	var request BillAccountsRequestObject
+
+	request.Params = params
+
+	var body BillAccountsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.BillAccounts(ctx, request.(BillAccountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BillAccounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BillAccountsResponseObject); ok {
+		if err := validResponse.VisitBillAccountsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -22927,6 +24271,65 @@ func (sh *strictHandler) GetAdminUser(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminUserResponseObject); ok {
 		if err := validResponse.VisitGetAdminUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomerAccount operation middleware
+func (sh *strictHandler) GetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetCustomerAccountRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetCustomerAccount(ctx, request.(GetCustomerAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomerAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomerAccountResponseObject); ok {
+		if err := validResponse.VisitGetCustomerAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetCustomerAccount operation middleware
+func (sh *strictHandler) SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetCustomerAccountRequestObject
+
+	request.Id = id
+
+	var body SetCustomerAccountJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetCustomerAccount(ctx, request.(SetCustomerAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetCustomerAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetCustomerAccountResponseObject); ok {
+		if err := validResponse.VisitSetCustomerAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24553,6 +25956,30 @@ func (sh *strictHandler) GetSonarTile(w http.ResponseWriter, r *http.Request, z 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSonarTileResponseObject); ok {
 		if err := validResponse.VisitGetSonarTileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyAccount operation middleware
+func (sh *strictHandler) GetMyAccount(w http.ResponseWriter, r *http.Request) {
+	var request GetMyAccountRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyAccount(ctx, request.(GetMyAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyAccountResponseObject); ok {
+		if err := validResponse.VisitGetMyAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

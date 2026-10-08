@@ -2113,6 +2113,119 @@ paths:
         "200": { description: the tree, content: { application/json: { schema: { $ref: "#/components/schemas/PublicInventory" } } } }
         "404": { description: not found, or platform context }
 
+  /admin/products:
+    get:
+      operationId: listProducts
+      summary: The counter-sale catalog, in display order (admin)
+      responses:
+        "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Product" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createProduct
+      summary: Add a product (admin). An active product needs a usable GL code.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProductInput" } } }
+      responses:
+        "200": { description: the product, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: the name is used, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/products/{id}:
+    put:
+      operationId: updateProduct
+      summary: Change a product; omitted fields are kept (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProductUpdate" } } }
+      responses:
+        "200": { description: the product, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: the name is used, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    delete:
+      operationId: deleteProduct
+      summary: Delete a product that was never sold (admin); a sold product is made inactive instead
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: it has been sold, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/sales:
+    post:
+      operationId: recordSale
+      summary: Record a counter sale for a customer (permission sales.record)
+      description: >
+        One transaction. "account" puts the lines on the customer's account (the customer must
+        be allowed to buy on account, and stay within the limit); "paid" creates an invoice and
+        records the cash or check payment; "pay_on_phone" creates an open invoice and emails it,
+        so the customer pays online on their phone.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SaleRequest" } } }
+      responses:
+        "200": { description: the sale, content: { application/json: { schema: { $ref: "#/components/schemas/SaleResult" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: not allowed on account, over the limit, or an online payment in progress, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/sales/bill-accounts:
+    post:
+      operationId: billAccounts
+      summary: Bill every customer's unbilled account purchases, one invoice per customer (admin)
+      description: >
+        Bills every unbilled account purchase made before the end of throughDate (a calendar
+        day read in UTC; default today). Each invoice is emailed with the note. A second run
+        finds nothing new. With dryRun=true nothing is written and nothing is sent: the result
+        says how many invoices a run would create.
+      parameters: [{ in: query, name: dryRun, required: false, schema: { type: boolean } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/BillAccountsRequest" } } }
+      responses:
+        "200": { description: the run, content: { application/json: { schema: { $ref: "#/components/schemas/BillAccountsResult" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "409": { description: an online payment in progress, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/users/{id}/account:
+    get:
+      operationId: getCustomerAccount
+      summary: A customer's account - allowed, limit, unbilled and unpaid purchases (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/CustomerAccount" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+    put:
+      operationId: setCustomerAccount
+      summary: Allow or stop buying on account, and set the limit (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CustomerAccountInput" } } }
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/CustomerAccount" } } } }
+        "400": { description: invalid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /me/account:
+    get:
+      operationId: getMyAccount
+      summary: My unbilled account purchases at this municipality
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
+        "401": { description: unauth }
+
 components:
   schemas:
     Health:
@@ -2620,9 +2733,137 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, nullable: true }
         expiryDate: { type: string, nullable: true }
+    Product:
+      type: object
+      required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        unit: { type: string, description: 'what one is, e.g. "bag"; default "each"' }
+        priceCents: { type: integer, description: the price of one unit }
+        glCodeId: { type: string, format: uuid }
+        glCode: { type: string, description: the GL code text (admin only) }
+        glCodeUsable: { type: boolean, description: "the GL code is active and real; an active product needs one" }
+        active: { type: boolean, description: on sale }
+        position: { type: integer }
+        saleCount: { type: integer, description: lines that sold it; a sold product cannot be deleted }
+    ProductInput:
+      type: object
+      required: [name, priceCents, glCodeId]
+      properties:
+        name: { type: string, maxLength: 100 }
+        unit: { type: string, maxLength: 30 }
+        priceCents: { type: integer, minimum: 0 }
+        glCodeId: { type: string, format: uuid }
+        active: { type: boolean, description: default true }
+        position: { type: integer }
+    ProductUpdate:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        unit: { type: string, maxLength: 30 }
+        priceCents: { type: integer, minimum: 0 }
+        glCodeId: { type: string, format: uuid }
+        active: { type: boolean }
+        position: { type: integer }
+    SaleLineInput:
+      type: object
+      required: [productId, quantity]
+      properties:
+        productId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1, maximum: 999 }
+    SaleRequest:
+      type: object
+      required: [customerUserId, lines, settlement]
+      properties:
+        customerUserId: { type: string, format: uuid }
+        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/SaleLineInput" } }
+        settlement: { type: string, enum: [account, paid, pay_on_phone] }
+        method: { type: string, enum: [cash, check], description: required when settlement is paid }
+        reference: { type: string, description: "a check number, for example (paid only)" }
+        note: { type: string, description: "added above the invoice email (pay_on_phone)" }
+    SoldLine:
+      type: object
+      required: [chargeId, productId, description, quantity, amountCents]
+      properties:
+        chargeId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        description: { type: string, example: "Ice × 2 (bag @ $5.00)" }
+        quantity: { type: integer }
+        amountCents: { type: integer }
+    SaleResult:
+      type: object
+      required: [saleId, totalCents, settlement, customerUserId, customerName, lines]
+      properties:
+        saleId: { type: string, format: uuid }
+        totalCents: { type: integer }
+        settlement: { type: string, enum: [account, paid, pay_on_phone] }
+        method: { type: string, enum: [cash, check] }
+        invoiceId: { type: string, format: uuid, description: paid and pay_on_phone }
+        payment: { type: string, enum: [recorded, failed], description: "paid only: the cash or check payment was recorded" }
+        message: { type: string }
+        customerUserId: { type: string, format: uuid }
+        customerName: { type: string }
+        accountUnpaidCents: { type: integer, description: "account only: the customer's unpaid account total after this sale" }
+        lines: { type: array, items: { $ref: "#/components/schemas/SoldLine" } }
+    AccountLine:
+      type: object
+      required: [id, description, amountCents, createdAt]
+      properties:
+        id: { type: string, format: uuid, description: "the charge id (void it with POST /admin/charges/{id}/void)" }
+        description: { type: string }
+        amountCents: { type: integer }
+        quantity: { type: integer }
+        unitPriceCents: { type: integer }
+        productId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+    CustomerAccount:
+      type: object
+      required: [allowed, limitCents, unbilledCents, unbilledCount, unpaidCents, lines]
+      properties:
+        allowed: { type: boolean, description: the customer may buy on account }
+        limitCents: { type: integer, nullable: true, description: "the most unpaid account purchases may reach; null = no limit" }
+        unbilledCents: { type: integer, description: account purchases not on an invoice yet }
+        unbilledCount: { type: integer }
+        unpaidCents: { type: integer, description: "every owed account purchase, billed or not (the limit counts this)" }
+        lines: { type: array, items: { $ref: "#/components/schemas/AccountLine" }, description: the unbilled purchases, oldest first }
+    CustomerAccountInput:
+      type: object
+      required: [allowed]
+      properties:
+        allowed: { type: boolean }
+        limitCents: { type: integer, nullable: true, minimum: 0, description: "absent or null = no limit" }
+    BillAccountsRequest:
+      type: object
+      properties:
+        throughDate: { type: string, format: date, description: "bill purchases made on or before this day (UTC); default today" }
+        note: { type: string, description: added above each invoice email }
+    BillAccountsResult:
+      type: object
+      required: [invoices, customers, totalCents, invoiceIds, dryRun]
+      properties:
+        invoices: { type: integer, description: invoices created (or that a dry run would create) }
+        customers: { type: integer }
+        totalCents: { type: integer }
+        invoiceIds: { type: array, items: { type: string, format: uuid }, description: empty on a dry run }
+        dryRun: { type: boolean }
+    MyAccountLine:
+      type: object
+      required: [description, amountCents, createdAt]
+      properties:
+        description: { type: string }
+        amountCents: { type: integer }
+        createdAt: { type: string, format: date-time }
+    MyAccount:
+      type: object
+      required: [unbilledCents, unbilledCount, lines]
+      properties:
+        unbilledCents: { type: integer }
+        unbilledCount: { type: integer }
+        lines: { type: array, items: { $ref: "#/components/schemas/MyAccountLine" } }
     GLCode:
       type: object
-      required: [id, code, description, active, permitTypeCount, usedByFee, chargeCount]
+      required: [id, code, description, active, permitTypeCount, usedByFee, chargeCount, productCount]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -2631,6 +2872,7 @@ components:
         permitTypeCount: { type: integer, description: the permit types that book to this code }
         usedByFee: { type: boolean, description: the processing-fee setting books to this code }
         chargeCount: { type: integer, description: "past charges billed under this code (matched by the code text they keep)" }
+        productCount: { type: integer, description: the counter-sale products that book to this code }
     GLCodeInput:
       type: object
       required: [code]
@@ -3631,7 +3873,7 @@ components:
       required: [id, kind, description, amountCents, status, createdAt]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [permit_fee, waitlist_fee, convenience_fee, manual] }
+        kind: { type: string, enum: [permit_fee, waitlist_fee, convenience_fee, manual, product] }
         description: { type: string }
         amountCents: { type: integer }
         glCode: { type: string, description: "the accounting code; admin reads only. GL codes are internal, so a resident's read omits it" }

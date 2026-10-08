@@ -1,0 +1,327 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/sales"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+)
+
+// salesActor is the staff member making the change, for the admin audit log.
+func salesActor(ctx context.Context) sales.Actor {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return sales.Actor{}
+	}
+	a := sales.Actor{Email: id.Email}
+	if id.MembershipID != uuid.Nil {
+		m := id.MembershipID
+		a.UserID = &m
+	}
+	return a
+}
+
+// salesRefusal unwraps a *sales.Error into its status and the ErrorResponse envelope.
+func salesRefusal(err error) (int, ErrorResponse, bool) {
+	var se *sales.Error
+	if errors.As(err, &se) {
+		return se.Status, ErrorResponse{Message: se.Message, Field: fieldPtr(se.Field)}, true
+	}
+	return 0, ErrorResponse{}, false
+}
+
+func productToAPI(p sales.Product) Product {
+	return Product{
+		Id: p.ID, Name: p.Name, Unit: p.Unit, PriceCents: p.PriceCents,
+		GlCodeId: p.GLCodeID, GlCode: p.GLCode, GlCodeUsable: p.GLCodeUsable,
+		Active: p.Active, Position: p.Position, SaleCount: p.SaleCount,
+	}
+}
+
+// ListProducts returns the counter-sale catalog (admin).
+func (s *Server) ListProducts(ctx context.Context, _ ListProductsRequestObject) (ListProductsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.sales.ListProducts(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Product, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, productToAPI(p))
+	}
+	return ListProducts200JSONResponse(out), nil
+}
+
+// CreateProduct adds a product (admin).
+func (s *Server) CreateProduct(ctx context.Context, req CreateProductRequestObject) (CreateProductResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return CreateProduct400JSONResponse(ErrorResponse{Message: "Send the product."}), nil
+	}
+	b := req.Body
+	gl := uuid.UUID(b.GlCodeId)
+	name, price := b.Name, b.PriceCents
+	in := sales.ProductInput{Name: &name, Unit: b.Unit, PriceCents: &price, Active: b.Active, Position: b.Position}
+	if gl != uuid.Nil {
+		in.GLCodeID = &gl
+	}
+	p, err := s.sales.CreateProduct(ctx, tid, salesActor(ctx), in)
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 409 {
+			return CreateProduct409JSONResponse(body), nil
+		}
+		return CreateProduct400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return CreateProduct200JSONResponse(productToAPI(p)), nil
+}
+
+// UpdateProduct changes a product; omitted fields are kept (admin).
+func (s *Server) UpdateProduct(ctx context.Context, req UpdateProductRequestObject) (UpdateProductResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return UpdateProduct400JSONResponse(ErrorResponse{Message: "Send the changes."}), nil
+	}
+	b := req.Body
+	in := sales.ProductInput{Name: b.Name, Unit: b.Unit, PriceCents: b.PriceCents, Active: b.Active, Position: b.Position}
+	if b.GlCodeId != nil {
+		gl := uuid.UUID(*b.GlCodeId)
+		in.GLCodeID = &gl
+	}
+	p, err := s.sales.UpdateProduct(ctx, tid, req.Id, salesActor(ctx), in)
+	if status, body, ok := salesRefusal(err); ok {
+		switch status {
+		case 404:
+			return UpdateProduct404JSONResponse(body), nil
+		case 409:
+			return UpdateProduct409JSONResponse(body), nil
+		}
+		return UpdateProduct400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return UpdateProduct200JSONResponse(productToAPI(p)), nil
+}
+
+// DeleteProduct deletes a product that was never sold (admin).
+func (s *Server) DeleteProduct(ctx context.Context, req DeleteProductRequestObject) (DeleteProductResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	err := s.sales.DeleteProduct(ctx, tid, req.Id, salesActor(ctx))
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 404 {
+			return DeleteProduct404JSONResponse(body), nil
+		}
+		return DeleteProduct409JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return DeleteProduct204Response{}, nil
+}
+
+// RecordSale records a counter sale (permission sales.record). A pay_on_phone invoice is
+// emailed after the commit (best-effort: the invoice page can send it again).
+func (s *Server) RecordSale(ctx context.Context, req RecordSaleRequestObject) (RecordSaleResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return RecordSale400JSONResponse(ErrorResponse{Message: "Send the sale."}), nil
+	}
+	b := req.Body
+	in := sales.SaleInput{
+		CustomerUserID: uuid.UUID(b.CustomerUserId), Settlement: string(b.Settlement),
+		Reference: strOrEmpty(b.Reference), Note: strOrEmpty(b.Note),
+	}
+	if b.Method != nil {
+		in.Method = string(*b.Method)
+	}
+	for _, l := range b.Lines {
+		in.Lines = append(in.Lines, sales.SaleLine{ProductID: uuid.UUID(l.ProductId), Quantity: l.Quantity})
+	}
+	res, err := s.sales.RecordSale(ctx, tid, salesActor(ctx), in)
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 409 {
+			return RecordSale409JSONResponse(body), nil
+		}
+		return RecordSale400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := SaleResult{
+		SaleId: res.SaleID, TotalCents: res.TotalCents, Settlement: SaleResultSettlement(res.Settlement),
+		CustomerUserId: res.CustomerID, CustomerName: res.CustomerName, Lines: []SoldLine{},
+	}
+	for _, l := range res.Lines {
+		out.Lines = append(out.Lines, SoldLine{ChargeId: l.ChargeID, ProductId: l.ProductID, Description: l.Description,
+			Quantity: l.Quantity, AmountCents: l.AmountCents})
+	}
+	if res.Method != "" {
+		m := SaleResultMethod(res.Method)
+		out.Method = &m
+	}
+	if res.InvoiceID != nil {
+		id := openapi_types.UUID(*res.InvoiceID)
+		out.InvoiceId = &id
+	}
+	if res.Payment != "" {
+		p := SaleResultPayment(res.Payment)
+		out.Payment = &p
+	}
+	if res.Settlement == sales.SettleAccount {
+		v := res.AccountUnpaidCents
+		out.AccountUnpaidCents = &v
+	}
+	if res.Settlement == sales.SettlePayOnPhone && res.InvoiceID != nil {
+		if e := s.apps.SendInvoice(ctx, tid, *res.InvoiceID, hostFrom(ctx), in.Note); e != nil {
+			log.Printf("sales: email invoice %s: %v", res.InvoiceID, e)
+			msg := "The sale is recorded, but the invoice email was not sent. Send it from the invoice."
+			out.Message = &msg
+		}
+	}
+	return RecordSale200JSONResponse(out), nil
+}
+
+// BillAccounts bills every customer's unbilled account purchases, one invoice each (admin).
+func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject) (BillAccountsResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	through := time.Now().UTC()
+	note := ""
+	if req.Body != nil {
+		if req.Body.ThroughDate != nil {
+			through = req.Body.ThroughDate.Time
+		}
+		note = strOrEmpty(req.Body.Note)
+	}
+	if len([]rune(note)) > maxInvoiceNote {
+		return BillAccounts400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
+	}
+	dry := req.Params.DryRun != nil && *req.Params.DryRun
+	res, err := s.sales.BillAccounts(ctx, tid, salesActor(ctx), through, dry)
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 409 {
+			return BillAccounts409JSONResponse(body), nil
+		}
+		return BillAccounts400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Email each invoice after the commit (best-effort; the Payments tab can send it again).
+	host := hostFrom(ctx)
+	ids := make([]openapi_types.UUID, 0, len(res.InvoiceIDs))
+	for _, id := range res.InvoiceIDs {
+		ids = append(ids, id)
+		if e := s.apps.SendInvoice(ctx, tid, id, host, note); e != nil {
+			log.Printf("sales: email account invoice %s: %v", id, e)
+		}
+	}
+	return BillAccounts200JSONResponse(BillAccountsResult{
+		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, DryRun: dry,
+	}), nil
+}
+
+func accountToAPI(a sales.Account) CustomerAccount {
+	out := CustomerAccount{Allowed: a.Allowed, LimitCents: a.LimitCents, UnbilledCents: a.UnbilledCents,
+		UnbilledCount: a.UnbilledCount, UnpaidCents: a.UnpaidCents, Lines: []AccountLine{}}
+	for _, l := range a.Lines {
+		q, p := l.Quantity, l.UnitPriceCents
+		line := AccountLine{Id: l.ID, Description: l.Description, AmountCents: l.AmountCents, CreatedAt: l.CreatedAt,
+			Quantity: &q, UnitPriceCents: &p}
+		if l.ProductID != nil {
+			id := openapi_types.UUID(*l.ProductID)
+			line.ProductId = &id
+		}
+		out.Lines = append(out.Lines, line)
+	}
+	return out
+}
+
+// GetCustomerAccount reads a customer's account (admin).
+func (s *Server) GetCustomerAccount(ctx context.Context, req GetCustomerAccountRequestObject) (GetCustomerAccountResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	a, err := s.sales.GetAccount(ctx, tid, req.Id)
+	if _, body, ok := salesRefusal(err); ok {
+		return GetCustomerAccount404JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetCustomerAccount200JSONResponse(accountToAPI(a)), nil
+}
+
+// SetCustomerAccount allows or stops buying on account and sets the limit (admin).
+func (s *Server) SetCustomerAccount(ctx context.Context, req SetCustomerAccountRequestObject) (SetCustomerAccountResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	if req.Body == nil {
+		return SetCustomerAccount400JSONResponse(ErrorResponse{Message: "Send the account settings."}), nil
+	}
+	a, err := s.sales.SetAccount(ctx, tid, req.Id, salesActor(ctx), req.Body.Allowed, req.Body.LimitCents)
+	if status, body, ok := salesRefusal(err); ok {
+		if status == 404 {
+			return SetCustomerAccount404JSONResponse(body), nil
+		}
+		return SetCustomerAccount400JSONResponse(body), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return SetCustomerAccount200JSONResponse(accountToAPI(a)), nil
+}
+
+// GetMyAccount returns the signed-in customer's unbilled account purchases (no GL codes).
+func (s *Server) GetMyAccount(ctx context.Context, _ GetMyAccountRequestObject) (GetMyAccountResponseObject, error) {
+	t, okT := tenancy.FromContext(ctx)
+	id, okI := auth.IdentityFrom(ctx)
+	if !okT || !okI || !id.IsTenantMember() {
+		return GetMyAccount401Response{}, nil
+	}
+	a, err := s.sales.MyAccount(ctx, t.ID, id.MembershipID)
+	if err != nil {
+		return nil, err
+	}
+	out := MyAccount{UnbilledCents: a.UnbilledCents, UnbilledCount: a.UnbilledCount, Lines: []MyAccountLine{}}
+	for _, l := range a.Lines {
+		out.Lines = append(out.Lines, MyAccountLine{Description: l.Description, AmountCents: l.AmountCents, CreatedAt: l.CreatedAt})
+	}
+	return GetMyAccount200JSONResponse(out), nil
+}
+
+// voidProductLine voids a product line through the sales service (which audits it). handled
+// is false for any other kind of charge.
+func (s *Server) voidProductLine(ctx context.Context, tid, id uuid.UUID) (bool, error) {
+	return s.sales.VoidLine(ctx, tid, id, salesActor(ctx))
+}

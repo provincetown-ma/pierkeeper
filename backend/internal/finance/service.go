@@ -102,11 +102,13 @@ type GLCodeUsage struct {
 	PermitTypeCount int  `json:"permitTypeCount"`
 	UsedByFee       bool `json:"usedByFee"`
 	ChargeCount     int  `json:"chargeCount"`
+	// ProductCount is the counter-sale products that book to the entry (active or not).
+	ProductCount int `json:"productCount"`
 }
 
 // InUse is true when anything uses the entry. Only an entry that is not in use can be deleted.
 func (u GLCodeUsage) InUse() bool {
-	return u.PermitTypeCount > 0 || u.UsedByFee || u.ChargeCount > 0
+	return u.PermitTypeCount > 0 || u.UsedByFee || u.ChargeCount > 0 || u.ProductCount > 0
 }
 
 // GLCodeInUseError refuses to delete an entry that something uses (→ 409). Message says what.
@@ -119,6 +121,9 @@ func GLCodeInUseMessage(code string, u GLCodeUsage) string {
 	var uses []string
 	if u.PermitTypeCount > 0 {
 		uses = append(uses, plural(u.PermitTypeCount, "permit type", "permit types"))
+	}
+	if u.ProductCount > 0 {
+		uses = append(uses, plural(u.ProductCount, "product", "products"))
 	}
 	if u.UsedByFee {
 		uses = append(uses, "the processing fee setting")
@@ -145,7 +150,7 @@ func glCodeUsage(ctx context.Context, q *gen.Queries, id uuid.UUID, code string)
 	if err != nil {
 		return GLCodeUsage{}, err
 	}
-	return GLCodeUsage{PermitTypeCount: int(r.PermitTypes), UsedByFee: r.FeeSettings > 0, ChargeCount: int(r.Charges)}, nil
+	return GLCodeUsage{PermitTypeCount: int(r.PermitTypes), UsedByFee: r.FeeSettings > 0, ChargeCount: int(r.Charges), ProductCount: int(r.Products)}, nil
 }
 
 // withUsage fills in what uses the entry.
@@ -302,7 +307,8 @@ func joinAnd(items []string) string {
 }
 
 // checkCanDeactivate refuses to deactivate an entry that a permit type still needs (the type
-// is active, or it has active permits or open applications, which will charge the code), or
+// is active, or it has active permits or open applications, which will charge the code), that
+// an active product books to (a counter sale charges the code), or
 // that the fee setting uses while a payer may pay a fee (the same rule that makes the fee GL
 // code required). Locking contract: it locks the entry FOR UPDATE first; every write that
 // points at or charges an entry reads it FOR SHARE (GetPermitTypeGLState, GetGLCodeForShare),
@@ -320,6 +326,15 @@ func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) 
 		if r.Active || r.ActivePermits > 0 || r.OpenApplications > 0 {
 			uses = append(uses, GLCodeTypeUse{Name: r.Name, ActivePermits: int(r.ActivePermits), OpenApplications: int(r.OpenApplications)})
 		}
+	}
+	// An active product sells under this code. An inactive product does not charge it, so it
+	// does not hold the code (and a product cannot be made active again on an inactive code).
+	products, e := q.ActiveProductsUsingGLCode(ctx, id)
+	if e != nil {
+		return e
+	}
+	for _, name := range products {
+		uses = append(uses, GLCodeTypeUse{Name: name})
 	}
 	fs, e := loadSettingsTx(ctx, q, tid)
 	if e != nil {

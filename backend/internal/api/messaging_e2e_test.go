@@ -79,7 +79,8 @@ func TestMessagingE2E(t *testing.T) {
 		Permissions []permInfo `json:"permissions"`
 	}
 	decode(t, admin.put("/api/v1/admin/users/"+deputyID+"/permissions", obj("permissions", []string{"messages.send"})), &perms)
-	if len(perms.Permissions) != 1 || !perms.Permissions[0].Granted || !perms.Permissions[0].CanChange {
+	// The catalog lists every permission; messages.send is the first.
+	if len(perms.Permissions) < 1 || perms.Permissions[0].Key != "messages.send" || !perms.Permissions[0].Granted || !perms.Permissions[0].CanChange {
 		t.Fatalf("grant to deputy: %+v", perms)
 	}
 	var audits int

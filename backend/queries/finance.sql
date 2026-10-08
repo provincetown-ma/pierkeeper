@@ -34,6 +34,7 @@ SELECT id, code FROM gl_codes WHERE id = $1 FOR UPDATE;
 SELECT
   (SELECT count(*) FROM permit_types p WHERE p.gl_code_id = sqlc.arg(id)::uuid)::int AS permit_types,
   (SELECT count(*) FROM finance_settings f WHERE f.convenience_fee_gl_code_id = sqlc.arg(id)::uuid)::int AS fee_settings,
+  (SELECT count(*) FROM products pr WHERE pr.gl_code_id = sqlc.arg(id)::uuid)::int AS products,
   (SELECT count(*) FROM charges c WHERE c.gl_code = sqlc.arg(code)::text)::int AS charges;
 
 -- name: DeleteGLCode :execrows
@@ -80,3 +81,8 @@ ORDER BY pt.name;
 -- Reads an entry that a write is about to charge or point at. FOR SHARE waits for a
 -- concurrent deactivation (which locks the entry FOR UPDATE), so the write sees the result.
 SELECT id, code, description, active, created_at FROM gl_codes WHERE id = $1 FOR SHARE;
+
+-- name: ActiveProductsUsingGLCode :many
+-- The active products that book to a registry entry: a sale charges this code, so the entry
+-- cannot be deactivated while one of them is on sale.
+SELECT name FROM products WHERE gl_code_id = $1 AND active ORDER BY lower(name);

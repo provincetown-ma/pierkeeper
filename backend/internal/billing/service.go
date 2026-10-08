@@ -74,7 +74,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, status *string) ([]Ch
 				GLCode: r.GlCode, Status: r.Status, Method: r.Method, Reference: r.Reference,
 				PaidAt: tsPtr(r.PaidAt), PermitID: uuidPtr(r.PermitID), ApplicationID: uuidPtr(r.ApplicationID), InvoiceID: uuidPtr(r.InvoiceID),
 				CardBrand: r.CardBrand, CardLast4: r.CardLast4,
-				CreatedAt: r.CreatedAt.Time,
+				CreatedAt:    r.CreatedAt.Time,
 				HolderUserID: &holder, HolderEmail: r.HolderEmail, HolderName: r.HolderName,
 			})
 		}
@@ -196,25 +196,36 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 // Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
 func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if e := lockChargeInvoice(ctx, q, id); e != nil {
-			return e
-		}
-		c, e := q.GetChargeForPayment(ctx, id)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		if e := q.VoidCharge(ctx, id); e != nil {
-			return e
-		}
-		return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
+		_, e := VoidChargeTx(ctx, q, id)
+		return e
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
 		return ErrCheckoutPending
 	}
 	return err
+}
+
+// VoidChargeTx voids one owed charge inside the CALLER'S tenant tx and syncs its invoice. It
+// reports whether it voided the charge (false for an unknown or already-settled charge). The
+// caller maps the charges_no_active_checkout violation (pgerr) to ErrCheckoutPending.
+func VoidChargeTx(ctx context.Context, q *gen.Queries, id uuid.UUID) (bool, error) {
+	if e := lockChargeInvoice(ctx, q, id); e != nil {
+		return false, e
+	}
+	c, e := q.GetChargeForPayment(ctx, id)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if e != nil {
+		return false, e
+	}
+	if c.Status != "owed" {
+		return false, nil
+	}
+	if e := q.VoidCharge(ctx, id); e != nil {
+		return false, e
+	}
+	return true, SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 }
 
 // lockChargeInvoice locks the invoice a charge is on, BEFORE the charge. Every payment path

@@ -1,0 +1,181 @@
+package sales
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+)
+
+// AccountLine is one unbilled account purchase.
+type AccountLine struct {
+	ID             uuid.UUID
+	Description    string
+	AmountCents    int
+	Quantity       int
+	UnitPriceCents int
+	ProductID      *uuid.UUID
+	SaleID         *uuid.UUID
+	CreatedAt      time.Time
+}
+
+// Account is a customer's account: whether they may buy on account, the limit, and what they
+// owe on it. Unbilled = purchases not on an invoice yet; unpaid = every owed account purchase,
+// billed or not (the limit counts this).
+type Account struct {
+	Allowed       bool
+	LimitCents    *int
+	UnbilledCents int
+	UnbilledCount int
+	UnpaidCents   int
+	Lines         []AccountLine
+}
+
+func loadAccount(ctx context.Context, q *gen.Queries, member uuid.UUID) (Account, error) {
+	t, err := q.AccountTotals(ctx, member)
+	if err != nil {
+		return Account{}, err
+	}
+	rows, err := q.ListUnbilledAccountLines(ctx, member)
+	if err != nil {
+		return Account{}, err
+	}
+	a := Account{UnbilledCents: int(t.UnbilledCents), UnbilledCount: int(t.UnbilledCount), UnpaidCents: int(t.UnpaidCents), Lines: []AccountLine{}}
+	for _, r := range rows {
+		l := AccountLine{ID: r.ID, Description: r.Description, AmountCents: int(r.AmountCents),
+			ProductID: uuidPtr(r.ProductID), SaleID: uuidPtr(r.SaleID), CreatedAt: r.CreatedAt.Time}
+		if r.Quantity != nil {
+			l.Quantity = int(*r.Quantity)
+		}
+		if r.UnitPriceCents != nil {
+			l.UnitPriceCents = int(*r.UnitPriceCents)
+		}
+		a.Lines = append(a.Lines, l)
+	}
+	return a, nil
+}
+
+// GetAccount reads a member's account (admin). Unknown member → 404.
+func (s *Service) GetAccount(ctx context.Context, tid, member uuid.UUID) (Account, error) {
+	var out Account
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		m, e := q.GetMemberAccount(ctx, member)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return notFound("This customer does not exist. Reload the page.")
+		}
+		if e != nil {
+			return e
+		}
+		out, e = loadAccount(ctx, q, member)
+		out.Allowed, out.LimitCents = m.AccountAllowed, intPtr(m.AccountLimitCents)
+		return e
+	})
+	return out, err
+}
+
+// MyAccount reads the signed-in customer's own account purchases (no GL codes).
+func (s *Service) MyAccount(ctx context.Context, tid, holder uuid.UUID) (Account, error) {
+	var out Account
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var e error
+		out, e = loadAccount(ctx, q, holder)
+		return e
+	})
+	return out, err
+}
+
+// SetAccount allows or stops buying on account and sets the limit (nil = no limit). A lower
+// limit does not touch purchases already made; it only refuses the next sale over it.
+func (s *Service) SetAccount(ctx context.Context, tid, member uuid.UUID, actor Actor, allowed bool, limitCents *int) (Account, error) {
+	if limitCents != nil && *limitCents < 0 {
+		return Account{}, badRequest("limitCents", "The limit cannot be negative.")
+	}
+	if limitCents != nil && *limitCents > 100_000_000 {
+		return Account{}, badRequest("limitCents", "The limit is too high. Use $1,000,000.00 or less.")
+	}
+	var out Account
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		m, e := q.LockMemberAccount(ctx, member)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return notFound("This customer does not exist. Reload the page.")
+		}
+		if e != nil {
+			return e
+		}
+		if e := q.SetMemberAccount(ctx, gen.SetMemberAccountParams{ID: member, Allowed: allowed, LimitCents: int32Ptr(limitCents)}); e != nil {
+			return e
+		}
+		if e := audit(ctx, q, tid, actor, "member.account", &member, map[string]any{
+			"from": map[string]any{"allowed": m.AccountAllowed, "limitCents": intPtr(m.AccountLimitCents)},
+			"to":   map[string]any{"allowed": allowed, "limitCents": limitCents},
+		}); e != nil {
+			return e
+		}
+		out, e = loadAccount(ctx, q, member)
+		out.Allowed, out.LimitCents = allowed, limitCents
+		return e
+	})
+	return out, err
+}
+
+// BillResult says what a billing run did (or, for a dry run, would do).
+type BillResult struct {
+	InvoiceIDs []uuid.UUID // empty on a dry run
+	Invoices   int
+	Customers  int
+	TotalCents int
+}
+
+// BillAccounts creates ONE invoice per customer for every unbilled account purchase made
+// before the end of throughDate. throughDate is a calendar date, read as a UTC day: lines
+// with created_at < throughDate + 1 day (00:00 UTC) are billed. A second run finds nothing
+// new. dryRun counts without writing. The caller emails each invoice after the commit.
+func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, throughDate time.Time, dryRun bool) (BillResult, error) {
+	day := time.Date(throughDate.Year(), throughDate.Month(), throughDate.Day(), 0, 0, 0, 0, time.UTC)
+	before := day.AddDate(0, 0, 1)
+	res := BillResult{InvoiceIDs: []uuid.UUID{}}
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		rows, e := q.ListUnbilledAccountLinesThrough(ctx, pgTime(before))
+		if e != nil {
+			return e
+		}
+		order := []uuid.UUID{}
+		byHolder := map[uuid.UUID][]uuid.UUID{}
+		for _, r := range rows {
+			if _, ok := byHolder[r.HolderUserID]; !ok {
+				order = append(order, r.HolderUserID)
+			}
+			byHolder[r.HolderUserID] = append(byHolder[r.HolderUserID], r.ID)
+			res.TotalCents += int(r.AmountCents)
+		}
+		res.Customers, res.Invoices = len(order), len(order)
+		if dryRun || len(order) == 0 {
+			return nil
+		}
+		memo := "Account purchases through " + day.Format("Jan 2, 2006")
+		for _, holder := range order {
+			id, _, e := billing.CreateInvoiceTx(ctx, q, tid, holder, byHolder[holder], memo, actor.UserID)
+			if e != nil {
+				return e
+			}
+			res.InvoiceIDs = append(res.InvoiceIDs, id)
+		}
+		return audit(ctx, q, tid, actor, "sale.bill_accounts", nil, map[string]any{
+			"throughDate": day.Format("2006-01-02"), "invoices": res.Invoices, "customers": res.Customers,
+			"totalCents": res.TotalCents, "invoiceIds": res.InvoiceIDs,
+		})
+	})
+	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
+		return BillResult{}, conflict("", "A customer has an online payment in progress. Wait for it to finish, then bill the accounts again.")
+	}
+	if err != nil {
+		return BillResult{}, err
+	}
+	return res, nil
+}

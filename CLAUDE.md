@@ -57,6 +57,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
+  internal/sales       products, counter sales, customer accounts, billing the accounts
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
@@ -2973,15 +2974,16 @@ Cart/instant purchase and reports remain future work.
   reactivated, description updated only when non-empty; empty → 400) and
   `PUT /admin/gl-codes/{id}` (partial: code/description/active; rename collision → 409,
   unknown → 404) and **`DELETE /admin/gl-codes/{id}`** (204). **Delete only works for a code
-  that nothing uses**: no permit type (`gl_code_id`), not the fee setting
+  that nothing uses**: no permit type (`gl_code_id`), no product (`products.gl_code_id`,
+  active or not), not the fee setting
   (`convenience_fee_gl_code_id`), and no charge (charges keep the code TEXT, so they match by
   code — a code with billing history stays, so the accounting reports keep a registry entry).
   A code in use → **409** `ErrorResponse` that says what uses it ("It is in use by 2 permit
   types and 1 charge. Deactivate it instead."; `finance.GLCodeInUseMessage`, pure + tested);
   unknown → 404. The row is locked (`GetGLCodeForDelete … FOR UPDATE`) and the FKs are the
   backstop for a race. Each deletion writes `admin_audit_log` (`action='gl_code.delete'`).
-  Every `GLCode` read carries its usage (`permitTypeCount`, `usedByFee`, `chargeCount`, the
-  `GLCodeUsage` query), so `AdminFinances` shows "Used by …" on a code in use and a
+  Every `GLCode` read carries its usage (`permitTypeCount`, `usedByFee`, `chargeCount`,
+  `productCount`, the `GLCodeUsage` query), so `AdminFinances` shows "Used by …" on a code in use and a
   **Delete** (click twice) on one that is not. Test: `api/gl_code_delete_e2e_test.go`. A permit-type
   create/update with an unknown/cross-tenant `glCodeId` → 400 (`ErrGLCodeUnknown`;
   RLS-scoped `GetGLCode` pre-check in the same tx).
@@ -3007,7 +3009,9 @@ Cart/instant purchase and reports remain future work.
     application (`submitted`, `under_review`, `awaiting_applicant`, `approved`, `proposed`,
     `waitlisted`, `offered` — a grant charges it): "Used by Kayak Rack (12 active permits,
     3 open applications). Give it another GL code first." (`PermitTypeUsesOfGLCode`;
-    `GLCodeTypeUse`). Or when the fee setting uses it while a payer may pay a
+    `GLCodeTypeUse`). Or when an ACTIVE product books to it (a counter sale charges it):
+    "Used by Ice. Give it another GL code first." (`ActiveProductsUsingGLCode`; an inactive
+    product does not hold the code). Or when the fee setting uses it while a payer may pay a
     fee (pass_through, or absorb with a cap — `payerMayPayFee`, the rule that makes the fee
     GL code required): "Used as the processing-fee GL code. Choose another fee GL code
     first." (`finance.GLCodeNeededError` / `GLCodeNeededMessage`, pure + tested). A code used
@@ -3851,8 +3855,9 @@ takes a `*billing.Service` in `NewService`.
 
 The role says a person works for the municipality (`admin`); a **permission** says which
 sensitive things that admin may do. `users.permissions text[]` holds them on the admin
-membership. The catalog is code (`auth.Permissions`); today it has ONE entry,
-**`messages.send`** ("Send messages to customers"). Add a new one there and gate its routes
+membership. The catalog is code (`auth.Permissions`); today it has TWO entries,
+**`messages.send`** ("Send messages to customers") and **`sales.record`** ("Record counter
+sales", see "Products and counter sales"). Add a new one there and gate its routes
 with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
 
 - **`Identity.Can(perm)`**: a platform super-admin holds every permission; otherwise only an
@@ -3867,7 +3872,8 @@ with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
   `canChange` per entry. Every change writes **`admin_audit_log`** (migration 0078; the
   tenant's own audit log, RLS forced; `action='member.permissions'`, added/removed in
   `detail`) — convention #11. Use this table for any new tenant admin audit.
-- **Who holds it:** 0078 granted `messages.send` to every admin that existed. An admin a
+- **Who holds it:** 0078 granted `messages.send` to every admin that existed, and 0082
+  granted `sales.record` the same way. An admin a
   **super-admin** creates (`POST /admin/users`, usually a municipality's first) gets every
   permission (`GrantAllPermissions`); an admin a tenant admin creates gets none until a
   holder grants it.
@@ -3947,6 +3953,117 @@ app**, and (later) **text**. Gated by the `messages.send` permission (above).
   combination, by hand, sms refused, send → deliver → tracked email, the bell, read, 404 for
   another person), `messaging/audience_test.go`, `db/migrate_broadcasts_test.go`, web
   `messages/Messages.test.tsx` + `messageText.test.ts`.
+
+## Products and counter sales (built; migration 0082, `internal/sales`)
+
+A town sells more than permits: ice, bait, a pump-out, shower tokens, a day-dock fee. Staff
+record each sale at a counter. The customer pays now, or the sale goes on the customer's
+account and the town bills the account later. Spec:
+`docs/superpowers/specs/2026-10-08-products-counter-sales-design.md`. There is no card
+reader, no stock count and no sales tax.
+
+- **A sold line is an ordinary charge** (`charges.kind='product'`). So invoices, payments,
+  part-payments, refunds, the accounting reports and the resident's charge reads work on it
+  with no change. The line keeps `product_id`, `quantity`, `unit_price_cents`, `sale_id`,
+  `on_account` and `sold_by_user_id`. `amount_cents = quantity × unit_price_cents`. The
+  description is a snapshot, "Ice × 2 (bag @ $5.00)" (`sales.LineDescription`), and
+  `gl_code` is the product's code text at the time of the sale (the snapshot rule).
+- **Migration 0082** (tenant-scoped, RLS ENABLE+FORCE, `tenant_isolation`): `products`
+  (`name` ≤ 100, unique per municipality in any case — `products_tenant_name_key ON
+  (tenant_id, lower(name))`; `unit` ≤ 30, default "each"; `price_cents ≥ 0`; `gl_code_id`
+  NOT NULL; `active`; `position`) and `sales` (one row per counter sale: customer, seller,
+  `settlement` account|paid|pay_on_phone, `method` cash|check, `reference`, `invoice_id`,
+  `total_cents`). `charges` gains the columns above, the kind `product`, a CHECK that a
+  product line carries its product, quantity and unit price, and the partial index
+  `idx_charges_unbilled_account` (owed, on account, no invoice). `users` (the membership)
+  gains `account_allowed` (default false) and `account_limit_cents` (NULL = no limit). It
+  grants `sales.record` to every existing admin. **Down** refuses while a product charge
+  exists. Test: `db/migrate_products_sales_test.go`.
+- **Products** (admin): `GET/POST /admin/products`, `PUT /admin/products/{id}` (partial;
+  omitted fields are kept), `DELETE /admin/products/{id}`. Reads return `Product {id, name,
+  unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount}`. Rules:
+  - **An active product needs a usable GL code** (`billing.GLCodeUsable`, the same rule as
+    permit types) → 400 field `glCodeId` "Choose a GL code before making this product
+    active." The service checks the RESULT of the write in the same tx
+    (`GetProductGLState`, which reads the code `FOR SHARE` — the locking contract), so a
+    refusal writes nothing. An inactive product may keep any GL code.
+  - A name that is used (any case) → 409 field `name`. A negative price → 400 field
+    `priceCents`. An unknown or cross-tenant GL code → 400 field `glCodeId`.
+  - **Delete only a product that was never sold** (`saleCount` 0); a sold product → 409 "Ice
+    has been sold, so it cannot be deleted. Make it inactive instead." The charges' RESTRICT
+    FK is the backstop.
+  - Audit `product.create`, `product.update` (from/to), `product.delete`.
+  - The GL registry counts products (`GLCode.productCount`), and deactivating a code that an
+    ACTIVE product uses → 409 "Used by Ice. Give it another GL code first." (see "Finance").
+- **Record a sale** — **`POST /admin/sales`** (`auth.RequirePermission(sales.record)`):
+  `SaleRequest {customerUserId, lines: [{productId, quantity}] (1–50 lines, quantity 1–999),
+  settlement: account|paid|pay_on_phone, method?: cash|check, reference?, note?}` →
+  `SaleResult {saleId, totalCents, settlement, method?, invoiceId?, payment?: recorded,
+  message?, customerUserId, customerName, accountUnpaidCents? (account only), lines:
+  [{chargeId, productId, description, quantity, amountCents}]}`. ONE `WithTenantTx`
+  (`sales.Service.RecordSale`):
+  1. Lock the customer's membership `FOR UPDATE` (`LockMemberAccount`), so two sales on
+     account for one customer cannot both pass the limit. An unknown customer → 400 field
+     `customerUserId`; a deactivated one → 400.
+  2. Read every product `FOR SHARE` with its GL code. Unknown, inactive, or a GL code that is
+     not usable → 400 field `lines[i].productId` ("Line 1: Bait is not on sale."). A $0.00
+     sale → 400 field `lines`.
+  3. **account:** the customer must have `account_allowed` → else 409 field `settlement`
+     "Jane Doe cannot buy on account. Ask an admin to allow it, or take payment now." With a
+     limit, the unpaid account total + this sale must not exceed it → else 409 "Jane Doe's
+     account is at $280.00 of $300.00. This sale would make it $310.00." **The unpaid total
+     counts every owed `on_account` product line, billed or not** (`AccountTotals`). The
+     lines are written owed, `on_account`, with no invoice.
+  4. **paid:** one invoice (`billing.CreateInvoiceTx`, memo "Counter sale"), then
+     **`billing.RecordInvoicePaymentTx`** (cash|check + reference) in the SAME tx — the tx
+     form of `RecordInvoicePayment`, so the sale and its payment are written together or not
+     at all. `method` is required (400 field `method`). `payment` is `recorded`.
+  5. **pay_on_phone:** the invoice stays open. AFTER the commit the handler emails it
+     (`applications.Service.SendInvoice` with the note — `sales` does not import
+     `applications`). A failed email still answers 200, with `message`.
+  6. Write the `sales` row and `admin_audit_log` `sale.record` (target = the customer).
+  A pending online checkout of the customer (the `charges_no_active_checkout` trigger) → 409.
+- **Void an account line:** the existing `POST /admin/charges/{id}/void`. For a product
+  line the handler calls `sales.Service.VoidLine` first, which voids it with
+  **`billing.VoidChargeTx`** (the tx form of `billing.Void`) and audits `sale.void_line`. An
+  unbilled line has no invoice to sync; a billed line follows the invoice rules. Any other
+  kind of charge is voided as before.
+- **Customer accounts** (admin): `GET /admin/users/{id}/account` and `PUT
+  /admin/users/{id}/account {allowed, limitCents?}` → `CustomerAccount {allowed,
+  limitCents, unbilledCents, unbilledCount, unpaidCents, lines: [AccountLine {id (the charge
+  id), description, amountCents, quantity, unitPriceCents, productId, createdAt}]}` (lines =
+  the unbilled purchases, oldest first). An absent or null `limitCents` = no limit; a
+  negative one → 400 field `limitCents`; unknown member → 404. A lower limit changes no
+  purchase already made. Audit `member.account` (from/to).
+- **Bill the accounts** (admin) — **`POST /admin/sales/bill-accounts?dryRun=`
+  `{throughDate?, note?}`** → `BillAccountsResult {invoices, customers, totalCents,
+  invoiceIds, dryRun}`. ONE tx: every unbilled owed `on_account` product line with
+  `created_at < throughDate + 1 day`, locked `FOR UPDATE` (a second run at the same time
+  waits, then finds the lines on an invoice), grouped by customer → ONE invoice per customer
+  (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026"). **`throughDate` is a
+  calendar day read in UTC** (default: today in UTC); the web sends the admin's chosen ISO
+  date as it is. After the commit the handler emails each invoice with the note
+  (best-effort). Audit `sale.bill_accounts`. A run that finds nothing returns zeros and
+  writes nothing (no audit row). `dryRun=true` counts and writes nothing, sends nothing.
+- **Resident read** — **`GET /me/account`** → `MyAccount {unbilledCents, unbilledCount,
+  lines: [{description, amountCents, createdAt}]}` (no GL code). Billed purchases are on the
+  person's invoices, as any other invoice.
+- **GL codes stay out of resident reads:** a product line goes through `chargeToAPI`, which
+  omits `glCode` for a resident (see "Finance").
+- **Errors:** `sales.Error {Status, Field, Message}`; the handlers turn it into
+  `ErrorResponse`. Pure helpers (`Money`, `LineDescription`, `LimitMessage`,
+  `NotAllowedMessage`, the request checks) are unit-tested in `sales/sales_test.go`.
+- **Tests:** `api/sales_e2e_test.go` (products + GL rule + unique name + delete-in-use, GL
+  deactivation refused by an active product + `productCount`, the permission gate, on
+  account refused / allowed / over the limit / the limit counting billed lines, paid by
+  check → paid invoice, pay on the phone → open invoice + email with the note, an inactive
+  product refused, `/me/account` and the resident reads without GL codes, void an unbilled
+  line + audit, bill accounts dry run / cut-off / one invoice per customer / emails / second
+  run zero, audit rows), `db/migrate_products_sales_test.go`, `sales/sales_test.go`,
+  `finance/gl_code_usage_test.go`.
+- **Web: not built yet.** The pages in the spec (Setup → Products, Work → Sell, the Account
+  section on the admin person page, "Bill account purchases" on the Payments tab, the
+  resident account line) are the next change.
 
 ## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
 

@@ -87,25 +87,31 @@ type BroadcastRecipient struct {
 }
 
 type Charge struct {
-	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	HolderUserID  uuid.UUID          `json:"holder_user_id"`
-	Kind          string             `json:"kind"`
-	PermitID      pgtype.UUID        `json:"permit_id"`
-	ApplicationID pgtype.UUID        `json:"application_id"`
-	Description   string             `json:"description"`
-	AmountCents   int32              `json:"amount_cents"`
-	GlCode        string             `json:"gl_code"`
-	Status        string             `json:"status"`
-	Method        string             `json:"method"`
-	Reference     string             `json:"reference"`
-	PaidAt        pgtype.Timestamptz `json:"paid_at"`
-	RecordedBy    pgtype.UUID        `json:"recorded_by"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	InvoiceID     pgtype.UUID        `json:"invoice_id"`
-	PaymentID     pgtype.UUID        `json:"payment_id"`
-	RefundedAt    pgtype.Timestamptz `json:"refunded_at"`
-	ReraisedFrom  pgtype.UUID        `json:"reraised_from"`
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	HolderUserID   uuid.UUID          `json:"holder_user_id"`
+	Kind           string             `json:"kind"`
+	PermitID       pgtype.UUID        `json:"permit_id"`
+	ApplicationID  pgtype.UUID        `json:"application_id"`
+	Description    string             `json:"description"`
+	AmountCents    int32              `json:"amount_cents"`
+	GlCode         string             `json:"gl_code"`
+	Status         string             `json:"status"`
+	Method         string             `json:"method"`
+	Reference      string             `json:"reference"`
+	PaidAt         pgtype.Timestamptz `json:"paid_at"`
+	RecordedBy     pgtype.UUID        `json:"recorded_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	InvoiceID      pgtype.UUID        `json:"invoice_id"`
+	PaymentID      pgtype.UUID        `json:"payment_id"`
+	RefundedAt     pgtype.Timestamptz `json:"refunded_at"`
+	ReraisedFrom   pgtype.UUID        `json:"reraised_from"`
+	ProductID      pgtype.UUID        `json:"product_id"`
+	Quantity       *int32             `json:"quantity"`
+	UnitPriceCents *int32             `json:"unit_price_cents"`
+	SaleID         pgtype.UUID        `json:"sale_id"`
+	OnAccount      bool               `json:"on_account"`
+	SoldByUserID   pgtype.UUID        `json:"sold_by_user_id"`
 }
 
 type DepthRasterTile struct {
@@ -489,6 +495,19 @@ type PlatformAuditLog struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type Product struct {
+	ID         uuid.UUID          `json:"id"`
+	TenantID   uuid.UUID          `json:"tenant_id"`
+	Name       string             `json:"name"`
+	Unit       string             `json:"unit"`
+	PriceCents int32              `json:"price_cents"`
+	GlCodeID   uuid.UUID          `json:"gl_code_id"`
+	Active     bool               `json:"active"`
+	Position   int32              `json:"position"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProfileField struct {
 	ID          uuid.UUID          `json:"id"`
 	TenantID    uuid.UUID          `json:"tenant_id"`
@@ -517,6 +536,19 @@ type Root struct {
 	RootID       uuid.UUID `json:"root_id"`
 	Name         string    `json:"name"`
 	SpatialMode  string    `json:"spatial_mode"`
+}
+
+type Sale struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	HolderUserID uuid.UUID          `json:"holder_user_id"`
+	SoldByUserID pgtype.UUID        `json:"sold_by_user_id"`
+	Settlement   string             `json:"settlement"`
+	Method       *string            `json:"method"`
+	Reference    string             `json:"reference"`
+	InvoiceID    pgtype.UUID        `json:"invoice_id"`
+	TotalCents   int32              `json:"total_cents"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type Session struct {
@@ -593,14 +625,16 @@ type TenantStripeAccountCreationIntent struct {
 }
 
 type User struct {
-	ID          uuid.UUID          `json:"id"`
-	TenantID    uuid.UUID          `json:"tenant_id"`
-	Email       string             `json:"email"`
-	Role        string             `json:"role"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	Status      string             `json:"status"`
-	IdentityID  uuid.UUID          `json:"identity_id"`
-	Permissions []string           `json:"permissions"`
+	ID                uuid.UUID          `json:"id"`
+	TenantID          uuid.UUID          `json:"tenant_id"`
+	Email             string             `json:"email"`
+	Role              string             `json:"role"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	Status            string             `json:"status"`
+	IdentityID        uuid.UUID          `json:"identity_id"`
+	Permissions       []string           `json:"permissions"`
+	AccountAllowed    bool               `json:"account_allowed"`
+	AccountLimitCents *int32             `json:"account_limit_cents"`
 }
 
 type Vessel struct {
