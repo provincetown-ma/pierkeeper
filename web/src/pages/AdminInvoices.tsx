@@ -8,6 +8,7 @@ import { Button } from "../ui/Button";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { InvoiceRow } from "../invoice/InvoiceRow";
 import { SendOpenInvoicesPanel } from "../invoice/SendInvoice";
+import { BillAccountsPanel } from "../sales/BillAccountsPanel";
 
 type Invoice = components["schemas"]["Invoice"];
 type GLCode = components["schemas"]["GLCode"];
@@ -27,6 +28,7 @@ export function InvoicesView({ brand }: { brand: string }) {
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [showNew, setShowNew] = useState(false);
   const [showSendOpen, setShowSendOpen] = useState(false);
+  const [showBill, setShowBill] = useState(false);
   // Email the new invoice now (default), or create it and send it later.
   const [sendNow, setSendNow] = useState(true);
   const [note, setNote] = useState("");
@@ -115,6 +117,9 @@ export function InvoicesView({ brand }: { brand: string }) {
             <option value="void">Void</option>
             <option value="refunded">Refunded</option>
           </select>
+          <Button type="button" variant="secondary" aria-expanded={showBill} onClick={() => setShowBill((v) => !v)}>
+            Bill account purchases
+          </Button>
           <Button type="button" variant="secondary" aria-expanded={showSendOpen} onClick={() => setShowSendOpen((v) => !v)}>
             Email open invoices
           </Button>
@@ -123,6 +128,8 @@ export function InvoicesView({ brand }: { brand: string }) {
           </Button>
         </div>
       </div>
+
+      {showBill && <BillAccountsPanel onBilled={() => void load()} onClose={() => setShowBill(false)} />}
 
       {showSendOpen && (
         <SendOpenInvoicesPanel

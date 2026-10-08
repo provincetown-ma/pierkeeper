@@ -99,8 +99,10 @@ export default function MyApplications() {
   // visible so the ledger is complete.
   const shownPermitIds = new Set(permits.map((p) => p.id));
   const shownAppIds = new Set(pending.map((a) => a.id));
+  // An account purchase not billed yet is not due: My account lists it until it is invoiced.
   const otherCharges = charges.filter(
     (c) =>
+      !(c.onAccount && !c.invoiceId) &&
       !(c.permitId && shownPermitIds.has(c.permitId)) &&
       !(c.applicationId && shownAppIds.has(c.applicationId)),
   );

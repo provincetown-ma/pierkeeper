@@ -331,6 +331,26 @@ describe("MyApplications — clickable records (follow-up)", () => {
     expect(screen.queryByText("Other charges")).not.toBeInTheDocument();
   });
 
+  it("leaves an unbilled account purchase out of Other charges (My account lists it)", async () => {
+    server.use(
+      http.get("*/api/v1/applications/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/permits/mine", () => HttpResponse.json([])),
+      http.get("*/api/v1/charges/mine", () =>
+        HttpResponse.json({
+          charges: [
+            { id: "c1", kind: "product", description: "Ice × 2 (bag @ $5.00)", amountCents: 1000, status: "owed", onAccount: true, createdAt: "2026-10-01T00:00:00Z" },
+            { id: "c2", kind: "product", description: "Bait × 1 (each @ $3.00)", amountCents: 300, status: "owed", onAccount: true, invoiceId: "inv-9", createdAt: "2026-10-01T00:00:00Z" },
+          ],
+          balanceCents: 300,
+        }),
+      ),
+    );
+    renderWithProviders(<MyApplications />, { route: "/applications" });
+    // A billed account purchase is on an invoice, so it is due; an unbilled one is not.
+    expect(await screen.findByText("Bait × 1 (each @ $3.00)")).toBeInTheDocument();
+    expect(screen.queryByText("Ice × 2 (bag @ $5.00)")).not.toBeInTheDocument();
+  });
+
   it("links the empty pending-applications state to /apply", async () => {
     mountWith({ apps: [] });
     const link = await screen.findByRole("link", { name: /Apply for a permit/i });

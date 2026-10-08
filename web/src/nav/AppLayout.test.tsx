@@ -101,6 +101,25 @@ describe("admin area", () => {
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
   });
 
+  it("offers Sell only to an admin with the sales.record permission", async () => {
+    app("/admin/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    expect(within(menu).getByRole("link", { name: "Products" })).toHaveAttribute("href", "/admin/products");
+    expect(within(menu).queryByRole("link", { name: "Sell" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "+ Sell" })).toBeNull();
+  });
+
+  it("puts Sell beside Issue a permit, in the menu and the bar, with the permission", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
+    app("/admin/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    const bar = screen.getByRole("navigation", { name: "Admin" });
+    expect(await within(menu).findByRole("link", { name: "Sell" })).toHaveAttribute("href", "/admin/sell");
+    expect(within(bar).getByRole("link", { name: "+ Sell" })).toHaveAttribute("href", "/admin/sell");
+    const work = within(menu).getAllByRole("link").map((l) => l.textContent);
+    expect(work.indexOf("Sell")).toBe(work.indexOf("Issue a permit") + 1);
+  });
+
   it("Exit admin returns to the resident area", async () => {
     const { user } = app("/admin/users");
     await user.click(await screen.findByRole("link", { name: "← Exit admin" }));

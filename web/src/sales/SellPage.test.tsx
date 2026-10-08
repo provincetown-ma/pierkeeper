@@ -1,0 +1,125 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import SellPage from "./SellPage";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server, defaultMe } from "../test/server";
+
+const jane = { id: "u-jane", email: "jane@x.test", displayName: "Jane Doe", role: "user", status: "active", emailVerified: true };
+const ice = { id: "p-ice", name: "Ice", unit: "bag", priceCents: 500, glCodeId: "g", glCode: "4100", glCodeUsable: true, active: true, position: 0, saleCount: 0 };
+const bait = { id: "p-bait", name: "Bait", unit: "each", priceCents: 300, glCodeId: "g", glCode: "4100", glCodeUsable: true, active: true, position: 1, saleCount: 0 };
+const retired = { ...bait, id: "p-old", name: "Old flares", active: false };
+const allowed = { allowed: true, limitCents: 30000, unbilledCents: 4200, unbilledCount: 3, unpaidCents: 4200, lines: [] };
+const notAllowed = { allowed: false, limitCents: null, unbilledCents: 0, unbilledCount: 0, unpaidCents: 0, lines: [] };
+const seller = { ...defaultMe, permissions: ["sales.record"] };
+
+function mount(opts: { account?: object; onSale?: (b: Record<string, unknown>) => void; sale?: (b: Record<string, unknown>) => Response; route?: string } = {}) {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(seller)),
+    http.get("*/api/v1/admin/users", () => HttpResponse.json([jane])),
+    http.get("*/api/v1/admin/products", () => HttpResponse.json([ice, bait, retired])),
+    http.get("*/api/v1/admin/users/u-jane/account", () => HttpResponse.json(opts.account ?? allowed)),
+    http.post("*/api/v1/admin/sales", async ({ request }) => {
+      const b = (await request.json()) as Record<string, unknown>;
+      opts.onSale?.(b);
+      if (opts.sale) return opts.sale(b);
+      return HttpResponse.json({});
+    }),
+  );
+  return renderWithProviders(<SellPage />, { route: opts.route ?? "/admin/sell", path: "/admin/sell" });
+}
+
+async function pickJaneAndIce(user: ReturnType<typeof mount>["user"]) {
+  await user.type(await screen.findByLabelText("Search customers"), "jane");
+  await user.click(await screen.findByRole("option", { name: /Jane Doe/ }));
+  await user.click(await screen.findByRole("button", { name: "Add Ice" }));
+  await user.click(screen.getByRole("button", { name: "One more Ice" }));
+}
+
+const result = (over: object) =>
+  HttpResponse.json({
+    saleId: "s1",
+    totalCents: 1000,
+    customerUserId: "u-jane",
+    customerName: "Jane Doe",
+    lines: [{ chargeId: "c1", productId: "p-ice", description: "Ice × 2 (bag @ $5.00)", quantity: 2, amountCents: 1000 }],
+    ...over,
+  });
+
+describe("Sell", () => {
+  it("puts a sale on the customer's account", async () => {
+    let body: Record<string, unknown> | null = null;
+    const { user } = mount({ onSale: (b) => (body = b), sale: () => result({ settlement: "account", accountUnpaidCents: 5200 }) });
+    await pickJaneAndIce(user);
+    // Only active products are offered; the account line says where Jane stands.
+    expect(screen.queryByText("Old flares")).toBeNull();
+    expect(await screen.findByText("On account: $42.00 of $300.00")).toBeInTheDocument();
+    expect(screen.getByLabelText("Total")).toHaveTextContent("$10.00");
+    expect(screen.getByRole("radio", { name: /Put on account/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Put $10.00 on account" }));
+    const done = await screen.findByRole("status", { name: "Sale recorded" });
+    expect(within(done).getByText("Put $10.00 on Jane Doe's account.")).toBeInTheDocument();
+    expect(within(done).getByText("Ice × 2 (bag @ $5.00)")).toBeInTheDocument();
+    expect(within(done).getByText("Their account now owes $52.00.")).toBeInTheDocument();
+    expect(body).toEqual({ customerUserId: "u-jane", lines: [{ productId: "p-ice", quantity: 2 }], settlement: "account" });
+    // Another sale keeps Jane.
+    await user.click(within(done).getByRole("button", { name: "Another sale for Jane Doe" }));
+    expect(await screen.findByText("jane@x.test")).toBeInTheDocument();
+    expect(screen.getByLabelText("Total")).toHaveTextContent("$0.00");
+  });
+
+  it("records a check payment with its reference", async () => {
+    let body: Record<string, unknown> | null = null;
+    const { user } = mount({ account: notAllowed, onSale: (b) => (body = b), sale: () => result({ settlement: "paid", method: "check", invoiceId: "inv-1", payment: "recorded" }) });
+    await pickJaneAndIce(user);
+    // Jane may not buy on account: the choice is off, with the reason.
+    expect(await screen.findByText("Cannot buy on account")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Put on account/ })).toBeDisabled();
+    expect(screen.getByText("Jane Doe cannot buy on account.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Paid now/ })).toBeChecked());
+    await user.click(screen.getByRole("radio", { name: "Check" }));
+    await user.type(screen.getByLabelText("Reference"), "1042");
+    await user.click(screen.getByRole("button", { name: "Record sale · collect $10.00 check" }));
+    expect(await screen.findByText("Paid · $10.00 check.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the invoice" })).toHaveAttribute("href", "/admin/invoices/inv-1");
+    expect(body).toMatchObject({ settlement: "paid", method: "check", reference: "1042" });
+  });
+
+  it("pay on your phone: emails the invoice and watches it", async () => {
+    server.use(
+      http.get("*/api/v1/invoices/inv-2", () =>
+        HttpResponse.json({ id: "inv-2", reference: "2026-0009", status: "open", memo: "", issuedAt: "2026-10-08T00:00:00Z", totalCents: 1000, balanceCents: 1000, payments: [] }),
+      ),
+    );
+    const { user } = mount({ sale: () => result({ settlement: "pay_on_phone", invoiceId: "inv-2" }) });
+    await pickJaneAndIce(user);
+    await user.click(await screen.findByRole("radio", { name: /Pay on your phone/ }));
+    await user.click(screen.getByRole("button", { name: "Email the invoice · $10.00" }));
+    expect(await screen.findByText("Invoice for $10.00 emailed to Jane Doe.")).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for payment of $10.00…")).toBeInTheDocument();
+  });
+
+  it("shows the server's limit refusal by the payment choice", async () => {
+    const { user } = mount({
+      sale: () =>
+        HttpResponse.json({ message: "Jane Doe's account is at $280.00 of $300.00. This sale would make it $310.00.", field: "settlement" }, { status: 409 }),
+    });
+    await pickJaneAndIce(user);
+    await user.click(await screen.findByRole("button", { name: "Put $10.00 on account" }));
+    expect((await screen.findAllByText("Jane Doe's account is at $280.00 of $300.00. This sale would make it $310.00.")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("status", { name: "Sale recorded" })).toBeNull();
+  });
+
+  it("shows a refusal with no field as a message, not on an input", async () => {
+    const { user } = mount({ sale: () => HttpResponse.json({ message: "A payment is open online for this customer. Wait for it to finish." }, { status: 409 }) });
+    await pickJaneAndIce(user);
+    await user.click(await screen.findByRole("button", { name: "Put $10.00 on account" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("A payment is open online for this customer. Wait for it to finish.");
+  });
+
+  it("opens with the customer from ?customer=", async () => {
+    mount({ route: "/admin/sell?customer=u-jane" });
+    expect(await screen.findByText("jane@x.test")).toBeInTheDocument();
+    expect(await screen.findByText("On account: $42.00 of $300.00")).toBeInTheDocument();
+  });
+});

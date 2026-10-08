@@ -3,6 +3,7 @@
 import type { Me } from "./AuthProvider";
 
 export const PERMISSION_SEND_MESSAGES = "messages.send";
+export const PERMISSION_RECORD_SALES = "sales.record";
 
 export function can(me: Me | null | undefined, permission: string): boolean {
   if (!me) return false;

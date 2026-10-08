@@ -4061,9 +4061,47 @@ reader, no stock count and no sales tax.
   line + audit, bill accounts dry run / cut-off / one invoice per customer / emails / second
   run zero, audit rows), `db/migrate_products_sales_test.go`, `sales/sales_test.go`,
   `finance/gl_code_usage_test.go`.
-- **Web: not built yet.** The pages in the spec (Setup → Products, Work → Sell, the Account
-  section on the admin person page, "Bill account purchases" on the Payments tab, the
-  resident account line) are the next change.
+- **Web (`web/src/sales/`).**
+  - **Setup → Products** (`/admin/products`, "Products", `AdminProducts.tsx`): the list
+    (price per unit, GL code, "sold N times", Inactive / "Needs a GL code" badges) and one
+    `ProductForm` for create and edit. Create collapses into the list; edit stays open with
+    `SaveButton` (convention #18). **Active** is disabled with "Choose a GL code first."
+    until a usable code is chosen (`glCodeUsable`); a new product turns Active on by itself
+    when one is chosen. A field error shows under its input; a 409 with no field is a flash
+    and an inline alert. Delete shows only on an unsold product.
+  - **Work → Sell** (`/admin/sell`, "Sell", `SellPage.tsx`): behind
+    `RequirePermission(sales.record)`; the nav item carries `permission: "sales.record"`
+    and sits right after Issue a permit; the dark admin bar shows **"+ Sell"** beside
+    "+ Issue a permit" only with the permission (`can(me, PERMISSION_RECORD_SALES)`).
+    `?customer=` pre-fills the customer. Steps: Customer (the shared
+    **`people/CustomerPicker.tsx`** — `CustomerSearch` + `ChosenCustomer`, extracted from
+    Issue a permit, which uses it too; Sell passes no `onNew`, because a sale needs an
+    existing member), the account line from `GET /admin/users/{id}/account`
+    (`accountLine`: "On account: $42.00 of $300.00" / "(no limit)" / "Cannot buy on
+    account"); Products (active, GL-usable products as buttons with − / + and a live total);
+    Payment (radio: **Put on account** — disabled with "Jane Doe cannot buy on account." when
+    not allowed, and the default when allowed; **Paid now** · Cash/Check + reference; **Pay
+    on your phone** + an optional note). The button says what happens ("Put $10.00 on
+    account", "Record sale · collect $10.00 check", "Email the invoice · $10.00"). The
+    result panel states the outcome and the lines, watches a pay-on-phone invoice with the
+    shared **`invoice/InvoiceWatch.tsx`** (moved out of Issue a permit), and offers "Another
+    sale for Jane" / "New customer" / the customer / the invoice.
+  - **Admin person page:** `CustomerAccountSection` (`AccountSections.tsx`): "May buy on
+    account", the limit in dollars (empty = no limit), `SaveButton`, the unpaid and the
+    unbilled totals, and the unbilled lines each with **Void** (`POST
+    /admin/charges/{id}/void`). A **Sell** button (`/admin/sell?customer=`) shows with the
+    permission.
+  - **Payments tab:** "Bill account purchases" opens `BillAccountsPanel` (through date, note).
+    "Check what will be billed" posts `?dryRun=true` → "This creates 4 invoices for 4
+    customers, $182.50 total." → "Create and email 4 invoices". Both calls send
+    `tz=Intl.DateTimeFormat().resolvedOptions().timeZone`.
+  - **Resident:** My account shows `MyAccountSection` ("On account: $42.00 · 3 purchases" +
+    the lines) when something is unbilled; it is NOT in "Balance due". My permits leaves an
+    unbilled `onAccount` charge out of "Other charges".
+  - Tests: `sales/{AdminProducts,SellPage,AccountSections,BillAccountsPanel}.test.tsx`, the
+    Sell nav cases in `nav/AppLayout.test.tsx`, the on-account case in
+    `pages/MyApplications.test.tsx`; `internal/webui` routeTable has `/admin/sell` +
+    `/admin/products`.
 
 ## Accounting reports (built; `internal/billing/accounting.go`, `pages/AdminAccounting.tsx`)
 

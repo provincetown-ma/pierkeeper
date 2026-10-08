@@ -37,6 +37,8 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
     links: [
       // A walk-in sign-up is common enough to be the first thing in the admin menu.
       { to: "/admin/issue", label: "Issue a permit" },
+      // A counter sale (ice, bait, a pump-out) sits beside it.
+      { to: "/admin/sell", label: "Sell", permission: "sales.record" },
       {
         to: "/admin/permits?tab=queue",
         label: "Permits & applications",
@@ -55,6 +57,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
       { to: "/admin/harbor", label: "Harbor settings" },
       { to: "/admin/finances", label: "Finances" },
       { to: "/admin/permit-types", label: "Permit types" },
+      { to: "/admin/products", label: "Products" },
       { to: "/admin/inventory", label: "Inventory" },
       { to: "/admin/vessel-types", label: "Vessel types" },
       { to: "/admin/profile-fields", label: "Applicant fields" },

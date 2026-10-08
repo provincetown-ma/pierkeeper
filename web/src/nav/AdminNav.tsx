@@ -1,7 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
-import { can } from "../auth/permissions";
+import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
 import { ADMIN_GROUPS, PLATFORM_GROUP, isActive, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
@@ -36,6 +36,11 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           {tenant && (
             <Link to="/admin/issue" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
               + Issue a permit
+            </Link>
+          )}
+          {tenant && can(me, PERMISSION_RECORD_SALES) && (
+            <Link to="/admin/sell" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+              + Sell
             </Link>
           )}
           <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />

@@ -4,7 +4,7 @@ import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
 import { AppLayout } from "./nav/AppLayout";
 import { RequireAdmin, RequireAuth, RequirePermission, RequireSuperAdmin } from "./auth/guards";
-import { PERMISSION_SEND_MESSAGES } from "./auth/permissions";
+import { PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "./auth/permissions";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
 import ChooseMunicipality from "./pages/ChooseMunicipality";
@@ -18,6 +18,8 @@ import VerifyEmail from "./pages/VerifyEmail";
 import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
+import SellPage from "./sales/SellPage";
+import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
 import AdminAccounting from "./pages/AdminAccounting";
 import AdminMessages from "./messages/AdminMessages";
@@ -167,6 +169,22 @@ export default function App() {
             element={
               <RequireAdmin>
                 <IssuePermitPage />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/sell"
+            element={
+              <RequirePermission permission={PERMISSION_RECORD_SALES}>
+                <SellPage />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/products"
+            element={
+              <RequireAdmin>
+                <AdminProducts />
               </RequireAdmin>
             }
           />

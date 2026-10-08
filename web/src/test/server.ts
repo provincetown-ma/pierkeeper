@@ -85,6 +85,12 @@ export const handlers = [
   // The harbor map reads what is available for its inventory layers. Empty by default; the
   // What's available page tests register their own trees.
   http.get(`${API}/inventory/available`, () => HttpResponse.json([])),
+  // The person page reads the customer's account (admin) or the person's own account purchases.
+  // Nothing on account by default; the sales tests register their own.
+  http.get(`${API}/admin/users/:id/account`, () =>
+    HttpResponse.json({ allowed: false, limitCents: null, unbilledCents: 0, unbilledCount: 0, unpaidCents: 0, lines: [] }),
+  ),
+  http.get(`${API}/me/account`, () => HttpResponse.json({ unbilledCents: 0, unbilledCount: 0, lines: [] })),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real
