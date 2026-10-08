@@ -16,6 +16,9 @@ type GLCode = components["schemas"]["GLCode"];
 
 type Draft = { name: string; unit: string; price: string; glCodeId: string | null; active: boolean };
 
+// The refusals the form can show under an input; any other field is flashed.
+const INLINE_FIELDS = new Set(["name", "unit", "priceCents", "glCodeId"]);
+
 const EMPTY: Draft = { name: "", unit: "each", price: "", glCodeId: null, active: false };
 
 function draftOf(p: Product): Draft {
@@ -182,7 +185,8 @@ function ProductForm({
       const message = serverMessage(res.error) ?? "Couldn't save the product.";
       const field = serverField(res.error);
       setErr({ field, message });
-      if (!field) flash.error(message);
+      // A field with no input of its own here (position, or none) still says what was wrong.
+      if (!field || !INLINE_FIELDS.has(field)) flash.error(message);
       return;
     }
     flash.success(product ? "Product saved." : `${res.data.name} added.`);
@@ -205,7 +209,8 @@ function ProductForm({
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-slate-600">Unit</span>
-          <input className="w-full rounded-lg border border-slate-300 px-3 py-2" value={d.unit} onChange={(e) => set({ unit: e.target.value })} aria-label="Unit" placeholder="each, bag, hour" maxLength={30} />
+          <input className={`w-full rounded-lg border px-3 py-2 ${border("unit")}`} value={d.unit} onChange={(e) => set({ unit: e.target.value })} aria-label="Unit" placeholder="each, bag, hour" maxLength={30} />
+          {msg("unit")}
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-slate-600">Price (USD per unit)</span>

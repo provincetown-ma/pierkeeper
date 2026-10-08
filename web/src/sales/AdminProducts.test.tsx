@@ -74,6 +74,28 @@ describe("Products", () => {
     expect(await within(form).findByText("A product named Ice already exists.")).toBeInTheDocument();
   });
 
+  it("shows a refusal on the unit under the Unit input, and flashes one with no input here", async () => {
+    let n = 0;
+    const { user } = mount([], [
+      http.post("*/api/v1/admin/products", () =>
+        n++ === 0
+          ? HttpResponse.json({ message: "A unit is at most 30 characters.", field: "unit" }, { status: 400 })
+          : HttpResponse.json({ message: "The position must be 0 or more.", field: "position" }, { status: 400 }),
+      ),
+    ]);
+    await user.click(await screen.findByRole("button", { name: "New product" }));
+    const form = screen.getByRole("form", { name: "New product" });
+    await user.type(within(form).getByLabelText("Name"), "Ice");
+    await user.type(within(form).getByLabelText("Price"), "5");
+    await user.click(within(form).getByRole("combobox"));
+    await user.click(within(form).getByRole("button", { name: /4100-ICE/ }));
+    await user.click(within(form).getByRole("button", { name: "Add product" }));
+    expect(await within(form).findByText("A unit is at most 30 characters.")).toBeInTheDocument();
+    expect(within(form).getByLabelText("Unit").className).toContain("border-red-500");
+    await user.click(within(form).getByRole("button", { name: "Add product" }));
+    expect(await screen.findByText("The position must be 0 or more.")).toBeInTheDocument();
+  });
+
   it("edits in place: the Save button shows the change was kept", async () => {
     let body: Record<string, unknown> | null = null;
     const { user } = mount([ice], [

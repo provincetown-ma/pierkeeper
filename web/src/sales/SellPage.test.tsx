@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import SellPage from "./SellPage";
+import { RequirePermission } from "../auth/guards";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
@@ -115,6 +116,27 @@ describe("Sell", () => {
     await user.click(await screen.findByRole("button", { name: "Put $10.00 on account" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("A payment is open online for this customer. Wait for it to finish.");
+  });
+
+  it("keeps an admin without sales.record out of /admin/sell", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)));
+    renderWithProviders(<></>, {
+      route: "/admin/sell",
+      routes: [
+        { path: "/admin/sell", element: <RequirePermission permission="sales.record"><SellPage /></RequirePermission> },
+        { path: "/admin/permits", element: <h1>Console page</h1> },
+      ],
+    });
+    expect(await screen.findByRole("heading", { name: "Console page" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sell" })).toBeNull();
+  });
+
+  it("shows a failed-payment message once, in the result panel", async () => {
+    const { user } = mount({ account: notAllowed, sale: () => result({ settlement: "paid", method: "cash", invoiceId: "inv-1", payment: "failed", message: "The payment was not recorded. Settle it from the invoice." }) });
+    await pickJaneAndIce(user);
+    await user.click(await screen.findByRole("button", { name: "Record sale · collect $10.00 cash" }));
+    expect(await screen.findByText("Sale recorded for Jane Doe, but the payment was not recorded.")).toBeInTheDocument();
+    expect(screen.getAllByText("The payment was not recorded. Settle it from the invoice.")).toHaveLength(1);
   });
 
   it("opens with the customer from ?customer=", async () => {

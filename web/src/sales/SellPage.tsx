@@ -116,7 +116,6 @@ export default function SellPage() {
       return;
     }
     setResult(data);
-    if (data.message) flash.error(data.message);
   }
 
   if (result) return <SaleDone res={result} brand={brand} onAnother={reset} />;
@@ -166,7 +165,7 @@ export default function SellPage() {
                 const n = qty[p.id] ?? 0;
                 const bad = err?.field === `lines[${lines.findIndex((l) => l.id === p.id)}].productId` && n > 0;
                 return (
-                  <li key={p.id} className={`flex items-center justify-between gap-2 rounded-lg border p-2 ${n > 0 ? "border-slate-400 bg-slate-50" : "border-slate-200"} ${bad ? "border-red-500" : ""}`}>
+                  <li key={p.id} className={`flex items-center justify-between gap-2 rounded-lg border p-2 ${bad ? "border-red-500" : n > 0 ? "border-slate-400" : "border-slate-200"} ${n > 0 ? "bg-slate-50" : ""}`}>
                     <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => change(p.id, 1)} aria-label={`Add ${p.name}`}>
                       <span className="block font-medium text-slate-800">{p.name}</span>
                       <span className="block text-slate-500">
