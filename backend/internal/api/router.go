@@ -195,6 +195,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Charges ledger (HM): list, record an offline payment, void.
 			r.Get("/admin/accounting/earned", si.GetEarnedReport)
 			r.Get("/admin/accounting/owed", si.GetOwedReport)
+			// The live activity feed: every interaction in the municipality (admin).
+			r.Get("/admin/activity", si.ListActivity)
+			r.Get("/admin/activity/counts", si.GetActivityCounts)
 			r.Get("/admin/charges", si.ListCharges)
 			r.Post("/admin/charges/{id}/record-payment", si.RecordChargePayment)
 			r.Post("/admin/charges/{id}/void", si.VoidCharge)

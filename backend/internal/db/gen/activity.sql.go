@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activityClock = `-- name: ActivityClock :one
+SELECT clock_timestamp()::timestamptz AS now
+`
+
+// The database time now, for the feed's latestRecordedAt (the start of the next live window).
+func (q *Queries) ActivityClock(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, activityClock)
+	var now pgtype.Timestamptz
+	err := row.Scan(&now)
+	return now, err
+}
+
 const countActivityByCategory = `-- name: CountActivityByCategory :many
 SELECT category, count(*)::bigint AS n FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)

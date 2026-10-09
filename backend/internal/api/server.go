@@ -14,6 +14,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/inventory"
@@ -44,6 +45,7 @@ type Server struct {
 	finance   *finance.Service
 	inventory *inventory.Service
 	sales     *sales.Service
+	feed      *feed.Service      // the live activity feed (reads; writes go through feed.Record)
 	messaging *messaging.Service // set by SetMessaging; nil = messages to customers are off
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
@@ -67,7 +69,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).

@@ -1865,6 +1865,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The municipality's live activity feed (admin)
+         * @description Without `since`: one page, newest first (or oldest first with order=oldest); pass `nextBefore` as `before` for the next page. With `since`: the live window, every row RECORDED at or after `since`, ordered by (recordedAt, id), up to 500 rows; when more remain, pass `nextSinceKey` as `sinceKey` (with the same `since`). Rows commit out of id order, so a poll starts at latestRecordedAt minus 5 minutes and drops the ids it has.
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/activity/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The number of feed rows per category under the same filters (admin) */
+        get: operations["getActivityCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/messages/channels": {
         parameters: {
             query?: never;
@@ -3580,6 +3617,65 @@ export interface components {
             futureRequirementsDue: number;
             /** @description Stripe has closed the connected account */
             closed: boolean;
+        };
+        ActivityFeed: {
+            items: components["schemas"]["ActivityItem"][];
+            /**
+             * Format: date-time
+             * @description the database time of this read; the next poll asks since = this minus 5 minutes
+             */
+            latestRecordedAt: string;
+            /**
+             * Format: int64
+             * @description present when more rows remain: pass it as before
+             */
+            nextBefore?: number;
+            /** @description present when a live page is full: pass it as sinceKey */
+            nextSinceKey?: string;
+        };
+        ActivityItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: date-time */
+            recordedAt: string;
+            /** @example application.submitted */
+            kind: string;
+            /** @enum {string} */
+            category: "applications" | "permits" | "messages" | "payments" | "sales" | "vessels" | "people" | "email" | "setup" | "system";
+            /** @enum {string} */
+            prominence: "major" | "minor";
+            /** @enum {string} */
+            actorKind: "resident" | "staff" | "system";
+            /** Format: uuid */
+            actorUserId?: string;
+            actorName: string;
+            /** Format: uuid */
+            subjectUserId?: string;
+            subjectName: string;
+            /** Format: uuid */
+            vesselId?: string;
+            vesselName: string;
+            /** Format: uuid */
+            applicationId?: string;
+            /** Format: uuid */
+            permitId?: string;
+            /** Format: uuid */
+            invoiceId?: string;
+            /** @description the sentence, plain text */
+            summary: string;
+            /** @description the admin path to open, or empty */
+            link: string;
+            detail: {
+                [key: string]: unknown;
+            };
+        };
+        ActivityCounts: {
+            /** @description category → number of rows */
+            counts: {
+                [key: string]: number;
+            };
         };
         /** @description A refusal the caller can act on. Endpoints that validate a body return this on 400 so the UI can say WHAT was wrong instead of "something went wrong"; `field` names the offending input when one can be identified, so the form can highlight it. */
         ErrorResponse: {
@@ -10588,6 +10684,136 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description live window: rows recorded at or after this time */
+                since?: string;
+                /** @description continue a full live page: "<RFC3339Nano recordedAt>|<id>" from nextSinceKey */
+                sinceKey?: string;
+                /** @description the next page cursor (nextBefore) */
+                before?: number;
+                /** @description occurred at or after */
+                from?: string;
+                /** @description occurred at or before */
+                to?: string;
+                /** @description a member: the actor OR the subject */
+                person?: string;
+                vessel?: string;
+                /** @description comma list of categories */
+                categories?: string;
+                /** @description text in the sentence or a name (at most 100 characters) */
+                q?: string;
+                /** @description false hides the minor rows */
+                minor?: boolean;
+                order?: "newest" | "oldest";
+                /** @description page size, 1 to 200 (not used with since) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description feed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityFeed"];
+                };
+            };
+            /** @description bad filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getActivityCounts: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                person?: string;
+                vessel?: string;
+                q?: string;
+                minor?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityCounts"];
+                };
+            };
+            /** @description bad filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -66,19 +66,19 @@ func (e ActionItemKind) Valid() bool {
 
 // Defines values for ActivityEntryActorKind.
 const (
-	Applicant    ActivityEntryActorKind = "applicant"
-	Harbormaster ActivityEntryActorKind = "harbormaster"
-	System       ActivityEntryActorKind = "system"
+	ActivityEntryActorKindApplicant    ActivityEntryActorKind = "applicant"
+	ActivityEntryActorKindHarbormaster ActivityEntryActorKind = "harbormaster"
+	ActivityEntryActorKindSystem       ActivityEntryActorKind = "system"
 )
 
 // Valid indicates whether the value is a known member of the ActivityEntryActorKind enum.
 func (e ActivityEntryActorKind) Valid() bool {
 	switch e {
-	case Applicant:
+	case ActivityEntryActorKindApplicant:
 		return true
-	case Harbormaster:
+	case ActivityEntryActorKindHarbormaster:
 		return true
-	case System:
+	case ActivityEntryActorKindSystem:
 		return true
 	default:
 		return false
@@ -109,6 +109,87 @@ func (e ActivityEntryKind) Valid() bool {
 	case ActivityEntryKindRefund:
 		return true
 	case ActivityEntryKindStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivityItemActorKind.
+const (
+	ActivityItemActorKindResident ActivityItemActorKind = "resident"
+	ActivityItemActorKindStaff    ActivityItemActorKind = "staff"
+	ActivityItemActorKindSystem   ActivityItemActorKind = "system"
+)
+
+// Valid indicates whether the value is a known member of the ActivityItemActorKind enum.
+func (e ActivityItemActorKind) Valid() bool {
+	switch e {
+	case ActivityItemActorKindResident:
+		return true
+	case ActivityItemActorKindStaff:
+		return true
+	case ActivityItemActorKindSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivityItemCategory.
+const (
+	ActivityItemCategoryApplications ActivityItemCategory = "applications"
+	ActivityItemCategoryEmail        ActivityItemCategory = "email"
+	ActivityItemCategoryMessages     ActivityItemCategory = "messages"
+	ActivityItemCategoryPayments     ActivityItemCategory = "payments"
+	ActivityItemCategoryPeople       ActivityItemCategory = "people"
+	ActivityItemCategoryPermits      ActivityItemCategory = "permits"
+	ActivityItemCategorySales        ActivityItemCategory = "sales"
+	ActivityItemCategorySetup        ActivityItemCategory = "setup"
+	ActivityItemCategorySystem       ActivityItemCategory = "system"
+	ActivityItemCategoryVessels      ActivityItemCategory = "vessels"
+)
+
+// Valid indicates whether the value is a known member of the ActivityItemCategory enum.
+func (e ActivityItemCategory) Valid() bool {
+	switch e {
+	case ActivityItemCategoryApplications:
+		return true
+	case ActivityItemCategoryEmail:
+		return true
+	case ActivityItemCategoryMessages:
+		return true
+	case ActivityItemCategoryPayments:
+		return true
+	case ActivityItemCategoryPeople:
+		return true
+	case ActivityItemCategoryPermits:
+		return true
+	case ActivityItemCategorySales:
+		return true
+	case ActivityItemCategorySetup:
+		return true
+	case ActivityItemCategorySystem:
+		return true
+	case ActivityItemCategoryVessels:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ActivityItemProminence.
+const (
+	Major ActivityItemProminence = "major"
+	Minor ActivityItemProminence = "minor"
+)
+
+// Valid indicates whether the value is a known member of the ActivityItemProminence enum.
+func (e ActivityItemProminence) Valid() bool {
+	switch e {
+	case Major:
+		return true
+	case Minor:
 		return true
 	default:
 		return false
@@ -945,19 +1026,19 @@ func (e MapSettingsDepthUnit) Valid() bool {
 
 // Defines values for MessageChannelKey.
 const (
-	MessageChannelKeyEmail MessageChannelKey = "email"
-	MessageChannelKeyInApp MessageChannelKey = "in_app"
-	MessageChannelKeySms   MessageChannelKey = "sms"
+	Email MessageChannelKey = "email"
+	InApp MessageChannelKey = "in_app"
+	Sms   MessageChannelKey = "sms"
 )
 
 // Valid indicates whether the value is a known member of the MessageChannelKey enum.
 func (e MessageChannelKey) Valid() bool {
 	switch e {
-	case MessageChannelKeyEmail:
+	case Email:
 		return true
-	case MessageChannelKeyInApp:
+	case InApp:
 		return true
-	case MessageChannelKeySms:
+	case Sms:
 		return true
 	default:
 		return false
@@ -1867,6 +1948,24 @@ func (e VesselTypeInputInsuranceShow) Valid() bool {
 	}
 }
 
+// Defines values for ListActivityParamsOrder.
+const (
+	Newest ListActivityParamsOrder = "newest"
+	Oldest ListActivityParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the ListActivityParamsOrder enum.
+func (e ListActivityParamsOrder) Valid() bool {
+	switch e {
+	case Newest:
+		return true
+	case Oldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListInvoicesParamsStatus.
 const (
 	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
@@ -1992,6 +2091,12 @@ type ActionItems struct {
 	Items []ActionItem `json:"items"`
 }
 
+// ActivityCounts defines model for ActivityCounts.
+type ActivityCounts struct {
+	// Counts category → number of rows
+	Counts map[string]int `json:"counts"`
+}
+
 // ActivityEntry One entry of a permit record's history.
 type ActivityEntry struct {
 	// ActorKind who did it, in the reader's words (the events table says admin; the record says harbormaster)
@@ -2022,6 +2127,56 @@ type ActivityEntryActorKind string
 
 // ActivityEntryKind defines model for ActivityEntry.Kind.
 type ActivityEntryKind string
+
+// ActivityFeed defines model for ActivityFeed.
+type ActivityFeed struct {
+	Items []ActivityItem `json:"items"`
+
+	// LatestRecordedAt the database time of this read; the next poll asks since = this minus 5 minutes
+	LatestRecordedAt time.Time `json:"latestRecordedAt"`
+
+	// NextBefore present when more rows remain: pass it as before
+	NextBefore *int64 `json:"nextBefore,omitempty"`
+
+	// NextSinceKey present when a live page is full: pass it as sinceKey
+	NextSinceKey *string `json:"nextSinceKey,omitempty"`
+}
+
+// ActivityItem defines model for ActivityItem.
+type ActivityItem struct {
+	ActorKind     ActivityItemActorKind  `json:"actorKind"`
+	ActorName     string                 `json:"actorName"`
+	ActorUserId   *openapi_types.UUID    `json:"actorUserId,omitempty"`
+	ApplicationId *openapi_types.UUID    `json:"applicationId,omitempty"`
+	Category      ActivityItemCategory   `json:"category"`
+	Detail        map[string]interface{} `json:"detail"`
+	Id            int64                  `json:"id"`
+	InvoiceId     *openapi_types.UUID    `json:"invoiceId,omitempty"`
+	Kind          string                 `json:"kind"`
+
+	// Link the admin path to open, or empty
+	Link          string                 `json:"link"`
+	OccurredAt    time.Time              `json:"occurredAt"`
+	PermitId      *openapi_types.UUID    `json:"permitId,omitempty"`
+	Prominence    ActivityItemProminence `json:"prominence"`
+	RecordedAt    time.Time              `json:"recordedAt"`
+	SubjectName   string                 `json:"subjectName"`
+	SubjectUserId *openapi_types.UUID    `json:"subjectUserId,omitempty"`
+
+	// Summary the sentence, plain text
+	Summary    string              `json:"summary"`
+	VesselId   *openapi_types.UUID `json:"vesselId,omitempty"`
+	VesselName string              `json:"vesselName"`
+}
+
+// ActivityItemActorKind defines model for ActivityItem.ActorKind.
+type ActivityItemActorKind string
+
+// ActivityItemCategory defines model for ActivityItem.Category.
+type ActivityItemCategory string
+
+// ActivityItemProminence defines model for ActivityItem.Prominence.
+type ActivityItemProminence string
 
 // AddDomainRequest defines model for AddDomainRequest.
 type AddDomainRequest struct {
@@ -4787,6 +4942,54 @@ type GetEarnedReportParams struct {
 	Tz *string `form:"tz,omitempty" json:"tz,omitempty"`
 }
 
+// ListActivityParams defines parameters for ListActivity.
+type ListActivityParams struct {
+	// Since live window: rows recorded at or after this time
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// SinceKey continue a full live page: "<RFC3339Nano recordedAt>|<id>" from nextSinceKey
+	SinceKey *string `form:"sinceKey,omitempty" json:"sinceKey,omitempty"`
+
+	// Before the next page cursor (nextBefore)
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+
+	// From occurred at or after
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To occurred at or before
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+
+	// Person a member: the actor OR the subject
+	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
+	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+
+	// Categories comma list of categories
+	Categories *string `form:"categories,omitempty" json:"categories,omitempty"`
+
+	// Q text in the sentence or a name (at most 100 characters)
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Minor false hides the minor rows
+	Minor *bool                    `form:"minor,omitempty" json:"minor,omitempty"`
+	Order *ListActivityParamsOrder `form:"order,omitempty" json:"order,omitempty"`
+
+	// Limit page size, 1 to 200 (not used with since)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListActivityParamsOrder defines parameters for ListActivity.
+type ListActivityParamsOrder string
+
+// GetActivityCountsParams defines parameters for GetActivityCounts.
+type GetActivityCountsParams struct {
+	From   *time.Time          `form:"from,omitempty" json:"from,omitempty"`
+	To     *time.Time          `form:"to,omitempty" json:"to,omitempty"`
+	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
+	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Q      *string             `form:"q,omitempty" json:"q,omitempty"`
+	Minor  *bool               `form:"minor,omitempty" json:"minor,omitempty"`
+}
+
 // ListApplicationQueueParams defines parameters for ListApplicationQueue.
 type ListApplicationQueueParams struct {
 	// UserId only this customer's applications (the admin person page)
@@ -5233,6 +5436,12 @@ type ServerInterface interface {
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(w http.ResponseWriter, r *http.Request)
+	// The municipality's live activity feed (admin)
+	// (GET /admin/activity)
+	ListActivity(w http.ResponseWriter, r *http.Request, params ListActivityParams)
+	// The number of feed rows per category under the same filters (admin)
+	// (GET /admin/activity/counts)
+	GetActivityCounts(w http.ResponseWriter, r *http.Request, params GetActivityCountsParams)
 	// Admin review queue, or one customer's applications
 	// (GET /admin/applications)
 	ListApplicationQueue(w http.ResponseWriter, r *http.Request, params ListApplicationQueueParams)
@@ -5830,6 +6039,18 @@ func (_ Unimplemented) GetOwedReport(w http.ResponseWriter, r *http.Request) {
 // What the municipality's harbormaster must act on (the admin notification bell)
 // (GET /admin/action-items)
 func (_ Unimplemented) ListAdminActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The municipality's live activity feed (admin)
+// (GET /admin/activity)
+func (_ Unimplemented) ListActivity(w http.ResponseWriter, r *http.Request, params ListActivityParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The number of feed rows per category under the same filters (admin)
+// (GET /admin/activity/counts)
+func (_ Unimplemented) GetActivityCounts(w http.ResponseWriter, r *http.Request, params GetActivityCountsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7045,6 +7266,280 @@ func (siw *ServerInterfaceWrapper) ListAdminActionItems(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAdminActionItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListActivity operation middleware
+func (siw *ServerInterfaceWrapper) ListActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListActivityParams
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sinceKey" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sinceKey", r.URL.Query(), &params.SinceKey, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sinceKey"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sinceKey", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "person" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "person", r.URL.Query(), &params.Person, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "person"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "person", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "vessel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "vessel", r.URL.Query(), &params.Vessel, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vessel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vessel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "categories" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "categories", r.URL.Query(), &params.Categories, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "categories"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "categories", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "minor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "minor", r.URL.Query(), &params.Minor, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "minor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "minor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetActivityCounts operation middleware
+func (siw *ServerInterfaceWrapper) GetActivityCounts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetActivityCountsParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "person" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "person", r.URL.Query(), &params.Person, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "person"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "person", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "vessel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "vessel", r.URL.Query(), &params.Vessel, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vessel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vessel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "minor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "minor", r.URL.Query(), &params.Minor, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "minor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "minor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetActivityCounts(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11341,6 +11836,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/action-items", wrapper.ListAdminActionItems)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/activity", wrapper.ListActivity)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/activity/counts", wrapper.GetActivityCounts)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/applications", wrapper.ListApplicationQueue)
 	})
 	r.Group(func(r chi.Router) {
@@ -12043,6 +12544,126 @@ type ListAdminActionItems403Response struct {
 
 func (response ListAdminActionItems403Response) VisitListAdminActionItemsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type ListActivityRequestObject struct {
+	Params ListActivityParams
+}
+
+type ListActivityResponseObject interface {
+	VisitListActivityResponse(w http.ResponseWriter) error
+}
+
+type ListActivity200JSONResponse ActivityFeed
+
+func (response ListActivity200JSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActivity400JSONResponse ErrorResponse
+
+func (response ListActivity400JSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActivity401Response struct {
+}
+
+func (response ListActivity401Response) VisitListActivityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListActivity403Response struct {
+}
+
+func (response ListActivity403Response) VisitListActivityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListActivity404Response struct {
+}
+
+func (response ListActivity404Response) VisitListActivityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetActivityCountsRequestObject struct {
+	Params GetActivityCountsParams
+}
+
+type GetActivityCountsResponseObject interface {
+	VisitGetActivityCountsResponse(w http.ResponseWriter) error
+}
+
+type GetActivityCounts200JSONResponse ActivityCounts
+
+func (response GetActivityCounts200JSONResponse) VisitGetActivityCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityCounts400JSONResponse ErrorResponse
+
+func (response GetActivityCounts400JSONResponse) VisitGetActivityCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityCounts401Response struct {
+}
+
+func (response GetActivityCounts401Response) VisitGetActivityCountsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetActivityCounts403Response struct {
+}
+
+func (response GetActivityCounts403Response) VisitGetActivityCountsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetActivityCounts404Response struct {
+}
+
+func (response GetActivityCounts404Response) VisitGetActivityCountsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -20397,6 +21018,12 @@ type StrictServerInterface interface {
 	// What the municipality's harbormaster must act on (the admin notification bell)
 	// (GET /admin/action-items)
 	ListAdminActionItems(ctx context.Context, request ListAdminActionItemsRequestObject) (ListAdminActionItemsResponseObject, error)
+	// The municipality's live activity feed (admin)
+	// (GET /admin/activity)
+	ListActivity(ctx context.Context, request ListActivityRequestObject) (ListActivityResponseObject, error)
+	// The number of feed rows per category under the same filters (admin)
+	// (GET /admin/activity/counts)
+	GetActivityCounts(ctx context.Context, request GetActivityCountsRequestObject) (GetActivityCountsResponseObject, error)
 	// Admin review queue, or one customer's applications
 	// (GET /admin/applications)
 	ListApplicationQueue(ctx context.Context, request ListApplicationQueueRequestObject) (ListApplicationQueueResponseObject, error)
@@ -21071,6 +21698,58 @@ func (sh *strictHandler) ListAdminActionItems(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAdminActionItemsResponseObject); ok {
 		if err := validResponse.VisitListAdminActionItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListActivity operation middleware
+func (sh *strictHandler) ListActivity(w http.ResponseWriter, r *http.Request, params ListActivityParams) {
+	var request ListActivityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListActivity(ctx, request.(ListActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListActivityResponseObject); ok {
+		if err := validResponse.VisitListActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetActivityCounts operation middleware
+func (sh *strictHandler) GetActivityCounts(w http.ResponseWriter, r *http.Request, params GetActivityCountsParams) {
+	var request GetActivityCountsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetActivityCounts(ctx, request.(GetActivityCountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetActivityCounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetActivityCountsResponseObject); ok {
+		if err := validResponse.VisitGetActivityCountsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

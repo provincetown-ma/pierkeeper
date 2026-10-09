@@ -1554,6 +1554,52 @@ paths:
         "200": { description: report, content: { application/json: { schema: { $ref: "#/components/schemas/OwedReport" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
+  /admin/activity:
+    get:
+      operationId: listActivity
+      summary: The municipality's live activity feed (admin)
+      description: >
+        Without `since`: one page, newest first (or oldest first with order=oldest); pass
+        `nextBefore` as `before` for the next page. With `since`: the live window, every row
+        RECORDED at or after `since`, ordered by (recordedAt, id), up to 500 rows; when more
+        remain, pass `nextSinceKey` as `sinceKey` (with the same `since`). Rows commit out of
+        id order, so a poll starts at latestRecordedAt minus 5 minutes and drops the ids it has.
+      parameters:
+        - { in: query, name: since, required: false, schema: { type: string, format: date-time }, description: "live window: rows recorded at or after this time" }
+        - { in: query, name: sinceKey, required: false, schema: { type: string }, description: "continue a full live page: \"<RFC3339Nano recordedAt>|<id>\" from nextSinceKey" }
+        - { in: query, name: before, required: false, schema: { type: integer, format: int64 }, description: "the next page cursor (nextBefore)" }
+        - { in: query, name: from, required: false, schema: { type: string, format: date-time }, description: "occurred at or after" }
+        - { in: query, name: to, required: false, schema: { type: string, format: date-time }, description: "occurred at or before" }
+        - { in: query, name: person, required: false, schema: { type: string, format: uuid }, description: "a member: the actor OR the subject" }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: categories, required: false, schema: { type: string }, description: "comma list of categories" }
+        - { in: query, name: q, required: false, schema: { type: string }, description: "text in the sentence or a name (at most 100 characters)" }
+        - { in: query, name: minor, required: false, schema: { type: boolean, default: true }, description: "false hides the minor rows" }
+        - { in: query, name: order, required: false, schema: { type: string, enum: [newest, oldest], default: newest } }
+        - { in: query, name: limit, required: false, schema: { type: integer, default: 50 }, description: "page size, 1 to 200 (not used with since)" }
+      responses:
+        "200": { description: feed, content: { application/json: { schema: { $ref: "#/components/schemas/ActivityFeed" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
+  /admin/activity/counts:
+    get:
+      operationId: getActivityCounts
+      summary: The number of feed rows per category under the same filters (admin)
+      parameters:
+        - { in: query, name: from, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: to, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: person, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: q, required: false, schema: { type: string } }
+        - { in: query, name: minor, required: false, schema: { type: boolean, default: true } }
+      responses:
+        "200": { description: counts, content: { application/json: { schema: { $ref: "#/components/schemas/ActivityCounts" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
   /admin/messages/channels:
     get:
       operationId: listMessageChannels
@@ -2948,6 +2994,42 @@ components:
         requirementsDue: { type: integer, description: "current or past-due merchant requirements awaiting municipality action" }
         futureRequirementsDue: { type: integer, description: "eventual merchant requirements awaiting municipality action" }
         closed: { type: boolean, description: "Stripe has closed the connected account" }
+    ActivityFeed:
+      type: object
+      required: [items, latestRecordedAt]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ActivityItem" } }
+        latestRecordedAt: { type: string, format: date-time, description: "the database time of this read; the next poll asks since = this minus 5 minutes" }
+        nextBefore: { type: integer, format: int64, description: "present when more rows remain: pass it as before" }
+        nextSinceKey: { type: string, description: "present when a live page is full: pass it as sinceKey" }
+    ActivityItem:
+      type: object
+      required: [id, occurredAt, recordedAt, kind, category, prominence, actorKind, actorName, subjectName, vesselName, summary, link, detail]
+      properties:
+        id: { type: integer, format: int64 }
+        occurredAt: { type: string, format: date-time }
+        recordedAt: { type: string, format: date-time }
+        kind: { type: string, example: application.submitted }
+        category: { type: string, enum: [applications, permits, messages, payments, sales, vessels, people, email, setup, system] }
+        prominence: { type: string, enum: [major, minor] }
+        actorKind: { type: string, enum: [resident, staff, system] }
+        actorUserId: { type: string, format: uuid }
+        actorName: { type: string }
+        subjectUserId: { type: string, format: uuid }
+        subjectName: { type: string }
+        vesselId: { type: string, format: uuid }
+        vesselName: { type: string }
+        applicationId: { type: string, format: uuid }
+        permitId: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid }
+        summary: { type: string, description: "the sentence, plain text" }
+        link: { type: string, description: "the admin path to open, or empty" }
+        detail: { type: object, additionalProperties: true }
+    ActivityCounts:
+      type: object
+      required: [counts]
+      properties:
+        counts: { type: object, additionalProperties: { type: integer }, description: "category → number of rows" }
     ErrorResponse:
       type: object
       description: >

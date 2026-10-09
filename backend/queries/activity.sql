@@ -87,3 +87,7 @@ WHERE (sqlc.narg(from_at)::timestamptz IS NULL OR occurred_at >= sqlc.narg(from_
        OR vessel_name ILIKE '%' || sqlc.narg(q)::text || '%')
   AND (sqlc.arg(include_minor)::boolean OR prominence = 'major')
 GROUP BY category;
+
+-- name: ActivityClock :one
+-- The database time now, for the feed's latestRecordedAt (the start of the next live window).
+SELECT clock_timestamp()::timestamptz AS now;
