@@ -326,6 +326,36 @@ func (q *Queries) FeedPermitTypeSlug(ctx context.Context, id uuid.UUID) (string,
 	return slug, err
 }
 
+const feedReleaseSavepoint = `-- name: FeedReleaseSavepoint :exec
+RELEASE SAVEPOINT feed_row
+`
+
+func (q *Queries) FeedReleaseSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, feedReleaseSavepoint)
+	return err
+}
+
+const feedRollbackToSavepoint = `-- name: FeedRollbackToSavepoint :exec
+ROLLBACK TO SAVEPOINT feed_row
+`
+
+func (q *Queries) FeedRollbackToSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, feedRollbackToSavepoint)
+	return err
+}
+
+const feedSavepoint = `-- name: FeedSavepoint :exec
+
+SAVEPOINT feed_row
+`
+
+// A feed write runs inside a savepoint (feed.Guard): a failed row rolls back to it, and the
+// action that the row records still commits.
+func (q *Queries) FeedSavepoint(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, feedSavepoint)
+	return err
+}
+
 const insertActivity = `-- name: InsertActivity :one
 
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,

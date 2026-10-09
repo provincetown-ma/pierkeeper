@@ -357,7 +357,7 @@ func statusSentence(toStatus string) string {
 	if words == "" {
 		return ""
 	}
-	return strings.ToUpper(words[:1]) + words[1:]
+	return capitalize(words)
 }
 
 // readerActorKind maps the events table's actor_kind to the record's vocabulary.
@@ -453,7 +453,7 @@ func CardLabel(brand, last4 string) string {
 	}
 	name, ok := cardBrandNames[brand]
 	if !ok {
-		name = strings.ToUpper(brand[:1]) + strings.ReplaceAll(brand[1:], "_", " ")
+		name = capitalize(strings.ReplaceAll(brand, "_", " "))
 	}
 	if last4 == "" {
 		return name

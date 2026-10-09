@@ -57,6 +57,22 @@ func MemberHere(ctx context.Context, q *gen.Queries, id *uuid.UUID) (*uuid.UUID,
 	return id, nil
 }
 
+// MemberAndName is MemberHere and Name in ONE read: the id when it is a member here (else
+// nil), and the member's name (else fallback).
+func MemberAndName(ctx context.Context, q *gen.Queries, id *uuid.UUID, fallback string) (*uuid.UUID, string, error) {
+	if id == nil || *id == uuid.Nil {
+		return nil, fallback, nil
+	}
+	n, err := q.FeedMemberName(ctx, *id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fallback, nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("feed: member: %w", err)
+	}
+	return id, Or(n, fallback), nil
+}
+
 // Money renders cents as "$1,234.50".
 func Money(cents int) string {
 	neg := cents < 0
@@ -201,6 +217,11 @@ func uuidPtr(u pgtype.UUID) *uuid.UUID {
 // makes the sentence from the actor's name, the holder's name and the permit. actorKind is a
 // feed actor kind; actorID is the membership (ignored for the system).
 func RecordPermit(ctx context.Context, q *gen.Queries, tid, permitID uuid.UUID, kind, actorKind string, actorID *uuid.UUID, summary func(actor, holder string, p Permit) string, detail map[string]any) error {
+	return Guard(ctx, q, kind, func() error { return recordPermitRow(ctx, q, tid, permitID, kind, actorKind, actorID, summary, detail) })
+}
+
+// recordPermitRow is the body of RecordPermit; RecordPermit runs it inside a feed savepoint.
+func recordPermitRow(ctx context.Context, q *gen.Queries, tid, permitID uuid.UUID, kind, actorKind string, actorID *uuid.UUID, summary func(actor, holder string, p Permit) string, detail map[string]any) error {
 	p, err := LoadPermit(ctx, q, permitID)
 	if err != nil {
 		return err

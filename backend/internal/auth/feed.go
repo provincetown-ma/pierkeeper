@@ -36,17 +36,25 @@ func identityActor(ctx context.Context, q *gen.Queries, a *Identity) (kind strin
 // from the actor's and the member's names.
 func recordMember(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Identity, kind string, memberID uuid.UUID,
 	summary func(actor, member string) string, detail map[string]any) error {
+	return feed.Guard(ctx, q, kind, func() error { return recordMemberRow(ctx, q, tid, actor, kind, memberID, summary, detail) })
+}
+
+// recordMemberRow is the body of recordMember; recordMember runs it inside a feed savepoint.
+func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Identity, kind string, memberID uuid.UUID,
+	summary func(actor, member string) string, detail map[string]any) error {
 	ak, aid, an, err := identityActor(ctx, q, actor)
 	if err != nil {
 		return err
 	}
-	member, err := feed.Name(ctx, q, &memberID, "a member")
+	// The subject goes through MemberHere: the feed's foreign key accepts only a member of
+	// this municipality.
+	subject, member, err := feed.MemberAndName(ctx, q, &memberID, "a member")
 	if err != nil {
 		return err
 	}
 	return feed.Record(ctx, q, tid, feed.Event{
 		Kind: kind, ActorKind: ak, ActorUserID: aid, ActorName: an,
-		SubjectUserID: &memberID, SubjectName: member,
+		SubjectUserID: subject, SubjectName: member,
 		Summary: summary(an, member), Link: "/admin/users/" + memberID.String(), Detail: detail,
 	})
 }

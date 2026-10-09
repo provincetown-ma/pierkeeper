@@ -264,14 +264,51 @@ func connectStatus(configured bool, acct Account) ConnectStatus {
 	return st
 }
 
+// persistAccount stores a fresh snapshot of a Stripe account and, when the stored state
+// changed, writes system.stripe_account. It is the ONE place that does both, so the settings
+// page refresh (Status) and the webhook (RefreshAccount) never both record a change, and
+// never both miss it. The row is locked while the states are compared. An account that is
+// not stored (unknown, or disconnected meanwhile) is a no-op.
 func (s *Service) persistAccount(ctx context.Context, acct Account) error {
-	return s.store.Queries().UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
-		StripeAccountID: acct.ID, CardPaymentsStatus: acct.CardPaymentsStatus,
-		PayoutsStatus: acct.PayoutsStatus, BankPaymentsStatus: bankStatusOr(acct.BankPaymentsStatus),
-		BankMethodEnabled:     acct.BankMethodEnabled,
-		RequirementsDue:       int32(acct.RequirementsDue),
-		FutureRequirementsDue: int32(acct.FutureRequirementsDue), Closed: acct.Closed,
+	var (
+		tid    uuid.UUID
+		change string
+		after  gen.GetStripeAccountForTenantRow
+	)
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		var err error
+		if tid, err = q.LockStripeAccount(ctx, acct.ID); err != nil {
+			return err
+		}
+		before, err := q.GetStripeAccountForTenant(ctx, tid)
+		if err != nil {
+			return err
+		}
+		if err := q.UpdateStripeAccountStatus(ctx, gen.UpdateStripeAccountStatusParams{
+			StripeAccountID: acct.ID, CardPaymentsStatus: acct.CardPaymentsStatus,
+			PayoutsStatus: acct.PayoutsStatus, BankPaymentsStatus: bankStatusOr(acct.BankPaymentsStatus),
+			BankMethodEnabled:     acct.BankMethodEnabled,
+			RequirementsDue:       int32(acct.RequirementsDue),
+			FutureRequirementsDue: int32(acct.FutureRequirementsDue), Closed: acct.Closed,
+		}); err != nil {
+			return err
+		}
+		if after, err = q.GetStripeAccountForTenant(ctx, tid); err != nil {
+			return err
+		}
+		change = accountChange(before, accountFromRow(after))
+		return nil
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if change != "" {
+		s.recordStripeAccount(ctx, tid, change, accountFromRow(after))
+	}
+	return nil
 }
 
 // bankStatusOr maps an empty status to unknown. The column CHECK rejects an empty
@@ -332,21 +369,8 @@ func (s *Service) RefreshAccount(ctx context.Context, accountID string, lookup A
 	if err != nil {
 		return err
 	}
-	tid, err := s.store.Queries().GetTenantForStripeAccount(ctx, accountID)
-	if err != nil {
-		return err
-	}
-	before, err := s.store.Queries().GetStripeAccountForTenant(ctx, tid)
-	if err != nil {
-		return err
-	}
-	if err := s.persistAccount(ctx, acct); err != nil {
-		return err
-	}
-	if change := accountChange(before, acct); change != "" {
-		s.recordStripeAccount(ctx, tid, change, acct)
-	}
-	return nil
+	// persistAccount records the change; an account disconnected meanwhile is an ack.
+	return s.persistAccount(ctx, acct)
 }
 
 // accountChange says in words what changed in the stored state of a Stripe account ("" =

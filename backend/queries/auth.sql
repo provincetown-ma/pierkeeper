@@ -15,11 +15,13 @@ INSERT INTO users (tenant_id, identity_id, email, role, status)
 VALUES ($1, $2, $3, $4, 'active')
 RETURNING id, tenant_id, identity_id, email, role, status;
 
--- name: DeactivateUser :exec
-UPDATE users SET status = 'deactivated' WHERE id = $1;
+-- name: DeactivateUser :execrows
+-- 0 rows: no such member, or already deactivated (no change, so no feed row).
+UPDATE users SET status = 'deactivated' WHERE id = $1 AND status <> 'deactivated';
 
--- name: ReactivateUser :exec
-UPDATE users SET status = 'active' WHERE id = $1;
+-- name: ReactivateUser :execrows
+-- 0 rows: no such member, or already active (no change, so no feed row).
+UPDATE users SET status = 'active' WHERE id = $1 AND status <> 'active';
 
 -- name: ListTenantAdmins :many
 SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -200,9 +201,10 @@ func (w *Worker) run(ctx context.Context, tid uuid.UUID, job gen.ClaimNextIngest
 }
 
 func truncErr(err error) string {
-	s := err.Error()
-	if len(s) > 500 {
-		return s[:500]
+	// Cut at 500 runes, not bytes: a cut rune is not valid UTF-8, and Postgres refuses it.
+	s := strings.ToValidUTF8(err.Error(), "\uFFFD")
+	if r := []rune(s); len(r) > 500 {
+		return string(r[:500])
 	}
 	return s
 }

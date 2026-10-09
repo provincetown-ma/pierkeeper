@@ -17,18 +17,57 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
+// The feed never fails an action: a feed row that cannot be written is logged and dropped
+// (feed.Guard). In tests a dropped row is a defect, so every test that uses a database fails
+// when a row was dropped while it ran. A test that drops a row on purpose replaces the hook
+// with feed.OnDrop for that step and puts this one back.
+var (
+	dropMu sync.Mutex
+	drops  []string
+)
+
+func init() {
+	feed.OnDrop(RecordFeedDrop)
+}
+
+// RecordFeedDrop is the test hook for a dropped feed row (see feed.OnDrop).
+func RecordFeedDrop(kind string, err error) {
+	dropMu.Lock()
+	defer dropMu.Unlock()
+	drops = append(drops, fmt.Sprintf("%s: %v", kind, err))
+}
+
+// failOnFeedDrops fails t when a feed row was dropped after the test started. With parallel
+// tests, a drop can also fail a test that ran at the same time; the message names the row.
+func failOnFeedDrops(t *testing.T) {
+	dropMu.Lock()
+	start := len(drops)
+	dropMu.Unlock()
+	t.Cleanup(func() {
+		dropMu.Lock()
+		defer dropMu.Unlock()
+		for _, d := range drops[start:] {
+			t.Errorf("a feed row was dropped: %s", d)
+		}
+	})
+}
+
 // RequirePostgis returns a superuser DSN to a clean PostgreSQL+PostGIS database.
 func RequirePostgis(t *testing.T) string {
 	t.Helper()
+	failOnFeedDrops(t)
 	if base := os.Getenv("HARBOR_TEST_DATABASE_URL"); base != "" {
 		return freshExternalDB(t, base)
 	}

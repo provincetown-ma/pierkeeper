@@ -170,3 +170,15 @@ SELECT slug FROM permit_types WHERE id = $1;
 -- Sets the tenant of THIS transaction (transaction-local), so a platform transaction (no RLS
 -- tenant) can write the feed row of the municipality it changed. Same setting WithTenantTx uses.
 SELECT set_config('app.current_tenant_id', sqlc.arg(tenant_id)::text, true);
+
+-- A feed write runs inside a savepoint (feed.Guard): a failed row rolls back to it, and the
+-- action that the row records still commits.
+
+-- name: FeedSavepoint :exec
+SAVEPOINT feed_row;
+
+-- name: FeedRollbackToSavepoint :exec
+ROLLBACK TO SAVEPOINT feed_row;
+
+-- name: FeedReleaseSavepoint :exec
+RELEASE SAVEPOINT feed_row;

@@ -435,6 +435,11 @@ func catalogLookupOK(key string) bool {
 // recordProfileUpdated writes person.profile_updated with the request's actor (the person, or
 // an admin who edited it). The subject is the person's membership here (none: no subject id).
 func recordProfileUpdated(ctx context.Context, q *gen.Queries, tid, identityID uuid.UUID, incoming map[string]any) error {
+	return feed.Guard(ctx, q, "person.profile_updated", func() error { return recordProfileUpdatedRow(ctx, q, tid, identityID, incoming) })
+}
+
+// recordProfileUpdatedRow is the body of recordProfileUpdated; recordProfileUpdated runs it inside a feed savepoint.
+func recordProfileUpdatedRow(ctx context.Context, q *gen.Queries, tid, identityID uuid.UUID, incoming map[string]any) error {
 	var subject *uuid.UUID
 	if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tid}); e == nil {
 		subject = &m.ID

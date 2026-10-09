@@ -55,13 +55,17 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return i, err
 }
 
-const deactivateUser = `-- name: DeactivateUser :exec
-UPDATE users SET status = 'deactivated' WHERE id = $1
+const deactivateUser = `-- name: DeactivateUser :execrows
+UPDATE users SET status = 'deactivated' WHERE id = $1 AND status <> 'deactivated'
 `
 
-func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deactivateUser, id)
-	return err
+// 0 rows: no such member, or already deactivated (no change, so no feed row).
+func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deactivateUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getUserByID = `-- name: GetUserByID :one
@@ -199,11 +203,15 @@ func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenan
 	return items, nil
 }
 
-const reactivateUser = `-- name: ReactivateUser :exec
-UPDATE users SET status = 'active' WHERE id = $1
+const reactivateUser = `-- name: ReactivateUser :execrows
+UPDATE users SET status = 'active' WHERE id = $1 AND status <> 'active'
 `
 
-func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, reactivateUser, id)
-	return err
+// 0 rows: no such member, or already active (no change, so no feed row).
+func (q *Queries) ReactivateUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, reactivateUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

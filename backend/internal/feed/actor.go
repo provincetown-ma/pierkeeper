@@ -64,13 +64,15 @@ func Acting(ctx context.Context, q *gen.Queries) (kind string, id *uuid.UUID, na
 }
 
 // RecordActing writes e with the request's actor (see Acting). summary makes the sentence
-// from the actor's name.
+// from the actor's name. Like Record, it never fails the action (Guard).
 func RecordActing(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event, summary func(actor string) string) error {
-	kind, id, name, err := Acting(ctx, q)
-	if err != nil {
-		return err
-	}
-	e.ActorKind, e.ActorUserID, e.ActorName = kind, id, name
-	e.Summary = summary(name)
-	return Record(ctx, q, tid, e)
+	return Guard(ctx, q, e.Kind, func() error {
+		kind, id, name, err := Acting(ctx, q)
+		if err != nil {
+			return err
+		}
+		e.ActorKind, e.ActorUserID, e.ActorName = kind, id, name
+		e.Summary = summary(name)
+		return Record(ctx, q, tid, e)
+	})
 }

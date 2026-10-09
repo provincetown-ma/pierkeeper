@@ -37,6 +37,11 @@ func staffActor(ctx context.Context, q *gen.Queries, by uuid.UUID) (string, *uui
 
 // recordInvoiceCreated writes invoice.created.
 func recordInvoiceCreated(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy *uuid.UUID) error {
+	return feed.Guard(ctx, q, "invoice.created", func() error { return recordInvoiceCreatedRow(ctx, q, tid, invoiceID, createdBy) })
+}
+
+// recordInvoiceCreatedRow is the body of recordInvoiceCreated; recordInvoiceCreated runs it inside a feed savepoint.
+func recordInvoiceCreatedRow(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy *uuid.UUID) error {
 	inv, err := feed.LoadInvoice(ctx, q, invoiceID)
 	if err != nil {
 		return err
@@ -60,6 +65,11 @@ func recordInvoiceCreated(ctx context.Context, q *gen.Queries, tid, invoiceID uu
 
 // recordInvoiceVoided writes invoice.voided. totalCents is the amount that was owed.
 func recordInvoiceVoided(ctx context.Context, q *gen.Queries, tid, invoiceID, by uuid.UUID, totalCents int) error {
+	return feed.Guard(ctx, q, "invoice.voided", func() error { return recordInvoiceVoidedRow(ctx, q, tid, invoiceID, by, totalCents) })
+}
+
+// recordInvoiceVoidedRow is the body of recordInvoiceVoided; recordInvoiceVoided runs it inside a feed savepoint.
+func recordInvoiceVoidedRow(ctx context.Context, q *gen.Queries, tid, invoiceID, by uuid.UUID, totalCents int) error {
 	inv, err := feed.LoadInvoice(ctx, q, invoiceID)
 	if err != nil {
 		return err
@@ -80,6 +90,13 @@ func recordInvoiceVoided(ctx context.Context, q *gen.Queries, tid, invoiceID, by
 // recordOfflinePayment writes payment.received for a payment staff recorded (channel offline).
 // invoiceID may be uuid.Nil (a charge with no invoice).
 func recordOfflinePayment(ctx context.Context, q *gen.Queries, tid, holderID, invoiceID, by uuid.UUID, amountCents int, method string, part bool) error {
+	return feed.Guard(ctx, q, "payment.received", func() error {
+		return recordOfflinePaymentRow(ctx, q, tid, holderID, invoiceID, by, amountCents, method, part)
+	})
+}
+
+// recordOfflinePaymentRow is the body of recordOfflinePayment; recordOfflinePayment runs it inside a feed savepoint.
+func recordOfflinePaymentRow(ctx context.Context, q *gen.Queries, tid, holderID, invoiceID, by uuid.UUID, amountCents int, method string, part bool) error {
 	kind, id, name, err := staffActor(ctx, q, by)
 	if err != nil {
 		return err
@@ -105,6 +122,11 @@ func recordOfflinePayment(ctx context.Context, q *gen.Queries, tid, holderID, in
 
 // recordChargeVoided writes charge.voided.
 func recordChargeVoided(ctx context.Context, q *gen.Queries, tid uuid.UUID, c VoidedCharge, by uuid.UUID) error {
+	return feed.Guard(ctx, q, "charge.voided", func() error { return recordChargeVoidedRow(ctx, q, tid, c, by) })
+}
+
+// recordChargeVoidedRow is the body of recordChargeVoided; recordChargeVoided runs it inside a feed savepoint.
+func recordChargeVoidedRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, c VoidedCharge, by uuid.UUID) error {
 	kind, id, name, err := staffActor(ctx, q, by)
 	if err != nil {
 		return err

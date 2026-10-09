@@ -2,7 +2,6 @@ package feed_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -119,14 +118,33 @@ func TestRecord(t *testing.T) {
 	record := func(e feed.Event) error {
 		return store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return feed.Record(ctx, q, tid, e) })
 	}
-	if err := record(feed.Event{Kind: "nope.never", ActorKind: feed.ActorSystem, Summary: "x"}); !errors.Is(err, feed.ErrUnknownKind) {
-		t.Fatalf("unknown kind: %v", err)
+	// A bad row is DROPPED, never an error: the action still commits. The hook is told.
+	var dropped []string
+	prev := feed.OnDrop(func(kind string, err error) { dropped = append(dropped, kind+": "+err.Error()) })
+	for _, bad := range []feed.Event{
+		{Kind: "nope.never", ActorKind: feed.ActorSystem, Summary: "x"},
+		{Kind: "sale.recorded", ActorKind: "robot", Summary: "x"},
+		{Kind: "sale.recorded", ActorKind: feed.ActorStaff},
+		// An actor of another municipality breaks the composite FK: the insert fails inside
+		// the savepoint, and the transaction stays usable.
+		{Kind: "sale.recorded", ActorKind: feed.ActorStaff, ActorUserID: &ident, ActorName: "x", Summary: "x"},
+	} {
+		// The action: a row in the same tx, written AFTER the failed feed write.
+		err := store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			if e := feed.Record(ctx, q, tid, bad); e != nil {
+				return e
+			}
+			_, e := q.FeedMemberName(ctx, member) // the tx is not aborted
+			return e
+		})
+		if err != nil {
+			t.Fatalf("a bad feed row (%s) must not fail the action: %v", bad.Kind, err)
+		}
 	}
-	if err := record(feed.Event{Kind: "sale.recorded", ActorKind: "robot", Summary: "x"}); err == nil {
-		t.Fatal("a bad actor kind must be refused")
-	}
-	if err := record(feed.Event{Kind: "sale.recorded", ActorKind: feed.ActorStaff}); err == nil {
-		t.Fatal("an empty summary must be refused")
+	feed.OnDrop(prev)
+	if len(dropped) != 4 || !strings.Contains(dropped[0], "unknown kind") || !strings.Contains(dropped[1], "bad actor kind") ||
+		!strings.Contains(dropped[2], "no summary") || !strings.Contains(dropped[3], "feed: record sale.recorded") {
+		t.Fatalf("dropped: %q", dropped)
 	}
 	// A member actor and subject: both names filled (display name, else email).
 	if err := record(feed.Event{Kind: "message.from_staff", ActorKind: feed.ActorStaff, ActorUserID: &member2,
@@ -144,7 +162,9 @@ func TestRecord(t *testing.T) {
 	// RecordNow writes in its own transaction; a bad kind is logged, not returned.
 	svc := feed.NewService(store)
 	svc.RecordNow(ctx, tid, feed.Event{Kind: "person.signed_in", ActorKind: feed.ActorResident, ActorUserID: &member, Summary: "Jane Doe signed in"})
+	prev = feed.OnDrop(func(string, error) {})
 	svc.RecordNow(ctx, tid, feed.Event{Kind: "nope.never", ActorKind: feed.ActorSystem, Summary: "x"})
+	feed.OnDrop(prev)
 
 	type row struct {
 		kind, category, prominence, actorName, subjectName, detail string
@@ -178,6 +198,23 @@ func TestRecord(t *testing.T) {
 		t.Fatalf("sign-in row: %+v", r)
 	}
 
+	// MemberAndName: a member here gives the id and the name in one read; an id that is not a
+	// member here gives nil and the fallback.
+	err = store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		id, name, e := feed.MemberAndName(ctx, q, &member, "x")
+		if e != nil || id == nil || *id != member || name != "Jane Doe" {
+			t.Fatalf("member: %v %q %v", id, name, e)
+		}
+		id, name, e = feed.MemberAndName(ctx, q, &ident, "fallback")
+		if e != nil || id != nil || name != "fallback" {
+			t.Fatalf("not a member: %v %q %v", id, name, e)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// The other municipality sees none of them.
 	var n int
 	err = store.WithTenantTx(ctx, other, func(q *gen.Queries) error {
@@ -196,7 +233,30 @@ func TestRecord(t *testing.T) {
 	if err := superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'bob@feed.test','user','active') RETURNING id`, other, otherIdent).Scan(&otherMember); err != nil {
 		t.Fatal(err)
 	}
-	if err := record(feed.Event{Kind: "person.signed_in", ActorKind: feed.ActorResident, ActorUserID: &otherMember, ActorName: "Bob", Summary: "Bob signed in"}); err == nil {
-		t.Fatal("a member of another municipality must be refused by the FK")
+	// The FK refuses the row; the row is dropped and the hook is told.
+	var fkDrops int
+	prev = feed.OnDrop(func(string, error) { fkDrops++ })
+	if err := record(feed.Event{Kind: "person.signed_in", ActorKind: feed.ActorResident, ActorUserID: &otherMember, ActorName: "Bob", Summary: "Bob signed in"}); err != nil {
+		t.Fatalf("a refused row must be dropped, not returned: %v", err)
+	}
+	feed.OnDrop(prev)
+	if fkDrops != 1 {
+		t.Fatalf("a member of another municipality must be refused by the FK (drops %d)", fkDrops)
+	}
+
+	// Text that is not valid UTF-8 (a cut rune, a NUL byte) is cleaned, not refused.
+	if err := record(feed.Event{Kind: "setup.harbor", ActorKind: feed.ActorSystem, ActorName: "Sys\xc3", Summary: "Moved \xc3 the pin\x00"}); err != nil {
+		t.Fatalf("invalid UTF-8: %v", err)
+	}
+	var summary, actor string
+	err = store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		got, e := q.ListActivityNewest(ctx, gen.ListActivityNewestParams{IncludeMinor: true, RowLimit: 1})
+		if e == nil && len(got) == 1 {
+			summary, actor = got[0].Summary, got[0].ActorName
+		}
+		return e
+	})
+	if err != nil || summary != "Moved \uFFFD the pin" || actor != "Sys\uFFFD" {
+		t.Fatalf("cleaned row: %q %q (%v)", summary, actor, err)
 	}
 }

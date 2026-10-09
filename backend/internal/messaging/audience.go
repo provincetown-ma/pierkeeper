@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -206,7 +208,10 @@ func (a Audience) Summary(typeNames map[uuid.UUID]string) string {
 	if s == "" {
 		s = "everyone" // e.g. both roles: no filter that narrows anything
 	}
-	s = strings.ToUpper(s[:1]) + s[1:]
+	// Uppercase the first rune, not the first byte: a permit type name can start the text.
+	if r, size := utf8.DecodeRuneInString(s); size > 0 && r != utf8.RuneError {
+		s = string(unicode.ToUpper(r)) + s[size:]
+	}
 	if n := len(a.UserIDs); n == 1 {
 		s += " · plus 1 person picked by hand"
 	} else if n > 1 {

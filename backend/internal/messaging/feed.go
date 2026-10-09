@@ -14,6 +14,11 @@ import (
 // recordBroadcast writes broadcast.sent in the Send transaction (the live activity feed). The
 // per-recipient deliveries are exempt: this row carries the counts.
 func recordBroadcast(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *auth.Identity, b Broadcast) error {
+	return feed.Guard(ctx, q, "broadcast.sent", func() error { return recordBroadcastRow(ctx, q, tid, actor, b) })
+}
+
+// recordBroadcastRow is the body of recordBroadcast; recordBroadcast runs it inside a feed savepoint.
+func recordBroadcastRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *auth.Identity, b Broadcast) error {
 	kind, id, name := feed.Actor(actor.Role, actor.IsPlatformAdmin, actor.MembershipID, actor.DisplayName, actor.Email)
 	if n, err := feed.Name(ctx, q, id, ""); err != nil {
 		return err

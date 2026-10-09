@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,10 +44,21 @@ const SystemName = "System"
 var ErrUnknownKind = errors.New("feed: unknown kind")
 
 // Record writes one feed row in the CALLER's transaction (q must be a tenant transaction for
-// tid). A failure fails the action, as the audit log does.
+// tid). The row commits with the action. A feed write NEVER fails the action: the insert runs
+// inside a savepoint (Guard), and a failure (also an unknown kind, a bad actor kind or an
+// empty summary) is logged, reported to the drop hook and dropped. Record always returns nil;
+// the error result stays so that the call sites read as one chain.
 func Record(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
-	k, ok := Kinds[e.Kind]
-	if !ok {
+	if err := validate(e); err != nil {
+		drop(e.Kind, err)
+		return nil
+	}
+	return Guard(ctx, q, e.Kind, func() error { return insert(ctx, q, tid, e) })
+}
+
+// validate checks the kind, the actor kind and the summary.
+func validate(e Event) error {
+	if _, ok := Kinds[e.Kind]; !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownKind, e.Kind)
 	}
 	switch e.ActorKind {
@@ -52,9 +66,15 @@ func Record(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	default:
 		return fmt.Errorf("feed: bad actor kind %q for %s", e.ActorKind, e.Kind)
 	}
-	if e.Summary == "" {
+	if strings.TrimSpace(e.Summary) == "" {
 		return fmt.Errorf("feed: %s has no summary", e.Kind)
 	}
+	return nil
+}
+
+// insert fills the missing names and writes the row. It returns the error; Guard drops it.
+func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
+	k := Kinds[e.Kind]
 	if e.ActorKind == ActorSystem && e.ActorName == "" {
 		e.ActorName = SystemName
 	}
@@ -75,18 +95,75 @@ func Record(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	if e.OccurredAt != nil {
 		at = pgtype.Timestamptz{Time: *e.OccurredAt, Valid: true}
 	}
+	// Postgres refuses text that is not valid UTF-8 (SQLSTATE 22021).
 	_, err = q.InsertActivity(ctx, gen.InsertActivityParams{
 		TenantID: tid, OccurredAt: at, Kind: e.Kind, Category: k.Category, Prominence: k.Prominence,
-		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorName: e.ActorName,
-		SubjectUserID: pgID(e.SubjectUserID), SubjectName: e.SubjectName,
-		VesselID: pgID(e.VesselID), VesselName: e.VesselName,
+		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorName: validText(e.ActorName),
+		SubjectUserID: pgID(e.SubjectUserID), SubjectName: validText(e.SubjectName),
+		VesselID: pgID(e.VesselID), VesselName: validText(e.VesselName),
 		ApplicationID: pgID(e.ApplicationID), PermitID: pgID(e.PermitID), InvoiceID: pgID(e.InvoiceID),
-		Summary: e.Summary, Link: e.Link, Detail: detail,
+		Summary: validText(e.Summary), Link: validText(e.Link), Detail: detail,
 	})
 	if err != nil {
 		return fmt.Errorf("feed: record %s: %w", e.Kind, err)
 	}
 	return nil
+}
+
+// validText replaces each byte that is not valid UTF-8 with the replacement character and
+// removes NUL bytes (Postgres text cannot hold them).
+func validText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}
+
+// Guard runs fn (the reads and the insert of a feed row) inside a savepoint of the caller's
+// transaction. When fn fails, Guard rolls back to the savepoint, so the transaction stays
+// usable, logs the failure, reports it to the drop hook and returns nil. So a feed write can
+// never block or roll back the action it records. Guards can nest. kind names the row in the
+// log.
+func Guard(ctx context.Context, q *gen.Queries, kind string, fn func() error) error {
+	if err := q.FeedSavepoint(ctx); err != nil {
+		drop(kind, fmt.Errorf("feed: savepoint: %w", err))
+		return nil
+	}
+	if err := fn(); err != nil {
+		if rerr := q.FeedRollbackToSavepoint(ctx); rerr != nil {
+			err = fmt.Errorf("%w (and the rollback to the savepoint failed: %v)", err, rerr)
+		}
+		drop(kind, err)
+		return nil
+	}
+	if err := q.FeedReleaseSavepoint(ctx); err != nil {
+		drop(kind, fmt.Errorf("feed: release savepoint: %w", err))
+	}
+	return nil
+}
+
+// dropHook, when set, is told about every dropped row. Tests set it so that a dropped row
+// fails the test (internal/testutil).
+var dropHook atomic.Pointer[func(kind string, err error)]
+
+// OnDrop sets the function that is told about every dropped feed row, and returns the one it
+// replaces (nil when none). nil removes the hook.
+func OnDrop(fn func(kind string, err error)) func(kind string, err error) {
+	var old *func(kind string, err error)
+	if fn == nil {
+		old = dropHook.Swap(nil)
+	} else {
+		old = dropHook.Swap(&fn)
+	}
+	if old == nil {
+		return nil
+	}
+	return *old
+}
+
+// drop logs a feed row that was not written and tells the hook.
+func drop(kind string, err error) {
+	slog.Error("feed: row dropped", "kind", kind, "err", err)
+	if h := dropHook.Load(); h != nil {
+		(*h)(kind, err)
+	}
 }
 
 // fillName returns name, or the member's name now when name is empty and id is known.

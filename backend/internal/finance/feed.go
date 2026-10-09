@@ -38,6 +38,12 @@ func paidHow(method string) string {
 // actor's name, the holder's name and the payment.
 func recordPayment(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID *uuid.UUID,
 	summary func(actor, holder string, p gen.FeedPaymentRow) string, detail map[string]any) error {
+	return feed.Guard(ctx, q, kind, func() error { return recordPaymentRow(ctx, q, tid, paymentID, kind, who, staffID, summary, detail) })
+}
+
+// recordPaymentRow is the body of recordPayment; recordPayment runs it inside a feed savepoint.
+func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID *uuid.UUID,
+	summary func(actor, holder string, p gen.FeedPaymentRow) string, detail map[string]any) error {
 	p, err := q.FeedPayment(ctx, paymentID)
 	if err != nil {
 		return fmt.Errorf("feed: payment: %w", err)
@@ -48,10 +54,7 @@ func recordPayment(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID
 	switch {
 	case staffID != nil && *staffID != uuid.Nil:
 		actorKind = feed.ActorStaff
-		if actorID, err = feed.MemberHere(ctx, q, staffID); err != nil {
-			return err
-		}
-		if actorName, err = feed.Name(ctx, q, actorID, feed.CtxName(ctx, "Staff")); err != nil {
+		if actorID, actorName, err = feed.MemberAndName(ctx, q, staffID, feed.CtxName(ctx, "Staff")); err != nil {
 			return err
 		}
 	case who == byHolder:

@@ -2,7 +2,10 @@ package applications
 
 import (
 	"context"
+	"log/slog"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -24,6 +27,12 @@ func recordAppEvent(ctx context.Context, q *gen.Queries, tid uuid.UUID, p gen.In
 	if strings.HasPrefix(p.ToStatus, "permit_") {
 		return nil
 	}
+	return feed.Guard(ctx, q, "application", func() error { return recordAppEventFeed(ctx, q, tid, p, detail) })
+}
+
+// recordAppEventFeed writes the feed row of an application event (inside recordAppEvent's
+// savepoint).
+func recordAppEventFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, p gen.InsertApplicationEventParams, detail map[string]any) error {
 	app, err := feed.LoadApplication(ctx, q, p.ApplicationID)
 	if err != nil {
 		return err
@@ -151,16 +160,24 @@ func appEventSummary(from *string, to, actorKind, actor, subject, typeName, numb
 	return "application.status", actor + " moved " + whose + " to " + strings.ReplaceAll(to, "_", " ")
 }
 
-// capitalize makes "a resident" start a sentence; a name keeps its case.
+// capitalize makes "a resident" start a sentence; a name keeps its case after its first
+// letter. It changes the first RUNE, not the first byte, so "élise" gives "Élise" (a cut byte
+// is not valid UTF-8, and Postgres refuses it).
 func capitalize(s string) string {
-	if s == "" {
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
 		return s
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // recordMessageFeed writes the feed row for a thread message. authorRole is hm or applicant.
 func recordMessageFeed(ctx context.Context, q *gen.Queries, tid, appID uuid.UUID, authorRole string, authorID uuid.UUID, body string) error {
+	return feed.Guard(ctx, q, "message", func() error { return recordMessageFeedRow(ctx, q, tid, appID, authorRole, authorID, body) })
+}
+
+// recordMessageFeedRow is the body of recordMessageFeed; recordMessageFeed runs it inside a feed savepoint.
+func recordMessageFeedRow(ctx context.Context, q *gen.Queries, tid, appID uuid.UUID, authorRole string, authorID uuid.UUID, body string) error {
 	app, err := feed.LoadApplication(ctx, q, appID)
 	if err != nil {
 		return err
@@ -199,31 +216,41 @@ var recordPermitFeed = feed.RecordPermit
 // RecordInvoiceEmailed writes invoice.emailed for an invoice a harbormaster sent by hand (the
 // resend button, a new manual invoice, "Email open invoices"). The email itself runs outside
 // a transaction, so the row has its own tenant tx, written after the send. by is the admin's
-// membership (uuid.Nil for a platform super-admin with no membership here).
-func (s *Service) RecordInvoiceEmailed(ctx context.Context, tid, invoiceID, by uuid.UUID, note string) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		inv, err := feed.LoadInvoice(ctx, q, invoiceID)
-		if err != nil {
-			return err
-		}
-		id, err := feed.MemberHere(ctx, q, feed.Member(by))
-		if err != nil {
-			return err
-		}
-		name, err := feed.Name(ctx, q, id, feed.CtxName(ctx, "Staff"))
-		if err != nil {
-			return err
-		}
-		d := map[string]any{"reference": inv.Reference}
-		if n := strings.TrimSpace(note); n != "" {
-			d["note"] = feed.Excerpt(n, 120)
-		}
-		return feed.Record(ctx, q, tid, feed.Event{
-			Kind: "invoice.emailed", ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
-			SubjectUserID: feed.Member(inv.HolderID), SubjectName: inv.HolderName, InvoiceID: &inv.ID,
-			Summary: name + " emailed invoice " + inv.Reference + " to " + feed.Or(inv.HolderName, "a resident"),
-			Link:    inv.Link(), Detail: d,
-		})
+// membership (uuid.Nil for a platform super-admin with no membership here). The email is
+// already sent, so a failure here is logged and never returned: it must not turn a sent email
+// into a 500 or stop a batch.
+func (s *Service) RecordInvoiceEmailed(ctx context.Context, tid, invoiceID, by uuid.UUID, note string) {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return feed.Guard(ctx, q, "invoice.emailed", func() error { return recordInvoiceEmailed(ctx, q, tid, invoiceID, by, note) })
+	})
+	if err != nil {
+		slog.Error("feed: invoice.emailed not recorded", "tenant", tid, "invoice", invoiceID, "err", err)
+	}
+}
+
+// recordInvoiceEmailed writes the invoice.emailed row (inside RecordInvoiceEmailed's savepoint).
+func recordInvoiceEmailed(ctx context.Context, q *gen.Queries, tid, invoiceID, by uuid.UUID, note string) error {
+	inv, err := feed.LoadInvoice(ctx, q, invoiceID)
+	if err != nil {
+		return err
+	}
+	id, err := feed.MemberHere(ctx, q, feed.Member(by))
+	if err != nil {
+		return err
+	}
+	name, err := feed.Name(ctx, q, id, feed.CtxName(ctx, "Staff"))
+	if err != nil {
+		return err
+	}
+	d := map[string]any{"reference": inv.Reference}
+	if n := strings.TrimSpace(note); n != "" {
+		d["note"] = feed.Excerpt(n, 120)
+	}
+	return feed.Record(ctx, q, tid, feed.Event{
+		Kind: "invoice.emailed", ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		SubjectUserID: feed.Member(inv.HolderID), SubjectName: inv.HolderName, InvoiceID: &inv.ID,
+		Summary: name + " emailed invoice " + inv.Reference + " to " + feed.Or(inv.HolderName, "a resident"),
+		Link:    inv.Link(), Detail: d,
 	})
 }
 
@@ -231,6 +258,11 @@ func (s *Service) RecordInvoiceEmailed(ctx context.Context, tid, invoiceID, by u
 // made: a visitor's apply (an account with no password yet), a signed-in person who applied
 // here for the first time (joined), or a customer an admin issued a permit for in person.
 func recordAccountCreated(ctx context.Context, q *gen.Queries, tid, userID uuid.UUID, issuedBy *uuid.UUID, joined bool) error {
+	return feed.Guard(ctx, q, "person.account_created", func() error { return recordAccountCreatedRow(ctx, q, tid, userID, issuedBy, joined) })
+}
+
+// recordAccountCreatedRow is the body of recordAccountCreated; recordAccountCreated runs it inside a feed savepoint.
+func recordAccountCreatedRow(ctx context.Context, q *gen.Queries, tid, userID uuid.UUID, issuedBy *uuid.UUID, joined bool) error {
 	name, err := feed.Name(ctx, q, &userID, "a resident")
 	if err != nil {
 		return err

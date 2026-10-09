@@ -180,9 +180,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
 		if s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
-			if e := s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note)); e != nil {
-				return nil, e
-			}
+			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
 		}
 		now := time.Now()
 		out.LastEmailedAt = &now
@@ -213,7 +211,7 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 		if id, ok := auth.IdentityFrom(ctx); ok {
 			by = id.MembershipID
 		}
-		err = s.apps.RecordInvoiceEmailed(ctx, tid, req.Id, by, note)
+		s.apps.RecordInvoiceEmailed(ctx, tid, req.Id, by, note)
 	}
 	switch {
 	case errors.Is(err, billing.ErrInvoiceNotFound):

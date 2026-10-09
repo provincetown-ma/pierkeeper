@@ -1146,6 +1146,11 @@ func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, acti
 // recordAudit writes the feed row of an audited inventory change (feed.AuditKind:
 // inventory.* → setup.inventory), in the same tx, so a site makes no second call.
 func recordAudit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, detail any) error {
+	return feed.Guard(ctx, q, action, func() error { return recordAuditRow(ctx, q, tid, actor, action, detail) })
+}
+
+// recordAuditRow is the body of recordAudit; recordAudit runs it inside a feed savepoint.
+func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, detail any) error {
 	kind, ok := feed.AuditKind(action)
 	if !ok {
 		return nil

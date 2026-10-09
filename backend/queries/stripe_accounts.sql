@@ -36,6 +36,11 @@ WHERE tenant_id = $1;
 -- name: DeleteStripeAccountCreationIntent :exec
 DELETE FROM tenant_stripe_account_creation_intents WHERE tenant_id = $1;
 
+-- name: LockStripeAccount :one
+-- Locks the account row for a status refresh, so two refreshes at the same time compare
+-- their before and after states one at a time (one system.stripe_account feed row per change).
+SELECT tenant_id FROM tenant_stripe_accounts WHERE stripe_account_id = $1 FOR UPDATE;
+
 -- name: UpdateStripeAccountStatus :exec
 UPDATE tenant_stripe_accounts
 SET closed = closed OR $6,

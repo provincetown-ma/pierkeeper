@@ -470,8 +470,9 @@ func (s *Service) ListTenantUsers(ctx context.Context, tenantID uuid.UUID, role 
 // DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant).
 func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		if err := q.DeactivateUser(ctx, userID); err != nil {
-			return err
+		n, err := q.DeactivateUser(ctx, userID)
+		if err != nil || n == 0 {
+			return err // 0 rows: nothing changed, so nothing to record
 		}
 		return recordMember(ctx, q, tenantID, nil, "member.deactivated", userID, func(a, m string) string {
 			return a + " deactivated the account of " + m
@@ -482,8 +483,9 @@ func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID
 // ReactivateUser reactivates a deactivated user within a tenant (RLS confines it to that tenant).
 func (s *Service) ReactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		if err := q.ReactivateUser(ctx, userID); err != nil {
-			return err
+		n, err := q.ReactivateUser(ctx, userID)
+		if err != nil || n == 0 {
+			return err // 0 rows: nothing changed, so nothing to record
 		}
 		return recordMember(ctx, q, tenantID, nil, "member.reactivated", userID, func(a, m string) string {
 			return a + " reactivated the account of " + m

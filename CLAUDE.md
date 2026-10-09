@@ -375,7 +375,11 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     transaction for the request's municipality, see "Live activity feed"), and cover it in the
     feed e2e tests — the coverage test fails on a kind that no test writes. People acting are
     `major`; system actions, email status and sign-ins are `minor` (muted, still listed). An
-    interaction that is not in the feed is unfinished.
+    interaction that is not in the feed is unfinished. **The row commits with the action, but
+    a feed write NEVER fails the action:** `feed.Record` runs inside a savepoint
+    (`feed.Guard`), and a failed row is logged and dropped. Put the reads that only the row
+    needs inside `feed.Guard` too. In tests a dropped row fails the test (the hook in
+    `internal/testutil`).
 
 ## Live activity feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
 
@@ -398,7 +402,27 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   in the live window. A full refund shows once (the payment row), and `sale.record` /
   `sale.bill_accounts` audit rows are not backfilled (the `sales` table covers them).
 - **Writing (`internal/feed`).** `feed.Record(ctx, q, tid, Event)` writes in the CALLER's
-  tenant transaction; an unknown kind, a bad actor kind or an empty summary is an error.
+  tenant transaction, so the row commits with the action. **A feed write never blocks or
+  rolls back the action it records:** the insert runs inside a SAVEPOINT (`feed.Guard`; the
+  `FeedSavepoint` / `FeedRollbackToSavepoint` / `FeedReleaseSavepoint` queries). Any failure
+  — an unknown kind, a bad actor kind, an empty summary, a refused insert — rolls back to the
+  savepoint, is logged with `slog.Error` (kind + error) and is dropped; `Record` returns nil.
+  The site helpers (`recordAppEvent`, `RecordPermit`, `RecordActing`, `recordPayment`, the
+  billing, sales, auth, messaging, inventory and profile helpers) run their reads inside
+  `feed.Guard` too. Text goes through `strings.ToValidUTF8` (and NUL bytes are removed)
+  before the insert, and every sentence helper changes the first RUNE, never the first
+  byte (`capitalize`): cutting a multibyte letter ("Élise") once made Postgres refuse the
+  row (SQLSTATE 22021) and rolled back the resident's whole apply. `feed.OnDrop(fn)` is
+  told about each dropped row; `internal/testutil` sets it so that a dropped row FAILS every
+  test that uses a database (a test that drops a row on purpose swaps the hook for that
+  step). `feed.MemberAndName` is `MemberHere` + `Name` in one read. A system.stripe_account
+  row is written in ONE place, `finance.persistAccount`, which locks the account row
+  (`LockStripeAccount`), compares the stored state before and after the update, and records
+  only a change — so the settings page refresh and the v2 webhook never both record, and
+  never both miss. `invoice.emailed` (`RecordInvoiceEmailed`) is written after the email was
+  sent and only logs a failure (no 500, no stopped batch). Deactivate/reactivate write a
+  row only when the status changed (`:execrows`). A `refund.failed` webhook for a payment
+  that is still paid writes `refund.failed` once per refund id (`recordRefundFailedOnce`).
   Missing names are filled from the membership (then the identity, then the email); a
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
   failure; it is for sign-in (`Login` and `/auth/accept`, at a tenant host only;
@@ -437,7 +461,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
   vessel name in a row); text search; Hide minor; newest/oldest; Load older. Minor rows are
   small and gray. Filters live in the URL.
-- **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go`,
+- **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go` (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
   the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in

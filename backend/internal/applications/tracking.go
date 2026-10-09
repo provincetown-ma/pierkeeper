@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,7 @@ func (s *Service) recordSentEmail(ctx context.Context, tenantID uuid.UUID, provi
 	if providerID != "" {
 		pid = &providerID
 	}
-	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		id, err := q.InsertEmailMessage(ctx, gen.InsertEmailMessageParams{
 			TenantID:             tenantID,
 			ProviderMessageID:    pid,
@@ -47,8 +48,17 @@ func (s *Service) recordSentEmail(ctx context.Context, tenantID uuid.UUID, provi
 		if err != nil {
 			return err
 		}
+		// A message to customers has no email.sent row (broadcast.sent carries the counts):
+		// skip it before the feed reads the message. The feed row runs inside a savepoint, so
+		// it can never lose the email_messages row.
+		if meta.Kind == "broadcast" {
+			return nil
+		}
 		return recordEmailFeed(ctx, q, tenantID, id, "email.sent", nil, nil)
 	})
+	if err != nil {
+		slog.Error("email: sent email not recorded", "tenant", tenantID, "kind", meta.Kind, "to", to, "err", err)
+	}
 }
 
 // Event kinds recorded from the provider webhook.

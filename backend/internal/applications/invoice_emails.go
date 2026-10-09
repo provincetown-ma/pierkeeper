@@ -101,9 +101,7 @@ func (s *Service) SendOpenInvoices(ctx context.Context, tenantID, by uuid.UUID, 
 		if err := s.SendInvoice(ctx, tenantID, inv.ID, host, note); err != nil {
 			return res, err
 		}
-		if err := s.RecordInvoiceEmailed(ctx, tenantID, inv.ID, by, note); err != nil {
-			return res, err
-		}
+		s.RecordInvoiceEmailed(ctx, tenantID, inv.ID, by, note)
 		res.Sent++
 	}
 	return res, nil

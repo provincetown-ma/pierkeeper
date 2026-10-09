@@ -224,6 +224,30 @@ func TestActivityFeedE2E(t *testing.T) {
 	if n := count("system.stripe_account"); n != 1 {
 		t.Fatalf("a refresh with no change writes no row: %d rows", n)
 	}
+	// The settings page refresh (GET /admin/finance/status) records a change too, once: the
+	// page and the webhook share one compare-and-record step (persistAccount).
+	e.fakeStripe.SetBankMethodEnabled(acctID, false)
+	if r := admin.get("/api/v1/admin/finance/status"); r.StatusCode != 200 {
+		t.Fatalf("finance status: %d", r.StatusCode)
+	}
+	check("stripe account (status page)", newest("system.stripe_account"), "minor", "system", "System", "", "", "/admin/finances", "bank method off")
+	if r := admin.get("/api/v1/admin/finance/status"); r.StatusCode != 200 {
+		t.Fatalf("finance status: %d", r.StatusCode)
+	}
+	if err := e.finance.RefreshAccount(ctx, acctID, finance.AccountLookupOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count("system.stripe_account"); n != 2 {
+		t.Fatalf("the page and the webhook must record one change once: %d rows", n)
+	}
+	e.fakeStripe.SetBankMethodEnabled(acctID, true)
+	if err := e.finance.RefreshAccount(ctx, acctID, finance.AccountLookupOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// An account id that is not stored (unknown, or disconnected) is an ack, not an error.
+	if err := e.finance.RefreshAccount(ctx, "acct_not_stored", finance.AccountLookupOptions{}); err != nil {
+		t.Fatalf("unknown account: %v", err)
+	}
 
 	var start struct {
 		SessionId string `json:"sessionId"`
@@ -557,6 +581,20 @@ func TestActivityFeedE2E(t *testing.T) {
 	e.fakeStripe.RejectNextRefund(fmt.Errorf("definitive refusal"))
 	admin.post("/api/v1/admin/payments/"+paymentBySession(ok[1])+"/refund", nil)
 	has("refund.failed", "minor", "system", "The refund of $50.00 to Jane Doe failed")
+	// A refund.failed webhook (a refund made in the Stripe dashboard) for the still-paid
+	// payment writes refund.failed too, once per refund id: a re-delivery writes nothing.
+	dashFailed := fmt.Appendf(nil,
+		`{"id":"evt_walk_dash_failed","object":"event","type":"refund.failed","account":%q,"data":{"object":{"id":"re_walk_dash","payment_intent":"pi_walk_bank_ok","amount":2000,"currency":"usd","status":"failed","metadata":{}}}}`,
+		acctID)
+	failedBefore := count("refund.failed")
+	for i := 0; i < 2; i++ {
+		if c := postWebhook(t, e, dashFailed); c != 200 {
+			t.Fatalf("dashboard refund failed: %d", c)
+		}
+	}
+	if n := count("refund.failed"); n != failedBefore+1 {
+		t.Fatalf("a failed dashboard refund writes one refund.failed row: %d, want %d", n, failedBefore+1)
+	}
 	bad := strings.Split(bankInvoice("Launch fee"), "|")
 	e.fakeStripe.SetBankPayment("pi_walk_bank_bad", "6789")
 	if c := postWebhook(t, e, checkoutEvent("checkout.session.completed", bad[1], "pi_walk_bank_bad", bad[0], 5000, "unpaid")); c != 200 {
@@ -612,10 +650,23 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("deactivate: %d", r.StatusCode)
 	}
 	has("member.deactivated", "major", "staff", "Boss Admin deactivated the account of Dee Deputy")
+	// A second press changes no row, so it writes no second feed row.
+	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/deactivate", nil); r.StatusCode != 204 {
+		t.Fatalf("deactivate again: %d", r.StatusCode)
+	}
+	if n := count("member.deactivated"); n != 1 {
+		t.Fatalf("a deactivate that changes nothing writes no row: %d rows", n)
+	}
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/reactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("reactivate: %d", r.StatusCode)
 	}
 	has("member.reactivated", "major", "staff", "Boss Admin reactivated the account of Dee Deputy")
+	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/reactivate", nil); r.StatusCode != 204 {
+		t.Fatalf("reactivate again: %d", r.StatusCode)
+	}
+	if n := count("member.reactivated"); n != 1 {
+		t.Fatalf("a reactivate that changes nothing writes no row: %d rows", n)
+	}
 
 	// Setup: finance settings, harbor, survey, inventory, vessel type, applicant fields.
 	if r := putJSON(admin, "/api/v1/admin/finance-settings", obj("convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30)); r.StatusCode != 200 {

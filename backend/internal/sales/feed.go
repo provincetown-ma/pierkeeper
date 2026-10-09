@@ -29,6 +29,11 @@ func staff(ctx context.Context, q *gen.Queries, actor Actor) (*uuid.UUID, string
 
 // recordAudit writes the feed row of an audited sales action, when it has a kind.
 func recordAudit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, target *uuid.UUID, detail any) error {
+	return feed.Guard(ctx, q, action, func() error { return recordAuditRow(ctx, q, tid, actor, action, target, detail) })
+}
+
+// recordAuditRow is the body of recordAudit; recordAudit runs it inside a feed savepoint.
+func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, target *uuid.UUID, detail any) error {
 	kind, ok := feed.AuditKind(action)
 	if !ok {
 		return nil
@@ -100,6 +105,11 @@ func auditSentence(action, actor, target string, d map[string]any) (summary, lin
 
 // recordSale writes sale.recorded.
 func recordSale(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res SaleResult, settlement, method string, total int) error {
+	return feed.Guard(ctx, q, "sale.recorded", func() error { return recordSaleRow(ctx, q, tid, actor, res, settlement, method, total) })
+}
+
+// recordSaleRow is the body of recordSale; recordSale runs it inside a feed savepoint.
+func recordSaleRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res SaleResult, settlement, method string, total int) error {
 	id, name, err := staff(ctx, q, actor)
 	if err != nil {
 		return err
@@ -130,6 +140,11 @@ func recordSale(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor,
 
 // recordAccountsBilled writes sale.accounts_billed.
 func recordAccountsBilled(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string) error {
+	return feed.Guard(ctx, q, "sale.accounts_billed", func() error { return recordAccountsBilledRow(ctx, q, tid, actor, res, through) })
+}
+
+// recordAccountsBilledRow is the body of recordAccountsBilled; recordAccountsBilled runs it inside a feed savepoint.
+func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, res BillResult, through string) error {
 	id, name, err := staff(ctx, q, actor)
 	if err != nil {
 		return err

@@ -47,6 +47,11 @@ func emailSentence(kind, recipient, subject string) string {
 // recordEmailFeed writes one email feed row for the email_messages row msgID, in the
 // caller's tenant tx.
 func recordEmailFeed(ctx context.Context, q *gen.Queries, tid, msgID uuid.UUID, kind string, at *time.Time, detail map[string]any) error {
+	return feed.Guard(ctx, q, kind, func() error { return recordEmailFeedRow(ctx, q, tid, msgID, kind, at, detail) })
+}
+
+// recordEmailFeedRow is the body of recordEmailFeed; recordEmailFeed runs it inside a feed savepoint.
+func recordEmailFeedRow(ctx context.Context, q *gen.Queries, tid, msgID uuid.UUID, kind string, at *time.Time, detail map[string]any) error {
 	m, err := q.FeedEmailMessage(ctx, msgID)
 	if err != nil {
 		return err

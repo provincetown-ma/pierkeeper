@@ -203,11 +203,18 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			if createErr != nil {
 				return createErr
 			}
+			if err := recordRefundFailedOnce(ctx, q, tid, payment.ID, payment.Status, "", created.Status); err != nil {
+				return err
+			}
 			applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
 			return err
 		}
 		if attemptID == uuid.Nil {
 			return nil // known conflict/stale event; do not create a dashboard attempt
+		}
+		prior, err := q.GetPaymentRefundByID(ctx, attemptID)
+		if err != nil {
+			return err
 		}
 		updated, err := q.SetPaymentRefundResult(ctx, gen.SetPaymentRefundResultParams{
 			ID: attemptID, StripeRefundID: strPtr(event.ID), Status: event.Status,
@@ -219,6 +226,9 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 		if err != nil {
 			return err
 		}
+		if err := recordRefundFailedOnce(ctx, q, tid, payment.ID, payment.Status, prior.Status, updated.Status); err != nil {
+			return err
+		}
 		applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
 		return err
 	})
@@ -227,6 +237,20 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 	}
 	s.notifyRefunded(ctx, tid, paymentID, applied)
 	return nil
+}
+
+// refundEnded is true for a refund status that means no money went back.
+func refundEnded(status string) bool { return status == "failed" || status == "canceled" }
+
+// recordRefundFailedOnce writes refund.failed when this event moved a refund to failed or
+// canceled (once per refund id: the status is terminal, so a re-delivered event finds it
+// already ended). A refunded payment is skipped: restoreRefundTx writes the row when it
+// restores the payment, as failRefundAttempt does.
+func recordRefundFailedOnce(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, paymentStatus, from, to string) error {
+	if paymentStatus == "refunded" || refundEnded(from) || !refundEnded(to) {
+		return nil
+	}
+	return recordRefundFailed(ctx, q, tid, paymentID)
 }
 
 // HandleChargeRefunded accepts identified refund data extracted from a charge snapshot.

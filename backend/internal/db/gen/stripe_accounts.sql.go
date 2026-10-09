@@ -152,6 +152,19 @@ func (q *Queries) InsertStripeAccountCreationIntent(ctx context.Context, arg Ins
 	return err
 }
 
+const lockStripeAccount = `-- name: LockStripeAccount :one
+SELECT tenant_id FROM tenant_stripe_accounts WHERE stripe_account_id = $1 FOR UPDATE
+`
+
+// Locks the account row for a status refresh, so two refreshes at the same time compare
+// their before and after states one at a time (one system.stripe_account feed row per change).
+func (q *Queries) LockStripeAccount(ctx context.Context, stripeAccountID string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockStripeAccount, stripeAccountID)
+	var tenant_id uuid.UUID
+	err := row.Scan(&tenant_id)
+	return tenant_id, err
+}
+
 const updateStripeAccountStatus = `-- name: UpdateStripeAccountStatus :exec
 UPDATE tenant_stripe_accounts
 SET closed = closed OR $6,
