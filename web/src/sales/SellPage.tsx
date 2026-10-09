@@ -78,6 +78,12 @@ export default function SellPage() {
     setErr(null);
     setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(999, (q[id] ?? 0) + by)) }));
   };
+  // setQuantity takes a typed quantity: digits only, empty = 0, at most 999 (the server's limit).
+  const setQuantity = (id: string, text: string) => {
+    setErr(null);
+    const digits = text.replace(/\D/g, "");
+    setQty((q) => ({ ...q, [id]: Math.min(999, digits === "" ? 0 : Number(digits)) }));
+  };
 
   function reset(keepCustomer: boolean) {
     if (!keepCustomer) setCustomer(null);
@@ -176,9 +182,18 @@ export default function SellPage() {
                       <button type="button" className="h-8 w-8 rounded border text-lg disabled:opacity-40" disabled={n === 0} onClick={() => change(p.id, -1)} aria-label={`One less ${p.name}`}>
                         −
                       </button>
-                      <span className="w-8 text-center tabular-nums" aria-label={`${p.name} quantity`}>
-                        {n}
-                      </span>
+                      {/* The quantity can be typed (a box of 40 bags) as well as stepped. */}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        className="h-8 w-12 rounded border border-slate-300 text-center tabular-nums"
+                        value={n === 0 ? "" : String(n)}
+                        placeholder="0"
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => setQuantity(p.id, e.target.value)}
+                        aria-label={`${p.name} quantity`}
+                      />
                       <button type="button" className="h-8 w-8 rounded border text-lg" onClick={() => change(p.id, 1)} aria-label={`One more ${p.name}`}>
                         +
                       </button>

@@ -68,6 +68,28 @@ describe("Sell", () => {
     expect(screen.getByLabelText("Total")).toHaveTextContent("$0.00");
   });
 
+  it("takes a typed quantity as well as the + and − buttons", async () => {
+    let body: Record<string, unknown> | null = null;
+    const { user } = mount({ onSale: (b) => (body = b), sale: () => result({ settlement: "account", accountUnpaidCents: 5200 }) });
+    await pickJaneAndIce(user);
+    const box = screen.getByLabelText("Ice quantity");
+    expect(box).toHaveValue("2");
+    await user.clear(box);
+    await user.type(box, "4x0");
+    expect(box).toHaveValue("40");
+    expect(screen.getByLabelText("Total")).toHaveTextContent("$200.00");
+    await user.click(screen.getByRole("button", { name: "One more Ice" }));
+    expect(box).toHaveValue("41");
+    await user.clear(box);
+    await user.type(box, "5000");
+    expect(box).toHaveValue("999");
+    await user.clear(box);
+    await user.type(box, "3");
+    await user.click(screen.getByRole("button", { name: "Put $15.00 on account" }));
+    await screen.findByRole("status", { name: "Sale recorded" });
+    expect(body).toEqual({ customerUserId: "u-jane", lines: [{ productId: "p-ice", quantity: 3 }], settlement: "account" });
+  });
+
   it("records a check payment with its reference", async () => {
     let body: Record<string, unknown> | null = null;
     const { user } = mount({ account: notAllowed, onSale: (b) => (body = b), sale: () => result({ settlement: "paid", method: "check", invoiceId: "inv-1", payment: "recorded" }) });
