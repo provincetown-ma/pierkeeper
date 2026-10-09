@@ -40,6 +40,8 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
       { to: "/admin/issue", label: "Issue a permit" },
       // A counter sale (ice, bait, a pump-out) sits beside it.
       { to: "/admin/sell", label: "Sell", permission: "sales.record" },
+      // Everything that happens in the municipality, as it happens.
+      { to: "/admin/activity", label: "Live activity" },
       {
         to: "/admin/permits?tab=queue",
         label: "Permits & applications",

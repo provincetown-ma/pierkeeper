@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import type { components } from "@harbor/core";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useBrand } from "../auth/ui";
+import { useFlash } from "../flash/FlashProvider";
+import { serverMessage } from "../lib/apiCall";
+import { PageShell } from "../ui/PageShell";
+import { Card } from "../ui/Card";
+import { Button } from "../ui/Button";
+import { ActivityFilters } from "./ActivityFilters";
+import { ActivityRow } from "./ActivityRow";
+import {
+  apiQuery, countsQuery, filtersToQuery, groupByDay, isPastRange, mergeNew, queryToFilters,
+  unseen, windowStart, type ActivityItem, type Filters,
+} from "./feedState";
+
+type AdminUser = components["schemas"]["AdminUser"];
+type AdminVessel = components["schemas"]["AdminVessel"];
+
+/** How often the page asks for new rows. */
+export const POLL_MS = 5000;
+/** A new row stays highlighted this long. */
+const HIGHLIGHT_MS = 2000;
+/** Scrolled further than this from the top, the page holds new rows back. */
+const SCROLL_PAUSE_PX = 80;
+/** At most this many live pages in one poll (500 rows each). */
+const MAX_LIVE_PAGES = 20;
+
+// The harbormaster's live view of everything that happens in the municipality (spec
+// 2026-10-09-live-activity-feed-design.md). It reads the newest page, then asks every 5 s for
+// the rows recorded since (the newest database time it has seen − 5 minutes) and drops the ids
+// it already has. The filters live in the URL so a view can be bookmarked or shared.
+export default function LiveActivity() {
+  usePageTitle("Live activity");
+  const brand = useBrand();
+  const flash = useFlash();
+  const [params, setParams] = useSearchParams();
+  const filters = useMemo(() => queryToFilters(params), [params]);
+  const filterKey = filtersToQuery(filters).toString();
+
+  const [items, setItems] = useState<ActivityItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [nextBefore, setNextBefore] = useState<number | undefined>();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [pending, setPending] = useState<ActivityItem[]>([]);
+  const [highlight, setHighlight] = useState<Set<number>>(new Set());
+  const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.visibilityState === "hidden");
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [vessels, setVessels] = useState<AdminVessel[]>([]);
+  const [vesselNames, setVesselNames] = useState<Record<string, string>>({});
+
+  // Live values for the poll, which runs outside React's render.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const scrolledRef = useRef(scrolled);
+  scrolledRef.current = scrolled;
+  const latestRef = useRef<string | null>(null);
+  // A new filter starts a new generation; answers of an older generation are dropped.
+  const genRef = useRef(0);
+
+  const setFilters = useCallback(
+    (patch: Partial<Filters>) => {
+      setParams(filtersToQuery({ ...queryToFilters(params), ...patch }), { replace: true });
+    },
+    [params, setParams],
+  );
+
+  // The people and vessels for the pickers.
+  useEffect(() => {
+    void api.GET("/admin/users", { params: { query: { role: "all" } } }).then(({ data }) => setUsers(data ?? []));
+    void api.GET("/admin/vessels").then(({ data }) => setVessels(data ?? []));
+  }, []);
+
+  const loadCounts = useCallback(async (f: Filters, gen: number) => {
+    const { data } = await api.GET("/admin/activity/counts", { params: { query: countsQuery(f, new Date()) } });
+    if (data && gen === genRef.current) setCounts(data.counts);
+  }, []);
+
+  // First page whenever the filters change.
+  useEffect(() => {
+    const gen = ++genRef.current;
+    const f = queryToFilters(new URLSearchParams(filterKey));
+    setLoading(true);
+    setItems([]);
+    setPending([]);
+    setNextBefore(undefined);
+    latestRef.current = null;
+    void (async () => {
+      const { data, error } = await api.GET("/admin/activity", { params: { query: apiQuery(f, new Date()) } });
+      if (gen !== genRef.current) return;
+      setLoading(false);
+      if (!data) {
+        flash.error(serverMessage(error) ?? "We could not read the activity. Please try again.");
+        return;
+      }
+      setItems(data.items);
+      setNextBefore(data.nextBefore);
+      latestRef.current = data.latestRecordedAt;
+    })();
+    void loadCounts(f, gen);
+    // flash is stable enough; the filters are the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey, loadCounts]);
+
+  const flashRows = useCallback((ids: number[]) => {
+    if (ids.length === 0) return;
+    setHighlight((h) => new Set([...h, ...ids]));
+    setTimeout(() => {
+      setHighlight((h) => {
+        const next = new Set(h);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }, HIGHLIGHT_MS);
+  }, []);
+
+  // poll reads every row recorded since the window start, page by page.
+  const poll = useCallback(async () => {
+    const gen = genRef.current;
+    const latest = latestRef.current;
+    if (!latest) return;
+    const f = queryToFilters(new URLSearchParams(filterKey));
+    const base = { ...apiQuery(f, new Date()), since: windowStart(latest) };
+    delete base.order;
+    const incoming: ActivityItem[] = [];
+    let sinceKey: string | undefined;
+    let clock: string | undefined;
+    for (let page = 0; page < MAX_LIVE_PAGES; page++) {
+      const { data } = await api.GET("/admin/activity", { params: { query: { ...base, sinceKey } } });
+      if (!data || gen !== genRef.current) return;
+      clock ??= data.latestRecordedAt;
+      incoming.push(...data.items);
+      if (!data.nextSinceKey) break;
+      sinceKey = data.nextSinceKey;
+    }
+    if (clock) latestRef.current = clock;
+    const fresh = unseen([...itemsRef.current, ...pendingRef.current], incoming);
+    if (fresh.length === 0) return;
+    if (scrolledRef.current) {
+      setPending((p) => [...p, ...fresh]);
+    } else {
+      const merged = mergeNew(itemsRef.current, fresh, f.order);
+      setItems(merged.items);
+      flashRows(merged.added);
+    }
+    void loadCounts(f, gen);
+  }, [filterKey, flashRows, loadCounts]);
+
+  const pastRange = isPastRange(filters, new Date());
+  const oldestFirst = filters.order === "oldest";
+  const polling = !loading && !hidden && !pastRange && !oldestFirst;
+
+  useEffect(() => {
+    if (!polling) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      await poll();
+      if (!stopped) timer = setTimeout(tick, POLL_MS);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [polling, poll]);
+
+  // The tab: hidden → no polling; shown again → read at once.
+  useEffect(() => {
+    const onVis = () => {
+      const isHidden = document.visibilityState === "hidden";
+      setHidden(isHidden);
+      if (!isHidden) void poll();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [poll]);
+
+  const showPending = useCallback(() => {
+    const merged = mergeNew(itemsRef.current, pendingRef.current, queryToFilters(new URLSearchParams(filterKey)).order);
+    setItems(merged.items);
+    setPending([]);
+    flashRows(merged.added);
+  }, [filterKey, flashRows]);
+
+  // Scrolled down → hold new rows back; back at the top → show them.
+  useEffect(() => {
+    const onScroll = () => {
+      const down = window.scrollY > SCROLL_PAUSE_PX;
+      setScrolled(down);
+      if (!down && pendingRef.current.length > 0) showPending();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [showPending]);
+
+  async function loadOlder() {
+    if (nextBefore === undefined) return;
+    const gen = genRef.current;
+    setLoadingOlder(true);
+    const { data, error } = await api.GET("/admin/activity", {
+      params: { query: { ...apiQuery(filters, new Date()), before: nextBefore } },
+    });
+    if (gen !== genRef.current) return;
+    setLoadingOlder(false);
+    if (!data) {
+      flash.error(serverMessage(error) ?? "We could not read more activity. Please try again.");
+      return;
+    }
+    setItems((cur) => mergeNew(cur, data.items, filters.order).items);
+    setNextBefore(data.nextBefore);
+  }
+
+  function showNow() {
+    showPending();
+    window.scrollTo({ top: 0 });
+    setScrolled(false);
+  }
+
+  function filterVessel(id: string, name: string) {
+    setVesselNames((n) => ({ ...n, [id]: name }));
+    setFilters({ vessel: id });
+  }
+
+  // Names for a person or vessel in the URL that the pickers do not list.
+  const personName = useMemo(() => {
+    for (const i of items) {
+      if (i.actorUserId === filters.person) return i.actorName;
+      if (i.subjectUserId === filters.person) return i.subjectName;
+    }
+    return "";
+  }, [items, filters.person]);
+  const vesselName = vesselNames[filters.vessel] ?? items.find((i) => i.vesselId === filters.vessel)?.vesselName ?? "";
+
+  const now = new Date();
+  const groups = groupByDay(items, now);
+  const paused = !polling || scrolled;
+
+  let pausedReason = "";
+  if (pastRange) pausedReason = "viewing a past range";
+  else if (oldestFirst) pausedReason = "showing the oldest first";
+
+  return (
+    <PageShell title="Live activity" subtitle="Everything that happens in the municipality, as it happens." maxWidth="max-w-5xl">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div role="status" aria-label="Feed status" aria-live="polite" className="text-sm">
+          {loading ? (
+            <span className="text-slate-400">Loading…</span>
+          ) : paused ? (
+            <span className="text-slate-600">
+              Paused —{" "}
+              {pausedReason ? (
+                pausedReason
+              ) : (
+                <>
+                  {pending.length} new ·{" "}
+                  <button type="button" className="font-medium underline" style={{ color: brand }} onClick={showNow}>
+                    Show
+                  </button>
+                </>
+              )}
+            </span>
+          ) : (
+            <span className="flex items-center gap-2 font-medium text-green-700">
+              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-green-600" />
+              </span>
+              Live
+            </span>
+          )}
+        </div>
+      </div>
+
+      <Card className="mb-4 p-4">
+        <ActivityFilters
+          filters={filters}
+          onChange={setFilters}
+          counts={counts}
+          users={users}
+          vessels={vessels}
+          personName={personName}
+          vesselName={vesselName}
+          brand={brand}
+        />
+      </Card>
+
+      <Card className="p-4">
+        {!loading && items.length === 0 && <p className="text-sm text-slate-500">Nothing matches these filters.</p>}
+        {groups.map((g) => (
+          <section key={`${g.key}-${g.items[0].id}`} aria-label={g.heading} className="mb-4 last:mb-0">
+            <h2 className="mb-1 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.heading}</h2>
+            <ul>
+              {g.items.map((i) => (
+                <ActivityRow key={i.id} item={i} highlight={highlight.has(i.id)} onVessel={filterVessel} />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {nextBefore !== undefined && (
+          <div className="mt-4 text-center">
+            <Button variant="secondary" disabled={loadingOlder} onClick={() => void loadOlder()}>
+              {loadingOlder ? "Loading…" : oldestFirst ? "Load more" : "Load older"}
+            </Button>
+          </div>
+        )}
+      </Card>
+    </PageShell>
+  );
+}

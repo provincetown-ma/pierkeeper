@@ -19,6 +19,7 @@ import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import SellPage from "./sales/SellPage";
+import LiveActivity from "./activity/LiveActivity";
 import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
 import AdminAccounting from "./pages/AdminAccounting";
@@ -179,6 +180,14 @@ export default function App() {
               <RequirePermission permission={PERMISSION_RECORD_SALES}>
                 <SellPage />
               </RequirePermission>
+            }
+          />
+          <Route
+            path="/admin/activity"
+            element={
+              <RequireAdmin>
+                <LiveActivity />
+              </RequireAdmin>
             }
           />
           <Route

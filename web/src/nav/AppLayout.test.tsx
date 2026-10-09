@@ -144,6 +144,15 @@ describe("admin area", () => {
     expect(work.indexOf("Sell")).toBe(work.indexOf("Issue a permit") + 1);
   });
 
+  it("lists Live activity in the Work group, right after Sell", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
+    app("/admin/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    expect(await within(menu).findByRole("link", { name: "Live activity" })).toHaveAttribute("href", "/admin/activity");
+    const work = within(menu).getAllByRole("link").map((l) => l.textContent);
+    expect(work.indexOf("Live activity")).toBe(work.indexOf("Sell") + 1);
+  });
+
   it("Exit admin returns to the resident area", async () => {
     const { user } = app("/admin/users");
     await user.click(await screen.findByRole("link", { name: "← Exit admin" }));
