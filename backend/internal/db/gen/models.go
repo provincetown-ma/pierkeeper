@@ -9,6 +9,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ActivityFeed struct {
+	ID            int64              `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
+	RecordedAt    pgtype.Timestamptz `json:"recorded_at"`
+	Kind          string             `json:"kind"`
+	Category      string             `json:"category"`
+	Prominence    string             `json:"prominence"`
+	ActorKind     string             `json:"actor_kind"`
+	ActorUserID   pgtype.UUID        `json:"actor_user_id"`
+	ActorName     string             `json:"actor_name"`
+	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
+	SubjectName   string             `json:"subject_name"`
+	VesselID      pgtype.UUID        `json:"vessel_id"`
+	VesselName    string             `json:"vessel_name"`
+	ApplicationID pgtype.UUID        `json:"application_id"`
+	PermitID      pgtype.UUID        `json:"permit_id"`
+	InvoiceID     pgtype.UUID        `json:"invoice_id"`
+	Summary       string             `json:"summary"`
+	Link          string             `json:"link"`
+	Detail        []byte             `json:"detail"`
+}
+
 type AdminAuditLog struct {
 	ID           uuid.UUID          `json:"id"`
 	TenantID     uuid.UUID          `json:"tenant_id"`

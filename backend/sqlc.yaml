@@ -83,6 +83,7 @@ sql:
       - "migrations/0080_inventory_codes.up.sql"
       - "migrations/0081_inventory_slugs.up.sql"
       - "migrations/0082_products_sales.up.sql"
+      - "migrations/0083_activity_feed.up.sql"
     queries: "queries"
     gen:
       go:
