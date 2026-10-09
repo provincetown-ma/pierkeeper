@@ -4098,7 +4098,7 @@ reader, no stock count and no sales tax.
     Issue a permit, which uses it too; Sell passes no `onNew`, because a sale needs an
     existing member), the account line from `GET /admin/users/{id}/account`
     (`accountLine`: "On account: $42.00 of $300.00" / "(no limit)" / "Cannot buy on
-    account"); Products (active, GL-usable products as buttons with − / + and a live total);
+    account"); Products (active, GL-usable products as buttons with − / + and a quantity box staff can also type into — digits only, empty = 0, at most 999 — and a live total);
     Payment (radio: **Put on account** — disabled with "Jane Doe cannot buy on account." when
     not allowed, and the default when allowed; **Paid now** · Cash/Check + reference; **Pay
     on your phone** + an optional note). The button says what happens ("Put $10.00 on
