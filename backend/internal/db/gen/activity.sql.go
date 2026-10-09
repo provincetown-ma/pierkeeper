@@ -80,6 +80,85 @@ func (q *Queries) CountActivityByCategory(ctx context.Context, arg CountActivity
 	return items, nil
 }
 
+const feedApplication = `-- name: FeedApplication :one
+SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS subject_name,
+       COALESCE(pm.id::text, '')::text AS permit_id,
+       COALESCE(pm.permit_number, '')::text AS permit_number
+FROM permit_applications a
+JOIN permit_types pt ON pt.id = a.permit_type_id
+LEFT JOIN users u ON u.id = a.user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN LATERAL (SELECT p.id, p.permit_number FROM permits p
+                   WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1) pm ON true
+WHERE a.id = $1
+`
+
+type FeedApplicationRow struct {
+	ID           uuid.UUID   `json:"id"`
+	UserID       uuid.UUID   `json:"user_id"`
+	VesselID     pgtype.UUID `json:"vessel_id"`
+	VesselName   string      `json:"vessel_name"`
+	TypeName     string      `json:"type_name"`
+	SubjectName  string      `json:"subject_name"`
+	PermitID     string      `json:"permit_id"`
+	PermitNumber string      `json:"permit_number"`
+}
+
+// What a feed row about an application names: the applicant, the permit type, the vessel
+// snapshot, and the newest permit granted from it (if any).
+func (q *Queries) FeedApplication(ctx context.Context, id uuid.UUID) (FeedApplicationRow, error) {
+	row := q.db.QueryRow(ctx, feedApplication, id)
+	var i FeedApplicationRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.VesselID,
+		&i.VesselName,
+		&i.TypeName,
+		&i.SubjectName,
+		&i.PermitID,
+		&i.PermitNumber,
+	)
+	return i, err
+}
+
+const feedInvoice = `-- name: FeedInvoice :one
+SELECT inv.id, inv.holder_user_id, inv.invoice_number, inv.issued_at,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE((SELECT sum(c.amount_cents) FROM charges c
+                 WHERE c.invoice_id = inv.id AND c.status <> 'void'), 0)::int AS total_cents
+FROM invoices inv
+LEFT JOIN users u ON u.id = inv.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE inv.id = $1
+`
+
+type FeedInvoiceRow struct {
+	ID            uuid.UUID          `json:"id"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	HolderName    string             `json:"holder_name"`
+	TotalCents    int32              `json:"total_cents"`
+}
+
+// What a feed row about an invoice names: the holder, the reference parts, and the total of
+// the lines that are not void.
+func (q *Queries) FeedInvoice(ctx context.Context, id uuid.UUID) (FeedInvoiceRow, error) {
+	row := q.db.QueryRow(ctx, feedInvoice, id)
+	var i FeedInvoiceRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.InvoiceNumber,
+		&i.IssuedAt,
+		&i.HolderName,
+		&i.TotalCents,
+	)
+	return i, err
+}
+
 const feedMemberName = `-- name: FeedMemberName :one
 SELECT COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
@@ -92,6 +171,47 @@ func (q *Queries) FeedMemberName(ctx context.Context, id uuid.UUID) (string, err
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const feedPermit = `-- name: FeedPermit :one
+SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_applications a ON a.id = p.application_id
+WHERE p.id = $1
+`
+
+type FeedPermitRow struct {
+	ID            uuid.UUID   `json:"id"`
+	HolderUserID  uuid.UUID   `json:"holder_user_id"`
+	PermitNumber  string      `json:"permit_number"`
+	ApplicationID pgtype.UUID `json:"application_id"`
+	TypeName      string      `json:"type_name"`
+	HolderName    string      `json:"holder_name"`
+	VesselID      pgtype.UUID `json:"vessel_id"`
+	VesselName    string      `json:"vessel_name"`
+}
+
+// What a feed row about a permit names: the holder, the permit type, the number, and the
+// vessel of its source application (if any).
+func (q *Queries) FeedPermit(ctx context.Context, id uuid.UUID) (FeedPermitRow, error) {
+	row := q.db.QueryRow(ctx, feedPermit, id)
+	var i FeedPermitRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.PermitNumber,
+		&i.ApplicationID,
+		&i.TypeName,
+		&i.HolderName,
+		&i.VesselID,
+		&i.VesselName,
+	)
+	return i, err
 }
 
 const insertActivity = `-- name: InsertActivity :one

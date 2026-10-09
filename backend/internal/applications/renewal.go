@@ -10,6 +10,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
@@ -149,6 +150,12 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 			}
 		}
 
+		if e := recordPermitFeed(ctx, q, tenantID, permitID, "permit.renewed", feed.ActorResident, feed.Member(holder),
+			func(actor, _ string, p feed.Permit) string {
+				return actor + " renewed the " + p.TypeName + " permit until " + newEnd.Format("Jan 2, 2006")
+			}, map[string]any{"periodEnd": newEnd.Format("2006-01-02")}); e != nil {
+			return e
+		}
 		// Audit on the source application (convention #11), when there is one (null for backfilled
 		// permits). Mirrors AssignPermitNumber's permit-level (from_status NULL) event.
 		if p.ApplicationID.Valid {

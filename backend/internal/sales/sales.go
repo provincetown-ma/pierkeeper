@@ -57,10 +57,13 @@ func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, acti
 	if err != nil {
 		return err
 	}
-	return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 		TenantID: tid, ActorUserID: pgUUID(actor.UserID), ActorEmail: actor.Email, Action: action,
 		TargetUserID: pgUUID(target), Detail: raw,
-	})
+	}); err != nil {
+		return err
+	}
+	return recordAudit(ctx, q, tid, actor, action, target, detail)
 }
 
 // Money renders integer cents as dollars ("$1,234.50").

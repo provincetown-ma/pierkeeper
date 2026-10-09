@@ -11,6 +11,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
 )
@@ -261,7 +262,11 @@ func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, in
 			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{
 				IdentityID: identityID, TenantID: tid,
 			}); e == nil {
-				if e := q.ClearConditionalForHolder(ctx, m.ID); e != nil {
+				cleared, e := q.ClearConditionalForHolder(ctx, m.ID)
+				if e != nil {
+					return e
+				}
+				if e := feed.RecordConditionalCleared(ctx, q, tid, cleared); e != nil {
 					return e
 				}
 			} else if !errors.Is(e, pgx.ErrNoRows) {

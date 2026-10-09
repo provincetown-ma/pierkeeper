@@ -179,7 +179,11 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	// endpoint covers a failed send).
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
-		_ = s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note))
+		if s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
+			if e := s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note)); e != nil {
+				return nil, e
+			}
+		}
 		now := time.Now()
 		out.LastEmailedAt = &now
 	}
@@ -204,6 +208,13 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 		return ResendInvoice400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
 	}
 	err := s.apps.SendInvoice(ctx, tid, req.Id, hostFrom(ctx), note)
+	if err == nil {
+		by := uuid.Nil
+		if id, ok := auth.IdentityFrom(ctx); ok {
+			by = id.MembershipID
+		}
+		err = s.apps.RecordInvoiceEmailed(ctx, tid, req.Id, by, note)
+	}
 	switch {
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return ResendInvoice404Response{}, nil
@@ -235,7 +246,11 @@ func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesReque
 	if skip < 0 {
 		return SendOpenInvoices400JSONResponse(ErrorResponse{Message: "The number of days cannot be negative.", Field: fieldPtr("skipSentWithinDays")}), nil
 	}
-	res, err := s.apps.SendOpenInvoices(ctx, tid, hostFrom(ctx), note, skip, time.Now())
+	by := uuid.Nil
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		by = id.MembershipID
+	}
+	res, err := s.apps.SendOpenInvoices(ctx, tid, by, hostFrom(ctx), note, skip, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +276,11 @@ func (s *Server) VoidInvoice(ctx context.Context, req VoidInvoiceRequestObject) 
 	if !ok {
 		return nil, errNoTenant
 	}
-	err := s.billing.VoidInvoice(ctx, tid, req.Id)
+	by := uuid.Nil
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		by = id.MembershipID
+	}
+	err := s.billing.VoidInvoice(ctx, tid, req.Id, by)
 	switch {
 	case errors.Is(err, billing.ErrInvoiceNotFound):
 		return VoidInvoice404Response{}, nil

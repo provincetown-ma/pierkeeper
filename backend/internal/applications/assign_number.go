@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // eventPermitNumberAssigned is the audit action recorded on a permit's source application
@@ -40,6 +41,12 @@ func (s *Service) AssignPermitNumber(ctx context.Context, tenantID, permitID, ad
 			}); e != nil {
 				return e
 			}
+		}
+		if e := recordPermitFeed(ctx, q, tenantID, permitID, "permit.number_assigned", feed.ActorStaff, feed.Member(admin),
+			func(actor, holder string, p feed.Permit) string {
+				return actor + " gave the permit number " + number + " to the " + p.TypeName + " permit of " + holder
+			}, map[string]any{"permitNumber": number}); e != nil {
+			return e
 		}
 		// Audit the assignment on the source application (convention #11); application_id is
 		// null for backfilled permits — those have no application to attach to.

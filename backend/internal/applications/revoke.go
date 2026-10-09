@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // eventPermitRevoked is the audit action recorded on a permit's source application when the
@@ -37,6 +38,12 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 			return ErrIllegalTransition
 		}
 		if e := q.RevokePermit(ctx, permitID); e != nil {
+			return e
+		}
+		if e := recordPermitFeed(ctx, q, tenantID, permitID, "permit.revoked", feed.ActorStaff, feed.Member(admin),
+			func(actor, holder string, p feed.Permit) string {
+				return actor + " revoked the " + p.Label() + " of " + holder
+			}, nil); e != nil {
 			return e
 		}
 

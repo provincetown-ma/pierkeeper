@@ -185,7 +185,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		}
 		res.Payment = "paid"
 	case in.Payment == "waive":
-		if e := s.billing.VoidInvoice(ctx, tenantID, *res.InvoiceID); e != nil {
+		if e := s.billing.VoidInvoice(ctx, tenantID, *res.InvoiceID, adminID); e != nil {
 			return res, errors.Join(ErrPaymentFailed, e)
 		}
 		res.Payment = "waived"

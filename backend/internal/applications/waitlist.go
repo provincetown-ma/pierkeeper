@@ -74,10 +74,10 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 			return e
 		}
 		from := app.Status
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusWaitlisted,
 			ActorUserID: pgUUID(&admin), ActorKind: "admin", Note: note,
-		})
+		}, nil)
 	})
 	if err != nil {
 		return checkoutTransitionError(err)
@@ -147,10 +147,10 @@ func (s *Service) offerTx(ctx context.Context, q *gen.Queries, tenantID, appID u
 		return "", "", e
 	}
 	from := app.Status
-	if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+	if e := recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 		TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusOffered,
 		ActorUserID: pgUUID(actor), ActorKind: actorKind,
-	}); e != nil {
+	}, nil); e != nil {
 		return "", "", e
 	}
 	return app.ApplicantEmail, app.PermitTypeName, nil
@@ -208,10 +208,10 @@ func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantI
 	}
 	// System-driven offer event (actor_user_id NULL, kind 'system'), like auto-advance.
 	from := app.Status
-	if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+	if e := recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 		TenantID: tenantID, ApplicationID: nextID, FromStatus: &from, ToStatus: StatusOffered,
 		ActorUserID: pgUUID(nil), ActorKind: "system",
-	}); e != nil {
+	}, nil); e != nil {
 		return "", "", uuid.Nil, false, e
 	}
 	return app.ApplicantEmail, app.PermitTypeName, nextID, true, nil
@@ -360,10 +360,10 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 			return e
 		}
 		from := app.Status
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusGranted,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
-		})
+		}, map[string]any{"conditional": conditional})
 	})
 	if err != nil {
 		return err
@@ -458,10 +458,10 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 			}
 		}
 		from := app.Status
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: to,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
-		})
+		}, nil)
 	})
 	if err != nil {
 		return checkoutTransitionError(err)

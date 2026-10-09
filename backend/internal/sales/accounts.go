@@ -195,6 +195,9 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 			}
 			res.InvoiceIDs = append(res.InvoiceIDs, id)
 		}
+		if e := recordAccountsBilled(ctx, q, tid, actor, res, day.Format("Jan 2, 2006")); e != nil {
+			return e
+		}
 		return audit(ctx, q, tid, actor, "sale.bill_accounts", nil, map[string]any{
 			"throughDate": day.Format("2006-01-02"), "timeZone": loc.String(), "invoices": res.Invoices, "customers": res.Customers,
 			"totalCents": res.TotalCents, "invoiceIds": res.InvoiceIDs,

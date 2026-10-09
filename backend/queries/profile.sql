@@ -16,5 +16,5 @@ SELECT count(*) FROM profile_fields;
 -- (GetIdentityProfileValues / UpdateIdentityProfileValues / SetIdentityDisplayName in
 -- queries/identities.sql). The old users.profile_values queries were removed with migration 0054.
 
--- name: ClearConditionalForHolder :exec
-UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional;
+-- name: ClearConditionalForHolder :many
+UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional RETURNING id;

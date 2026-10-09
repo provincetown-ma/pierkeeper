@@ -262,6 +262,9 @@ func (s *Service) RecordSale(ctx context.Context, tid uuid.UUID, actor Actor, in
 				"chargeId": l.ChargeID, "productId": l.ProductID, "quantity": l.Quantity, "amountCents": l.AmountCents,
 			})
 		}
+		if e := recordSale(ctx, q, tid, actor, res, in.Settlement, in.Method, total); e != nil {
+			return e
+		}
 		return audit(ctx, q, tid, actor, "sale.record", &in.CustomerUserID, map[string]any{
 			"saleId": res.SaleID, "settlement": in.Settlement, "method": in.Method, "reference": in.Reference,
 			"totalCents": total, "invoiceId": res.InvoiceID, "lines": detailLines,

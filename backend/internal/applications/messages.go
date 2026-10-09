@@ -97,6 +97,9 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 		if e != nil {
 			return e
 		}
+		if e := recordMessageFeed(ctx, q, tenantID, appID, authorHM, adminUserID, body); e != nil {
+			return e
+		}
 		msgID = row.ID
 		out = toMessage(authorHM, authorName, body, row)
 		return nil
@@ -140,15 +143,18 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 		if e != nil {
 			return e
 		}
+		if e := recordMessageFeed(ctx, q, tenantID, appID, authorHM, adminUserID, body); e != nil {
+			return e
+		}
 		msgID = row.ID
 		if e := q.SetApplicationStatus(ctx, gen.SetApplicationStatusParams{ID: appID, Status: StatusAwaitingApplicant}); e != nil {
 			return e
 		}
 		from := app.Status
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusAwaitingApplicant,
 			ActorUserID: pgUUID(&adminUserID), ActorKind: "admin", Note: "",
-		})
+		}, nil)
 	})
 	if err != nil {
 		return err
@@ -192,6 +198,9 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 		if e != nil {
 			return e
 		}
+		if e := recordMessageFeed(ctx, q, tenantID, appID, authorApplicant, userID, body); e != nil {
+			return e
+		}
 		out = toMessage(authorApplicant, authorName, body, row)
 
 		// A reply to a request-for-info bounces the application back to under_review, recorded
@@ -201,10 +210,10 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 				return e
 			}
 			from := app.Status
-			if e := q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+			if e := recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 				TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusUnderReview,
 				ActorUserID: pgUUID(nil), ActorKind: authorSystem, Note: "",
-			}); e != nil {
+			}, nil); e != nil {
 				return e
 			}
 			bounced = true

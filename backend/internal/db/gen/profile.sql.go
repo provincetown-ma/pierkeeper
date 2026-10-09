@@ -11,17 +11,32 @@ import (
 	"github.com/google/uuid"
 )
 
-const clearConditionalForHolder = `-- name: ClearConditionalForHolder :exec
+const clearConditionalForHolder = `-- name: ClearConditionalForHolder :many
 
-UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional
+UPDATE permits SET conditional = false WHERE holder_user_id = $1 AND conditional RETURNING id
 `
 
 // Profile VALUES are global (identity-owned) — read/written via the identity queries
 // (GetIdentityProfileValues / UpdateIdentityProfileValues / SetIdentityDisplayName in
 // queries/identities.sql). The old users.profile_values queries were removed with migration 0054.
-func (q *Queries) ClearConditionalForHolder(ctx context.Context, holderUserID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearConditionalForHolder, holderUserID)
-	return err
+func (q *Queries) ClearConditionalForHolder(ctx context.Context, holderUserID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, clearConditionalForHolder, holderUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countProfileFields = `-- name: CountProfileFields :one

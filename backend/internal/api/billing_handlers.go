@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -121,7 +122,11 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 	} else if err != nil {
 		return nil, err
 	}
-	if err := s.billing.Void(ctx, tid, req.Id); errors.Is(err, billing.ErrCheckoutPending) {
+	by := uuid.Nil
+	if id, ok := auth.IdentityFrom(ctx); ok {
+		by = id.MembershipID
+	}
+	if err := s.billing.Void(ctx, tid, req.Id, by); errors.Is(err, billing.ErrCheckoutPending) {
 		return VoidCharge409Response{}, nil
 	} else if err != nil {
 		return nil, err

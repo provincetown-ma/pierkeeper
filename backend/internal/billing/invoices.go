@@ -154,6 +154,9 @@ func CreateInvoiceTx(ctx context.Context, q *gen.Queries, tenantID, holderID uui
 			return uuid.Nil, "", err
 		}
 	}
+	if err := recordInvoiceCreated(ctx, q, tenantID, row.ID, createdBy); err != nil {
+		return uuid.Nil, "", err
+	}
 	return row.ID, InvoiceReference(row.IssuedAt.Time, int(row.InvoiceNumber)), nil
 }
 
@@ -430,7 +433,8 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 
 // VoidInvoice voids an invoice's owed lines; any PAID line blocks it (refund is
 // slice 3). Unknown id → ErrInvoiceNotFound.
-func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
+// by is the admin's membership (uuid.Nil for a platform super-admin with no membership here).
+func (s *Service) VoidInvoice(ctx context.Context, tid, id, by uuid.UUID) error {
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if _, e := q.GetInvoice(ctx, id); errors.Is(e, pgx.ErrNoRows) {
 			return ErrInvoiceNotFound
@@ -441,12 +445,19 @@ func (s *Service) VoidInvoice(ctx context.Context, tid, id uuid.UUID) error {
 		if e != nil {
 			return e
 		}
+		owed := 0
 		for _, l := range lines {
 			if l.Status == "paid" || l.Status == "refunded" {
 				return ErrInvoiceHasPayments
 			}
+			if l.Status == "owed" {
+				owed += int(l.AmountCents)
+			}
 		}
 		if e := q.VoidInvoiceCharges(ctx, pgUUID(&id)); e != nil {
+			return e
+		}
+		if e := recordInvoiceVoided(ctx, q, tid, id, by, owed); e != nil {
 			return e
 		}
 		return SyncInvoiceStatusTx(ctx, q, id)
@@ -527,6 +538,9 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 		if e := AllocatePaymentTx(ctx, q, id, payID, amountCents, method, reference, recorder); e != nil {
 			return e
 		}
+		if e := recordOfflinePayment(ctx, q, tid, inv.HolderUserID, id, adminID, amountCents, method, true); e != nil {
+			return e
+		}
 		return SyncInvoiceStatusTx(ctx, q, id)
 	}
 	payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
@@ -545,6 +559,9 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 	}
 	if updated != int64(owedLines) {
 		return ErrNoOwedLines
+	}
+	if e := recordOfflinePayment(ctx, q, tid, inv.HolderUserID, id, adminID, owed, method, false); e != nil {
+		return e
 	}
 	return SyncInvoiceStatusTx(ctx, q, id)
 }

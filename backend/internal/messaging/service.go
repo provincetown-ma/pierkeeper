@@ -295,7 +295,7 @@ func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity,
 				}
 			}
 		}
-		return nil
+		return recordBroadcast(ctx, q, tid, actor, out)
 	})
 	if err != nil {
 		return Broadcast{}, err

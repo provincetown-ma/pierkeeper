@@ -91,3 +91,43 @@ GROUP BY category;
 -- name: ActivityClock :one
 -- The database time now, for the feed's latestRecordedAt (the start of the next live window).
 SELECT clock_timestamp()::timestamptz AS now;
+
+-- name: FeedApplication :one
+-- What a feed row about an application names: the applicant, the permit type, the vessel
+-- snapshot, and the newest permit granted from it (if any).
+SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS subject_name,
+       COALESCE(pm.id::text, '')::text AS permit_id,
+       COALESCE(pm.permit_number, '')::text AS permit_number
+FROM permit_applications a
+JOIN permit_types pt ON pt.id = a.permit_type_id
+LEFT JOIN users u ON u.id = a.user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN LATERAL (SELECT p.id, p.permit_number FROM permits p
+                   WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1) pm ON true
+WHERE a.id = $1;
+
+-- name: FeedPermit :one
+-- What a feed row about a permit names: the holder, the permit type, the number, and the
+-- vessel of its source application (if any).
+SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
+FROM permits p
+JOIN permit_types pt ON pt.id = p.permit_type_id
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN permit_applications a ON a.id = p.application_id
+WHERE p.id = $1;
+
+-- name: FeedInvoice :one
+-- What a feed row about an invoice names: the holder, the reference parts, and the total of
+-- the lines that are not void.
+SELECT inv.id, inv.holder_user_id, inv.invoice_number, inv.issued_at,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE((SELECT sum(c.amount_cents) FROM charges c
+                 WHERE c.invoice_id = inv.id AND c.status <> 'void'), 0)::int AS total_cents
+FROM invoices inv
+LEFT JOIN users u ON u.id = inv.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE inv.id = $1;

@@ -16,6 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -320,7 +321,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		// No-op when they hold none. (An admin issuing for a customer with an incomplete
 		// profile gets past the gate; that grant is then conditional.)
 		if len(missing) == 0 {
-			if e := q.ClearConditionalForHolder(ctx, userID); e != nil {
+			cleared, e := q.ClearConditionalForHolder(ctx, userID)
+			if e != nil {
+				return e
+			}
+			if e := feed.RecordConditionalCleared(ctx, q, tenantID, cleared); e != nil {
 				return e
 			}
 		}
@@ -604,10 +609,10 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if in.IssuedBy != nil {
 			actor, actorKind, note = *in.IssuedBy, "admin", "Issued in person by the harbormaster"
 		}
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: nil, ToStatus: initialStatus,
 			ActorUserID: pgUUID(&actor), ActorKind: actorKind, Note: note,
-		})
+		}, nil)
 	})
 	if err != nil {
 		return uuid.Nil, false, err
@@ -745,10 +750,10 @@ func (s *Service) Withdraw(ctx context.Context, tenantID, appID, userID uuid.UUI
 		if e := syncVoidedInvoices(ctx, q, voided); e != nil {
 			return e
 		}
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &app.Status, ToStatus: StatusWithdrawn,
 			ActorUserID: pgUUID(&userID), ActorKind: "applicant",
-		})
+		}, nil)
 	})
 	return checkoutTransitionError(err)
 }
@@ -881,10 +886,10 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 		}
 		from := app.Status
 		toEmail = app.ApplicantEmail
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: StatusProposed,
 			ActorUserID: pgUUID(&admin), ActorKind: "admin", Note: note,
-		})
+		}, nil)
 	})
 	if err != nil {
 		return checkoutTransitionError(err)
@@ -979,6 +984,8 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 		}
 		toEmail = app.ApplicantEmail
 		typeName = app.PermitTypeName
+		// grantDetail is what the feed row of a grant adds (conditional or not).
+		var grantDetail map[string]any
 
 		// Leaving toward rejected voids any still-owed waitlist fee for this application.
 		if to == StatusRejected {
@@ -1250,6 +1257,7 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 				return e
 			}
 			grantedPermitID = permitID
+			grantDetail = map[string]any{"conditional": conditional}
 
 			// Finalize (lock from deletion) every document this now-granted application relied on —
 			// its permit-type document fields + the holder's profile document fields. Once part of
@@ -1292,10 +1300,10 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 			return e
 		}
 		from := app.Status
-		return q.InsertApplicationEvent(ctx, gen.InsertApplicationEventParams{
+		return recordAppEvent(ctx, q, tenantID, gen.InsertApplicationEventParams{
 			TenantID: tenantID, ApplicationID: appID, FromStatus: &from, ToStatus: to,
 			ActorUserID: pgUUID(&admin), ActorKind: actorKind, Note: note,
-		})
+		}, grantDetail)
 	})
 	if err != nil {
 		return checkoutTransitionError(err)

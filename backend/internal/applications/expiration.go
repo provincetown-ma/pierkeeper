@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // Mooring lifecycle statuses driven by the expiration sweep (migration 0042). The base set
@@ -89,6 +90,12 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 			default:
 				// Lapsed (today > graceEnd): expire the permit + free the spot.
 				if e := q.ExpirePermit(ctx, p.ID); e != nil {
+					return e
+				}
+				if e := recordPermitFeed(ctx, q, tenantID, p.ID, "permit.expired", feed.ActorSystem, nil,
+					func(_, holder string, pm feed.Permit) string {
+						return "The " + pm.Label() + " of " + holder + " expired"
+					}, nil); e != nil {
 					return e
 				}
 				em, tn, aid, offered, e := s.freeSpotForExpiredPermit(ctx, q, tenantID, p)

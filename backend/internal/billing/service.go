@@ -189,6 +189,9 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 			if updated != 1 {
 				return errChargeSettlementRace
 			}
+			if e := recordOfflinePayment(ctx, q, tid, c.HolderUserID, uuidOr(c.InvoiceID), adminID, int(c.AmountCents), method, false); e != nil {
+				return e
+			}
 			return SyncInvoiceStatusTx(ctx, q, uuidOr(c.InvoiceID))
 		})
 	})
@@ -201,12 +204,16 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 	return err
 }
 
-// Void cancels an owed charge (guarded to status='owed') and syncs its invoice.
-func (s *Service) Void(ctx context.Context, tid, id uuid.UUID) error {
+// Void cancels an owed charge (guarded to status='owed') and syncs its invoice. by is the
+// admin's membership (uuid.Nil for a platform super-admin with no membership here).
+func (s *Service) Void(ctx context.Context, tid, id, by uuid.UUID) error {
 	err := RetryOnLockOrder(func() error {
 		return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-			_, _, e := VoidChargeTx(ctx, q, id)
-			return e
+			row, voided, e := VoidChargeTx(ctx, q, id)
+			if e != nil || !voided {
+				return e
+			}
+			return recordChargeVoided(ctx, q, tid, row, by)
 		})
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {
