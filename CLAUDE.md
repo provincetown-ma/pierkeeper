@@ -58,6 +58,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
   internal/sales       products, counter sales, customer accounts, billing the accounts
+  internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
@@ -274,7 +275,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
-    a phone) grouped **Work** (Issue a permit, Permits & applications, Messages [only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
+    a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The two areas look different on purpose,
     so an admin always knows whether they act for themselves or for the municipality. The
@@ -363,6 +364,85 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     the permit record's invoices) links to `/admin/invoices/:id` and renders the SAME
     `InvoiceAdminActions`, so an invoice is managed one way everywhere. `InvoiceStatusBadge`
     lives there too. The old `pages/InvoiceShow.tsx` was renamed to `invoice/InvoicePage.tsx`.
+
+21. **Every interaction goes in the live feed.** The harbormaster's Live activity page
+    (`/admin/activity`) shows everything that happens in the municipality as it happens. A
+    change that adds a NEW kind of interaction (a new action by a resident, a staff member or
+    the system: for example, a deputy uploading photos of vessels before a storm) MUST, in the
+    same change: add the kind to `feed.Kinds` (`internal/feed/kinds.go`, with its category and
+    `major`/`minor` prominence), call `feed.Record(ctx, q, tid, feed.Event{…})` inside the
+    action's own tenant transaction (or `feed.Service.RecordNow` ONLY where the action has no
+    transaction for the request's municipality, see "Live activity feed"), and cover it in the
+    feed e2e tests — the coverage test fails on a kind that no test writes. People acting are
+    `major`; system actions, email status and sign-ins are `minor` (muted, still listed). An
+    interaction that is not in the feed is unfinished.
+
+## Live activity feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
+
+The harbormaster opens one page and sees everything that happens, live: applications,
+decisions, messages, payments and refunds, counter sales, vessels and documents, sign-ins,
+emails delivered and opened, staff setup changes, and system actions. Spec:
+`docs/superpowers/specs/2026-10-09-live-activity-feed-design.md`. Rule: convention #21.
+
+- **`activity_feed`** (tenant-scoped, RLS ENABLE+FORCE): one row per interaction — `id`
+  (bigserial: order and the `before` paging cursor), `occurred_at` (shown and filtered),
+  `recorded_at` (`clock_timestamp()` at insert: the live window), `kind`, `category`
+  (applications, permits, messages, payments, sales, vessels, people, email, setup, system),
+  `prominence` (`major|minor`), `actor_kind` (resident|staff|system), actor and subject
+  (composite FKs `(tenant_id, …) → users (tenant_id, id) ON DELETE SET NULL (col)`, plus name
+  snapshots), vessel id + name, application/permit/invoice ids, `summary` (the sentence,
+  saved when it happens), `link` (an ADMIN URL), `detail` jsonb. Kept forever. 0083 grants
+  the id sequence to `harbor_app` (0005's default privileges cover tables only) and backfills
+  history from application events, messages, payments, partial refunds, sales, broadcasts,
+  emails and the admin audit log, each row with `recorded_at = occurred_at` so history is not
+  in the live window. A full refund shows once (the payment row), and `sale.record` /
+  `sale.bill_accounts` audit rows are not backfilled (the `sales` table covers them).
+- **Writing (`internal/feed`).** `feed.Record(ctx, q, tid, Event)` writes in the CALLER's
+  tenant transaction; an unknown kind, a bad actor kind or an empty summary is an error.
+  Missing names are filled from the membership (then the identity, then the email); a
+  system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
+  failure; it is for sign-in (`Login` and `/auth/accept`, at a tenant host only;
+  `SetPassword` writes `person.claimed` on a first password, and the web's login call after
+  it writes the sign-in) and the global vessel, insurance and document writes, which go to
+  the REQUEST's tenant (`api/feed_people.go`).
+  **The actor comes from the request:** the `feedActor` middleware (`api/feed_actor.go`,
+  after `auth.LoadIdentity`) puts the signed-in person in the context (`feed.WithActor`);
+  `feed.Acting(ctx, q)` / `feed.RecordActing` read it (checked against this municipality) and
+  give the system when there is no request actor (a webhook, a worker). So a service needs
+  no actor parameter, and a platform super-admin with no membership shows their real name
+  with a null actor id.
+  The admin audit helpers map their action through `feed.AuditKind` and record in the same
+  tx, so an audited site makes no second call. Helpers in `subjects.go` (`MemberHere` drops
+  an id that is not a member here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with
+  their admin `Link()`). Application events are written by `applications/feed.go`
+  `recordAppEvent`, which writes the event row and its feed row together; invoices by
+  `billing/feed.go` from `CreateInvoiceTx` (so every invoice, whatever made it, is in the feed).
+- **Reading.** `GET /admin/activity` (`RequireAdmin`; apex 404): `since` + `sinceKey` (the live
+  window, ordered by `(recorded_at, id)`, pages of 500, `nextSinceKey` = `"<recorded_at>|<id>"`
+  while more rows remain), `before` (paging; with `order=oldest` it continues forward),
+  `from`/`to`, `person` (actor OR subject), `vessel`, `categories`, `q` (≤ 100, ILIKE with
+  `% _ \` escaped), `minor`, `order`, `limit` (1–200) → `ActivityFeed {items,
+  latestRecordedAt, nextBefore?, nextSinceKey?}`. `latestRecordedAt` is the DATABASE clock at
+  the read, so the next live window is right even for a filtered or empty page.
+  `GET /admin/activity/counts` → `{counts}` for every category (the chips; categories filter
+  ignored). Refusals are `ErrorResponse` with `field`.
+- **Live polling.** Rows commit out of id order, so the page polls every 5 s with
+  `since = latestRecordedAt − 5 minutes`, pages through `nextSinceKey`, and drops ids it has.
+  A transaction longer than 5 minutes can be missed live and shows on reload.
+- **Web (`/admin/activity`, "Live activity", Work group after Sell).** `activity/feedState.ts`
+  (pure, tested: categories, window, URL ↔ filters, ranges, merge, day groups, name linking),
+  `ActivityFilters`, `ActivityRow`, `LiveActivity`. "● Live" while polling; scrolled down →
+  new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
+  first is a paused reading view. Range All (default) · Today · Yesterday · Last 7 days ·
+  Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
+  vessel name in a row); text search; Hide minor; newest/oldest; Load older. Minor rows are
+  small and gray. Filters live in the URL.
+- **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go`,
+  `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
+  `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
+  the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in
+  `notCovered` with a reason — today only `system.survey_ingest`, which needs GDAL and a
+  GeoTIFF), web `activity/{feedState,LiveActivity}.test.*`.
 
 ## Error reporting + observability (the foundation — build ON this, don't start fresh)
 
